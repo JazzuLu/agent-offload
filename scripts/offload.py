@@ -1250,6 +1250,7 @@ def run_offload(
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
     try:
         res = _run_offload_impl(
@@ -1273,6 +1274,7 @@ def run_offload(
             extra_warnings=extra_warnings,
             _skip_read_only_git_check=_skip_read_only_git_check,
             on_progress=on_progress,
+            _capture_stream=_capture_stream,
         )
     except OffloadPolicyError as exc:
         _record_audit_safe(
@@ -1340,6 +1342,7 @@ def _run_offload_impl(
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1654,13 +1657,22 @@ def _run_offload_impl(
         return False, [], note
 
     chunk_cb: Callable[[str], None] | None = None
-    if on_progress is not None and backend_info.name == "pi":
+    if _capture_stream is not None or (on_progress is not None and backend_info.name == "pi"):
         line_buf = ""
         live_turns = 0
         live_tools = 0
 
         def _on_pi_chunk(chunk: str) -> None:
             nonlocal line_buf, live_turns, live_tools
+            if _capture_stream is not None:
+                _capture_stream.append(chunk)
+                if on_progress is not None:
+                    try:
+                        on_progress({"stream_text": chunk})
+                    except Exception:
+                        pass
+            if on_progress is None or backend_info.name != "pi":
+                return
             line_buf += chunk
             changed = False
             while "\n" in line_buf:
@@ -2609,6 +2621,41 @@ def _cli() -> int:
     pb.add_argument("--max-concurrency", type=int, default=4)
     pb.add_argument("--json", action="store_true")
 
+    pstart = sub.add_parser("start", help="Dispatch one offloaded task in the background and return a job_id immediately (<50ms)")
+    pstart.add_argument("--scene", "-s", default="research")
+    pstart.add_argument("--prompt", "-p", required=True)
+    pstart.add_argument("--cwd", default=None)
+    pstart.add_argument("--backend", "-b", default=None)
+    pstart.add_argument("--files", nargs="*", default=None)
+    pstart.add_argument("--web", action="store_true")
+    pstart.add_argument("--fff", action=argparse.BooleanOptionalAction, default=None)
+    pstart.add_argument("--allow-read", action="store_true")
+    pstart.add_argument("--context-files", action="store_true")
+    pstart.add_argument("--session-id", default=None)
+    pstart.add_argument("--model", default=None)
+    pstart.add_argument("--thinking", default=None)
+    pstart.add_argument("--allow-brain", action="store_true")
+    pstart.add_argument("--allow-default-model", action="store_true")
+    pstart.add_argument("--max-chars", type=int, default=None)
+    pstart.add_argument("--timeout", type=int, default=None)
+    pstart.add_argument("--force", action="store_true")
+    pstart.add_argument("--json", action="store_true")
+
+    pstatus = sub.add_parser("status", help="Show one async job (or every job when no id is given); self-heals dead workers to interrupted")
+    pstatus.add_argument("job_id", nargs="?", default=None)
+    pstatus.add_argument("--json", action="store_true")
+
+    presult = sub.add_parser("result", help="Print a finished job's brief (non-blocking: reports 'still working' otherwise)")
+    presult.add_argument("job_id")
+    presult.add_argument("--json", action="store_true")
+
+    pcancel = sub.add_parser("cancel", help="Stop a running job (SIGTERM, then SIGKILL) keeping any partial summary")
+    pcancel.add_argument("job_id")
+    pcancel.add_argument("--json", action="store_true")
+
+    pworker = sub.add_parser("_job-worker", help=argparse.SUPPRESS)
+    pworker.add_argument("job_id")
+
     pst = sub.add_parser("stats", help="Show cumulative Brain tokens shielded, KV cache hit rate, estimated savings, and guardrail catches")
     win_grp = pst.add_mutually_exclusive_group()
     win_grp.add_argument("--today", action="store_true", help="Filter events since local midnight today")
@@ -2617,6 +2664,7 @@ def _cli() -> int:
     pst.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
+    import jobs
     try:
         if args.cmd == "discover":
             if args.json:
@@ -2677,7 +2725,33 @@ def _cli() -> int:
             summary = compute_stats(resolve_audit_path(STATE_DIR), window=win)
             print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary))
             return 0
-    except OffloadPolicyError as exc:
+        if args.cmd in ("start", "status", "result", "cancel", "_job-worker"):
+            if args.cmd == "start":
+                info = jobs.start_job(
+                    prompt=args.prompt, scene=args.scene, cwd=args.cwd, backend=args.backend,
+                    files=args.files, web=args.web, fff=args.fff, allow_read=args.allow_read,
+                    context_files=args.context_files, session_id=args.session_id, model=args.model,
+                    thinking=args.thinking, allow_brain=args.allow_brain,
+                    allow_default_model=args.allow_default_model, max_chars=args.max_chars,
+                    timeout=args.timeout, force=args.force,
+                )
+                print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else f"job {info['job_id']} started (pid {info['pid']})")
+                return 0
+            if args.cmd == "status":
+                view = jobs.job_status(args.job_id)
+                print(json.dumps(view, ensure_ascii=False, indent=2) if args.json else jobs.format_status(view))
+                return 0
+            if args.cmd == "result":
+                payload = jobs.job_result(args.job_id)
+                print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else jobs.format_result(payload))
+                return 0 if payload.get("ready") else 3
+            if args.cmd == "cancel":
+                view = jobs.cancel_job(args.job_id)
+                print(json.dumps(view, ensure_ascii=False, indent=2) if args.json else jobs.format_status(view))
+                return 0
+            jobs.execute_job(args.job_id)
+            return 0
+    except (OffloadPolicyError, jobs.JobError) as exc:
         print(f"[POLICY_ERROR] {exc}", file=sys.stderr)
         return 2
     return 0

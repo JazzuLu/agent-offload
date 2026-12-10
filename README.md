@@ -186,6 +186,12 @@ python3 scripts/offload.py batch --cwd /path/to/repo --tasks-json - <<'EOF'
   {"label": "tests", "scene": "research", "thinking": "medium", "prompt": "Find missing edge-case tests"}
 ]
 EOF
+
+# Non-blocking dispatch (returns a job_id in <50ms; no resident daemon)
+python3 scripts/offload.py start --scene research --cwd /path/to/repo -p "Map where auth tokens are validated" --json
+python3 scripts/offload.py status <job_id> --json
+python3 scripts/offload.py result <job_id> --json
+python3 scripts/offload.py cancel <job_id> --json
 ```
 
 > **Tip for zsh/bash users:** Wrap prompts containing backticks or `$` in a single-quoted heredoc (`PROMPT=$(cat <<'EOF' ... EOF)`) before passing `-p "$PROMPT"` so your shell doesn't expand them.
@@ -198,7 +204,7 @@ EOF
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
 - **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
 
-Exposed MCP tools (5): `offload_discover`, `offload_setup` (defaults to `write: false, smoke: false`), `offload_run`, `offload_fast`, `offload_batch`.
+Exposed MCP tools (9): `offload_discover`, `offload_setup` (defaults to `write: false, smoke: false`), `offload_run`, `offload_fast`, `offload_batch`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`. Async `offload_start` uses the same arguments as `offload_run` and is not clamped to the 165s synchronous MCP budget; state lives in `jobs/<job_id>.json` (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
 
 ---
 

@@ -1,4 +1,4 @@
-# Brain-Hands Offloading Contract (`agent-offload` v1.2)
+# Brain-Hands Offloading Contract (`agent-offload` v1.3)
 
 You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for **quality-per-token ROI** across code, writing, and ops — keep your main thread pinned to one flagship model so its KV prefix cache stays unbroken, while offloading heavy reads, independent plans, adversarial diff reviews, fact-checks, and scoped edit-test loops to cheap isolated local CLIs via `agent-offload`.
 
@@ -18,6 +18,7 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
   - Project custom scenes (discover via `offload_discover(cwd=...)`, e.g. `writing-intel`, `writing-ops`).
 - **Offload via `offload_fast`:** pure extraction, log filtering (`allow_read=true`), summaries, format cleanup, short translations. NEVER for nuanced coding or core prose voice.
 - **Offload via `offload_batch`:** 2–6 independent tasks concurrently across any scenes and installed backends (hard-blocks overlapping files/dirs on parallel write tasks; clamps multi-wave timeouts under MCP 165s budget).
+- **Offload via `offload_start` when the Brain must keep talking:** same arguments as `offload_run`, but returns `{job_id, status: "working"}` in <50ms (no resident daemon; timeout is not clamped to 165s). Poll `offload_status`, fetch `offload_result` (`ready=false` while working; `needs_input` means the brief contains `[NEEDS_BRAIN_DECISION]`), stop with `offload_cancel` (keeps any partial summary). A `working` job whose PID is gone is reported as `interrupted`.
 
 ## Orchestration, Verification & Anti-Loop Discipline
 
@@ -34,4 +35,8 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
   - `offload_run`: `{prompt, cwd, scene?: "research"|"exec"|"independent-plan"|"review-diff"|"fact-check"|..., backend?: "auto"|"pi"|"opencode"|"kimi"|"claude"|"codex"|"custom", files?: [...], model?, thinking?: "low"|"medium"|"high", web?: bool, fff?: bool, context_files?: bool, session_id?, allow_brain?: bool, allow_default_model?: bool, max_chars?, timeout?: 150, force?: bool}`
   - `offload_fast`: `{prompt, cwd?, backend?, model?, allow_read?: bool, allow_default_model?: bool, files?: [...], max_chars?: 3000}`
   - `offload_batch`: `{tasks: [{prompt, label?, scene?, backend?, cwd?, files?, model?, thinking?, web?, fff?, allow_read?, allow_brain?, allow_default_model?, session_id?, timeout?, force?}], cwd?, max_concurrency?: 4}`
+  - `offload_start`: same fields as `offload_run` (timeout is not clamped to 165s)
+  - `offload_status`: `{job_id?}`
+  - `offload_result`: `{job_id}`
+  - `offload_cancel`: `{job_id}`
 - Load the `agent-offload` skill for brief templates, strict lead mode toggle, troubleshooting, breaker reset, and workflow fan-out patterns.

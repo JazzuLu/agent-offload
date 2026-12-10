@@ -20,7 +20,7 @@
 
 *Goal: Deliver the signature Personal Agent UX ("dispatch immediately, keep talking") without a resident daemon, fix timeout edge cases, and allow calling your own provider's cheap models with zero CLI cold-start tax.*
 
-- [ ] **Non-blocking async job dispatch** (`offload_start`, `offload_status`, `offload_result`, `offload_cancel`):
+- [x] **Non-blocking async job dispatch** (`offload_start`, `offload_status`, `offload_result`, `offload_cancel`):
   - Detached worker process + single-writer file state machine in `~/.local/state/agent-offload/jobs/<job_id>.json`
   - 6-state job board (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`) — returns `job_id` in `<50ms` so Brain stays conversational
   - Graceful cancel that preserves any partial summary produced before interruption

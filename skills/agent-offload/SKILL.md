@@ -1,16 +1,17 @@
 ---
 name: agent-offload
 description: >-
-  Multi-backend Brain-Hands task offloading playbook (v1.2): keep your flagship
+  Multi-backend Brain-Hands task offloading playbook (v1.3): keep your flagship
   model focused on decisions with an unbroken KV cache while dispatching heavy
   reads, independent plans, adversarial diff reviews, fact-checks, and scoped
   edits to cheap local agent CLIs (pi, opencode, kimi, claude, codex, custom)
-  driven by Markdown scenes and code-enforced guardrails. Load for brief
+  driven by Markdown scenes and code-enforced guardrails. Use offload_start
+  when the Brain must stay conversational. Load for brief
   templates, strict lead mode toggle, subagent vs offload decisions, trace
   auditing, breaker/round resets, or troubleshooting.
 ---
 
-# `agent-offload` v1.2 — Multi-Backend Brain-Hands Playbook
+# `agent-offload` v1.3 — Multi-Backend Brain-Hands Playbook
 
 ## 1. Core Model & Tool Selection
 
@@ -25,6 +26,7 @@ Keep **one flagship model** pinned as Brain in your main conversation (zero mid-
 | Per-claim web verification | `offload_run(scene="fact-check", web=true)` | Fresh verification table (✅/❌/❓ + URL) |
 | Summaries, extraction, formatting | `offload_fast` | Ultra-fast, low-cost tier |
 | 2–6 independent reads/audits/disjoint writes | `offload_batch` | Parallel execution with write-overlap hard-block |
+| Long research/exec that must not block the Brain | `offload_start`, then `offload_status` / `offload_result` | Returns in <50ms; 6 states; `offload_cancel` keeps any partial summary |
 | 10+ dynamic fan-out or staged code pipelines | `run_workflow` calling `scripts/offload.py` | Orchestration logic belongs in Python, not chat turns |
 | Host-exclusive tools (transcripts, host MCPs) | `invoke_subagent(Model="flash")` | Only when worker CLI cannot access host tools |
 | Rare frontier second opinion | `invoke_subagent(Model="pro")` or `[ALLOW_FRONTIER_SUBAGENT]` | Explicit opt-in only |
@@ -76,6 +78,7 @@ Frontmatter fields: `name`, `access` (`read|write`), `tier` (`worker|fast`), `de
   - Session↔backend index (1h TTL): `~/.local/state/agent-offload/state/session-index.json`.
 - **Trace Auditing & Timeout Cap:**
   - Read the `trace=~/.local/state/agent-offload/logs/...` card ONLY when a worker brief looks thin, suspicious, or timed out.
-  - MCP calls clamp timeout to `<=165s`. Keep `exec` workers on edits + fast targeted tests; run slow full-repo suites via `run_command`.
+  - Synchronous MCP calls clamp timeout to `<=165s`. `offload_start` is not clamped (detached worker, file state under `jobs/<job_id>.json`). Keep `exec` workers on edits + fast targeted tests; run slow full-repo suites via `run_command` or an async job.
+  - Async states: `working` / `needs_input` (`[NEEDS_BRAIN_DECISION]` in the brief) / `completed` / `failed` / `interrupted` (PID gone while still `working`) / `stopped` (cancel). `offload_result` is non-blocking and reports `ready=false` until a terminal state.
   - If a worker hits `mid-thinking` timeout, split the brief into smaller incremental edits, list exact `files`, or lower `thinking="medium"`.
   - On `config_error` (401/403/unconfigured), breaker is NOT incremented — run `offload_setup` or switch to a ready `--backend`.

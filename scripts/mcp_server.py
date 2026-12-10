@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-dependency stdio MCP server exposing 5 generic offloading tools (agent-offload v1.2)."""
+"""Zero-dependency stdio MCP server exposing offloading tools (agent-offload v1.3)."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import jobs  # noqa: E402
 from offload import (  # noqa: E402
     OffloadPolicyError,
     format_batch_for_brain,
@@ -24,7 +25,7 @@ from offload import (  # noqa: E402
     run_setup,
 )
 
-SERVER_INFO = {"name": "agent-offload", "version": "1.2.0"}
+SERVER_INFO = {"name": "agent-offload", "version": "1.3.0"}
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
@@ -172,6 +173,82 @@ TOOLS: list[dict[str, Any]] = [
                 "max_concurrency": {"type": "integer", "description": "Max parallel workers (1-6, default 4)."},
             },
             "required": ["tasks"],
+        },
+    },
+    {
+        "name": "offload_start",
+        "description": (
+            "Non-blocking async offload: same parameters as offload_run, but dispatches a detached "
+            "worker and returns {job_id, status: 'working', job_file, pid} in under 50ms so the Brain "
+            "keeps its KV cache and stays conversational. Poll with offload_status, fetch the brief "
+            "with offload_result, stop early with offload_cancel."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "scene": {"type": "string", "description": "Scene name from scenes/*.md (default: 'research')."},
+                "prompt": {"type": "string", "description": "Self-contained task brief, scope, and exact deliverables."},
+                "cwd": {"type": "string", "description": "Absolute working directory."},
+                "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
+                "files": {"type": "array", "items": {"type": "string"}, "description": "Priority/owned file pointers."},
+                "model": {"type": "string", "description": "Optional cheap model override (frontier models blocked)."},
+                "thinking": {"type": "string", "enum": ["low", "medium", "high"]},
+                "web": {"type": "boolean"},
+                "fff": {"type": "boolean"},
+                "context_files": {"type": "boolean"},
+                "session_id": {"type": "string"},
+                "max_chars": {"type": "integer"},
+                "timeout": {"type": "integer", "description": "Worker timeout in seconds (default 150; async jobs are not clamped to the 165s MCP budget)."},
+                "allow_brain": {"type": "boolean"},
+                "allow_default_model": {"type": "boolean"},
+                "force": {"type": "boolean"},
+            },
+            "required": ["prompt", "cwd"],
+        },
+    },
+    {
+        "name": "offload_status",
+        "description": (
+            "Read the async job board. With job_id returns one job; without it returns every job. "
+            "A job still marked 'working' whose worker PID is gone is self-healed to 'interrupted' "
+            "(partial summary and log paths preserved). States: working / needs_input / completed / "
+            "failed / interrupted / stopped."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "Job id from offload_start. Omit to list every job."},
+            },
+        },
+    },
+    {
+        "name": "offload_result",
+        "description": (
+            "Fetch a finished async job's brief without blocking. Returns ready=false while the job "
+            "is still 'working'. needs_input marks briefs containing [NEEDS_BRAIN_DECISION]; stopped "
+            "and interrupted jobs return whatever partial summary was harvested."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "Job id from offload_start."},
+            },
+            "required": ["job_id"],
+        },
+    },
+    {
+        "name": "offload_cancel",
+        "description": (
+            "Stop a running async job: SIGTERM to the worker process group so it can harvest its "
+            "streamed partial summary and record 'stopped', with SIGKILL as fallback. Already-finished "
+            "jobs are returned unchanged."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "job_id": {"type": "string", "description": "Job id from offload_start."},
+            },
+            "required": ["job_id"],
         },
     },
 ]
@@ -431,8 +508,41 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
             finally:
                 emitter.stop()
 
+        if name == "offload_start":
+            info = jobs.start_job(
+                prompt=args["prompt"],
+                scene=str(args.get("scene") or "research"),
+                cwd=args.get("cwd"),
+                backend=args.get("backend"),
+                files=args.get("files"),
+                web=bool(args.get("web", False)),
+                fff=args.get("fff"),
+                context_files=bool(args.get("context_files", False)),
+                session_id=args.get("session_id"),
+                model=args.get("model"),
+                thinking=args.get("thinking"),
+                allow_brain=bool(args.get("allow_brain", False)),
+                allow_default_model=bool(args.get("allow_default_model", False)),
+                max_chars=args.get("max_chars"),
+                timeout=args.get("timeout"),
+                force=bool(args.get("force", False)),
+            )
+            return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
+
+        if name == "offload_status":
+            view = jobs.job_status(args.get("job_id") or None)
+            return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+
+        if name == "offload_result":
+            payload = jobs.job_result(str(args["job_id"]))
+            return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
+
+        if name == "offload_cancel":
+            view = jobs.cancel_job(str(args["job_id"]))
+            return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
-    except (OffloadPolicyError, KeyError, TypeError, ValueError) as exc:
+    except (OffloadPolicyError, jobs.JobError, KeyError, TypeError, ValueError) as exc:
         return {"content": [{"type": "text", "text": f"[POLICY_ERROR] {exc}"}], "isError": True}
     except Exception as exc:
         traceback.print_exc(file=sys.stderr)

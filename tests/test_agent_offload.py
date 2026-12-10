@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import http.server
+import io
 import json
 import os
 import pathlib
@@ -25,6 +26,7 @@ import api_client  # noqa: E402
 import audit  # noqa: E402
 import backends  # noqa: E402
 import catalog  # noqa: E402
+import jobs  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
 import scenes  # noqa: E402
@@ -249,10 +251,13 @@ class TestMcpAndHooks(unittest.TestCase):
         )
         lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
-        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.2.0")
+        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.3.0")
         self.assertEqual(
             [t["name"] for t in lines[1]["result"]["tools"]],
-            ["offload_discover", "offload_setup", "offload_run", "offload_fast", "offload_batch"],
+            [
+                "offload_discover", "offload_setup", "offload_run", "offload_fast", "offload_batch",
+                "offload_start", "offload_status", "offload_result", "offload_cancel",
+            ],
         )
         self.assertIn("Installed Backends", lines[2]["result"]["content"][0]["text"])
         self.assertIn("review-diff", lines[2]["result"]["content"][0]["text"])
@@ -1461,13 +1466,7 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
 
         pretty_json = json.dumps({
             "response": "Gemini analysis result.",
-            "stats": {
-                "models": {
-                    "gemini-2.5-flash": {
-                        "tokens": {"prompt": 4000, "cached": 1500, "candidates": 320}
-                    }
-                }
-            },
+            "stats": {"models": {"gemini-2.5-flash": {"tokens": {"prompt": 4000, "cached": 1500, "candidates": 320}}}},
         }, indent=2)
         parsed = backends.parse_generic_output("gemini", pretty_json)
         self.assertEqual(parsed["text"], "Gemini analysis result.")
@@ -1476,6 +1475,261 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
         self.assertEqual(parsed["output_tokens"], 320)
         self.assertEqual(backends.NON_LISTABLE_HINTS["gemini"]["bind_example"], "gemini=gemini-2.5-flash")
 
+def _isolate_state(testcase: unittest.TestCase, td: str):
+    """Point offload state dirs at a temp root for the duration of one test."""
+    old = (offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR)
+    offload.STATE_DIR = pathlib.Path(td) / "state"
+    offload.LOG_DIR = pathlib.Path(td) / "logs"
+    offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+    testcase.addCleanup(lambda: setattr(offload, "STATE_DIR", old[0]))
+    testcase.addCleanup(lambda: setattr(offload, "LOG_DIR", old[1]))
+    testcase.addCleanup(lambda: setattr(offload, "SESSION_DIR", old[2]))
+
+
+class TestV13AsyncJobs(unittest.TestCase):
+    """Non-blocking async job dispatch: state machine, stale PID, cancel, MCP."""
+
+    def _patch_dirs(self, td: str) -> None:
+        _isolate_state(self, td)
+
+    def _fake_result(self, text: str, *, ok: bool = True, needs: bool = False, partial: bool = False,
+                     error: str | None = None) -> offload.OffloadResult:
+        return offload.OffloadResult(
+            ok=ok, scene="research", access="read", backend="pi", model="cheap/worker",
+            thinking="medium", text=text, duration_ms=25, turns=1, tool_calls=0,
+            needs_brain_decision=needs, partial=partial, error=error,
+            log_path="/tmp/job-log.md", trace_path="/tmp/job-trace.md",
+        )
+
+    def test_start_returns_under_50ms_and_writes_private_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            dead_pid = 2**22 + 11  # not a live process; cancel must not signal anyone real
+
+            def _fast_popen(cmd, **kwargs):
+                self.assertIn("_job-worker", cmd)
+                self.assertTrue(kwargs.get("start_new_session"))
+                self.assertIs(kwargs.get("stdout"), subprocess.PIPE)
+                return _detach_proc(dead_pid)
+
+            with mock.patch("jobs.subprocess.Popen", side_effect=_fast_popen):
+                t0 = time.monotonic()
+                info = jobs.start_job("map the auth module", scene="research", cwd=td)
+                elapsed_ms = (time.monotonic() - t0) * 1000
+            self.assertLess(elapsed_ms, 50.0, f"start_job took {elapsed_ms:.1f}ms")
+            self.assertEqual(info["status"], "working")
+            self.assertEqual(info["pid"], dead_pid)
+
+            job_file = pathlib.Path(info["job_file"])
+            self.assertEqual(job_file.parent, offload.STATE_DIR / "jobs")
+            self.assertTrue(job_file.parent.stat().st_mode & stat.S_IRWXU)
+            self.assertEqual(stat.S_IMODE(job_file.stat().st_mode) & 0o077, 0)
+            record = json.loads(job_file.read_text(encoding="utf-8"))
+            self.assertEqual(record["status"], "working")
+            self.assertEqual(record["request"]["prompt"], "map the auth module")
+            self.assertEqual(record["request"]["scene"], "research")
+            jobs.cancel_job(info["job_id"], grace_sec=0.3)
+
+    def test_worker_state_machine_completed_needs_input_and_failed(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            cases = [
+                (self._fake_result("all good"), "completed", False),
+                (self._fake_result("[NEEDS_BRAIN_DECISION] signature changed", ok=True, needs=True), "needs_input", False),
+                (self._fake_result("", ok=False, error="boom"), "failed", False),
+            ]
+            for result, expect, _ in cases:
+                with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
+                    info = jobs.start_job("do the thing", cwd=td)
+                with mock.patch("jobs.run_offload", return_value=result):
+                    jobs.execute_job(info["job_id"])
+                view = jobs.job_status(info["job_id"])
+                self.assertEqual(view["status"], expect)
+                payload = jobs.job_result(info["job_id"])
+                self.assertTrue(payload["ready"])
+                self.assertEqual(payload["status"], expect)
+                self.assertIn("brain_text", payload["result"])
+
+    def test_status_self_heals_dead_pid_to_interrupted_preserving_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
+                info = jobs.start_job("long research", cwd=td)
+            path = pathlib.Path(info["job_file"])
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["pid"] = 2**22 + 7  # never a live pid
+            record["partial_text"] = "half-finished synthesis"
+            record["log_path"] = "/tmp/partial-log.md"
+            path.write_text(json.dumps(record), encoding="utf-8")
+
+            view = jobs.job_status(info["job_id"])
+            self.assertEqual(view["status"], "interrupted")
+            self.assertEqual(view["partial_text"], "half-finished synthesis")
+            self.assertEqual(view["log_path"], "/tmp/partial-log.md")
+            # healed state persisted
+            self.assertEqual(json.loads(path.read_text(encoding="utf-8"))["status"], "interrupted")
+            # terminal states are never rewritten
+            self.assertEqual(jobs.job_status(info["job_id"])["status"], "interrupted")
+
+    def test_cancel_sigterm_lets_worker_keep_partial_summary(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            script = (
+                "import signal, time\n"
+                "def stop(s, f):\n"
+                "    open('partial.txt','w').write('harvested partial summary')\n"
+                "    raise SystemExit(0)\n"
+                "signal.signal(signal.SIGTERM, stop)\n"
+                "open('ready','w').write('1')\n"
+                "time.sleep(30)\n"
+            )
+            pid = _spawn_detached(script, td)
+            self.addCleanup(lambda: os.kill(pid, signal.SIGKILL) if _alive(pid) else None)
+            _wait_file(pathlib.Path(td) / "ready")
+            with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(pid)):
+                info = jobs.start_job("slow synthesis", cwd=td)
+            self.assertEqual(info["pid"], pid)
+
+            view = jobs.cancel_job(info["job_id"], grace_sec=3)
+            self.assertEqual(view["status"], "stopped")
+            self.assertFalse(_alive(pid))
+            self.assertEqual((pathlib.Path(td) / "partial.txt").read_text(encoding="utf-8"), "harvested partial summary")
+
+    def test_cancel_sigkill_fallback_preserves_existing_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            # Child ignores SIGTERM, so cancel must escalate to SIGKILL.
+            script = (
+                "import signal, time\n"
+                "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+                "open('ready','w').write('1')\n"
+                "time.sleep(30)\n"
+            )
+            pid = _spawn_detached(script, td)
+            self.addCleanup(lambda: os.kill(pid, signal.SIGKILL) if _alive(pid) else None)
+            _wait_file(pathlib.Path(td) / "ready")
+            os.kill(pid, signal.SIGTERM)
+            time.sleep(0.2)
+            self.assertTrue(_alive(pid), "SIGTERM should have been ignored")
+            with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(pid)):
+                info = jobs.start_job("stuck worker", cwd=td)
+            path = pathlib.Path(info["job_file"])
+            record = json.loads(path.read_text(encoding="utf-8"))
+            record["partial_text"] = "streamed partial before cancel"
+            record["log_path"] = "/tmp/stuck-log.md"
+            path.write_text(json.dumps(record), encoding="utf-8")
+
+            view = jobs.cancel_job(info["job_id"], grace_sec=0.4)
+            self.assertEqual(view["status"], "stopped")
+            self.assertEqual(view["partial_text"], "streamed partial before cancel")
+            self.assertEqual(view["log_path"], "/tmp/stuck-log.md")
+            self.assertTrue(view["partial"])
+            self.assertFalse(_alive(pid))
+
+    def test_worker_sigterm_handler_harvests_streamed_partial(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
+                info = jobs.start_job("stream then die", cwd=td)
+
+            def _capture_then_signal(**kwargs):
+                buf = kwargs["_capture_stream"]
+                buf.append('{"type": "text", "text": "partial synthesis so far"}\n')
+                os.kill(os.getpid(), signal.SIGTERM)
+                raise AssertionError("SIGTERM handler did not stop the worker")
+
+            with mock.patch("jobs.run_offload", side_effect=_capture_then_signal):
+                with self.assertRaises(SystemExit) as ctx:
+                    jobs.execute_job(info["job_id"])
+            self.assertEqual(ctx.exception.code, 0)
+            view = jobs.job_status(info["job_id"])
+            self.assertEqual(view["status"], "stopped")
+            self.assertIn("partial synthesis so far", view["partial_text"])
+            self.assertTrue(view["partial"])
+
+    def test_mcp_async_tools_dispatch(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
+                out = mcp_server._handle_tool_call("offload_start", {"prompt": "explore", "cwd": td, "scene": "research"})
+            self.assertFalse(out["isError"])
+            info = json.loads(out["content"][0]["text"])
+            self.assertEqual(info["status"], "working")
+            job_id = info["job_id"]
+
+            status_out = mcp_server._handle_tool_call("offload_status", {"job_id": job_id})
+            self.assertEqual(json.loads(status_out["content"][0]["text"])["status"], "working")
+
+            pending = mcp_server._handle_tool_call("offload_result", {"job_id": job_id})
+            self.assertFalse(json.loads(pending["content"][0]["text"])["ready"])
+
+            with mock.patch("jobs.run_offload", return_value=self._fake_result("brief done")):
+                jobs.execute_job(job_id)
+            done = mcp_server._handle_tool_call("offload_result", {"job_id": job_id})
+            payload = json.loads(done["content"][0]["text"])
+            self.assertTrue(payload["ready"])
+            self.assertEqual(payload["status"], "completed")
+            self.assertIn("brief done", payload["result"]["text"])
+
+            board = mcp_server._handle_tool_call("offload_status", {})
+            rows = json.loads(board["content"][0]["text"])
+            self.assertTrue(any(r["job_id"] == job_id for r in rows))
+
+            bad = mcp_server._handle_tool_call("offload_cancel", {"job_id": "not-a-real-job"})
+            self.assertTrue(bad["isError"])
+            self.assertIn("[POLICY_ERROR]", bad["content"][0]["text"])
+
+            again = mcp_server._handle_tool_call("offload_cancel", {"job_id": job_id})
+            self.assertEqual(json.loads(again["content"][0]["text"])["status"], "completed")
+
+
+def _alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _detach_proc(pid: int) -> mock.Mock:
+    """Stand-in for the short-lived double-fork launcher: prints ``pid`` and exits."""
+    proc = mock.Mock()
+    proc.pid = pid
+    proc.stdout = io.BytesIO(f"{pid}\n".encode())
+    proc.wait.return_value = 0
+    return proc
+
+
+def _spawn_detached(script: str, cwd: str) -> int:
+    """Run ``script`` reparented to init via the production detach launcher."""
+    proc = subprocess.Popen(
+        [sys.executable, "-c", jobs._DETACH_LAUNCHER, sys.executable, "-c", script],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+        cwd=cwd,
+    )
+    assert proc.stdout is not None
+    line = proc.stdout.readline()
+    rc = proc.wait(timeout=5)
+    proc.stdout.close()
+    if rc != 0 or not line.strip().isdigit():
+        raise RuntimeError(f"detach failed rc={rc} line={line!r}")
+    return int(line.strip())
+
+
+def _wait_file(path: pathlib.Path, timeout: float = 5) -> None:
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if path.exists():
+            return
+        time.sleep(0.02)
+    raise AssertionError(f"timed out waiting for {path}")
+
 
 if __name__ == "__main__":
     unittest.main()
+
