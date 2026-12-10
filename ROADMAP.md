@@ -36,7 +36,7 @@
 - [x] **Own-harness & zero-cold-start cheap model backends**:
   - `backend="gemini"` adapter (`gemini -p --model gemini-2.5-flash` etc.)
   - `backend="api"` zero-dependency HTTP adapter (`urllib.request` for OpenAI-compatible / Anthropic / Gemini / Ollama endpoints) so `fast` & pure-text offloads run in `<1s` with zero CLI context tax — letting any Brain call its own provider's cheap tier (`haiku`, `flash`, `mini`, local Ollama) directly
-- [ ] **Interactive Choice-First `setup` Wizard & Multi-Worker Role Pool**:
+- [x] **Interactive Choice-First `setup` Wizard & Multi-Worker Role Pool**:
   - Single Brain reference (auto-protect detected flagship models + anchor savings baseline) × multi-model Worker role pool (`worker` / `fast` / optional heterogeneous `review_pool`)
   - Choice-first UX with zero free-text model typing: numbered stdlib interactive CLI wizard + structured `choices` payload from MCP `offload_setup` so host Brains render native multiple-choice prompts, backed by `MODEL_CATALOG` recommendations + 2s smoke latency check
   - Outage-only fallback: worker pool order doubles as `primary -> backup` **strictly on external unavailability (`429`/5xx/quota/CLI missing)** — never on timeout or task failure, never escalating to flagship, and always transparently tagged (`[FALLBACK: A -> B]`) in footer and `audit.jsonl`

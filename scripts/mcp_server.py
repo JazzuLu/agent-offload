@@ -68,6 +68,24 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "Manual cheap model bindings for non-listable CLIs, e.g. ['claude=haiku', 'codex=gpt-5-mini'].",
                 },
                 "timeout": {"type": "integer", "description": "Per-CLI model scan timeout in seconds (default 8)."},
+                "brain_model": {"type": "string", "description": "Reference flagship Brain model to auto-protect and anchor savings baseline."},
+                "worker_pool": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Ordered primary->backup worker bindings as 'backend:model'.",
+                },
+                "fast_pool": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Ordered primary->backup fast bindings as 'backend:model'.",
+                },
+                "review_pool": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Optional heterogeneous review_pool bindings as 'backend:model'.",
+                },
+                "probe": {"type": "boolean", "description": "Run fast 2s latency probe on top candidates (default false)."},
+                "include_choices": {"type": "boolean", "description": "Include structured JSON choices payload for native multiple-choice UI (default true)."},
             },
         },
     },
@@ -420,10 +438,20 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                 default_backend=args.get("default_backend"),
                 bind=args.get("bind"),
                 timeout=max(2, min(int(args.get("timeout") or 8), 30)),
+                brain_model=args.get("brain_model"),
+                worker_pool=args.get("worker_pool"),
+                fast_pool=args.get("fast_pool"),
+                review_pool=args.get("review_pool"),
+                probe=bool(args.get("probe", False)),
             )
             smoke_failed = bool(args.get("smoke")) and rep.get("smoke") is not None and not rep["smoke"].get("ok")
             write_blocked = bool(args.get("write")) and not rep.get("ready")
-            return {"content": [{"type": "text", "text": format_setup_report(rep)}], "isError": smoke_failed or write_blocked}
+            text = format_setup_report(rep)
+            if args.get("include_choices", True) and rep.get("choices"):
+                text += "\n\n### Structured Choices\n```json\n" + json.dumps(
+                    rep["choices"], indent=2, ensure_ascii=False
+                ) + "\n```"
+            return {"content": [{"type": "text", "text": text}], "isError": smoke_failed or write_blocked}
 
         if name == "offload_run":
             timeout_val, warn = _clamp_mcp_timeout(args.get("timeout"))

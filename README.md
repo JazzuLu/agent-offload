@@ -134,12 +134,17 @@ python3 scripts/offload.py setup --bind claude=haiku --write --smoke
 # Or for Codex:
 python3 scripts/offload.py setup --bind codex=gpt-5-mini --write
 
+# Choice-first numbered wizard (no free-text model typing)
+python3 scripts/offload.py setup --interactive
+
 # Only have local Ollama / aider (no supported CLI)? Use `custom`:
 export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"
 
 # Quick status check of backends and scenes
 python3 scripts/offload.py discover
 ```
+
+`setup --interactive` is a choice-first numbered wizard. MCP `offload_setup` returns the same options as structured `choices` so host Brains can render native multiple-choice prompts. It binds a `role_pool` of cheap models for `worker`, `fast`, and optional `review_pool`. Pool order is an outage-only `primary -> backup` fallback **strictly** on `429` / 5xx / quota / CLI missing — never on timeout, task failure, or flagship escalation — and is tagged `[FALLBACK: A -> B]` in the footer and `audit.jsonl`.
 
 ![agent-offload setup and smoke test](docs/assets/setup-smoke.png)
 
@@ -204,7 +209,7 @@ python3 scripts/offload.py cancel <job_id> --json
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
 - **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
 
-Exposed MCP tools (9): `offload_discover`, `offload_setup` (defaults to `write: false, smoke: false`), `offload_run`, `offload_fast`, `offload_batch`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`. Async `offload_start` uses the same arguments as `offload_run` and is not clamped to the 165s synchronous MCP budget; state lives in `jobs/<job_id>.json` (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
+Exposed MCP tools (9): `offload_discover`, `offload_setup` (defaults to `write: false, smoke: false`; `include_choices` returns structured `choices`), `offload_run`, `offload_fast`, `offload_batch`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`. Async `offload_start` uses the same arguments as `offload_run` and is not clamped to the 165s synchronous MCP budget; state lives in `jobs/<job_id>.json` (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
 
 ---
 

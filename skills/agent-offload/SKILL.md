@@ -35,6 +35,8 @@ Keep **one flagship model** pinned as Brain in your main conversation (zero mid-
 
 Run `offload_setup` (MCP defaults to dry-run `write: false, smoke: false`) or `python3 scripts/offload.py setup --write --smoke` (for non-listable CLIs like `claude`/`codex`, pass `--bind claude=haiku --write`):
 
+- **Choice-first `--interactive` setup:** `python3 scripts/offload.py setup --interactive` (MCP `offload_setup` with `include_choices`) shows a numbered wizard / structured `choices` — no free-text model typing. `role_pool` binds `worker`, `fast`, and optional `review_pool`. Pool order is outage-only fallback (`429`/5xx/quota/CLI missing), tagged `[FALLBACK: A -> B]` in the footer and `audit.jsonl` — never on timeout, task failure, or flagship escalation.
+
 | Backend | How It Runs | Guardrails | Native Resume |
 | :--- | :--- | :--- | :--- |
 | `pi` | `pi -p --mode json` + `pi_guard_ext.ts` | Path sandbox, read-only bash, wrap-up gate + git RO check | Yes (1h TTL `resume_id`) |

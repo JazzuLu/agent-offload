@@ -109,6 +109,9 @@ def build_run_event(
     returned_text: str,
     cwd: str | None = None,
     user_config: dict[str, Any] | None = None,
+    fallback_from: str | None = None,
+    fallback_to: str | None = None,
+    fallback_reason: str | None = None,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -190,7 +193,7 @@ def build_run_event(
         est_saved = 0.0
 
     ts = time.time()
-    return {
+    evt: dict[str, Any] = {
         "v": AUDIT_SCHEMA_VERSION,
         "ts": round(ts, 3),
         "ts_iso": _utc_iso(ts),
@@ -223,6 +226,12 @@ def build_run_event(
         "catalog_version": CATALOG_VERSION,
         "cwd_name": pathlib.Path(cwd).name if cwd else "",
     }
+    if fallback_from and fallback_to:
+        evt["fallback_from"] = fallback_from
+        evt["fallback_to"] = fallback_to
+        evt["fallback_reason"] = fallback_reason or ""
+        evt["fallback_tag"] = f"[FALLBACK: {fallback_from} -> {fallback_to}]"
+    return evt
 
 
 def build_guardrail_event(
@@ -295,6 +304,7 @@ def compute_stats(
     runs_escalated = 0
     runs_measured_tokens = 0
     runs_unmeasured_tokens = 0
+    fallback_runs = 0
     total_duration_ms = 0
     total_shielded_tokens = 0
     total_brief_tokens_est = 0
@@ -371,6 +381,8 @@ def compute_stats(
                 guardrail_catches[gr] = guardrail_catches.get(gr, 0) + 1
 
             runs_total += 1
+            if ev.get("fallback_from") and ev.get("fallback_to"):
+                fallback_runs += 1
             outcome = str(ev.get("outcome") or "error")
             if outcome == "ok":
                 runs_ok += 1
@@ -442,6 +454,7 @@ def compute_stats(
         "runs_stopped": runs_stopped,
         "runs_measured_tokens": runs_measured_tokens,
         "runs_unmeasured_tokens": runs_unmeasured_tokens,
+        "fallback_runs": fallback_runs,
         "total_duration_ms": total_duration_ms,
         "total_shielded_tokens": total_shielded_tokens,
         "total_brief_tokens_est": total_brief_tokens_est,
@@ -480,11 +493,16 @@ def format_stats_report(summary: dict[str, Any]) -> str:
         return "\n".join(lines)
 
     dur_s = summary["total_duration_ms"] / 1000.0
+    fallback_note = (
+        f", fallback={summary['fallback_runs']}"
+        if summary.get("fallback_runs", 0) > 0
+        else ""
+    )
     lines.append(
         f"- Runs: **{summary['runs_total']}** "
         f"(ok={summary['runs_ok']}, partial={summary['runs_partial']}, "
         f"escalated={summary['runs_escalated']}, stopped={summary['runs_stopped']}, "
-        f"failed={summary['runs_failed']}) · total {dur_s:.1f}s"
+        f"failed={summary['runs_failed']}{fallback_note}) · total {dur_s:.1f}s"
     )
     unm = summary["runs_unmeasured_tokens"]
     unm_note = f" ({unm} run(s) had no token telemetry)" if unm else ""

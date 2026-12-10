@@ -73,6 +73,13 @@ from audit import (  # noqa: E402
     resolve_audit_path,
 )
 from scenes import SceneSpec, get_scene, list_scenes_summary  # noqa: E402
+from role_pool import (  # noqa: E402
+    apply_role_pool_to_config,
+    build_setup_choices,
+    classify_outage_error,
+    get_role_pool,
+    run_interactive_setup_wizard,
+)
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _DEFAULT_STATE_ROOT = default_state_root()
@@ -136,6 +143,9 @@ class OffloadResult:
     after_note: str = ""
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
+    fallback_from: str | None = None
+    fallback_to: str | None = None
+    fallback_reason: str | None = None
 
     def format_for_brain(self) -> str:
         parts: list[str] = []
@@ -205,6 +215,8 @@ class OffloadResult:
             f"session={sess}{trace_part}]"
         )
         parts.append(footer)
+        if self.fallback_from and self.fallback_to:
+            parts.append(f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}]")
         return "\n".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -243,6 +255,9 @@ class OffloadResult:
             "after_note": self.after_note,
             "error": self.error,
             "warnings": self.warnings,
+            "fallback_from": self.fallback_from,
+            "fallback_to": self.fallback_to,
+            "fallback_reason": self.fallback_reason,
         }
 
 
@@ -1260,30 +1275,96 @@ def run_offload(
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
+    role = "fast" if scene == "fast" else "worker"
+    user_cfg = load_user_config()
+    candidates: list[dict[str, str]] = []
+    if not (model or "").strip():
+        pool = get_role_pool(role, user_cfg)
+        if pool:
+            explicit_backend = str(backend or "").strip().lower()
+            if explicit_backend and explicit_backend != "auto":
+                filtered = [
+                    e
+                    for e in pool
+                    if str(e.get("backend") or "").strip().lower() == explicit_backend
+                ]
+                min_needed = 2
+            else:
+                filtered = list(pool)
+                min_needed = 1
+            if len(filtered) >= min_needed:
+                # Never escalate to a flagship model as a "cheap" fallback.
+                candidates = [e for e in filtered if not is_forbidden_model(e["model"])[0]]
+
+    call_kwargs: dict[str, Any] = {
+        "scene": scene,
+        "cwd": cwd,
+        "files": files,
+        "web": web,
+        "fff": fff,
+        "allow_read": allow_read,
+        "context_files": context_files,
+        "session_id": session_id,
+        "thinking": thinking,
+        "allow_brain": allow_brain,
+        "allow_default_model": allow_default_model,
+        "max_chars": max_chars,
+        "timeout": timeout,
+        "force": force,
+        "extra_warnings": extra_warnings,
+        "_skip_read_only_git_check": _skip_read_only_git_check,
+        "on_progress": on_progress,
+        "_capture_stream": _capture_stream,
+    }
     try:
-        res = _run_offload_impl(
-            prompt,
-            scene=scene,
-            cwd=cwd,
-            backend=backend,
-            files=files,
-            web=web,
-            fff=fff,
-            allow_read=allow_read,
-            context_files=context_files,
-            session_id=session_id,
-            model=model,
-            thinking=thinking,
-            allow_brain=allow_brain,
-            allow_default_model=allow_default_model,
-            max_chars=max_chars,
-            timeout=timeout,
-            force=force,
-            extra_warnings=extra_warnings,
-            _skip_read_only_git_check=_skip_read_only_git_check,
-            on_progress=on_progress,
-            _capture_stream=_capture_stream,
-        )
+        if candidates:
+            res: OffloadResult | None = None
+            primary_label = ""
+            first_outage_reason: str | None = None
+            for idx, cand in enumerate(candidates):
+                try:
+                    res = _run_offload_impl(
+                        prompt,
+                        backend=cand["backend"],
+                        model=cand["model"],
+                        **call_kwargs,
+                    )
+                except OffloadPolicyError:
+                    raise
+                except RuntimeError as exc:
+                    if idx < len(candidates) - 1:
+                        outage = classify_outage_error(str(exc))
+                        if outage:
+                            if idx == 0:
+                                primary_label = f"{cand['backend']}:{cand['model']}"
+                            first_outage_reason = first_outage_reason or outage
+                            continue
+                    raise
+                if res is None:  # pragma: no cover - defensive
+                    continue
+                if idx > 0:
+                    res.fallback_from = primary_label
+                    res.fallback_to = f"{cand['backend']}:{cand['model']}"
+                    res.fallback_reason = first_outage_reason
+                if res.ok or idx == len(candidates) - 1:
+                    break
+                outage = classify_outage_error(
+                    res.error or res.text,
+                    timed_out=res.timed_out,
+                    config_error=res.config_error,
+                    read_only_violation=res.read_only_violation,
+                    circuit_breaker_tripped=res.circuit_breaker_tripped,
+                )
+                if outage is None:
+                    # Not an outage: do not fall back, return this result as-is.
+                    break
+                if idx == 0:
+                    primary_label = f"{cand['backend']}:{cand['model']}"
+                first_outage_reason = first_outage_reason or outage
+            if res is None:  # pragma: no cover - defensive
+                raise RuntimeError("No offload candidate produced a result")
+        else:
+            res = _run_offload_impl(prompt, backend=backend, model=model, **call_kwargs)
     except OffloadPolicyError as exc:
         _record_audit_safe(
             build_guardrail_event(
@@ -1351,6 +1432,9 @@ def run_offload(
         returned_text=res.text,
         cwd=cwd,
         user_config=load_user_config(),
+        fallback_from=res.fallback_from,
+        fallback_to=res.fallback_to,
+        fallback_reason=res.fallback_reason,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
@@ -2394,6 +2478,12 @@ def run_setup(
     bind: list[str] | None = None,
     timeout: int = 8,
     smoke_timeout: int = 25,
+    brain_model: str | None = None,
+    worker_pool: list[str] | None = None,
+    fast_pool: list[str] | None = None,
+    review_pool: list[str] | None = None,
+    probe: bool = False,
+    probe_timeout: float = 2.0,
 ) -> dict[str, Any]:
     explicit_binds = _parse_bind_specs(bind)
     scans = scan_all_backends(timeout=timeout)
@@ -2463,6 +2553,23 @@ def run_setup(
         proposed.pop("default_backend", None)
     proposed["backends"] = backends_cfg
 
+    choices = build_setup_choices(
+        scans,
+        installed_names,
+        user_config=existing,
+        probe=probe,
+        probe_timeout=probe_timeout,
+    )
+    if brain_model or worker_pool or fast_pool or review_pool or choices.get("detected_flagships"):
+        proposed = apply_role_pool_to_config(
+            proposed,
+            brain_model=brain_model,
+            worker_pool=worker_pool,
+            fast_pool=fast_pool,
+            review_pool=review_pool,
+            detected_flagships=choices.get("detected_flagships") or None,
+        )
+
     written_path: str | None = None
     write_skipped_reason: str | None = None
     if write:
@@ -2502,6 +2609,7 @@ def run_setup(
         "flagship_only_backends": flagship_only_backends,
         "warnings": setup_warnings,
         "scans": scans,
+        "choices": choices,
         "proposed_config": proposed,
         "smoke": smoke_result,
         "mcp_snippets": snippets,
@@ -2525,6 +2633,46 @@ def format_setup_report(report: dict[str, Any]) -> str:
         lines.append(f"- ⚠️ {w}")
     lines.append("")
     lines.append("## Installed Backends & Model Scan")
+
+    choices = report.get("choices") or {}
+    if choices:
+        lines.append("")
+        lines.append("## Role Pool Choices")
+        brain_ref = choices.get("brain_reference")
+        brain_rec = brain_ref.get("recommended") if isinstance(brain_ref, dict) else brain_ref
+        lines.append(f"- Brain reference: `{brain_rec or 'none'}`")
+        flagships = choices.get("detected_flagships") or []
+        lines.append(
+            "- Detected flagships (never auto-bound): "
+            + (", ".join(f"`{m}`" for m in flagships[:8]) if flagships else "none")
+            + (f" (+{len(flagships) - 8} more)" if len(flagships) > 8 else "")
+        )
+        for key, label in (
+            ("worker", "worker"),
+            ("fast", "fast"),
+            ("review_pool", "review"),
+        ):
+            raw_pool = choices.get(key)
+            if isinstance(raw_pool, dict):
+                pool = list(raw_pool.get("recommended") or [])
+            elif isinstance(raw_pool, list):
+                pool = raw_pool
+            else:
+                pool = []
+            if not pool:
+                lines.append(f"- Recommended {label} pool: none")
+                continue
+            rendered = []
+            for entry in pool[:6]:
+                if isinstance(entry, dict):
+                    b = entry.get("backend") or "?"
+                    m = entry.get("model") or "?"
+                    rendered.append(f"`{b}:{m}`")
+                else:
+                    rendered.append(f"`{entry}`")
+            extra = f" (+{len(pool) - 6} more)" if len(pool) > 6 else ""
+            lines.append(f"- Recommended {label} pool: {', '.join(rendered)}{extra}")
+    lines.append("")
 
     ready_set = set(report.get("ready_backends") or [])
     for s in report["scans"]:
@@ -2631,6 +2779,12 @@ def _cli() -> int:
     ps.add_argument("--default-backend", default=None, help="Preferred default backend (pi|opencode|kimi|claude|codex|gemini|api|custom)")
     ps.add_argument("--bind", action="append", default=None, help="Manually bind a cheap model for a backend, e.g. `--bind claude=haiku` or `--bind codex=worker,fast` (repeatable)")
     ps.add_argument("--timeout", type=int, default=8, help="Per-CLI model scan timeout in seconds (default 8)")
+    ps.add_argument("-i", "--interactive", action="store_true", help="After the dry-run report, launch the interactive role-pool setup wizard")
+    ps.add_argument("--brain", default=None, help="Brain model reference to record in config (e.g. anthropic:claude-sonnet-4)")
+    ps.add_argument("--worker-pool", action="append", default=None, help="Worker pool entries, comma-separated or repeatable, e.g. `--worker-pool ollama:qwen2.5-coder:7b`")
+    ps.add_argument("--fast-pool", action="append", default=None, help="Fast pool entries, comma-separated or repeatable")
+    ps.add_argument("--review-pool", action="append", default=None, help="Review pool entries, comma-separated or repeatable")
+    ps.add_argument("--probe", action="store_true", help="Probe candidate models while building role pool choices (slower)")
     ps.add_argument("--json", action="store_true")
 
     pr = sub.add_parser("run", help="Run a single offloaded task using any scene & backend")
@@ -2714,14 +2868,27 @@ def _cli() -> int:
                 print(format_discovery(args.cwd))
             return 0
         if args.cmd == "setup":
+            def _split_pool(values: list[str] | None) -> list[str] | None:
+                out: list[str] = []
+                for v in values or []:
+                    out.extend(p.strip() for p in str(v).split(",") if p.strip())
+                return out or None
+
             rep = run_setup(
                 write=args.write,
                 smoke=args.smoke,
                 default_backend=args.default_backend,
                 bind=args.bind,
                 timeout=args.timeout,
+                brain_model=args.brain,
+                worker_pool=_split_pool(args.worker_pool),
+                fast_pool=_split_pool(args.fast_pool),
+                review_pool=_split_pool(args.review_pool),
+                probe=args.probe,
             )
             print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep))
+            if args.interactive:
+                run_interactive_setup_wizard(rep, write=True)
             if args.write and not rep.get("ready"):
                 return 2
             if args.smoke and rep.get("smoke") and not rep["smoke"].get("ok"):
