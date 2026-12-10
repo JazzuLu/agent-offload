@@ -18,6 +18,19 @@ Instead of switching models mid-conversation (which invalidates prefix KV caches
 
 ---
 
+## The Story Behind `agent-offload`
+
+`agent-offload` started from two observations:
+
+1. **Token & KV-cache economics:** Using a flagship model directly for 100k-token file searches, web sweeps, or repetitive edit-test loops burns quota fast — and switching models mid-thread breaks prefix KV caches.
+2. **The Personal Agent pattern (without installing another "X-Bot" app):** Notice why Personal Agents like Meta's Muse feel so effortless: the main thread acts purely as a **Brain** — you give it a goal, it dispatches execution to background workers, and your main conversation stays sharp and uncluttered. Whenever a new model or coding harness takes off, a wave of heavyweight standalone "X-Bot" wrappers immediately springs up to deliver that experience — each with its own app, daemon, config format, and lock-in.
+
+**The core thesis of `agent-offload`:** you don't need yet another monolithic Personal Agent app. Drop a zero-dependency Brain-Hands offload layer onto **any coding harness you already use** (Claude Code, Codex, Antigravity, Cursor, OpenCode), and *that harness itself* becomes a disciplined Brain-Hands Personal Agent — keeping your existing editor, repos, MCPs, and model freedom, while adding deterministic code-level guardrails.
+
+*(Honest boundary: `agent-offload` brings Brain-Hands delegation, context isolation, and safety rails to active sessions via MCP/CLI. Full always-on Personal Agent platforms still own 24/7 background daemons, cron heartbeats, and mobile/IM chat bridges.)*
+
+---
+
 ## Any Brain × Any Worker
 
 Yes — the MCP server and CLI are completely decoupled on both ends:
