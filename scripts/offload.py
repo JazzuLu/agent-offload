@@ -1,0 +1,2129 @@
+#!/usr/bin/env python3
+"""Core multi-backend, scene-driven offloading engine for agent-offload (v1.0).
+
+Design:
+- Pluggable backends (`pi`, `opencode`, `kimi`, `claude`, `codex`, `custom`) with
+  auto-discovery and zero hardcoded private routes.
+- Markdown-defined scenes (`scenes/*.md` + project `.agent-offload/scenes/*.md`):
+  research, exec, fast, independent-plan, review-diff, fact-check, or custom.
+- Deterministic safety floor:
+  * Runtime guard extension (path sandbox, read-only bash, wrap-up gate on Pi)
+  * Hard model allowlist / forbidden frontier-model guard + thinking-cliff protection
+  * Process-group kill on timeout + dirty git tree check on write timeouts
+  * First-class `[NEEDS_BRAIN_DECISION]` escalation & anti-loop circuit breaker (flock)
+  * Short-TTL (1h auto-GC) `resume_id` for warm-cache follow-up without breaking fresh-by-default
+  * Cache read/write hit rate + mid-thinking timeout diagnostics + private 0700/0600 logs
+  * Parallel write overlap hard-block across files, parent/child dirs, and undeclared cwds
+"""
+
+from __future__ import annotations
+
+import argparse
+import concurrent.futures
+import contextlib
+import hashlib
+import json
+import os
+import pathlib
+import re
+import signal
+import subprocess
+import sys
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from backends import (  # noqa: E402
+    BackendInfo,
+    NON_LISTABLE_HINTS,
+    build_backend_command,
+    classify_config_error,
+    default_state_root,
+    discover_backends,
+    generate_mcp_snippets,
+    get_forbidden_models,
+    is_forbidden_model,
+    load_user_config,
+    parse_generic_output,
+    resolve_backend,
+    save_user_config,
+    scan_all_backends,
+    user_config_path,
+)
+from scenes import SceneSpec, get_scene, list_scenes_summary  # noqa: E402
+
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+_DEFAULT_STATE_ROOT = default_state_root()
+STATE_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_STATE_DIR", str(_DEFAULT_STATE_ROOT / "state")))
+LOG_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_LOG_DIR", str(_DEFAULT_STATE_ROOT / "logs")))
+SESSION_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_SESSION_DIR", str(_DEFAULT_STATE_ROOT / "sessions")))
+
+LOG_RETENTION_DAYS = 7
+LOG_MAX_FILES = 200
+SESSION_RETENTION_SECONDS = 3600
+SESSION_MAX_FILES = 50
+ROUNDS_TTL_SECONDS = 7200
+ROUNDS_MAX_ENTRIES = 500
+GIT_HASH_MAX_FILES = 200
+GIT_HASH_MAX_BYTES = 2 * 1024 * 1024
+
+DEFAULT_TIMEOUTS = {"read": 150, "write": 150, "fast": 60}
+BREAKER_TTL_SECONDS = 1800
+BREAKER_FAILURE_THRESHOLD = 2
+
+_BREAKER_THREAD_LOCK = threading.Lock()
+
+
+class OffloadPolicyError(ValueError):
+    """Raised when an offload request violates routing, overlap, or safety policy."""
+
+
+@dataclass
+class OffloadResult:
+    ok: bool
+    scene: str
+    access: str
+    backend: str
+    model: str
+    thinking: str
+    text: str
+    duration_ms: int = 0
+    turns: int = 0
+    tool_calls: int = 0
+    input_tokens: int = 0
+    output_tokens: int = 0
+    cache_read_tokens: int = 0
+    cache_write_tokens: int = 0
+    cost_usd: float = 0.0
+    stop_reason: str | None = None
+    turn_durations_ms: list[int] = field(default_factory=list)
+    session_id: str | None = None
+    resume_id: str | None = None
+    dirty_tree: str | None = None
+    truncated: bool = False
+    log_path: str | None = None
+    trace_path: str | None = None
+    circuit_breaker_tripped: bool = False
+    needs_brain_decision: bool = False
+    config_error: bool = False
+    read_only_violation: bool = False
+    after_note: str = ""
+    error: str | None = None
+    warnings: list[str] = field(default_factory=list)
+
+    def format_for_brain(self) -> str:
+        parts: list[str] = []
+        if self.circuit_breaker_tripped:
+            parts.append("[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]")
+        elif self.read_only_violation:
+            parts.append("[READ_ONLY_VIOLATION]")
+        elif self.config_error:
+            parts.append(f"[CONFIG_ERROR: {self.error or 'config_error'}]")
+        elif self.needs_brain_decision:
+            parts.append("[NEEDS_BRAIN_DECISION: WORKER_ESCALATED]")
+        elif not self.ok:
+            parts.append(f"[OFFLOAD_WORKER_ERROR: {self.error or 'unknown error'}]")
+
+        for w in self.warnings:
+            parts.append(f"[WARNING] {w}")
+
+        if self.text:
+            parts.append(self.text.strip())
+
+        if self.truncated and self.log_path:
+            parts.append(f"\n[TRUNCATED: full output saved to {self.log_path}]")
+        elif not self.ok and self.log_path:
+            parts.append(f"\n[RAW_LOG: {self.log_path}]")
+
+        if self.ok and self.after_note and not self.circuit_breaker_tripped:
+            parts.append(f"\n[AFTER] {self.after_note}")
+
+        if self.session_id:
+            sess = self.session_id
+        elif self.resume_id:
+            sess = f"fresh(resume={self.resume_id})"
+        else:
+            sess = "ephemeral"
+
+        total_in = self.input_tokens + self.cache_read_tokens + self.cache_write_tokens
+        tok_in = _fmt_k(total_in)
+        tok_out = _fmt_k(self.output_tokens)
+        if self.cache_read_tokens > 0 or self.cache_write_tokens > 0:
+            hit_pct = int(round(100.0 * self.cache_read_tokens / max(1, total_in)))
+            tok_part = (
+                f"tok={tok_in}/{tok_out} "
+                f"(cache={hit_pct}% r:{_fmt_k(self.cache_read_tokens)} w:{_fmt_k(self.cache_write_tokens)})"
+            )
+        else:
+            tok_part = f"tok={tok_in}/{tok_out}"
+
+        sec = self.duration_ms / 1000.0
+        trace_part = f" | trace={self.trace_path}" if self.trace_path else ""
+        status_part = " | status=escalated" if self.needs_brain_decision else ""
+        cost_part = f" | ${self.cost_usd:.4f}" if self.cost_usd > 0 else ""
+        model_label = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
+        footer = (
+            f"[offload:{self.scene} | backend={self.backend} | model={model_label} | {sec:.1f}s | "
+            f"turns={self.turns} | tools={self.tool_calls} | {tok_part}{cost_part}{status_part} | "
+            f"session={sess}{trace_part}]"
+        )
+        parts.append(footer)
+        return "\n".join(parts)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "scene": self.scene,
+            "access": self.access,
+            "backend": self.backend,
+            "model": self.model,
+            "thinking": self.thinking,
+            "text": self.text,
+            "duration_ms": self.duration_ms,
+            "turns": self.turns,
+            "tool_calls": self.tool_calls,
+            "input_tokens": self.input_tokens,
+            "output_tokens": self.output_tokens,
+            "cache_read_tokens": self.cache_read_tokens,
+            "cache_write_tokens": self.cache_write_tokens,
+            "cost_usd": self.cost_usd,
+            "stop_reason": self.stop_reason,
+            "turn_durations_ms": self.turn_durations_ms,
+            "session_id": self.session_id,
+            "resume_id": self.resume_id,
+            "dirty_tree": self.dirty_tree,
+            "truncated": self.truncated,
+            "log_path": self.log_path,
+            "trace_path": self.trace_path,
+            "circuit_breaker_tripped": self.circuit_breaker_tripped,
+            "needs_brain_decision": self.needs_brain_decision,
+            "config_error": self.config_error,
+            "read_only_violation": self.read_only_violation,
+            "after_note": self.after_note,
+            "error": self.error,
+            "warnings": self.warnings,
+        }
+
+
+def _fmt_k(n: int) -> str:
+    return f"{n / 1000.0:.1f}k" if n >= 1000 else str(n)
+
+
+def _sanitize_session_id(session_id: str | None) -> str | None:
+    if not session_id:
+        return None
+    cleaned = re.sub(r"[^a-zA-Z0-9._-]", "-", session_id.strip())
+    return cleaned[:64] if cleaned else None
+
+
+def _ensure_private_dir(path: pathlib.Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+
+
+def resolve_model_and_thinking(
+    scene: SceneSpec,
+    backend: BackendInfo,
+    *,
+    model_override: str | None = None,
+    thinking_override: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+) -> tuple[str | None, str]:
+    default_model = (
+        (backend.default_fast_model or backend.default_worker_model)
+        if scene.tier == "fast"
+        else backend.default_worker_model
+    )
+    model = (model_override or default_model or "").strip() or None
+    thinking = (thinking_override or scene.default_thinking or ("low" if scene.tier == "fast" else "high")).strip().lower()
+
+    if not model and backend.name != "custom" and not allow_default_model:
+        offload_script = pathlib.Path(__file__).resolve()
+        tier_key = "fast_model" if scene.tier == "fast" else "worker_model"
+        hint = NON_LISTABLE_HINTS.get(backend.name)
+        cfg_exists = user_config_path().exists()
+        if hint or cfg_exists:
+            bind_ex = hint["bind_example"] if hint else f"{backend.name}=<cheap-model>"
+            fix_line = (
+                f"Fix: bind a cheap model via `python3 {offload_script} setup --bind {bind_ex} --write`, "
+                f"set `backends.{backend.name}.{tier_key}` in `{user_config_path()}`, "
+                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
+            )
+        else:
+            fix_line = (
+                f"Fix: run `python3 {offload_script} setup --write`, "
+                f"bind `backends.{backend.name}.{tier_key}` in `{user_config_path()}`, "
+                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
+            )
+        raise OffloadPolicyError(
+            f"Blocked unbound default model on backend '{backend.name}' (tier={scene.tier}): "
+            "omitting `--model` risks silently burning the CLI's flagship default model.\n"
+            + fix_line
+        )
+
+    if model and not allow_brain:
+        hit, bad = is_forbidden_model(model)
+        if hit:
+            raise OffloadPolicyError(
+                f"Blocked model {model!r}: offloading from Brain to frontier tier {bad!r} burns quota twice. "
+                "Use a cheap worker/fast model (or pass allow_brain=True explicitly)."
+            )
+
+    if scene.tier == "worker" and thinking in ("off", "minimal", "low"):
+        thinking = "high"
+
+    if thinking not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
+        raise OffloadPolicyError(f"Unsupported thinking level: {thinking!r}")
+
+    return model, thinking
+
+
+def _task_fingerprint(scene: str, backend: str, cwd: str, prompt: str, session_id: str | None) -> str:
+    norm = re.sub(r"\s+", " ", prompt.strip().lower())
+    raw = f"{scene}|{backend}|{os.path.realpath(cwd)}|{session_id or ''}|{norm}"
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def _error_signature(error: str | None, text: str) -> str:
+    basis = f"{error or ''}|{(text or '')[:240]}"
+    norm = re.sub(r"\b\d+\b", "N", re.sub(r"\s+", " ", basis.strip().lower()))
+    return hashlib.sha256(norm.encode("utf-8")).hexdigest()[:12]
+
+
+def _breaker_path() -> pathlib.Path:
+    _ensure_private_dir(STATE_DIR)
+    return STATE_DIR / "breaker.json"
+
+
+@contextlib.contextmanager
+def _breaker_lock():
+    with _BREAKER_THREAD_LOCK:
+        _ensure_private_dir(STATE_DIR)
+        lock_file = STATE_DIR / "breaker.lock"
+        fh = None
+        try:
+            fh = lock_file.open("a+", encoding="utf-8")
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        except Exception:
+            if fh is not None:
+                try:
+                    fh.close()
+                except Exception:
+                    pass
+                fh = None
+        try:
+            yield
+        finally:
+            if fh is not None:
+                try:
+                    if fcntl is not None:
+                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                except Exception:
+                    pass
+                try:
+                    fh.close()
+                except Exception:
+                    pass
+
+
+def _load_breaker_state() -> dict[str, Any]:
+    path = _breaker_path()
+    if not path.exists():
+        return {"entries": {}, "exec_cwd_failures": {}}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        now = time.time()
+        entries = {
+            k: v for k, v in data.get("entries", {}).items()
+            if now - float(v.get("updated_at", 0)) < BREAKER_TTL_SECONDS
+        }
+        exec_cwd = {
+            k: v for k, v in data.get("exec_cwd_failures", {}).items()
+            if isinstance(v, dict) and now - float(v.get("updated_at", 0)) < 600
+        }
+        out: dict[str, Any] = {"entries": entries, "exec_cwd_failures": exec_cwd}
+        for ts_key in ("last_exec_failure_at", "last_research_failure_at"):
+            val = float(data.get(ts_key) or 0)
+            if val > 0 and now - val <= 600:
+                out[ts_key] = val
+        return out
+    except Exception:
+        return {"entries": {}, "exec_cwd_failures": {}}
+
+
+def _atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
+    _ensure_private_dir(path.parent)
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, path)
+
+
+def _save_breaker_state(state: dict[str, Any]) -> None:
+    _atomic_write_json(_breaker_path(), state)
+
+
+def _rounds_path() -> pathlib.Path:
+    _ensure_private_dir(STATE_DIR)
+    return STATE_DIR / "rounds.json"
+
+
+def _session_index_path() -> pathlib.Path:
+    _ensure_private_dir(STATE_DIR)
+    return STATE_DIR / "session-index.json"
+
+
+def _round_key(scene_name: str, work_dir: str, session_id: str | None) -> str:
+    if session_id:
+        return f"scene:{scene_name}|sess:{session_id}"
+    return f"scene:{scene_name}|cwd:{os.path.realpath(work_dir)}"
+
+
+def _load_pruned_entries(path: pathlib.Path, ttl_seconds: int, max_entries: int) -> dict[str, dict[str, Any]]:
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        raw = data.get("entries", {}) if isinstance(data, dict) else {}
+        if not isinstance(raw, dict):
+            return {}
+        now = time.time()
+        kept = {
+            k: v for k, v in raw.items()
+            if isinstance(v, dict) and now - float(v.get("updated_at", v.get("created_at", 0))) < ttl_seconds
+        }
+        if len(kept) > max_entries:
+            ranked = sorted(
+                kept.items(),
+                key=lambda kv: float(kv[1].get("updated_at", kv[1].get("created_at", 0))),
+                reverse=True,
+            )
+            kept = dict(ranked[:max_entries])
+        return kept
+    except Exception:
+        return {}
+
+
+def check_and_increment_round(key: str, max_rounds: int, *, force: bool = False) -> tuple[bool, int]:
+    """Atomically check & increment scene round counter under cross-process lock."""
+    with _breaker_lock():
+        path = _rounds_path()
+        entries = _load_pruned_entries(path, ROUNDS_TTL_SECONDS, ROUNDS_MAX_ENTRIES)
+        now = time.time()
+        if force:
+            entries[key] = {"count": 1, "first_at": now, "updated_at": now}
+            _atomic_write_json(path, {"entries": entries})
+            return True, 1
+        rec = entries.get(key) or {}
+        cur = int(rec.get("count", 0))
+        if cur >= max_rounds:
+            return False, cur
+        new_count = cur + 1
+        entries[key] = {
+            "count": new_count,
+            "first_at": float(rec.get("first_at") or now),
+            "updated_at": now,
+        }
+        _atomic_write_json(path, {"entries": entries})
+        return True, new_count
+
+
+def decrement_round(key: str) -> None:
+    """Roll back an incremented round when a run fails pre-execution with config_error."""
+    with _breaker_lock():
+        path = _rounds_path()
+        entries = _load_pruned_entries(path, ROUNDS_TTL_SECONDS, ROUNDS_MAX_ENTRIES)
+        rec = entries.get(key)
+        if not rec:
+            return
+        cur = int(rec.get("count", 0))
+        if cur <= 1:
+            entries.pop(key, None)
+        else:
+            rec["count"] = cur - 1
+            rec["updated_at"] = time.time()
+            entries[key] = rec
+        _atomic_write_json(path, {"entries": entries})
+
+
+def record_session_backend(session_id: str, backend_name: str, cwd: str) -> None:
+    key = _sanitize_session_id(session_id)
+    if not key:
+        return
+    with _breaker_lock():
+        path = _session_index_path()
+        entries = _load_pruned_entries(path, SESSION_RETENTION_SECONDS, max(SESSION_MAX_FILES * 4, 200))
+        now = time.time()
+        entries[key] = {
+            "backend": backend_name,
+            "cwd": os.path.realpath(cwd),
+            "created_at": float((entries.get(key) or {}).get("created_at") or now),
+            "updated_at": now,
+        }
+        _atomic_write_json(path, {"entries": entries})
+
+
+def lookup_session_backend(session_id: str) -> dict[str, Any] | None:
+    key = _sanitize_session_id(session_id)
+    if not key:
+        return None
+    with _breaker_lock():
+        path = _session_index_path()
+        entries = _load_pruned_entries(path, SESSION_RETENTION_SECONDS, max(SESSION_MAX_FILES * 4, 200))
+        rec = entries.get(key)
+        return dict(rec) if isinstance(rec, dict) else None
+
+
+def check_circuit_breaker(fp: str, session_key: str | None) -> dict[str, Any] | None:
+    with _breaker_lock():
+        state = _load_breaker_state()
+        for key in [k for k in (fp, session_key) if k]:
+            rec = state["entries"].get(key)
+            if rec and int(rec.get("failures", 0)) >= BREAKER_FAILURE_THRESHOLD:
+                return rec
+        return None
+
+
+def record_breaker_outcome(
+    fp: str,
+    session_key: str | None,
+    ok: bool,
+    err_sig: str | None = None,
+    err_msg: str | None = None,
+    log_path: str | None = None,
+    *,
+    access: str = "read",
+    cwd: str | None = None,
+) -> int:
+    with _breaker_lock():
+        state = _load_breaker_state()
+        entries = state["entries"]
+        exec_cwd = state.setdefault("exec_cwd_failures", {})
+        now = time.time()
+        keys = [k for k in (fp, session_key) if k]
+        cwd_key = os.path.realpath(cwd) if cwd else None
+        recent_cwd_failures = 0
+
+        if ok:
+            for k in keys:
+                entries.pop(k, None)
+            if access == "write":
+                if cwd_key:
+                    exec_cwd.pop(cwd_key, None)
+                if not exec_cwd:
+                    state.pop("last_exec_failure_at", None)
+            else:
+                state.pop("last_research_failure_at", None)
+        else:
+            for k in keys:
+                prev = entries.get(k, {})
+                failures = int(prev.get("failures", 0)) + 1 if (k == fp or prev.get("last_error_sig") == err_sig) else 1
+                entries[k] = {
+                    "failures": failures,
+                    "last_error_sig": err_sig,
+                    "last_error": (err_msg or "")[:300],
+                    "log_path": log_path,
+                    "updated_at": now,
+                }
+            if access == "write":
+                state["last_exec_failure_at"] = now
+                if cwd_key:
+                    prev_cwd = exec_cwd.get(cwd_key, {})
+                    recent_cwd_failures = int(prev_cwd.get("count", 0)) + 1
+                    exec_cwd[cwd_key] = {
+                        "count": recent_cwd_failures,
+                        "last_error": (err_msg or "")[:300],
+                        "updated_at": now,
+                    }
+            else:
+                state["last_research_failure_at"] = now
+        _save_breaker_state(state)
+        return recent_cwd_failures
+
+
+def _gc_old_logs() -> None:
+    try:
+        entries = list(LOG_DIR.glob("*.md"))
+        if len(entries) <= LOG_MAX_FILES:
+            cutoff = time.time() - LOG_RETENTION_DAYS * 86400
+            for p in entries:
+                try:
+                    if p.stat().st_mtime < cutoff:
+                        p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            return
+        entries.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
+        for p in entries[LOG_MAX_FILES:]:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+def _gc_old_sessions() -> None:
+    try:
+        if not SESSION_DIR.exists():
+            return
+        entries = list(SESSION_DIR.rglob("*.jsonl"))
+        cutoff = time.time() - SESSION_RETENTION_SECONDS
+        survivors: list[tuple[float, pathlib.Path]] = []
+        for p in entries:
+            try:
+                mt = p.stat().st_mtime
+                if mt < cutoff:
+                    p.unlink(missing_ok=True)
+                else:
+                    survivors.append((mt, p))
+            except OSError:
+                pass
+        if len(survivors) > SESSION_MAX_FILES:
+            survivors.sort(key=lambda item: item[0], reverse=True)
+            for _, p in survivors[SESSION_MAX_FILES:]:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    except Exception:
+        pass
+
+
+def _hash_small_file(path: pathlib.Path) -> str | None:
+    try:
+        if not path.is_file() or path.is_symlink():
+            return None
+        st = path.stat()
+        if st.st_size > GIT_HASH_MAX_BYTES:
+            return f"stat:{st.st_size}:{st.st_mtime_ns}"
+        h = hashlib.sha256()
+        with path.open("rb") as fh:
+            while True:
+                chunk = fh.read(65536)
+                if not chunk:
+                    break
+                h.update(chunk)
+        return h.hexdigest()
+    except OSError:
+        return None
+
+
+def _snapshot_git_state(work_dir: str) -> dict[str, Any]:
+    """Capture git status --porcelain + SHA-256 hashes of dirty files for read-only verification."""
+    try:
+        top = subprocess.run(
+            ["git", "rev-parse", "--show-toplevel"],
+            cwd=work_dir,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if top.returncode != 0 or not top.stdout.strip():
+            return {"is_git": False}
+        repo_root = pathlib.Path(top.stdout.strip())
+        proc = subprocess.run(
+            ["git", "status", "--porcelain=v1", "-uall"],
+            cwd=str(repo_root),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=4,
+        )
+        if proc.returncode != 0:
+            return {"is_git": False}
+        entries: dict[str, str] = {}
+        hashes: dict[str, str | None] = {}
+        hash_capped = False
+        hashed_count = 0
+        for ln in proc.stdout.splitlines():
+            if len(ln) < 4:
+                continue
+            xy = ln[:2]
+            rel = ln[3:]
+            if " -> " in rel:
+                rel = rel.split(" -> ", 1)[1]
+            rel = rel.strip().strip('"')
+            entries[rel] = xy
+            if hashed_count < GIT_HASH_MAX_FILES:
+                hashes[rel] = _hash_small_file(repo_root / rel)
+                hashed_count += 1
+            else:
+                hash_capped = True
+        return {
+            "is_git": True,
+            "repo_root": str(repo_root),
+            "entries": entries,
+            "hashes": hashes,
+            "hash_capped": hash_capped,
+        }
+    except Exception:
+        return {"is_git": False}
+
+
+def _diff_git_state(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
+    if not before.get("is_git") or not after.get("is_git"):
+        return []
+    b_entries = before.get("entries") or {}
+    a_entries = after.get("entries") or {}
+    b_hashes = before.get("hashes") or {}
+    a_hashes = after.get("hashes") or {}
+    changed: set[str] = set()
+    for p in set(b_entries.keys()) | set(a_entries.keys()):
+        if b_entries.get(p) != a_entries.get(p):
+            changed.add(p)
+        elif p in b_hashes and p in a_hashes and b_hashes[p] != a_hashes[p]:
+            changed.add(p)
+    return sorted(changed)
+
+
+def _git_dirty_summary(work_dir: str, max_lines: int = 12) -> str | None:
+    try:
+        proc = subprocess.run(
+            ["git", "status", "--short"],
+            cwd=work_dir,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=3,
+        )
+        if proc.returncode != 0:
+            return None
+        lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
+        if not lines:
+            return None
+        if len(lines) > max_lines:
+            lines = lines[:max_lines] + [f"... (+{len(lines) - max_lines} more)"]
+        return "\n".join(lines)
+    except Exception:
+        return None
+
+
+def _save_log(prefix: str, content: str) -> str:
+    _ensure_private_dir(LOG_DIR)
+    ts = time.strftime("%Y%m%d-%H%M%S")
+    path = LOG_DIR / f"{ts}-{prefix}-{uuid.uuid4().hex[:6]}.md"
+    path.write_text(content, encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    _gc_old_logs()
+    return str(path)
+
+
+def truncate_output(text: str, max_chars: int, prefix: str) -> tuple[str, bool, str | None]:
+    if len(text) <= max_chars:
+        return text, False, None
+    log_path = _save_log(prefix, text)
+    marker_reserve = 64
+    budget = max(40, max_chars - marker_reserve)
+    head_budget = int(budget * 0.68)
+    tail_budget = max(20, budget - head_budget)
+
+    # Prefer cutting cleanly on line boundaries when feasible
+    nl_head = text.rfind("\n", 0, head_budget)
+    head_cut = nl_head if nl_head >= max(1, int(head_budget * 0.4)) else head_budget
+    head = text[:head_cut].rstrip()
+
+    raw_tail_start = max(head_cut, len(text) - tail_budget)
+    nl_tail = text.find("\n", raw_tail_start)
+    tail_start = (nl_tail + 1) if (nl_tail != -1 and len(text) - (nl_tail + 1) >= max(1, int(tail_budget * 0.35))) else raw_tail_start
+    tail = text[tail_start:].lstrip()
+
+    omitted = max(0, len(text) - len(head) - len(tail))
+    marker = f"\n\n... [omitted {omitted} chars] ...\n\n"
+    trimmed = f"{head}{marker}{tail}"
+    if len(trimmed) > max_chars:
+        avail = max(16, max_chars - len(marker))
+        h2 = int(avail * 0.68)
+        t2 = max(0, avail - h2)
+        head = text[:h2].rstrip()
+        tail = text[-t2:].lstrip() if t2 > 0 else ""
+        omitted = max(0, len(text) - len(head) - len(tail))
+        marker = f"\n\n... [omitted {omitted} chars] ...\n\n"
+        trimmed = f"{head}{marker}{tail}"[:max_chars]
+    return trimmed, True, log_path
+
+
+def _extract_text_blocks(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    return "\n".join(
+        item["text"] for item in content
+        if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
+    ).strip()
+
+
+def _extract_tool_calls(content: Any) -> list[str]:
+    if not isinstance(content, list):
+        return []
+    calls: list[str] = []
+    for item in content:
+        if isinstance(item, dict) and item.get("type") in ("toolCall", "tool_use"):
+            name = item.get("name") or "tool"
+            args = item.get("arguments") or item.get("input") or {}
+            calls.append(f"{name}({json.dumps(args, ensure_ascii=False)[:160]})")
+    return calls
+
+
+def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
+    last_text = ""
+    turns = 0
+    tool_calls = 0
+    edit_write_calls = 0
+    input_tokens = 0
+    output_tokens = 0
+    cache_read_tokens = 0
+    cache_write_tokens = 0
+    cost_usd = 0.0
+    duration_ms = 0
+    turn_durations_ms: list[int] = []
+    stop_reason = None
+    error_msg = None
+    text_deltas: list[str] = []
+    thinking_chars = 0
+    trace_lines: list[str] = []
+    last_tool: str | None = None
+    in_flight_tool: str | None = None
+    pending_assistant_msg: dict[str, Any] | None = None
+
+    def _cw(u: dict[str, Any]) -> int:
+        return int(u.get("cacheWrite") or u.get("cacheCreation") or u.get("cache_creation_input_tokens") or 0)
+
+    for line in raw_stdout.splitlines():
+        line = line.strip()
+        if not line or not line.startswith("{"):
+            continue
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        etype = ev.get("type")
+        if etype == "message_update":
+            ame = ev.get("assistantMessageEvent") or {}
+            if ame.get("type") == "text_delta" and isinstance(ame.get("delta"), str):
+                text_deltas.append(ame["delta"])
+            elif ame.get("type") == "thinking_delta" and isinstance(ame.get("delta"), str):
+                thinking_chars += len(ame["delta"])
+        elif etype == "message_end":
+            msg = ev.get("message") or {}
+            if msg.get("role") == "assistant":
+                pending_assistant_msg = msg
+        elif etype == "tool_execution_start":
+            sig = f"{ev.get('toolName') or 'tool'}({json.dumps(ev.get('args') or {}, ensure_ascii=False)[:140]})"
+            in_flight_tool = sig
+            last_tool = sig
+        elif etype == "tool_execution_end":
+            in_flight_tool = None
+        elif etype == "turn_end":
+            turns += 1
+            pending_assistant_msg = None
+            in_flight_tool = None
+            msg = ev.get("message") or {}
+            usage = msg.get("usage") or {}
+            input_tokens += int(usage.get("input") or 0)
+            output_tokens += int(usage.get("output") or 0)
+            cache_read_tokens += int(usage.get("cacheRead") or 0)
+            cache_write_tokens += _cw(usage)
+            cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
+            turn_dur = int(msg.get("durationMs") or 0)
+            duration_ms += turn_dur
+            turn_durations_ms.append(turn_dur)
+            stop_reason = msg.get("stopReason") or stop_reason
+            if msg.get("errorMessage"):
+                error_msg = str(msg.get("errorMessage"))
+            tool_results = ev.get("toolResults") or []
+            tool_calls += len(tool_results)
+            dur_tag = f" ({turn_dur / 1000.0:.1f}s)" if turn_dur > 0 else ""
+            for tc in _extract_tool_calls(msg.get("content")):
+                trace_lines.append(f"T{turns}{dur_tag} CALL: {tc}")
+                last_tool = tc
+                if tc.startswith(("edit(", "write(")):
+                    edit_write_calls += 1
+            for tr in tool_results:
+                if isinstance(tr, dict):
+                    tname = tr.get("toolName") or tr.get("name") or "tool"
+                    trace_lines.append(f"T{turns} RES : {tname} ({'ERROR' if tr.get('isError') else 'ok'})")
+            extracted = _extract_text_blocks(msg.get("content"))
+            if extracted:
+                last_text = extracted
+        elif etype == "agent_end":
+            for m in reversed(ev.get("messages") or []):
+                if m.get("role") == "assistant":
+                    extracted = _extract_text_blocks(m.get("content"))
+                    if extracted:
+                        last_text = extracted
+                        break
+        elif etype == "error":
+            error_msg = str(ev.get("message") or ev.get("error") or ev)
+
+    if pending_assistant_msg is not None:
+        turns += 1
+        usage = pending_assistant_msg.get("usage") or {}
+        input_tokens += int(usage.get("input") or 0)
+        output_tokens += int(usage.get("output") or 0)
+        cache_read_tokens += int(usage.get("cacheRead") or 0)
+        cache_write_tokens += _cw(usage)
+        cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
+        turn_dur = int(pending_assistant_msg.get("durationMs") or 0)
+        duration_ms += turn_dur
+        turn_durations_ms.append(turn_dur)
+        stop_reason = pending_assistant_msg.get("stopReason") or stop_reason
+        dur_tag = f" ({turn_dur / 1000.0:.1f}s)" if turn_dur > 0 else ""
+        for tc in _extract_tool_calls(pending_assistant_msg.get("content")):
+            trace_lines.append(f"T{turns}{dur_tag} CALL (in-flight): {tc}")
+            last_tool = tc
+            tool_calls += 1
+            if tc.startswith(("edit(", "write(")):
+                edit_write_calls += 1
+        extracted = _extract_text_blocks(pending_assistant_msg.get("content"))
+        if extracted:
+            last_text = extracted
+    elif in_flight_tool:
+        trace_lines.append(f"T{turns + 1} IN-FLIGHT: {in_flight_tool}")
+
+    if not last_text and text_deltas:
+        last_text = "".join(text_deltas)
+
+    return {
+        "text": last_text,
+        "turns": turns,
+        "tool_calls": tool_calls,
+        "edit_write_calls": edit_write_calls,
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_tokens": cache_read_tokens,
+        "cache_write_tokens": cache_write_tokens,
+        "cost_usd": cost_usd,
+        "duration_ms": duration_ms,
+        "turn_durations_ms": turn_durations_ms,
+        "stop_reason": stop_reason,
+        "error": error_msg,
+        "trace_lines": trace_lines,
+        "last_tool": last_tool,
+        "in_flight_tool": in_flight_tool,
+        "thinking_chars": thinking_chars,
+        "backend_session_id": None,
+    }
+
+
+def _write_trace_card(
+    scene: str,
+    backend: str,
+    model: str,
+    thinking: str,
+    cwd: str,
+    prompt: str,
+    parsed: dict[str, Any],
+    session_id: str | None,
+) -> str:
+    trace_block = "\n".join(parsed.get("trace_lines") or ["(no tool calls)"])
+    inp = int(parsed.get("input_tokens") or 0)
+    cr = int(parsed.get("cache_read_tokens") or 0)
+    cw = int(parsed.get("cache_write_tokens") or 0)
+    out = int(parsed.get("output_tokens") or 0)
+    total_in = inp + cr + cw
+    hit_pct = int(round(100.0 * cr / max(1, total_in))) if total_in > 0 else 0
+    durs = ", ".join(f"{d}ms" for d in (parsed.get("turn_durations_ms") or [])) or "n/a"
+    body = (
+        f"# Agent Offload Trace Card\n\n"
+        f"- Scene: `{scene}` | Backend: `{backend}` | Model: `{model or 'default'}:{thinking}`\n"
+        f"- CWD: `{cwd}` | Session: `{session_id or 'ephemeral'}`\n"
+        f"- Turns: {parsed['turns']} | Tools: {parsed['tool_calls']} | Stop: `{parsed.get('stop_reason') or 'unknown'}`\n"
+        f"- Tokens: {total_in} total_in (uncached={inp}, cache_read={cr}, cache_write={cw}, hit={hit_pct}%) / {out} out\n"
+        f"- Cost USD: ${float(parsed.get('cost_usd') or 0.0):.6f} | Turn Durations: {durs}\n\n"
+        f"## Brief\n\n{prompt.strip()}\n\n"
+        f"## Tool Trace\n\n```text\n{trace_block}\n```\n\n"
+        f"## Full Output\n\n{parsed['text']}\n"
+    )
+    return _save_log(f"trace-{scene}", body)
+
+
+def _decode_stream(data: str | bytes | None) -> str:
+    if data is None:
+        return ""
+    return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)
+
+
+def _run_subprocess_pgkill(
+    cmd: list[str],
+    cwd: str,
+    env: dict[str, str],
+    timeout: int,
+) -> subprocess.CompletedProcess[str]:
+    use_pg = hasattr(os, "killpg")
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        start_new_session=use_pg,
+    )
+    try:
+        stdout, stderr = proc.communicate(timeout=timeout)
+        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
+    except subprocess.TimeoutExpired:
+        try:
+            if use_pg:
+                os.killpg(proc.pid, signal.SIGTERM)
+            else:
+                proc.terminate()
+        except (ProcessLookupError, PermissionError, OSError):
+            try:
+                proc.terminate()
+            except Exception:
+                pass
+        try:
+            partial_out, partial_err = proc.communicate(timeout=0.3)
+        except subprocess.TimeoutExpired:
+            try:
+                if use_pg:
+                    os.killpg(proc.pid, signal.SIGKILL)
+                else:
+                    proc.kill()
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.kill()
+                except Exception:
+                    pass
+            try:
+                partial_out, partial_err = proc.communicate(timeout=2)
+            except Exception:
+                partial_out, partial_err = "", ""
+        raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=partial_out, stderr=partial_err)
+
+
+def _ready_fallback_backends(exclude: str) -> list[str]:
+    ready: list[str] = []
+    for b in discover_backends():
+        if not b.available or b.name == exclude:
+            continue
+        if b.default_worker_model or b.default_fast_model or b.name == "custom":
+            ready.append(b.name)
+    return ready
+
+
+def run_offload(
+    prompt: str,
+    *,
+    scene: str = "research",
+    cwd: str | None = None,
+    backend: str | None = None,
+    files: list[str] | None = None,
+    web: bool = False,
+    fff: bool | None = None,
+    allow_read: bool = False,
+    context_files: bool = False,
+    session_id: str | None = None,
+    model: str | None = None,
+    thinking: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+    max_chars: int | None = None,
+    timeout: int | None = None,
+    force: bool = False,
+    extra_warnings: list[str] | None = None,
+    _skip_read_only_git_check: bool = False,
+) -> OffloadResult:
+    if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
+        raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
+
+    if not prompt or not prompt.strip():
+        raise OffloadPolicyError("Prompt must be non-empty.")
+
+    work_dir = os.path.abspath(cwd or os.getcwd())
+    if not os.path.isdir(work_dir):
+        raise OffloadPolicyError(f"Working directory does not exist: {work_dir}")
+
+    try:
+        scene_spec = get_scene(scene, cwd=work_dir)
+    except ValueError as exc:
+        raise OffloadPolicyError(str(exc)) from exc
+
+    try:
+        backend_info = resolve_backend(backend or scene_spec.preferred_backend)
+    except (ValueError, RuntimeError) as exc:
+        raise OffloadPolicyError(str(exc)) from exc
+
+    resolved_model, resolved_thinking = resolve_model_and_thinking(
+        scene_spec,
+        backend_info,
+        model_override=model,
+        thinking_override=thinking,
+        allow_brain=allow_brain,
+        allow_default_model=allow_default_model,
+    )
+    clean_session = _sanitize_session_id(session_id)
+    if clean_session:
+        if not backend_info.supports_resume:
+            raise OffloadPolicyError(
+                f"Backend '{backend_info.name}' does not support session resume (session_id={clean_session!r}). "
+                "Omit session_id or choose a resumable backend."
+            )
+        owner = lookup_session_backend(clean_session)
+        if owner and owner.get("backend") and owner["backend"] != backend_info.name:
+            raise OffloadPolicyError(
+                f"Session {clean_session!r} belongs to backend '{owner['backend']}', "
+                f"cannot resume on '{backend_info.name}'. "
+                f"Pass --backend {owner['backend']} or omit session_id for a fresh session."
+            )
+
+    default_to = DEFAULT_TIMEOUTS["fast"] if scene_spec.tier == "fast" else DEFAULT_TIMEOUTS[scene_spec.access]
+    effective_timeout = int(timeout or default_to)
+    effective_max_chars = int(max_chars or scene_spec.max_chars)
+
+    fp = _task_fingerprint(scene_spec.name, backend_info.name, work_dir, prompt, clean_session)
+    session_key = f"sess:{clean_session}" if clean_session else None
+
+    if not force:
+        tripped = check_circuit_breaker(fp, session_key)
+        if tripped:
+            msg = (
+                f"Circuit breaker tripped after {tripped['failures']} recent failures on this task/session.\n"
+                f"Last error: {tripped.get('last_error') or 'unknown'}\n"
+                "Action required: Inspect the root cause as Brain before retrying or redesigning (pass force=true only after changing strategy)."
+            )
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend=backend_info.name,
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=msg,
+                session_id=clean_session,
+                log_path=tripped.get("log_path"),
+                circuit_breaker_tripped=True,
+                error="circuit_breaker_tripped",
+            )
+
+    round_key: str | None = None
+    if scene_spec.max_rounds > 0:
+        round_key = _round_key(scene_spec.name, work_dir, clean_session)
+        allowed_round, cur_round = check_and_increment_round(round_key, scene_spec.max_rounds, force=force)
+        if not allowed_round:
+            msg = (
+                f"[MAX_ROUNDS_EXCEEDED] Scene '{scene_spec.name}' reached its hard round limit "
+                f"({cur_round}/{scene_spec.max_rounds}) for this session/repo.\n"
+                "Action required: Brain must decide/merge/stop rather than looping further "
+                "(pass force=true only to explicitly start a fresh round cycle)."
+            )
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend=backend_info.name,
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=msg,
+                session_id=clean_session,
+                needs_brain_decision=True,
+                error="max_rounds_exceeded",
+            )
+
+    effective_resume_id: str | None = clean_session
+    if backend_info.name == "pi":
+        if clean_session:
+            _ensure_private_dir(SESSION_DIR)
+            _gc_old_sessions()
+        elif scene_spec.tier != "fast":
+            _ensure_private_dir(SESSION_DIR)
+            _gc_old_sessions()
+            effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
+
+    sys_prompt = scene_spec.prompt
+    if scene_spec.tier != "fast":
+        sys_prompt += (
+            f"\n\nTime budget: ~{effective_timeout}s wall clock total. "
+            "Keep exploration lean and finish with a concise final report before timeout."
+        )
+
+    final_prompt = prompt.strip()
+    at_files: list[str] = []
+    warnings: list[str] = list(extra_warnings or [])
+    if files:
+        if scene_spec.tier == "fast" and not allow_read and backend_info.name == "pi":
+            for f in files:
+                p = pathlib.Path(f)
+                if not p.is_absolute():
+                    p = pathlib.Path(work_dir) / p
+                if p.exists() and p.is_file() and p.stat().st_size <= 120_000:
+                    at_files.append(f"@{p}")
+                else:
+                    warnings.append(f"Skipped @{f} (>120KB or missing); use allow_read=true for large files.")
+        else:
+            pointer_list = "\n".join(f"- {f}" for f in files)
+            final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
+
+    use_fff = (scene_spec.access == "read" and scene_spec.tier != "fast") if fff is None else bool(fff)
+    cmd, use_guard_ext, build_warns = build_backend_command(
+        backend_info,
+        access=scene_spec.access,
+        tier=scene_spec.tier,
+        sys_prompt=sys_prompt,
+        final_prompt=final_prompt,
+        model=resolved_model,
+        thinking=resolved_thinking,
+        session_dir=SESSION_DIR,
+        session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
+        allow_read=allow_read,
+        web=web,
+        fff=use_fff,
+        context_files=context_files,
+        at_files=at_files,
+    )
+    warnings.extend(build_warns)
+
+    env = os.environ.copy()
+    env["AGENT_OFFLOAD_DEPTH"] = "1"
+    env.setdefault("NO_COLOR", "1")
+    if use_guard_ext:
+        allowed_paths: list[str] = [str(LOG_DIR)]
+        if files:
+            for f in files:
+                fp_obj = pathlib.Path(f)
+                if not fp_obj.is_absolute():
+                    fp_obj = pathlib.Path(work_dir) / fp_obj
+                allowed_paths.append(str(fp_obj))
+        reserve_sec = max(22, int(effective_timeout * 0.22))
+        wrapup_sec = max(12, effective_timeout - reserve_sec)
+        env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
+        env["PI_GUARD_CWD"] = work_dir
+        env["PI_GUARD_ALLOWED_PATHS"] = json.dumps(allowed_paths)
+        env["PI_GUARD_WRAPUP_AT_MS"] = str(int((time.time() + wrapup_sec) * 1000))
+        env["PI_GUARD_MAX_TURNS"] = str(scene_spec.max_turns)
+
+    def _parse(out: str) -> dict[str, Any]:
+        return parse_pi_ndjson(out) if backend_info.name == "pi" else parse_generic_output(backend_info.name, out)
+
+    git_before: dict[str, Any] | None = (
+        _snapshot_git_state(work_dir)
+        if (scene_spec.access == "read" and not _skip_read_only_git_check)
+        else None
+    )
+
+    def _check_read_only_mutation() -> tuple[bool, list[str], str | None]:
+        if git_before is None:
+            return False, [], None
+        if not git_before.get("is_git"):
+            if not use_guard_ext:
+                return False, [], "[READ_ONLY_UNVERIFIED: not a git repo]"
+            return False, [], None
+        git_after = _snapshot_git_state(work_dir)
+        mutated = _diff_git_state(git_before, git_after)
+        note: str | None = None
+        if git_before.get("hash_capped") or git_after.get("hash_capped"):
+            note = f"[READ_ONLY_PARTIAL: hashed first {GIT_HASH_MAX_FILES} dirty files; extra pre-existing dirty files unhashed]"
+        if mutated:
+            return True, mutated, note
+        return False, [], note
+
+    t0 = time.monotonic()
+    try:
+        proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout)
+    except subprocess.TimeoutExpired as exc:
+        elapsed_ms = int((time.monotonic() - t0) * 1000)
+        partial = _decode_stream(exc.stdout)
+        stderr_partial = _decode_stream(exc.stderr)
+        parsed = _parse(partial)
+        ro_violated, ro_files, ro_note = _check_read_only_mutation()
+        if ro_note:
+            warnings.append(ro_note)
+        log_path = _save_log(
+            f"{scene_spec.name}-timeout",
+            f"TIMEOUT after {effective_timeout}s ({backend_info.name})\n\nSTDOUT:\n{partial}\n\nSTDERR:\n{stderr_partial}",
+        )
+        trace_path = _write_trace_card(
+            f"{scene_spec.name}-timeout", backend_info.name, resolved_model or "default",
+            resolved_thinking, work_dir, prompt, parsed, effective_resume_id,
+        )
+        err_msg = f"Offload worker ({backend_info.name}) timed out after {effective_timeout}s"
+        recent_cwd_failures = record_breaker_outcome(
+            fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
+            err_msg=err_msg, log_path=log_path, access=scene_spec.access, cwd=work_dir,
+        )
+        bits = [f"Progress before timeout: {parsed['turns']} turns, {parsed['tool_calls']} tools"]
+        if scene_spec.access == "write":
+            bits[0] += f" ({parsed['edit_write_calls']} edits/writes)"
+        if parsed.get("in_flight_tool"):
+            bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
+        elif parsed.get("thinking_chars", 0) >= 1000 and not (parsed.get("text") or "").strip():
+            bits.append(
+                f"Interrupted mid-thinking (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final text yet — "
+                "model over-thought on a single turn; tip: split into smaller scoped edits or lower thinking level)"
+            )
+        elif parsed.get("last_tool"):
+            bits.append(f"Last tool: {parsed['last_tool']}")
+        if ro_violated:
+            bits.append(
+                "[READ_ONLY_VIOLATION] Read-only worker mutated workspace files before timeout:\n"
+                + "\n".join(f"- {p}" for p in ro_files)
+            )
+        dirty_tree = _git_dirty_summary(work_dir) if scene_spec.access == "write" else None
+        if dirty_tree:
+            bits.append(f"\nWorking tree status after timeout (verify before retrying):\n{dirty_tree}")
+        partial_text = (parsed.get("text") or "").strip()
+        if partial_text:
+            snippet = partial_text[-1200:]
+            lbl = "Last assistant preamble before timeout:" if len(snippet) < 160 and parsed["tool_calls"] > 0 else "Last assistant output before timeout:"
+            bits.append(f"\n{lbl}\n{snippet}")
+        if recent_cwd_failures >= BREAKER_FAILURE_THRESHOLD:
+            bits.append(
+                f"[HINT] write offload has failed {recent_cwd_failures} times recently in this repo; "
+                "escalate to Brain directly (edit guard auto-relaxed for 10m)."
+            )
+        elif scene_spec.access == "read":
+            advice = (
+                "Narrow scope, pass exact files/line slices, or try thinking='medium'"
+                if resolved_thinking == "high"
+                else "Split into smaller file groups or narrow the question scope"
+            )
+            bits.append(f"{advice} (read guard auto-relaxed for 10m so Brain can inspect directly).")
+        timeout_resume = effective_resume_id or parsed.get("backend_session_id")
+        if timeout_resume and backend_info.supports_resume:
+            record_session_backend(timeout_resume, backend_info.name, work_dir)
+        return OffloadResult(
+            ok=False,
+            scene=scene_spec.name,
+            access=scene_spec.access,
+            backend=backend_info.name,
+            model=resolved_model or "default",
+            thinking=resolved_thinking,
+            text="\n".join(bits),
+            duration_ms=elapsed_ms,
+            turns=parsed["turns"],
+            tool_calls=parsed["tool_calls"],
+            input_tokens=parsed["input_tokens"],
+            output_tokens=parsed["output_tokens"],
+            cache_read_tokens=parsed["cache_read_tokens"],
+            cache_write_tokens=parsed["cache_write_tokens"],
+            cost_usd=parsed["cost_usd"],
+            stop_reason=parsed["stop_reason"],
+            turn_durations_ms=parsed["turn_durations_ms"],
+            session_id=clean_session,
+            resume_id=timeout_resume,
+            dirty_tree=dirty_tree,
+            log_path=log_path,
+            trace_path=trace_path,
+            read_only_violation=ro_violated,
+            error="read_only_violation" if ro_violated else err_msg,
+            warnings=warnings,
+        )
+    except FileNotFoundError:
+        if round_key:
+            decrement_round(round_key)
+        return OffloadResult(
+            ok=False,
+            scene=scene_spec.name,
+            access=scene_spec.access,
+            backend=backend_info.name,
+            model=resolved_model or "default",
+            thinking=resolved_thinking,
+            text=f"Backend binary not found: {backend_info.binary}",
+            session_id=clean_session,
+            config_error=True,
+            error="config_error",
+            warnings=warnings,
+        )
+
+    wall_ms = int((time.monotonic() - t0) * 1000)
+    parsed = _parse(proc.stdout)
+    text = parsed["text"]
+    err = parsed["error"]
+    if proc.returncode != 0 and not err:
+        snip = (proc.stderr or "").strip()[:400]
+        err = f"exit_code={proc.returncode}" + (f": {snip}" if snip else "")
+
+    ok = proc.returncode == 0 and not err and bool(text.strip())
+    if not ok and not err:
+        err = "empty_response"
+
+    resolved_resume = effective_resume_id or parsed.get("backend_session_id")
+    if resolved_resume and backend_info.supports_resume:
+        record_session_backend(resolved_resume, backend_info.name, work_dir)
+
+    ro_violated, ro_files, ro_note = _check_read_only_mutation()
+    if ro_note:
+        warnings.append(ro_note)
+
+    if not ok:
+        cfg_reason = classify_config_error(proc.stderr or "", proc.returncode, err or "")
+        log_path = _save_log(
+            f"{scene_spec.name}-err",
+            f"BACKEND: {backend_info.name}\nCMD: {cmd}\nEXIT: {proc.returncode}\nERROR: {err}\n\nTEXT:\n{text}\n\nSTDERR:\n{proc.stderr}\n\nRAW_STDOUT:\n{proc.stdout}",
+        )
+        if cfg_reason:
+            if round_key:
+                decrement_round(round_key)
+            alts = _ready_fallback_backends(exclude=backend_info.name)
+            offload_script = pathlib.Path(__file__).resolve()
+            alt_hint = f" Or switch to a ready backend: {', '.join('--backend ' + a for a in alts)}." if alts else ""
+            cfg_msg = (
+                f"Non-retryable configuration/auth error on backend '{backend_info.name}': {cfg_reason}.\n"
+                f"Fix: run `python3 {offload_script} setup` to check login/models.{alt_hint}"
+            )
+            if (proc.stderr or "").strip():
+                cfg_msg += f"\nDetails: {(proc.stderr or '').strip()[:300]}"
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend=backend_info.name,
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=cfg_msg,
+                duration_ms=parsed["duration_ms"] or wall_ms,
+                turns=parsed["turns"],
+                tool_calls=parsed["tool_calls"],
+                session_id=clean_session,
+                resume_id=resolved_resume,
+                log_path=log_path,
+                config_error=True,
+                read_only_violation=ro_violated,
+                error="config_error",
+                warnings=warnings,
+            )
+
+        err_trace = (
+            _write_trace_card(
+                f"{scene_spec.name}-err", backend_info.name, resolved_model or "default",
+                resolved_thinking, work_dir, prompt, parsed, resolved_resume,
+            )
+            if scene_spec.tier != "fast" and (parsed["turns"] > 0 or parsed["tool_calls"] > 0)
+            else None
+        )
+        recent_cwd_failures = record_breaker_outcome(
+            fp, session_key, ok=False, err_sig=_error_signature(err, text),
+            err_msg=err, log_path=log_path, access=scene_spec.access, cwd=work_dir,
+        )
+        if recent_cwd_failures >= BREAKER_FAILURE_THRESHOLD:
+            warnings.append(
+                f"write offload failed {recent_cwd_failures} times recently in this repo; "
+                "escalate to Brain directly (edit guard auto-relaxed for 10m)."
+            )
+        err_body = text or (proc.stderr or "").strip()
+        if ro_violated:
+            err_body = (
+                "[READ_ONLY_VIOLATION] Read-only worker mutated workspace files:\n"
+                + "\n".join(f"- {p}" for p in ro_files)
+                + (f"\n\n{err_body}" if err_body else "")
+            )
+        trimmed, truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
+        return OffloadResult(
+            ok=False,
+            scene=scene_spec.name,
+            access=scene_spec.access,
+            backend=backend_info.name,
+            model=resolved_model or "default",
+            thinking=resolved_thinking,
+            text=trimmed,
+            duration_ms=parsed["duration_ms"] or wall_ms,
+            turns=parsed["turns"],
+            tool_calls=parsed["tool_calls"],
+            input_tokens=parsed["input_tokens"],
+            output_tokens=parsed["output_tokens"],
+            cache_read_tokens=parsed["cache_read_tokens"],
+            cache_write_tokens=parsed["cache_write_tokens"],
+            cost_usd=parsed["cost_usd"],
+            stop_reason=parsed["stop_reason"],
+            turn_durations_ms=parsed["turn_durations_ms"],
+            session_id=clean_session,
+            resume_id=resolved_resume,
+            truncated=truncated,
+            log_path=log_path,
+            trace_path=err_trace,
+            read_only_violation=ro_violated,
+            error="read_only_violation" if ro_violated else err,
+            warnings=warnings,
+        )
+
+    needs_decision = "[NEEDS_BRAIN_DECISION]" in text
+    if not needs_decision and not ro_violated:
+        record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
+    trace_path = (
+        _write_trace_card(
+            scene_spec.name, backend_info.name, resolved_model or "default",
+            resolved_thinking, work_dir, prompt, parsed, resolved_resume,
+        )
+        if scene_spec.tier != "fast"
+        else None
+    )
+    if ro_violated:
+        violation_banner = (
+            "[READ_ONLY_VIOLATION] Read-only worker modified files in the workspace "
+            f"(backend={backend_info.name}, scene={scene_spec.name}):\n"
+            + "\n".join(f"- {p}" for p in ro_files)
+            + "\nReview `git diff` / `git status` and revert unintended changes immediately.\n\n"
+        )
+        text = violation_banner + text
+    trimmed, truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
+    return OffloadResult(
+        ok=not ro_violated,
+        scene=scene_spec.name,
+        access=scene_spec.access,
+        backend=backend_info.name,
+        model=resolved_model or "default",
+        thinking=resolved_thinking,
+        text=trimmed,
+        duration_ms=parsed["duration_ms"] or wall_ms,
+        turns=parsed["turns"],
+        tool_calls=parsed["tool_calls"],
+        input_tokens=parsed["input_tokens"],
+        output_tokens=parsed["output_tokens"],
+        cache_read_tokens=parsed["cache_read_tokens"],
+        cache_write_tokens=parsed["cache_write_tokens"],
+        cost_usd=parsed["cost_usd"],
+        stop_reason=parsed["stop_reason"],
+        turn_durations_ms=parsed["turn_durations_ms"],
+        session_id=clean_session,
+        resume_id=resolved_resume,
+        truncated=truncated,
+        log_path=log_path or (trace_path if truncated else None),
+        trace_path=trace_path,
+        needs_brain_decision=needs_decision,
+        read_only_violation=ro_violated,
+        error="read_only_violation" if ro_violated else None,
+        after_note=scene_spec.after,
+        warnings=warnings,
+    )
+
+
+def _paths_overlap(a: pathlib.Path, b: pathlib.Path) -> bool:
+    return a == b or a in b.parents or b in a.parents
+
+
+def _check_parallel_write_overlap(tasks: list[dict[str, Any]], default_cwd: str | None) -> None:
+    write_entries: list[tuple[str, str, list[pathlib.Path]]] = []
+    for idx, spec in enumerate(tasks):
+        base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
+        scene_name = str(spec.get("scene") or spec.get("mode") or "research")
+        try:
+            sc = get_scene(scene_name, cwd=base_cwd)
+        except ValueError:
+            continue
+        if sc.access != "write":
+            continue
+        label = str(spec.get("label") or f"task-{idx + 1}")
+        norm_paths: list[pathlib.Path] = []
+        seen: set[pathlib.Path] = set()
+        for f in spec.get("files") or []:
+            p = pathlib.Path(str(f))
+            if not p.is_absolute():
+                p = pathlib.Path(base_cwd) / p
+            rp = pathlib.Path(os.path.realpath(str(p)))
+            if rp not in seen:
+                seen.add(rp)
+                norm_paths.append(rp)
+        write_entries.append((label, base_cwd, norm_paths))
+
+    if len(write_entries) < 2:
+        return
+
+    by_cwd: dict[str, list[tuple[str, list[pathlib.Path]]]] = {}
+    for label, base_cwd, paths in write_entries:
+        by_cwd.setdefault(base_cwd, []).append((label, paths))
+    for base_cwd, group in by_cwd.items():
+        if len(group) > 1:
+            missing = [lbl for lbl, paths in group if not paths]
+            if missing:
+                raise OffloadPolicyError(
+                    f"Parallel write tasks in the same cwd ({base_cwd}) must declare disjoint `files` "
+                    f"(missing `files` on: {', '.join(missing)})."
+                )
+
+    conflicts: list[str] = []
+    for i in range(len(write_entries)):
+        lbl_a, cwd_a, paths_a = write_entries[i]
+        eff_a = paths_a or [pathlib.Path(cwd_a)]
+        for j in range(i + 1, len(write_entries)):
+            lbl_b, cwd_b, paths_b = write_entries[j]
+            eff_b = paths_b or [pathlib.Path(cwd_b)]
+            for pa in eff_a:
+                for pb in eff_b:
+                    if _paths_overlap(pa, pb):
+                        desc = str(pa) if pa == pb else f"{pa} <-> {pb}"
+                        conflicts.append(f"{desc} ({lbl_a}, {lbl_b})")
+
+    if conflicts:
+        raise OffloadPolicyError(
+            f"Overlapping files/directories assigned to parallel write tasks: {'; '.join(conflicts)}. "
+            "Split disjoint file ownership or run sequentially."
+        )
+
+
+def run_batch(
+    tasks: list[dict[str, Any]],
+    default_cwd: str | None = None,
+    max_concurrency: int = 4,
+) -> list[tuple[str, OffloadResult]]:
+    if not tasks:
+        raise OffloadPolicyError("Batch tasks list cannot be empty.")
+    if len(tasks) > 6:
+        raise OffloadPolicyError("Batch supports at most 6 concurrent tasks per call.")
+
+    _check_parallel_write_overlap(tasks, default_cwd)
+    write_cwds: list[pathlib.Path] = []
+    for spec in tasks:
+        base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
+        sc_name = str(spec.get("scene") or spec.get("mode") or "research")
+        try:
+            if get_scene(sc_name, cwd=base_cwd).access == "write":
+                write_cwds.append(pathlib.Path(base_cwd))
+        except ValueError:
+            continue
+
+    workers = max(1, min(int(max_concurrency), len(tasks), 6))
+    results: list[tuple[str, OffloadResult] | None] = [None] * len(tasks)
+
+    def _one(idx: int, spec: dict[str, Any]) -> tuple[int, str, OffloadResult]:
+        label = str(spec.get("label") or f"task-{idx + 1}")
+        scene_name = str(spec.get("scene") or spec.get("mode") or "research")
+        task_cwd = spec.get("cwd") or default_cwd
+        task_real = pathlib.Path(os.path.realpath(os.path.abspath(task_cwd or os.getcwd())))
+        skip_ro_git = False
+        batch_warns: list[str] = []
+        try:
+            if write_cwds and get_scene(scene_name, cwd=str(task_real)).access == "read":
+                if any(_paths_overlap(task_real, wc) for wc in write_cwds):
+                    skip_ro_git = True
+                    batch_warns.append("[READ_ONLY_GIT_CHECK_DEFERRED: concurrent write task active in same repo]")
+        except ValueError:
+            pass
+        try:
+            res = run_offload(
+                prompt=str(spec.get("prompt") or ""),
+                scene=scene_name,
+                cwd=task_cwd,
+                backend=spec.get("backend"),
+                files=spec.get("files"),
+                web=bool(spec.get("web", False)),
+                fff=spec.get("fff"),
+                allow_read=bool(spec.get("allow_read", False)),
+                context_files=bool(spec.get("context_files", False)),
+                session_id=spec.get("session_id"),
+                model=spec.get("model"),
+                thinking=spec.get("thinking"),
+                allow_brain=bool(spec.get("allow_brain", False)),
+                allow_default_model=bool(spec.get("allow_default_model", False)),
+                max_chars=spec.get("max_chars"),
+                timeout=spec.get("timeout"),
+                force=bool(spec.get("force", False)),
+                extra_warnings=batch_warns or None,
+                _skip_read_only_git_check=skip_ro_git,
+            )
+        except Exception as exc:
+            res = OffloadResult(
+                ok=False,
+                scene=scene_name,
+                access="read",
+                backend=str(spec.get("backend") or "auto"),
+                model=str(spec.get("model") or "unknown"),
+                thinking=str(spec.get("thinking") or "unknown"),
+                text=str(exc),
+                error=type(exc).__name__,
+            )
+        return idx, label, res
+
+    with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
+        futs = [pool.submit(_one, i, t) for i, t in enumerate(tasks)]
+        for fut in concurrent.futures.as_completed(futs):
+            idx, label, res = fut.result()
+            results[idx] = (label, res)
+
+    return [r for r in results if r is not None]
+
+
+def format_batch_for_brain(items: list[tuple[str, OffloadResult]]) -> str:
+    esc_count = sum(1 for _, r in items if r.ok and r.needs_brain_decision)
+    ok_count = sum(1 for _, r in items if r.ok and not r.needs_brain_decision)
+    esc_part = f", {esc_count} escalated [NEEDS_BRAIN_DECISION]" if esc_count else ""
+    sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{esc_part} ==="]
+    for label, res in items:
+        sections.append(f"\n## [{label}]\n{res.format_for_brain()}")
+    return "\n".join(sections)
+
+
+def format_discovery(cwd: str | None = None) -> str:
+    backends = discover_backends()
+    scenes = list_scenes_summary(cwd)
+    lines = ["## Installed Backends"]
+    unbound_installed: list[str] = []
+    for b in backends:
+        mark = "✅" if b.available else "—"
+        guard = "guard=yes" if b.supports_runtime_guard else "guard=no"
+        resume = "resume=yes" if b.supports_resume else "resume=no"
+        if b.available and b.name != "custom" and not (b.default_worker_model or b.default_fast_model):
+            unbound_installed.append(b.name)
+            models = "UNBOUND (run setup to bind cheap models)"
+        else:
+            models = f"worker={b.default_worker_model or 'unbound'}, fast={b.default_fast_model or 'unbound'}"
+        lines.append(f"- {mark} `{b.name}` ({guard}, {resume}, {models}) — {b.binary or 'not found'}")
+    if unbound_installed:
+        offload_script = pathlib.Path(__file__).resolve()
+        lines.append(
+            f"\n> Note: Unbound backend(s) ({', '.join(unbound_installed)}) are blocked from bare default runs. "
+            f"Run `python3 {offload_script} setup --write` to bind cheap models."
+        )
+    lines.append("\n## Available Scenes")
+    for s in scenes:
+        rounds_part = f", max_rounds={s['max_rounds']}" if s.get("max_rounds") else ""
+        lines.append(
+            f"- `{s['name']}` (access={s['access']}, tier={s['tier']}, default_thinking={s['default_thinking']}, "
+            f"max_turns={s['max_turns']}{rounds_part})"
+        )
+    return "\n".join(lines)
+
+
+def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) -> dict[str, Any]:
+    """Run a tiny isolated connectivity check without polluting circuit breaker or round counters."""
+    try:
+        binfo = resolve_backend(backend_name)
+    except Exception as exc:
+        return {"ok": False, "backend": backend_name, "model": model, "error": str(exc)}
+    if not model and binfo.name != "custom":
+        return {"ok": False, "backend": backend_name, "model": None, "error": "no cheap model bound for smoke test"}
+
+    cmd, _, _ = build_backend_command(
+        binfo,
+        access="read",
+        tier="fast",
+        sys_prompt="Connectivity check. Reply with exactly: OK",
+        final_prompt="Reply with exactly: OK",
+        model=model,
+        thinking="low",
+        session_dir=SESSION_DIR,
+        session_id=None,
+        allow_read=False,
+        web=False,
+        fff=False,
+        context_files=False,
+        at_files=[],
+    )
+    env = os.environ.copy()
+    env["AGENT_OFFLOAD_DEPTH"] = "1"
+    env.setdefault("NO_COLOR", "1")
+    t0 = time.monotonic()
+    try:
+        proc = _run_subprocess_pgkill(cmd, cwd=os.getcwd(), env=env, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return {
+            "ok": False,
+            "backend": binfo.name,
+            "model": model,
+            "duration_ms": int((time.monotonic() - t0) * 1000),
+            "error": f"smoke test timed out after {timeout}s",
+        }
+    except OSError as exc:
+        return {"ok": False, "backend": binfo.name, "model": model, "error": str(exc)}
+
+    dur_ms = int((time.monotonic() - t0) * 1000)
+    parsed = parse_pi_ndjson(proc.stdout) if binfo.name == "pi" else parse_generic_output(binfo.name, proc.stdout)
+    err = parsed.get("error")
+    cfg_err = classify_config_error(proc.stderr or "", proc.returncode, err or "")
+    text = (parsed.get("text") or "").strip()
+    ok = proc.returncode == 0 and not err and not cfg_err and bool(text)
+    return {
+        "ok": ok,
+        "backend": binfo.name,
+        "model": model,
+        "duration_ms": parsed.get("duration_ms") or dur_ms,
+        "reply": text[:120],
+        "error": cfg_err or err or (f"exit_code={proc.returncode}" if proc.returncode != 0 else (None if ok else "empty_response")),
+    }
+
+
+def _parse_bind_specs(bind: list[str] | None) -> dict[str, tuple[str, str]]:
+    """Parse `--bind backend=worker[:fast]` items (e.g. `claude=haiku` or `pi=m1:m2`)."""
+    parsed: dict[str, tuple[str, str]] = {}
+    for raw in bind or []:
+        s = str(raw).strip()
+        if not s:
+            continue
+        if "=" not in s:
+            raise OffloadPolicyError(f"Invalid --bind format {s!r}: expected `backend=model` (e.g. `claude=haiku`).")
+        bname, mspec = s.split("=", 1)
+        bname = bname.strip().lower()
+        mspec = mspec.strip()
+        if not bname or not mspec:
+            raise OffloadPolicyError(f"Invalid --bind format {s!r}: backend and model must both be non-empty.")
+        if ":" in mspec and mspec.count(":") == 1 and "/" not in mspec.split(":", 1)[1]:
+            # Avoid splitting Ollama tags like `ollama/llama3.1:8b` unless both halves look like model ids?
+            # Use comma `worker,fast` if user wants distinct worker & fast models without breaking Ollama tags!
+            w_mod, f_mod = mspec, mspec
+        elif "," in mspec:
+            w_part, f_part = mspec.split(",", 1)
+            w_mod = w_part.strip()
+            f_mod = f_part.strip() or w_mod
+        else:
+            w_mod, f_mod = mspec, mspec
+        for candidate in (w_mod, f_mod):
+            hit, bad = is_forbidden_model(candidate)
+            if hit:
+                raise OffloadPolicyError(
+                    f"Refused --bind {s!r}: model {candidate!r} matches forbidden frontier tier {bad!r}."
+                )
+        parsed[bname] = (w_mod, f_mod)
+    return parsed
+
+
+def run_setup(
+    *,
+    write: bool = False,
+    smoke: bool = False,
+    default_backend: str | None = None,
+    bind: list[str] | None = None,
+    timeout: int = 8,
+    smoke_timeout: int = 25,
+) -> dict[str, Any]:
+    explicit_binds = _parse_bind_specs(bind)
+    scans = scan_all_backends(timeout=timeout)
+    existing = load_user_config()
+    proposed: dict[str, Any] = dict(existing)
+    backends_cfg: dict[str, Any] = dict(existing.get("backends") or {})
+
+    installed_names: list[str] = []
+    installed_ready: list[str] = []
+    needs_manual_bind: list[str] = []
+    flagship_only_backends: list[str] = []
+    setup_warnings: list[str] = []
+
+    for bname, (w_mod, f_mod) in explicit_binds.items():
+        cur = dict(backends_cfg.get(bname) or {}) if isinstance(backends_cfg.get(bname), dict) else {}
+        cur["worker_model"] = w_mod
+        cur["fast_model"] = f_mod
+        backends_cfg[bname] = cur
+
+    for item in scans:
+        if not item.get("installed"):
+            continue
+        name = item["name"]
+        installed_names.append(name)
+        recs = item.get("recommendations") or {}
+        cur = dict(backends_cfg.get(name) or {}) if isinstance(backends_cfg.get(name), dict) else {}
+        rec_worker = recs.get("worker_model")
+        rec_fast = recs.get("fast_model")
+        if rec_worker and not cur.get("worker_model"):
+            cur["worker_model"] = rec_worker
+        if rec_fast and not cur.get("fast_model"):
+            cur["fast_model"] = rec_fast
+        if cur:
+            backends_cfg[name] = cur
+        if recs.get("fallback_reason") == "only_non_flagship_model" and name not in explicit_binds:
+            setup_warnings.append(
+                f"Backend '{name}' only exposed unclassified model(s); bound `{rec_worker}` (`only_non_flagship_model`). "
+                "Verify it is a cheap/local model before heavy runs."
+            )
+        if cur.get("worker_model") or cur.get("fast_model") or name == "custom":
+            installed_ready.append(name)
+        elif recs.get("fallback_reason") == "flagship_only" or item.get("auth_status") == "flagship_only":
+            flagship_only_backends.append(name)
+        else:
+            needs_manual_bind.append(name)
+
+    chosen_default: str | None = (default_backend or "").strip().lower() or None
+    if chosen_default and chosen_default not in installed_ready:
+        setup_warnings.append(
+            f"Requested default backend '{chosen_default}' is not bound/ready yet."
+        )
+    if not chosen_default:
+        prev_def = str(existing.get("default_backend") or "").strip().lower()
+        if prev_def and prev_def in installed_ready:
+            chosen_default = prev_def
+        elif "pi" in installed_ready:
+            chosen_default = "pi"
+        elif installed_ready:
+            chosen_default = installed_ready[0]
+        else:
+            chosen_default = None
+
+    ready = bool(chosen_default and chosen_default in installed_ready)
+    if chosen_default:
+        proposed["default_backend"] = chosen_default
+    else:
+        proposed.pop("default_backend", None)
+    proposed["backends"] = backends_cfg
+
+    written_path: str | None = None
+    write_skipped_reason: str | None = None
+    if write:
+        if ready:
+            written_path = str(save_user_config(proposed))
+        else:
+            write_skipped_reason = (
+                "No runnable backend with a bound cheap model yet — skipped writing an unusable config. "
+                "Pass `--bind <backend>=<cheap-model> --write` or configure `custom`."
+            )
+
+    smoke_result: dict[str, Any] | None = None
+    if smoke:
+        if not ready or not chosen_default:
+            smoke_result = {
+                "ok": False,
+                "backend": chosen_default or "none",
+                "model": None,
+                "error": "no ready backend with a bound model for smoke test (run with `--bind <backend>=<model> --write` first)",
+            }
+        else:
+            t_cfg = backends_cfg.get(chosen_default) or {}
+            smoke_model = t_cfg.get("fast_model") or t_cfg.get("worker_model")
+            smoke_result = _run_smoke_probe(chosen_default, smoke_model, timeout=smoke_timeout)
+
+    snippets = generate_mcp_snippets(PLUGIN_ROOT)
+    return {
+        "ready": ready,
+        "config_path": str(user_config_path()),
+        "written": bool(written_path),
+        "written_path": written_path,
+        "write_skipped_reason": write_skipped_reason,
+        "default_backend": chosen_default,
+        "installed_backends": installed_names,
+        "ready_backends": installed_ready,
+        "needs_manual_bind": needs_manual_bind,
+        "flagship_only_backends": flagship_only_backends,
+        "warnings": setup_warnings,
+        "scans": scans,
+        "proposed_config": proposed,
+        "smoke": smoke_result,
+        "mcp_snippets": snippets,
+    }
+
+
+def format_setup_report(report: dict[str, Any]) -> str:
+    offload_script = pathlib.Path(__file__).resolve()
+    lines: list[str] = ["# agent-offload Setup Report", ""]
+    status_badge = "READY" if report.get("ready") else "NOT READY (action required)"
+    lines.append(f"- Status: **{status_badge}**")
+    if report["written"]:
+        cfg_state = "WRITTEN"
+    elif report.get("write_skipped_reason"):
+        cfg_state = f"NOT WRITTEN — {report['write_skipped_reason']}"
+    else:
+        cfg_state = "dry-run — pass --write / write=true to save"
+    lines.append(f"- Config path: `{report['config_path']}` ({cfg_state})")
+    lines.append(f"- Recommended default backend: `{report['default_backend'] or 'none'}`")
+    for w in report.get("warnings") or []:
+        lines.append(f"- ⚠️ {w}")
+    lines.append("")
+    lines.append("## Installed Backends & Model Scan")
+
+    ready_set = set(report.get("ready_backends") or [])
+    for s in report["scans"]:
+        name = s["name"]
+        if not s.get("installed"):
+            lines.append(f"- — `{name}`: not installed")
+            continue
+        recs = s.get("recommendations") or {}
+        cheap_n = len(recs.get("cheap") or []) + len(recs.get("fast") or [])
+        flag_n = len(recs.get("flagship") or [])
+        uncl_list = recs.get("unclassified") or []
+        status = s.get("auth_status") or "unknown"
+        icon = "✅" if name in ready_set else "⚠️"
+        lines.append(
+            f"- {icon} `{name}` (`{s.get('binary')}`) — status=`{status}`, "
+            f"models={len(s.get('models') or [])} (cheap/fast={cheap_n}, unclassified={len(uncl_list)}, flagship_blocked={flag_n})"
+        )
+        if s.get("cold_start_note"):
+            lines.append(f"  - Cold-start & guardrails: {s['cold_start_note']}")
+        if s.get("scan_error"):
+            lines.append(f"  - Scan issue: `{s['scan_error']}`")
+        if s.get("scan_note"):
+            lines.append(f"  - Note: {s['scan_note']}")
+        if recs.get("worker_model") or recs.get("fast_model"):
+            fb_tag = f" ({recs['fallback_reason']})" if recs.get("fallback_reason") else ""
+            lines.append(
+                f"  - Recommended{fb_tag}: `worker_model={recs.get('worker_model') or 'none'}`, "
+                f"`fast_model={recs.get('fast_model') or 'none'}`"
+            )
+        if uncl_list:
+            u_prev = ", ".join(f"`{m}`" for m in uncl_list[:6])
+            u_extra = f" (+{len(uncl_list) - 6} more)" if len(uncl_list) > 6 else ""
+            lines.append(f"  - Unclassified models: {u_prev}{u_extra}")
+        if recs.get("flagship"):
+            preview = ", ".join(f"`{m}`" for m in recs["flagship"][:6])
+            extra = f" (+{len(recs['flagship']) - 6} more)" if len(recs["flagship"]) > 6 else ""
+            lines.append(f"  - Flagship flagged/blocked: {preview}{extra}")
+        if recs.get("fallback_reason") == "flagship_only":
+            lines.append(
+                "  - Action: Only flagship models were found here (offloading to flagship burns quota twice). "
+                "Add a cheap/local model (e.g. Ollama) or pass `--allow-brain` explicitly if you only want context isolation."
+            )
+        hint = s.get("manual_bind_hint")
+        if hint and name not in ready_set:
+            lines.append(
+                f"  - Quick bind: `python3 {offload_script} setup --bind {hint['bind_example']} --write`"
+            )
+
+    if not report.get("installed_backends"):
+        lines.append("\n## No Supported CLI Found — Quick `custom` / Ollama Example")
+        lines.append(
+            "Install `pi` / `opencode` / `claude` / `codex` / `kimi`, or wire any local runner (e.g. Ollama or aider) via `custom`:"
+        )
+        lines.append("```bash")
+        lines.append('export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"')
+        lines.append("```")
+
+    lines.append("\n## Proposed Local Config (`~/.config/agent-offload/config.json`)")
+    lines.append("```json")
+    lines.append(json.dumps(report["proposed_config"], ensure_ascii=False, indent=2))
+    lines.append("```")
+
+    if report.get("smoke") is not None:
+        sm = report["smoke"]
+        lines.append("\n## Smoke Test")
+        if sm.get("ok"):
+            lines.append(
+                f"- ✅ `{sm['backend']}` (`{sm.get('model') or 'default'}`) responded `{sm.get('reply')}` "
+                f"in {float(sm.get('duration_ms') or 0) / 1000.0:.1f}s"
+            )
+        else:
+            lines.append(
+                f"- ❌ `{sm['backend']}` (`{sm.get('model') or 'default'}`) failed: {sm.get('error')}"
+            )
+
+    snips = report["mcp_snippets"]
+    lines.append("\n## Ready-to-Use MCP Registration Snippets (Local Absolute Paths)")
+    lines.append("### Antigravity (`mcp_config.json`)")
+    lines.append("```json")
+    lines.append(snips["antigravity"])
+    lines.append("```")
+    lines.append("### Claude Code")
+    lines.append("```bash")
+    lines.append(snips["claude_code"])
+    lines.append("```")
+    lines.append("### Codex (`~/.codex/config.toml`)")
+    lines.append("```toml")
+    lines.append(snips["codex"].rstrip())
+    lines.append("```")
+    return "\n".join(lines)
+
+
+def _cli() -> int:
+    parser = argparse.ArgumentParser(description="agent-offload: multi-backend Brain-Hands task offloading CLI.")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+
+    pd = sub.add_parser("discover", help="Scan installed backends and available scenes")
+    pd.add_argument("--cwd", default=None)
+    pd.add_argument("--json", action="store_true")
+
+    ps = sub.add_parser("setup", help="Scan models, recommend cheap worker/fast bindings, write config, smoke-test, and print MCP snippets")
+    ps.add_argument("--write", action="store_true", help="Atomically write recommended bindings to ~/.config/agent-offload/config.json")
+    ps.add_argument("--smoke", action="store_true", help="Run a short connectivity smoke test on the chosen default backend")
+    ps.add_argument("--default-backend", default=None, help="Preferred default backend (pi|opencode|kimi|claude|codex|custom)")
+    ps.add_argument("--bind", action="append", default=None, help="Manually bind a cheap model for a backend, e.g. `--bind claude=haiku` or `--bind codex=worker,fast` (repeatable)")
+    ps.add_argument("--timeout", type=int, default=8, help="Per-CLI model scan timeout in seconds (default 8)")
+    ps.add_argument("--json", action="store_true")
+
+    pr = sub.add_parser("run", help="Run a single offloaded task using any scene & backend")
+    pr.add_argument("--scene", "-s", default="research", help="Scene name (research|exec|fast|independent-plan|review-diff|fact-check|custom)")
+    pr.add_argument("--prompt", "-p", required=True)
+    pr.add_argument("--cwd", default=None)
+    pr.add_argument("--backend", "-b", default=None, help="Backend override: auto|pi|opencode|kimi|claude|codex|custom")
+    pr.add_argument("--files", nargs="*", default=None)
+    pr.add_argument("--web", action="store_true")
+    pr.add_argument("--fff", action=argparse.BooleanOptionalAction, default=None)
+    pr.add_argument("--allow-read", action="store_true")
+    pr.add_argument("--context-files", action="store_true")
+    pr.add_argument("--session-id", default=None)
+    pr.add_argument("--model", default=None)
+    pr.add_argument("--thinking", default=None)
+    pr.add_argument("--allow-brain", action="store_true")
+    pr.add_argument("--allow-default-model", action="store_true", help="Explicitly permit running a backend's unbound CLI default model")
+    pr.add_argument("--max-chars", type=int, default=None)
+    pr.add_argument("--timeout", type=int, default=None)
+    pr.add_argument("--force", action="store_true")
+    pr.add_argument("--json", action="store_true")
+
+    pb = sub.add_parser("batch", help="Run 1-6 offloaded tasks concurrently")
+    pb.add_argument("--tasks-json", required=True, help="Path to JSON array of task dicts or '-' for stdin")
+    pb.add_argument("--cwd", default=None)
+    pb.add_argument("--max-concurrency", type=int, default=4)
+    pb.add_argument("--json", action="store_true")
+
+    args = parser.parse_args()
+    try:
+        if args.cmd == "discover":
+            if args.json:
+                print(json.dumps({
+                    "backends": [b.to_dict() for b in discover_backends()],
+                    "scenes": list_scenes_summary(args.cwd),
+                }, ensure_ascii=False, indent=2))
+            else:
+                print(format_discovery(args.cwd))
+            return 0
+        if args.cmd == "setup":
+            rep = run_setup(
+                write=args.write,
+                smoke=args.smoke,
+                default_backend=args.default_backend,
+                bind=args.bind,
+                timeout=args.timeout,
+            )
+            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep))
+            if args.write and not rep.get("ready"):
+                return 2
+            if args.smoke and rep.get("smoke") and not rep["smoke"].get("ok"):
+                return 1
+            return 0
+        if args.cmd == "run":
+            res = run_offload(
+                prompt=args.prompt,
+                scene=args.scene,
+                cwd=args.cwd,
+                backend=args.backend,
+                files=args.files,
+                web=args.web,
+                fff=args.fff,
+                allow_read=args.allow_read,
+                context_files=args.context_files,
+                session_id=args.session_id,
+                model=args.model,
+                thinking=args.thinking,
+                allow_brain=args.allow_brain,
+                allow_default_model=args.allow_default_model,
+                max_chars=args.max_chars,
+                timeout=args.timeout,
+                force=args.force,
+            )
+            print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2) if args.json else res.format_for_brain())
+            return 0 if res.ok else 1
+        if args.cmd == "batch":
+            raw = sys.stdin.read() if args.tasks_json == "-" else pathlib.Path(args.tasks_json).read_text(encoding="utf-8")
+            tasks = json.loads(raw)
+            items = run_batch(tasks=tasks, default_cwd=args.cwd, max_concurrency=args.max_concurrency)
+            if args.json:
+                print(json.dumps({lbl: r.to_dict() for lbl, r in items}, ensure_ascii=False, indent=2))
+            else:
+                print(format_batch_for_brain(items))
+            return 0 if all(r.ok for _, r in items) else 1
+    except OffloadPolicyError as exc:
+        print(f"[POLICY_ERROR] {exc}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(_cli())

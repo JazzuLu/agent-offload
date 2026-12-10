@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "agent-offload": {
+      "command": "python3",
+      "args": [
+        "-c",
+        "import os,pathlib,runpy,sys; raw=[os.environ.get('AGENT_OFFLOAD_MCP_SCRIPT',''),'./scripts/mcp_server.py','~/.gemini/config/plugins/agent-offload/scripts/mcp_server.py','.agents/plugins/agent-offload/scripts/mcp_server.py']; t=next((pathlib.Path(p).expanduser() for p in raw if p and pathlib.Path(p).expanduser().is_file()),None); sys.exit('agent-offload mcp_server.py not found; run offload.py setup') if not t else runpy.run_path(str(t),run_name='__main__')"
+      ]
+    }
+  }
+}

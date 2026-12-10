@@ -1,0 +1,652 @@
+#!/usr/bin/env python3
+"""Unit, scene, multi-backend, guard, and MCP protocol tests for agent-offload v1.2."""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import backends  # noqa: E402
+import mcp_server  # noqa: E402
+import offload  # noqa: E402
+import scenes  # noqa: E402
+
+
+class TestScenesAndBackends(unittest.TestCase):
+    def test_builtin_and_project_custom_scenes(self) -> None:
+        all_s = scenes.load_all_scenes()
+        for expected in ("research", "exec", "fast", "independent-plan", "review-diff", "fact-check"):
+            self.assertIn(expected, all_s)
+        self.assertEqual(all_s["exec"].access, "write")
+        self.assertEqual(all_s["review-diff"].access, "read")
+        self.assertEqual(all_s["review-diff"].max_rounds, 2)
+        self.assertIn("leads", all_s["review-diff"].after.lower())
+
+        with tempfile.TemporaryDirectory() as td:
+            custom_dir = pathlib.Path(td) / ".agent-offload" / "scenes"
+            custom_dir.mkdir(parents=True)
+            (custom_dir / "sql-audit.md").write_text(
+                "---\nname: sql-audit\naccess: read\ntier: worker\ndefault_thinking: medium\nafter: Verify indexes.\n---\nCheck SQL queries.\n",
+                encoding="utf-8",
+            )
+            sc = scenes.get_scene("sql-audit", cwd=td)
+            self.assertEqual(sc.name, "sql-audit")
+            self.assertEqual(sc.default_thinking, "medium")
+            self.assertEqual(sc.after, "Verify indexes.")
+
+    def test_backend_command_builders_for_multi_backends(self) -> None:
+        tmp_sess = pathlib.Path("/tmp/test-sessions")
+        # OpenCode
+        oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", None)
+        cmd, use_guard, _ = backends.build_backend_command(
+            oc, access="read", tier="worker", sys_prompt="SYS", final_prompt="DO",
+            model="ds/chat", thinking="medium", session_dir=tmp_sess, session_id="s1",
+            allow_read=False, web=False, fff=False, context_files=False, at_files=[],
+        )
+        self.assertFalse(use_guard)
+        self.assertIn("--format", cmd)
+        self.assertIn("--archived", cmd)
+        self.assertIn("--session", cmd)
+        self.assertNotIn("--auto", cmd)
+
+        # Kimi read-only omits --auto and avoids incompatible --plan with -p
+        km = backends.BackendInfo("kimi", True, "/usr/bin/kimi", False, True, True, None, None)
+        cmd_k, _, _ = backends.build_backend_command(
+            km, access="read", tier="worker", sys_prompt="SYS", final_prompt="DO",
+            model=None, thinking="medium", session_dir=tmp_sess, session_id=None,
+            allow_read=False, web=False, fff=False, context_files=False, at_files=[],
+        )
+        self.assertNotIn("--plan", cmd_k)
+        self.assertNotIn("--auto", cmd_k)
+
+        # Codex write uses workspace-write sandbox
+        cx = backends.BackendInfo("codex", True, "/usr/bin/codex", False, False, True, None, None)
+        cmd_c, _, _ = backends.build_backend_command(
+            cx, access="write", tier="worker", sys_prompt="SYS", final_prompt="DO",
+            model=None, thinking="high", session_dir=tmp_sess, session_id=None,
+            allow_read=False, web=False, fff=False, context_files=False, at_files=[],
+        )
+        self.assertIn("workspace-write", cmd_c)
+
+    def test_parse_opencode_and_claude_json(self) -> None:
+        oc_stream = "\n".join([
+            json.dumps({"type": "text", "sessionID": "ses_abc", "part": {"text": "Hello from opencode"}}),
+            json.dumps({
+                "type": "step_finish",
+                "sessionID": "ses_abc",
+                "part": {
+                    "reason": "stop",
+                    "cost": 0.002,
+                    "tokens": {"input": 100, "output": 20, "cache": {"read": 400, "write": 50}},
+                },
+            }),
+        ])
+        parsed = backends.parse_generic_output("opencode", oc_stream)
+        self.assertEqual(parsed["text"], "Hello from opencode")
+        self.assertEqual(parsed["cache_read_tokens"], 400)
+        self.assertEqual(parsed["cache_write_tokens"], 50)
+        self.assertEqual(parsed["backend_session_id"], "ses_abc")
+
+        cl_json = json.dumps({
+            "result": "Claude checked.",
+            "session_id": "cl_123",
+            "num_turns": 2,
+            "duration_ms": 900,
+            "total_cost_usd": 0.01,
+            "usage": {"input_tokens": 50, "output_tokens": 15, "cache_read_input_tokens": 200},
+        })
+        parsed_c = backends.parse_generic_output("claude", cl_json)
+        self.assertEqual(parsed_c["text"], "Claude checked.")
+        self.assertEqual(parsed_c["cache_read_tokens"], 200)
+        self.assertEqual(parsed_c["backend_session_id"], "cl_123")
+
+
+class TestOffloadPoliciesAndSafety(unittest.TestCase):
+    def test_frontier_model_blocked_and_thinking_cliff_guarded(self) -> None:
+        sc = scenes.get_scene("exec")
+        bi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        with self.assertRaises(offload.OffloadPolicyError):
+            offload.resolve_model_and_thinking(sc, bi, model_override="anthropic/claude-opus-4")
+        _, thinking = offload.resolve_model_and_thinking(sc, bi, thinking_override="low")
+        self.assertEqual(thinking, "high")
+        _, thinking_m = offload.resolve_model_and_thinking(scenes.get_scene("research"), bi, thinking_override="medium")
+        self.assertEqual(thinking_m, "medium")
+
+    def test_parallel_write_overlap_and_parent_child_cwd_blocked(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            with self.assertRaises(offload.OffloadPolicyError):
+                offload.run_batch([
+                    {"label": "a", "scene": "exec", "prompt": "edit dir", "files": ["src"]},
+                    {"label": "b", "scene": "exec", "prompt": "edit child", "files": ["src/app.py"]},
+                ], default_cwd=td)
+            with self.assertRaises(offload.OffloadPolicyError):
+                offload.run_batch([
+                    {"label": "p", "scene": "exec", "prompt": "edit root", "cwd": td},
+                    {"label": "c", "scene": "exec", "prompt": "edit sub", "cwd": os.path.join(td, "sub"), "files": ["x.py"]},
+                ], default_cwd=td)
+            # Parallel read scenes on same file allowed
+            offload._check_parallel_write_overlap([
+                {"label": "r1", "scene": "research", "prompt": "a", "files": ["src/app.py"]},
+                {"label": "r2", "scene": "review-diff", "prompt": "b", "files": ["src/app.py"]},
+            ], td)
+
+    def test_needs_brain_decision_and_after_note(self) -> None:
+        ndjson = json.dumps({
+            "type": "turn_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "[NEEDS_BRAIN_DECISION] Signature changed."}],
+                "usage": {"input": 100, "output": 20, "cacheRead": 300, "cost": {"total": 0.001}},
+                "durationMs": 500,
+                "stopReason": "stop",
+            },
+            "toolResults": [],
+        })
+        fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson, "")):
+                    res = offload.run_offload("edit x", scene="exec", cwd=td)
+                self.assertTrue(res.ok)
+                self.assertTrue(res.needs_brain_decision)
+                txt = res.format_for_brain()
+                self.assertIn("[NEEDS_BRAIN_DECISION: WORKER_ESCALATED]", txt)
+                self.assertIn("cache=75%", txt)
+                self.assertIn("[AFTER]", txt)
+                self.assertIn("$0.0010", txt)
+                self.assertIn("session=fresh(resume=e-", txt)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_write_timeout_dirty_tree_and_mid_thinking_and_pgkill(self) -> None:
+        thinking_stream = json.dumps({
+            "type": "message_update",
+            "assistantMessageEvent": {"type": "thinking_delta", "delta": "T" * 1600},
+        })
+        fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            (pathlib.Path(td) / "modified.py").write_text("x = 1\n", encoding="utf-8")
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=120, output=thinking_stream, stderr="")
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                    r = offload.run_offload("do edit", scene="exec", cwd=td, timeout=120)
+                self.assertFalse(r.ok)
+                self.assertIn("mid-thinking", r.text)
+                self.assertIn("Working tree status after timeout", r.text)
+                self.assertIn("modified.py", r.text)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+        # Real grandchild process-group kill test
+        with tempfile.TemporaryDirectory() as td:
+            pid_file = pathlib.Path(td) / "gc.pid"
+            script = (
+                "import pathlib, subprocess, time; "
+                "gc = subprocess.Popen(['python3', '-c', 'import time; time.sleep(30)']); "
+                f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8'); "
+                "time.sleep(30)"
+            )
+            with self.assertRaises(subprocess.TimeoutExpired):
+                offload._run_subprocess_pgkill(["python3", "-c", script], cwd=td, env=os.environ.copy(), timeout=1)
+            gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+            import time as _t
+            alive = True
+            for _ in range(15):
+                try:
+                    os.kill(gc_pid, 0)
+                except ProcessLookupError:
+                    alive = False
+                    break
+                _t.sleep(0.05)
+            self.assertFalse(alive, "grandchild process leaked after pgkill")
+
+
+class TestMcpAndHooks(unittest.TestCase):
+    def test_mcp_server_tools_and_batch_wave_clamp(self) -> None:
+        msgs = [
+            {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "offload_discover", "arguments": {}}},
+        ]
+        proc = subprocess.run(
+            ["python3", str(SCRIPTS / "mcp_server.py")],
+            input="\n".join(json.dumps(m) for m in msgs) + "\n",
+            text=True, capture_output=True, timeout=10, check=True,
+        )
+        lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
+        self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
+        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.2.0")
+        self.assertEqual(
+            [t["name"] for t in lines[1]["result"]["tools"]],
+            ["offload_discover", "offload_setup", "offload_run", "offload_fast", "offload_batch"],
+        )
+        self.assertIn("Installed Backends", lines[2]["result"]["content"][0]["text"])
+        self.assertIn("review-diff", lines[2]["result"]["content"][0]["text"])
+
+        clamped = mcp_server._clamp_batch_tasks([{"prompt": f"t{i}"} for i in range(6)], max_concurrency=3)
+        self.assertTrue(all(t["timeout"] == 80 for t in clamped))
+
+    def test_pre_tool_guard_strict_bypasses_and_cooldowns(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            env = os.environ.copy()
+            env["AGENT_OFFLOAD_STATE_DIR"] = td
+
+            def hook(payload: dict) -> dict:
+                p = subprocess.run(
+                    ["python3", str(SCRIPTS / "pre_tool_guard.py")],
+                    input=json.dumps(payload), text=True, capture_output=True, env=env, timeout=5, check=True,
+                )
+                return json.loads(p.stdout.strip())
+
+            self.assertEqual(hook({"conversationId": "c1", "toolCall": {"name": "invoke_subagent", "args": {"Prompt": "x"}}})["decision"], "deny")
+            self.assertEqual(hook({"conversationId": "c1", "toolCall": {"name": "invoke_subagent", "args": {"Model": "flash", "Prompt": "x"}}})["decision"], "allow")
+
+            (pathlib.Path(td) / "strict_c2.flag").write_text("1", encoding="utf-8")
+            self.assertEqual(hook({"conversationId": "c2", "toolCall": {"name": "run_command", "args": {"CommandLine": "git status"}}})["decision"], "allow")
+            for bypass in ("git status\nrm -rf /tmp/x", "ls $(id)", "cat a | tee b", "find . -delete"):
+                self.assertEqual(hook({"conversationId": "c2", "toolCall": {"name": "run_command", "args": {"CommandLine": bypass}}})["decision"], "deny")
+
+
+class TestV11Upgrades(unittest.TestCase):
+    def test_setup_model_scan_classification_write_and_snippets(self) -> None:
+        pi_out = "\n".join([
+            "provider   model                      context  max-out  thinking  images",
+            "acme       cheap/worker               1M       64K      yes       yes",
+            "acme       cheap/fast                 1M       64K      yes       yes",
+            "openai     gpt-5-pro                  256K     64K      yes       yes",
+            "deepseek   deepseek-chat              128K     16K      yes       no",
+            "anthropic  claude-opus-4-20250514     200K     32K      yes       yes",
+        ])
+        models = backends.parse_pi_models(pi_out)
+        self.assertEqual(len(models), 5)
+        self.assertIn("acme/cheap/worker", models)
+
+        oc_out = "deepseek/deepseek-chat\nalibaba/qwen-max\ngoogle/gemini-2.5-flash\n"
+        oc_models = backends.parse_opencode_models(oc_out)
+        self.assertEqual(oc_models, ["deepseek/deepseek-chat", "alibaba/qwen-max", "google/gemini-2.5-flash"])
+
+        recs = backends.recommend_models(models)
+        self.assertEqual(recs["worker_model"], "acme/cheap/worker")
+        self.assertEqual(recs["fast_model"], "acme/cheap/fast")
+        self.assertIn("openai/gpt-5-pro", recs["flagship"])
+        self.assertIn("anthropic/claude-opus-4-20250514", recs["flagship"])
+
+        oc_recs = backends.recommend_models(oc_models)
+        self.assertEqual(oc_recs["worker_model"], "deepseek/deepseek-chat")
+        self.assertIn("alibaba/qwen-max", oc_recs["flagship"])
+
+        snips = backends.generate_mcp_snippets(ROOT)
+        expected_script = str((ROOT / "scripts" / "mcp_server.py").resolve())
+        self.assertEqual(snips["server_script"], expected_script)
+        self.assertIn(expected_script, snips["antigravity"])
+        self.assertIn("claude mcp add agent-offload", snips["claude_code"])
+        self.assertIn("[mcp_servers.agent-offload]", snips["codex"])
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+            fake_scans = [
+                {
+                    "name": "pi",
+                    "installed": True,
+                    "binary": "/usr/bin/pi",
+                    "bound": False,
+                    "models": models,
+                    "recommendations": recs,
+                    "auth_status": "ready",
+                    "cold_start_note": backends.COLD_START_NOTES["pi"],
+                },
+                {
+                    "name": "opencode",
+                    "installed": True,
+                    "binary": "/usr/bin/opencode",
+                    "bound": False,
+                    "models": oc_models,
+                    "recommendations": oc_recs,
+                    "auth_status": "ready",
+                    "cold_start_note": backends.COLD_START_NOTES["opencode"],
+                },
+            ]
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
+                 mock.patch.object(offload, "scan_all_backends", return_value=fake_scans), \
+                 mock.patch.object(offload, "_run_smoke_probe", return_value={"ok": True, "backend": "pi", "model": "acme/cheap/fast", "duration_ms": 900, "reply": "OK"}):
+                rep = offload.run_setup(write=True, smoke=True)
+            self.assertTrue(rep["ready"])
+            self.assertTrue(rep["written"])
+            self.assertTrue(cfg_path.exists())
+            saved = json.loads(cfg_path.read_text(encoding="utf-8"))
+            self.assertEqual(saved["default_backend"], "pi")
+            self.assertEqual(saved["backends"]["pi"]["worker_model"], "acme/cheap/worker")
+            self.assertEqual(saved["backends"]["opencode"]["worker_model"], "deepseek/deepseek-chat")
+            md = offload.format_setup_report(rep)
+            self.assertIn("## Smoke Test", md)
+            self.assertIn("OK", md)
+
+    def test_bare_default_model_blocked_and_segment_forbidden_matching(self) -> None:
+        sc = scenes.get_scene("research")
+        unbound_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, None, None)
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(pathlib.Path(td) / "missing.json")}):
+                with self.assertRaises(offload.OffloadPolicyError) as ctx:
+                    offload.resolve_model_and_thinking(sc, unbound_oc)
+                self.assertIn("setup --write", str(ctx.exception))
+
+        # Non-listable CLI (claude) gives --bind hint instead of dead-end setup --write loop
+        unbound_cl = backends.BackendInfo("claude", True, "/usr/bin/claude", False, True, True, None, None)
+        with self.assertRaises(offload.OffloadPolicyError) as ctx_cl:
+            offload.resolve_model_and_thinking(sc, unbound_cl)
+        self.assertIn("--bind claude=haiku", str(ctx_cl.exception))
+
+        # Explicitly allowing default model passes
+        m, _ = offload.resolve_model_and_thinking(sc, unbound_oc, allow_default_model=True)
+        self.assertIsNone(m)
+
+        # Custom backend is exempt from bare-default block
+        custom_b = backends.BackendInfo("custom", True, "echo {prompt}", False, False, False, None, None)
+        m_c, _ = offload.resolve_model_and_thinking(sc, custom_b)
+        self.assertIsNone(m_c)
+
+        # Segment/word-boundary forbidden matching (public defaults + custom slash rule)
+        custom_rules = backends.DEFAULT_FORBIDDEN_MODELS + ("proxy/flagship",)
+        for should_block in (
+            "anthropic/claude-opus-4",
+            "claude-opus-4-20250514",
+            "opus-4",
+            "openai/gpt-5-pro",
+            "google/gemini-2.5-pro",
+            "acme/proxy/flagship",
+            "proxy/flagship@200k",
+        ):
+            hit, _ = backends.is_forbidden_model(should_block, forbidden=custom_rules)
+            self.assertTrue(hit, f"Expected forbidden match for {should_block}")
+
+        for should_allow in (
+            "acme/proxy/flagshipx",
+            "my-claude-opus-notes",
+            "octopus-flash",
+            "deepseek/deepseek-chat",
+            "anthropic/claude-sonnet-4",
+        ):
+            hit, _ = backends.is_forbidden_model(should_allow, forbidden=custom_rules)
+            self.assertFalse(hit, f"Expected NO forbidden match for {should_allow}")
+        # Sonnet must NOT be classified as cheap
+        self.assertEqual(backends.classify_model("anthropic/claude-sonnet-4"), "unclassified")
+
+    def test_public_oss_setup_personas_single_model_claude_only_flagship_only_and_zero_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            cfg_path = pathlib.Path(td) / "config.json"
+
+            # Persona A: only claude installed (non-listable) without --bind -> NOT READY, does NOT write unusable config
+            claude_scan = [{
+                "name": "claude",
+                "installed": True,
+                "binary": "/usr/bin/claude",
+                "bound": False,
+                "models": [],
+                "recommendations": backends.recommend_models([]),
+                "auth_status": "needs_manual_bind",
+                "manual_bind_hint": backends.NON_LISTABLE_HINTS["claude"],
+                "cold_start_note": backends.COLD_START_NOTES["claude"],
+            }]
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
+                 mock.patch.object(offload, "scan_all_backends", return_value=claude_scan):
+                rep_a = offload.run_setup(write=True, smoke=False)
+            self.assertFalse(rep_a["ready"])
+            self.assertFalse(rep_a["written"])
+            self.assertFalse(cfg_path.exists())
+            self.assertIn("--bind claude=haiku --write", offload.format_setup_report(rep_a))
+
+            # Persona A with --bind claude=haiku --write -> READY and written!
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
+                 mock.patch.object(offload, "scan_all_backends", return_value=claude_scan):
+                rep_a2 = offload.run_setup(write=True, bind=["claude=haiku"])
+            self.assertTrue(rep_a2["ready"])
+            self.assertTrue(rep_a2["written"])
+            self.assertEqual(json.loads(cfg_path.read_text())["backends"]["claude"]["worker_model"], "haiku")
+
+            # Persona C1: single unclassified local model (ollama/llama3.1:8b) -> binds with only_non_flagship_model notice
+            recs_single = backends.recommend_models(["ollama/llama3.1:8b"])
+            self.assertEqual(recs_single["worker_model"], "ollama/llama3.1:8b")
+            self.assertEqual(recs_single["fallback_reason"], "only_non_flagship_model")
+
+            # Persona C2: flagship-only machine -> refuses auto-bind and flags flagship_only
+            recs_flag = backends.recommend_models(["anthropic/claude-opus-4"])
+            self.assertIsNone(recs_flag["worker_model"])
+            self.assertEqual(recs_flag["fallback_reason"], "flagship_only")
+
+            # Persona D: zero supported CLIs installed -> default_backend is None, prints custom/Ollama example
+            cfg_empty = pathlib.Path(td) / "empty.json"
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_empty)}), \
+                 mock.patch.object(offload, "scan_all_backends", return_value=[]):
+                rep_d = offload.run_setup(write=True)
+            self.assertFalse(rep_d["ready"])
+            self.assertIsNone(rep_d["default_backend"])
+            self.assertFalse(cfg_empty.exists())
+            self.assertIn("OFFLOAD_CUSTOM_CMD", offload.format_setup_report(rep_d))
+
+            # XDG state root honors XDG_STATE_HOME instead of shared /tmp
+            with mock.patch.dict(os.environ, {"XDG_STATE_HOME": td}, clear=False):
+                os.environ.pop("AGENT_OFFLOAD_STATE_ROOT", None)
+                self.assertEqual(backends.default_state_root(), pathlib.Path(td) / "agent-offload")
+
+    def test_read_only_git_violation_non_git_unverified_and_session_binding(self) -> None:
+        fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/flash", "ds/flash")
+        fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        fake_codex = backends.BackendInfo("codex", True, "/usr/bin/codex", False, False, True, "cheap/worker", "cheap/fast")
+        oc_ok = json.dumps({"type": "text", "sessionID": "ses_oc_1", "part": {"text": "done"}})
+
+        with tempfile.TemporaryDirectory() as td:
+            repo = pathlib.Path(td) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True)
+            dirty_f = repo / "already_dirty.txt"
+            dirty_f.write_text("v1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "already_dirty.txt"], cwd=str(repo), check=True)
+            subprocess.run(["git", "commit", "-qm", "init"], cwd=str(repo), check=True)
+            dirty_f.write_text("v2-preexisting\n", encoding="utf-8")
+
+            non_git = pathlib.Path(td) / "plain"
+            non_git.mkdir()
+
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+
+                # 1) Mutating an already-dirty file during a read-only run is caught via content hash!
+                def mutate_dirty(*args, **kwargs):
+                    dirty_f.write_text("v3-mutated-by-worker\n", encoding="utf-8")
+                    return subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")
+
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_dirty):
+                    res = offload.run_offload("inspect repo", scene="research", cwd=str(repo))
+                self.assertFalse(res.ok)
+                self.assertTrue(res.read_only_violation)
+                self.assertIn("[READ_ONLY_VIOLATION]", res.format_for_brain())
+                self.assertIn("already_dirty.txt", res.text)
+
+                # 2) Non-git dir on non-pi backend warns READ_ONLY_UNVERIFIED
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
+                    res_ng = offload.run_offload("inspect plain", scene="research", cwd=str(non_git))
+                self.assertTrue(res_ng.ok)
+                self.assertIn("[READ_ONLY_UNVERIFIED: not a git repo]", res_ng.format_for_brain())
+
+                # 3) Session backend binding: ses_oc_1 was recorded for opencode -> resuming on pi must fail
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi):
+                    with self.assertRaises(offload.OffloadPolicyError) as ctx:
+                        offload.run_offload("follow up", scene="research", cwd=str(repo), session_id="ses_oc_1")
+                self.assertIn("belongs to backend 'opencode'", str(ctx.exception))
+
+                # 4) Resuming on non-resumable backend (codex) must fail explicitly
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_codex):
+                    with self.assertRaises(offload.OffloadPolicyError) as ctx2:
+                        offload.run_offload("follow up", scene="research", cwd=str(repo), session_id="ses_oc_1")
+                self.assertIn("does not support session resume", str(ctx2.exception))
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_scene_max_rounds_hard_counter_and_force_reset(self) -> None:
+        fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        pi_ok = json.dumps({
+            "type": "turn_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Review round complete."}],
+                "usage": {"input": 50, "output": 10},
+                "durationMs": 200,
+                "stopReason": "stop",
+            },
+            "toolResults": [],
+        })
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, pi_ok, "")):
+                    r1 = offload.run_offload("Review diff v1", scene="review-diff", cwd=td)
+                    r2 = offload.run_offload("Review diff v2 after fixes", scene="review-diff", cwd=td)
+                    r3 = offload.run_offload("Review diff v3 completely different prompt", scene="review-diff", cwd=td)
+                    r4 = offload.run_offload("Review diff v4 forced", scene="review-diff", cwd=td, force=True)
+                self.assertTrue(r1.ok)
+                self.assertTrue(r2.ok)
+                self.assertFalse(r3.ok)
+                self.assertEqual(r3.error, "max_rounds_exceeded")
+                self.assertTrue(r3.needs_brain_decision)
+                self.assertIn("[MAX_ROUNDS_EXCEEDED]", r3.text)
+                self.assertTrue(r4.ok)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_config_error_fast_fail_skips_breaker_and_ignores_stdout_401(self) -> None:
+        fake_kimi = backends.BackendInfo("kimi", True, "/usr/bin/kimi", False, True, True, "kimi/k3", None)
+        ready_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                fail_proc = subprocess.CompletedProcess(["kimi"], 1, "", "Error: No model configured. Run /login.")
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_kimi), \
+                     mock.patch.object(offload, "discover_backends", return_value=[ready_pi, fake_kimi]), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fail_proc):
+                    res = offload.run_offload("check file", scene="research", cwd=td)
+                self.assertFalse(res.ok)
+                self.assertTrue(res.config_error)
+                self.assertEqual(res.error, "config_error")
+                self.assertIn("[CONFIG_ERROR:", res.format_for_brain())
+                self.assertIn("--backend pi", res.text)
+                # Circuit breaker must NOT be polluted by config_error
+                breaker_file = offload.STATE_DIR / "breaker.json"
+                self.assertFalse(breaker_file.exists())
+
+                # Assistant stdout mentioning "HTTP 401" on exit 0 must NOT trigger config_error
+                ok_stdout = json.dumps({"role": "assistant", "content": "The API returns HTTP 401 when token expires."})
+                ok_proc = subprocess.CompletedProcess(["kimi"], 0, ok_stdout, "")
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_kimi), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=ok_proc):
+                    res_ok = offload.run_offload("explain auth", scene="research", cwd=td)
+                self.assertTrue(res_ok.ok)
+                self.assertFalse(res_ok.config_error)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_line_boundary_truncation(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            old_l = offload.LOG_DIR
+            try:
+                offload.LOG_DIR = pathlib.Path(td)
+                lines = [f"line-{i:03d}: some content here" for i in range(40)]
+                body = "\n".join(lines)
+                trimmed, trunc, log_p = offload.truncate_output(body, max_chars=260, prefix="test")
+                self.assertTrue(trunc)
+                self.assertIsNotNone(log_p)
+                self.assertLessEqual(len(trimmed), 260)
+                # Ensure head ended cleanly on a full line (not mid-word)
+                head_part = trimmed.split("\n\n... [omitted")[0]
+                self.assertTrue(head_part.endswith("some content here"))
+
+                # Single giant line > max_chars still strictly respects max_chars
+                single = "X" * 500
+                trimmed2, trunc2, _ = offload.truncate_output(single, max_chars=180, prefix="test-single")
+                self.assertTrue(trunc2)
+                self.assertLessEqual(len(trimmed2), 180)
+            finally:
+                offload.LOG_DIR = old_l
+
+    def test_save_config_preserves_foreign_dir_perms_and_mixed_batch_defers_ro_check(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            foreign_dir = pathlib.Path(td) / "shared"
+            foreign_dir.mkdir()
+            os.chmod(foreign_dir, 0o755)
+            cfg_file = foreign_dir / "custom-offload.json"
+            with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_file)}):
+                backends.save_user_config({"default_backend": "pi"})
+            self.assertEqual(os.stat(foreign_dir).st_mode & 0o777, 0o755)
+            self.assertEqual(os.stat(cfg_file).st_mode & 0o777, 0o600)
+
+        # fast scene falls back to bound worker_model when fast_model is None
+        oc_worker_only = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", None)
+        m_fast, _ = offload.resolve_model_and_thinking(scenes.get_scene("fast"), oc_worker_only)
+        self.assertEqual(m_fast, "ds/chat")
+
+        # Mixed read + write batch in same repo defers git read-only check on the read task
+        fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/flash", "ds/flash")
+        oc_ok = json.dumps({"type": "text", "sessionID": "ses_mix", "part": {"text": "ok"}})
+        with tempfile.TemporaryDirectory() as td:
+            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+
+                def fake_exec(cmd, cwd, env, timeout):
+                    if "--auto" in cmd:
+                        (pathlib.Path(cwd) / "written.txt").write_text("from write task\n", encoding="utf-8")
+                    return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
+
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=fake_exec):
+                    items = offload.run_batch([
+                        {"label": "r", "scene": "research", "prompt": "read repo"},
+                        {"label": "w", "scene": "exec", "prompt": "write file", "files": ["written.txt"]},
+                    ], default_cwd=td, max_concurrency=2)
+                by_lbl = dict(items)
+                self.assertTrue(by_lbl["r"].ok)
+                self.assertTrue(by_lbl["w"].ok)
+                self.assertIn("READ_ONLY_GIT_CHECK_DEFERRED", by_lbl["r"].format_for_brain())
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+
+if __name__ == "__main__":
+    unittest.main()

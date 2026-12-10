@@ -1,0 +1,16 @@
+{
+  "agent-offload-guards": {
+    "PreToolUse": [
+      {
+        "matcher": "invoke_subagent|read_file|edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./scripts/pre_tool_guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
