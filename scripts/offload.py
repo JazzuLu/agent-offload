@@ -62,6 +62,15 @@ from backends import (  # noqa: E402
     scan_all_backends,
     user_config_path,
 )
+from audit import (  # noqa: E402
+    append_audit_event,
+    build_guardrail_event,
+    build_run_event,
+    classify_policy_error_reason,
+    compute_stats,
+    format_stats_report,
+    resolve_audit_path,
+)
 from scenes import SceneSpec, get_scene, list_scenes_summary  # noqa: E402
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -107,6 +116,8 @@ class OffloadResult:
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
     cost_usd: float = 0.0
+    shielded_tokens: int | None = None
+    est_saved_usd: float = 0.0
     stop_reason: str | None = None
     turn_durations_ms: list[int] = field(default_factory=list)
     session_id: str | None = None
@@ -181,10 +192,15 @@ class OffloadResult:
             else (" | status=partial" if self.partial else "")
         )
         cost_part = f" | ${self.cost_usd:.4f}" if self.cost_usd > 0 else ""
+        shielded_part = (
+            f" | shielded≈{_fmt_k(self.shielded_tokens)} tok"
+            if (self.shielded_tokens is not None and self.shielded_tokens > 0)
+            else ""
+        )
         model_label = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
         footer = (
             f"[offload:{self.scene} | backend={self.backend} | model={model_label} | {sec:.1f}s | "
-            f"turns={self.turns} | tools={self.tool_calls} | {tok_part}{cost_part}{status_part} | "
+            f"turns={self.turns} | tools={self.tool_calls} | {tok_part}{shielded_part}{cost_part}{status_part} | "
             f"session={sess}{trace_part}]"
         )
         parts.append(footer)
@@ -207,6 +223,8 @@ class OffloadResult:
             "cache_read_tokens": self.cache_read_tokens,
             "cache_write_tokens": self.cache_write_tokens,
             "cost_usd": self.cost_usd,
+            "shielded_tokens": self.shielded_tokens,
+            "est_saved_usd": self.est_saved_usd,
             "stop_reason": self.stop_reason,
             "turn_durations_ms": self.turn_durations_ms,
             "session_id": self.session_id,
@@ -1202,7 +1220,104 @@ def _ready_fallback_backends(exclude: str) -> list[str]:
     return ready
 
 
+def _record_audit_safe(event: dict[str, Any]) -> None:
+    try:
+        append_audit_event(event, audit_path=resolve_audit_path(STATE_DIR))
+    except Exception:
+        pass
+
+
 def run_offload(
+    prompt: str,
+    *,
+    scene: str = "research",
+    cwd: str | None = None,
+    backend: str | None = None,
+    files: list[str] | None = None,
+    web: bool = False,
+    fff: bool | None = None,
+    allow_read: bool = False,
+    context_files: bool = False,
+    session_id: str | None = None,
+    model: str | None = None,
+    thinking: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+    max_chars: int | None = None,
+    timeout: int | None = None,
+    force: bool = False,
+    extra_warnings: list[str] | None = None,
+    _skip_read_only_git_check: bool = False,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+) -> OffloadResult:
+    try:
+        res = _run_offload_impl(
+            prompt,
+            scene=scene,
+            cwd=cwd,
+            backend=backend,
+            files=files,
+            web=web,
+            fff=fff,
+            allow_read=allow_read,
+            context_files=context_files,
+            session_id=session_id,
+            model=model,
+            thinking=thinking,
+            allow_brain=allow_brain,
+            allow_default_model=allow_default_model,
+            max_chars=max_chars,
+            timeout=timeout,
+            force=force,
+            extra_warnings=extra_warnings,
+            _skip_read_only_git_check=_skip_read_only_git_check,
+            on_progress=on_progress,
+        )
+    except OffloadPolicyError as exc:
+        _record_audit_safe(
+            build_guardrail_event(
+                reason=classify_policy_error_reason(str(exc)),
+                scene=scene,
+                backend=str(backend or ""),
+                model=str(model or ""),
+                message=str(exc),
+                cwd=cwd,
+            )
+        )
+        raise
+    evt = build_run_event(
+        scene=res.scene,
+        access=res.access,
+        backend=res.backend,
+        model=res.model,
+        thinking=res.thinking,
+        ok=res.ok,
+        partial=res.partial,
+        timed_out=res.timed_out,
+        needs_brain_decision=res.needs_brain_decision,
+        config_error=res.config_error,
+        read_only_violation=res.read_only_violation,
+        circuit_breaker_tripped=res.circuit_breaker_tripped,
+        error=res.error,
+        duration_ms=res.duration_ms,
+        turns=res.turns,
+        tool_calls=res.tool_calls,
+        input_tokens=res.input_tokens,
+        output_tokens=res.output_tokens,
+        cache_read_tokens=res.cache_read_tokens,
+        cache_write_tokens=res.cache_write_tokens,
+        worker_cost_usd=res.cost_usd,
+        returned_text=res.text,
+        cwd=cwd,
+        user_config=load_user_config(),
+    )
+    res.shielded_tokens = evt["shielded_tokens"]
+    res.est_saved_usd = evt["est_saved_usd"]
+    _record_audit_safe(evt)
+    return res
+
+
+def _run_offload_impl(
     prompt: str,
     *,
     scene: str = "research",
@@ -1854,7 +1969,18 @@ def run_batch(
     if len(tasks) > 6:
         raise OffloadPolicyError("Batch supports at most 6 concurrent tasks per call.")
 
-    _check_parallel_write_overlap(tasks, default_cwd)
+    try:
+        _check_parallel_write_overlap(tasks, default_cwd)
+    except OffloadPolicyError as exc:
+        _record_audit_safe(
+            build_guardrail_event(
+                reason="parallel_write_overlap",
+                scene="batch",
+                message=str(exc),
+                cwd=default_cwd,
+            )
+        )
+        raise
     write_cwds: list[pathlib.Path] = []
     for spec in tasks:
         base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
@@ -2341,6 +2467,13 @@ def _cli() -> int:
     pb.add_argument("--max-concurrency", type=int, default=4)
     pb.add_argument("--json", action="store_true")
 
+    pst = sub.add_parser("stats", help="Show cumulative Brain tokens shielded, KV cache hit rate, estimated savings, and guardrail catches")
+    win_grp = pst.add_mutually_exclusive_group()
+    win_grp.add_argument("--today", action="store_true", help="Filter events since local midnight today")
+    win_grp.add_argument("--7d", dest="last_7d", action="store_true", help="Filter events from the last 7 days")
+    win_grp.add_argument("--all", dest="all_time", action="store_true", help="Include all recorded events (default)")
+    pst.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     try:
         if args.cmd == "discover":
@@ -2397,6 +2530,11 @@ def _cli() -> int:
             else:
                 print(format_batch_for_brain(items))
             return 0 if all(r.ok for _, r in items) else 1
+        if args.cmd == "stats":
+            win = "today" if args.today else ("7d" if args.last_7d else "all")
+            summary = compute_stats(resolve_audit_path(STATE_DIR), window=win)
+            print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary))
+            return 0
     except OffloadPolicyError as exc:
         print(f"[POLICY_ERROR] {exc}", file=sys.stderr)
         return 2

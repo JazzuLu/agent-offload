@@ -1,0 +1,385 @@
+#!/usr/bin/env python3
+"""Zero-dependency public model catalog, tiering, and token/cost estimators (agent-offload v1.3).
+
+Shared across:
+- Per-run audit ledger & estimated flagship savings (`scripts/audit.py`)
+- Interactive choice-first `setup` wizard recommendations
+- Heterogeneous multi-family diff review
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+CATALOG_VERSION = "2026-12"
+DEFAULT_REFERENCE_BRAIN = "claude-opus-4-5"
+
+# Estimated public USD pricing per 1M tokens (input / output / cache_read / cache_write).
+# Clearly labeled `est.` in all user-facing reports and overridable via ~/.config/agent-offload/config.json.
+MODEL_CATALOG: dict[str, dict[str, Any]] = {
+    # --- Brain (frontier / flagship models; protected from accidental worker dispatch) ---
+    "claude-opus-4-6": {
+        "tier": "brain",
+        "family": "anthropic",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25},
+    },
+    "claude-opus-4-5": {
+        "tier": "brain",
+        "family": "anthropic",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 5.0, "output": 25.0, "cache_read": 0.5, "cache_write": 6.25},
+    },
+    "claude-opus-4": {
+        "tier": "brain",
+        "family": "anthropic",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 15.0, "output": 75.0, "cache_read": 1.5, "cache_write": 18.75},
+    },
+    "claude-sonnet-4-5": {
+        "tier": "brain",
+        "family": "anthropic",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75},
+    },
+    "gpt-5-pro": {
+        "tier": "brain",
+        "family": "openai",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 15.0, "output": 120.0, "cache_read": 1.5, "cache_write": 15.0},
+    },
+    "gpt-5": {
+        "tier": "brain",
+        "family": "openai",
+        "strengths": ["architecture", "coding", "review"],
+        "cost_per_1m": {"input": 1.25, "output": 10.0, "cache_read": 0.125, "cache_write": 1.25},
+    },
+    "o3-pro": {
+        "tier": "brain",
+        "family": "openai",
+        "strengths": ["architecture", "review"],
+        "cost_per_1m": {"input": 20.0, "output": 80.0, "cache_read": 2.0, "cache_write": 20.0},
+    },
+    "o1-pro": {
+        "tier": "brain",
+        "family": "openai",
+        "strengths": ["architecture", "review"],
+        "cost_per_1m": {"input": 15.0, "output": 60.0, "cache_read": 1.5, "cache_write": 15.0},
+    },
+    "gemini-3-pro": {
+        "tier": "brain",
+        "family": "google",
+        "strengths": ["architecture", "coding", "research"],
+        "cost_per_1m": {"input": 2.0, "output": 12.0, "cache_read": 0.2, "cache_write": 2.0},
+    },
+    "gemini-2.5-pro": {
+        "tier": "brain",
+        "family": "google",
+        "strengths": ["architecture", "coding", "research"],
+        "cost_per_1m": {"input": 1.25, "output": 10.0, "cache_read": 0.125, "cache_write": 1.25},
+    },
+    # --- Worker Strong (high-value coding / research / diff review workers) ---
+    "deepseek-v3": {
+        "tier": "worker_strong",
+        "family": "deepseek",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.27, "output": 1.1, "cache_read": 0.07, "cache_write": 0.27},
+    },
+    "deepseek-chat": {
+        "tier": "worker_strong",
+        "family": "deepseek",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.27, "output": 1.1, "cache_read": 0.07, "cache_write": 0.27},
+    },
+    "deepseek-r1": {
+        "tier": "worker_strong",
+        "family": "deepseek",
+        "strengths": ["research", "review"],
+        "cost_per_1m": {"input": 0.55, "output": 2.19, "cache_read": 0.14, "cache_write": 0.55},
+    },
+    "qwen3-coder": {
+        "tier": "worker_strong",
+        "family": "qwen",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.3, "output": 1.2, "cache_read": 0.06, "cache_write": 0.3},
+    },
+    "qwen2.5-coder": {
+        "tier": "worker_strong",
+        "family": "qwen",
+        "strengths": ["coding", "research"],
+        "cost_per_1m": {"input": 0.2, "output": 0.8, "cache_read": 0.04, "cache_write": 0.2},
+    },
+    "glm-4.7": {
+        "tier": "worker_strong",
+        "family": "zhipu",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.4, "output": 1.6, "cache_read": 0.08, "cache_write": 0.4},
+    },
+    "glm-4.5": {
+        "tier": "worker_strong",
+        "family": "zhipu",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.35, "output": 1.4, "cache_read": 0.07, "cache_write": 0.35},
+    },
+    "kimi-k2": {
+        "tier": "worker_strong",
+        "family": "moonshot",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.6, "output": 2.5, "cache_read": 0.15, "cache_write": 0.6},
+    },
+    "gpt-5-mini": {
+        "tier": "worker_strong",
+        "family": "openai",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.25, "output": 2.0, "cache_read": 0.025, "cache_write": 0.25},
+    },
+    "claude-sonnet-4": {
+        "tier": "worker_strong",
+        "family": "anthropic",
+        "strengths": ["coding", "review"],
+        "cost_per_1m": {"input": 3.0, "output": 15.0, "cache_read": 0.3, "cache_write": 3.75},
+    },
+    "gemini-2.5-flash": {
+        "tier": "worker_strong",
+        "family": "google",
+        "strengths": ["research", "coding", "fast"],
+        "cost_per_1m": {"input": 0.15, "output": 0.6, "cache_read": 0.0375, "cache_write": 0.15},
+    },
+    # --- Worker Fast (ultra-cheap summaries, extraction, formatting) ---
+    "claude-haiku-4-5": {
+        "tier": "worker_fast",
+        "family": "anthropic",
+        "strengths": ["fast", "research"],
+        "cost_per_1m": {"input": 1.0, "output": 5.0, "cache_read": 0.1, "cache_write": 1.25},
+    },
+    "claude-3-5-haiku": {
+        "tier": "worker_fast",
+        "family": "anthropic",
+        "strengths": ["fast", "research"],
+        "cost_per_1m": {"input": 0.8, "output": 4.0, "cache_read": 0.08, "cache_write": 1.0},
+    },
+    "gemini-2.5-flash-lite": {
+        "tier": "worker_fast",
+        "family": "google",
+        "strengths": ["fast"],
+        "cost_per_1m": {"input": 0.1, "output": 0.4, "cache_read": 0.025, "cache_write": 0.1},
+    },
+    "gemini-2.0-flash": {
+        "tier": "worker_fast",
+        "family": "google",
+        "strengths": ["fast", "research"],
+        "cost_per_1m": {"input": 0.1, "output": 0.4, "cache_read": 0.025, "cache_write": 0.1},
+    },
+    "gpt-5-nano": {
+        "tier": "worker_fast",
+        "family": "openai",
+        "strengths": ["fast"],
+        "cost_per_1m": {"input": 0.05, "output": 0.4, "cache_read": 0.005, "cache_write": 0.05},
+    },
+    "gpt-4o-mini": {
+        "tier": "worker_fast",
+        "family": "openai",
+        "strengths": ["fast", "research"],
+        "cost_per_1m": {"input": 0.15, "output": 0.6, "cache_read": 0.075, "cache_write": 0.15},
+    },
+    "glm-4.5-air": {
+        "tier": "worker_fast",
+        "family": "zhipu",
+        "strengths": ["fast", "research"],
+        "cost_per_1m": {"input": 0.1, "output": 0.4, "cache_read": 0.02, "cache_write": 0.1},
+    },
+    # --- Local (zero marginal API cost) ---
+    "ollama": {
+        "tier": "local",
+        "family": "local",
+        "strengths": ["local", "fast"],
+        "cost_per_1m": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    },
+    "llama3": {
+        "tier": "local",
+        "family": "local",
+        "strengths": ["local", "fast"],
+        "cost_per_1m": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    },
+    "mistral": {
+        "tier": "local",
+        "family": "local",
+        "strengths": ["local", "fast"],
+        "cost_per_1m": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    },
+    "gemma": {
+        "tier": "local",
+        "family": "local",
+        "strengths": ["local", "fast"],
+        "cost_per_1m": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    },
+    "codellama": {
+        "tier": "local",
+        "family": "local",
+        "strengths": ["local", "coding"],
+        "cost_per_1m": {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0},
+    },
+}
+
+_DATE_SUFFIX_RE = re.compile(r"-(?:20\d{2}-?\d{2}-?\d{2}|20\d{6}|\d{4})$")
+_CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
+_SORTED_CATALOG_KEYS = sorted(MODEL_CATALOG.keys(), key=len, reverse=True)
+
+
+def _normalize_leaf(model: str) -> tuple[str, str]:
+    raw = model.strip().lower()
+    leaf = raw.rsplit("/", 1)[-1] if "/" in raw else raw
+    # Strip tag suffixes like `:14b` or `:latest`
+    leaf_no_tag = leaf.split(":", 1)[0]
+    leaf_clean = _DATE_SUFFIX_RE.sub("", leaf_no_tag)
+    return raw, leaf_clean
+
+
+def _sanitize_pricing_dict(raw: Any) -> dict[str, float] | None:
+    if not isinstance(raw, dict):
+        return None
+    out: dict[str, float] = {}
+    for key in ("input", "output", "cache_read", "cache_write"):
+        if key in raw:
+            try:
+                val = float(raw[key])
+            except (TypeError, ValueError):
+                continue
+            if math.isfinite(val) and val >= 0.0:
+                out[key] = val
+    return out if ("input" in out or "output" in out) else None
+
+
+def _match_catalog_key(raw: str, leaf_clean: str) -> str | None:
+    if raw.startswith(("ollama/", "local/")):
+        return "ollama"
+    if leaf_clean in MODEL_CATALOG:
+        return leaf_clean
+    # Segment-bounded prefix match (longest key wins so `gemini-2.5-flash-lite` beats `gemini-2.5-flash`
+    # and `gpt-5-mini` does NOT falsely match `gpt-5`).
+    for key in _SORTED_CATALOG_KEYS:
+        if leaf_clean == key:
+            return key
+        if leaf_clean.startswith(key + "-") or leaf_clean.startswith(key + ".") or leaf_clean.startswith(key + "_"):
+            # Guard against `gpt-5` matching `gpt-5-mini` / `gpt-5-nano` / `gpt-5-pro`
+            if key == "gpt-5" and any(t in leaf_clean for t in ("mini", "nano", "pro")):
+                continue
+            if key == "claude-opus-4" and any(leaf_clean.startswith(p) for p in ("claude-opus-4-5", "claude-opus-4-6", "claude-opus-4.5", "claude-opus-4.6")):
+                continue
+            return key
+        # Dot-to-dash equivalence (e.g. claude-opus-4.5 -> claude-opus-4-5)
+        leaf_dashed = leaf_clean.replace(".", "-")
+        if leaf_dashed == key or leaf_dashed.startswith(key + "-"):
+            if key == "gpt-5" and any(t in leaf_dashed for t in ("mini", "nano", "pro")):
+                continue
+            if key == "claude-opus-4" and any(leaf_dashed.startswith(p) for p in ("claude-opus-4-5", "claude-opus-4-6")):
+                continue
+            return key
+    return None
+
+
+def lookup_model(model: str | None, user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Look up tier, family, strengths, and estimated pricing for a model ID."""
+    if not model or not str(model).strip():
+        return {
+            "canonical": "unknown",
+            "tier": "unknown",
+            "family": "unknown",
+            "strengths": [],
+            "cost_per_1m": None,
+            "known": False,
+            "catalog_version": CATALOG_VERSION,
+        }
+
+    raw, leaf_clean = _normalize_leaf(str(model))
+    matched_key = _match_catalog_key(raw, leaf_clean)
+
+    if matched_key is not None:
+        base = MODEL_CATALOG[matched_key]
+        entry: dict[str, Any] = {
+            "canonical": matched_key,
+            "tier": base["tier"],
+            "family": base["family"],
+            "strengths": list(base["strengths"]),
+            "cost_per_1m": dict(base["cost_per_1m"]),
+            "known": True,
+            "catalog_version": CATALOG_VERSION,
+        }
+    else:
+        entry = {
+            "canonical": leaf_clean or raw,
+            "tier": "unknown",
+            "family": "unknown",
+            "strengths": [],
+            "cost_per_1m": None,
+            "known": False,
+            "catalog_version": CATALOG_VERSION,
+        }
+
+    # Merge user pricing overrides if present
+    if isinstance(user_config, dict) and isinstance(user_config.get("pricing"), dict):
+        pricing_map = {str(k).strip().lower(): v for k, v in user_config["pricing"].items()}
+        for cand in (raw, leaf_clean, entry["canonical"]):
+            if cand in pricing_map:
+                override = _sanitize_pricing_dict(pricing_map[cand])
+                if override:
+                    merged = dict(entry["cost_per_1m"] or {})
+                    merged.update(override)
+                    entry["cost_per_1m"] = merged
+                    entry["pricing_overridden"] = True
+                break
+
+    return entry
+
+
+def get_reference_brain(user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve the reference Brain flagship model and pricing used to estimate savings."""
+    ref_name = DEFAULT_REFERENCE_BRAIN
+    if isinstance(user_config, dict):
+        custom_ref = user_config.get("reference_brain_model")
+        if isinstance(custom_ref, str) and custom_ref.strip():
+            ref_name = custom_ref.strip()
+    info = lookup_model(ref_name, user_config=user_config)
+    if info.get("cost_per_1m") is None:
+        fallback = MODEL_CATALOG[DEFAULT_REFERENCE_BRAIN]
+        info["cost_per_1m"] = dict(fallback["cost_per_1m"])
+        info["pricing_fallback"] = DEFAULT_REFERENCE_BRAIN
+    return info
+
+
+def estimate_tokens(text: str | None) -> int:
+    """Zero-dependency heuristic token estimator for mixed ASCII/code + CJK text."""
+    if not text:
+        return 0
+    if not text.strip():
+        return 0
+    cjk_count = len(_CJK_RE.findall(text))
+    non_cjk_count = max(0, len(text) - cjk_count)
+    est = int(round(cjk_count * 1.1 + non_cjk_count / 3.8))
+    return max(1, est)
+
+
+def estimate_cost_usd(
+    pricing: dict[str, float] | None,
+    *,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int = 0,
+    cache_write_tokens: int = 0,
+) -> float:
+    """Estimate USD cost for a token breakdown using KV-cache-aware per-1M pricing."""
+    if not pricing:
+        return 0.0
+    p_in = float(pricing.get("input", 0.0))
+    p_out = float(pricing.get("output", 0.0))
+    p_cr = float(pricing.get("cache_read", p_in * 0.1))
+    p_cw = float(pricing.get("cache_write", p_in * 1.25))
+    total = (
+        max(0, int(input_tokens)) * p_in
+        + max(0, int(output_tokens)) * p_out
+        + max(0, int(cache_read_tokens)) * p_cr
+        + max(0, int(cache_write_tokens)) * p_cw
+    )
+    return total / 1_000_000.0

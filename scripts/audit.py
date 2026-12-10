@@ -1,0 +1,523 @@
+#!/usr/bin/env python3
+"""Per-run JSONL audit ledger and cumulative token/cost savings stats (agent-offload v1.3)."""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import pathlib
+import sys
+import threading
+import time
+import uuid
+from datetime import datetime, timezone
+from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from catalog import (  # noqa: E402
+    CATALOG_VERSION,
+    estimate_cost_usd,
+    estimate_tokens,
+    get_reference_brain,
+    lookup_model,
+)
+
+AUDIT_SCHEMA_VERSION = 1
+_AUDIT_THREAD_LOCK = threading.Lock()
+
+
+def resolve_audit_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
+    """Resolve the private audit.jsonl path (~/.local/state/agent-offload/audit.jsonl)."""
+    override = os.environ.get("AGENT_OFFLOAD_AUDIT_PATH")
+    if override:
+        return pathlib.Path(override).expanduser()
+    if state_dir is not None:
+        return state_dir.parent / "audit.jsonl"
+    xdg = os.environ.get("XDG_STATE_HOME")
+    base = pathlib.Path(xdg).expanduser() if xdg else (pathlib.Path.home() / ".local" / "state")
+    return base / "agent-offload" / "audit.jsonl"
+
+
+def append_audit_event(event: dict[str, Any], *, audit_path: pathlib.Path) -> None:
+    """Atomically append one JSONL event with 0600 permissions and thread+process locking."""
+    audit_path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(audit_path.parent, 0o700)
+    except OSError:
+        pass
+    payload = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
+    with _AUDIT_THREAD_LOCK:
+        fd = os.open(str(audit_path), flags, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            view = memoryview(payload)
+            written = 0
+            while written < len(payload):
+                n = os.write(fd, view[written:])
+                if n <= 0:
+                    break
+                written += n
+        finally:
+            if fcntl is not None:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                except OSError:
+                    pass
+            os.close(fd)
+        try:
+            os.chmod(audit_path, 0o600)
+        except OSError:
+            pass
+
+
+def _utc_iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def build_run_event(
+    *,
+    scene: str,
+    access: str,
+    backend: str,
+    model: str,
+    thinking: str,
+    ok: bool,
+    partial: bool,
+    timed_out: bool,
+    needs_brain_decision: bool,
+    config_error: bool,
+    read_only_violation: bool,
+    circuit_breaker_tripped: bool,
+    error: str | None,
+    duration_ms: int,
+    turns: int,
+    tool_calls: int,
+    input_tokens: int,
+    output_tokens: int,
+    cache_read_tokens: int,
+    cache_write_tokens: int,
+    worker_cost_usd: float,
+    returned_text: str,
+    cwd: str | None = None,
+    user_config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    if circuit_breaker_tripped:
+        outcome = "circuit_breaker_tripped"
+        guardrail_reason: str | None = "circuit_breaker_tripped"
+    elif read_only_violation:
+        outcome = "read_only_violation"
+        guardrail_reason = "read_only_violation"
+    elif config_error:
+        outcome = "config_error"
+        guardrail_reason = "config_error"
+    elif error == "max_rounds_exceeded":
+        outcome = "max_rounds_exceeded"
+        guardrail_reason = "max_rounds_exceeded"
+    elif needs_brain_decision:
+        outcome = "escalated"
+        guardrail_reason = None
+    elif partial:
+        outcome = "partial_timeout"
+        guardrail_reason = None
+    elif timed_out:
+        outcome = "timeout"
+        guardrail_reason = None
+    elif ok:
+        outcome = "ok"
+        guardrail_reason = None
+    else:
+        outcome = "error"
+        guardrail_reason = None
+
+    in_tok = max(0, int(input_tokens))
+    out_tok = max(0, int(output_tokens))
+    cr_tok = max(0, int(cache_read_tokens))
+    cw_tok = max(0, int(cache_write_tokens))
+    worker_total = in_tok + cr_tok + cw_tok + out_tok
+    brief_tokens_est = estimate_tokens(returned_text)
+
+    ref_brain = get_reference_brain(user_config)
+    worker_info = lookup_model(model, user_config=user_config)
+
+    raw_worker_cost = max(0.0, float(worker_cost_usd or 0.0))
+    if raw_worker_cost > 0.0:
+        effective_worker_cost = raw_worker_cost
+        worker_cost_estimated = False
+    elif worker_total > 0 and worker_info.get("cost_per_1m") is not None:
+        effective_worker_cost = estimate_cost_usd(
+            worker_info["cost_per_1m"],
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cache_read_tokens=cr_tok,
+            cache_write_tokens=cw_tok,
+        )
+        worker_cost_estimated = True
+    else:
+        effective_worker_cost = 0.0
+        worker_cost_estimated = False
+
+    if worker_total > 0:
+        shielded_tokens: int | None = max(0, worker_total - brief_tokens_est)
+        raw_brain_cost = estimate_cost_usd(
+            ref_brain["cost_per_1m"],
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            cache_read_tokens=cr_tok,
+            cache_write_tokens=cw_tok,
+        )
+        brief_ingest_cost = estimate_cost_usd(
+            ref_brain["cost_per_1m"],
+            input_tokens=brief_tokens_est,
+            output_tokens=0,
+        )
+        est_brain_cost = round(max(0.0, raw_brain_cost - brief_ingest_cost), 6)
+        est_saved = round(max(0.0, est_brain_cost - effective_worker_cost), 6)
+    else:
+        shielded_tokens = None
+        est_brain_cost = 0.0
+        est_saved = 0.0
+
+    ts = time.time()
+    return {
+        "v": AUDIT_SCHEMA_VERSION,
+        "ts": round(ts, 3),
+        "ts_iso": _utc_iso(ts),
+        "run_id": uuid.uuid4().hex[:12],
+        "event": "run",
+        "outcome": outcome,
+        "scene": scene,
+        "access": access,
+        "backend": backend,
+        "model": model,
+        "thinking": thinking,
+        "duration_ms": max(0, int(duration_ms)),
+        "turns": max(0, int(turns)),
+        "tool_calls": max(0, int(tool_calls)),
+        "worker_tokens": {
+            "input": in_tok,
+            "output": out_tok,
+            "cache_read": cr_tok,
+            "cache_write": cw_tok,
+            "total": worker_total,
+        },
+        "brief_tokens_est": brief_tokens_est,
+        "shielded_tokens": shielded_tokens,
+        "worker_cost_usd": round(effective_worker_cost, 6),
+        "worker_cost_estimated": worker_cost_estimated,
+        "ref_brain_model": ref_brain["canonical"],
+        "est_brain_cost_usd": est_brain_cost,
+        "est_saved_usd": est_saved,
+        "guardrail_reason": guardrail_reason,
+        "catalog_version": CATALOG_VERSION,
+        "cwd_name": pathlib.Path(cwd).name if cwd else "",
+    }
+
+
+def build_guardrail_event(
+    *,
+    reason: str,
+    scene: str = "",
+    backend: str = "",
+    model: str = "",
+    message: str = "",
+    cwd: str | None = None,
+) -> dict[str, Any]:
+    ts = time.time()
+    return {
+        "v": AUDIT_SCHEMA_VERSION,
+        "ts": round(ts, 3),
+        "ts_iso": _utc_iso(ts),
+        "run_id": uuid.uuid4().hex[:12],
+        "event": "guardrail",
+        "outcome": "blocked",
+        "guardrail_reason": reason,
+        "scene": scene,
+        "backend": backend,
+        "model": model,
+        "message": (message or "")[:240],
+        "catalog_version": CATALOG_VERSION,
+        "cwd_name": pathlib.Path(cwd).name if cwd else "",
+    }
+
+
+def classify_policy_error_reason(message: str) -> str:
+    low = (message or "").lower()
+    if "nested offload" in low:
+        return "nested_depth_blocked"
+    if "bare cli default" in low or "unbound" in low or "no cheap model bound" in low:
+        return "bare_default_blocked"
+    if "forbidden" in low or "frontier" in low or "brain model" in low:
+        return "forbidden_model_blocked"
+    if "overlapping" in low:
+        return "parallel_write_overlap"
+    if "session" in low and "backend" in low:
+        return "session_backend_mismatch"
+    if "thinking" in low:
+        return "invalid_thinking"
+    return "policy_error"
+
+
+def _window_cutoff(window: str, now_ts: float) -> float | None:
+    if window == "today":
+        lt = time.localtime(now_ts)
+        return time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 0, 0, 0, lt.tm_wday, lt.tm_yday, lt.tm_isdst))
+    if window == "7d":
+        return now_ts - 7 * 86400.0
+    return None
+
+
+def compute_stats(
+    audit_path: pathlib.Path,
+    *,
+    window: str = "all",
+    now: float | None = None,
+) -> dict[str, Any]:
+    now_ts = time.time() if now is None else float(now)
+    cutoff = _window_cutoff(window, now_ts)
+
+    runs_total = 0
+    runs_ok = 0
+    runs_partial = 0
+    runs_failed = 0
+    runs_escalated = 0
+    runs_measured_tokens = 0
+    runs_unmeasured_tokens = 0
+    total_duration_ms = 0
+    total_shielded_tokens = 0
+    total_brief_tokens_est = 0
+    total_worker_input = 0
+    total_worker_cache_read = 0
+    total_worker_cache_write = 0
+    total_worker_output = 0
+    total_worker_cost_usd = 0.0
+    total_est_brain_cost_usd = 0.0
+    total_est_saved_usd = 0.0
+    ref_brains: set[str] = set()
+    guardrail_catches: dict[str, int] = {}
+    by_scene: dict[str, dict[str, Any]] = {}
+    by_backend: dict[str, dict[str, Any]] = {}
+    skipped_lines = 0
+    events_read = 0
+
+    if audit_path.is_file():
+        try:
+            raw_lines = audit_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            raw_lines = []
+        for raw_line in raw_lines:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                skipped_lines += 1
+                continue
+            if not isinstance(ev, dict):
+                skipped_lines += 1
+                continue
+            ts = ev.get("ts")
+            if cutoff is not None:
+                try:
+                    if float(ts) < cutoff:
+                        continue
+                except (TypeError, ValueError):
+                    skipped_lines += 1
+                    continue
+            ev_type = ev.get("event")
+            gr = ev.get("guardrail_reason")
+            if ev_type != "run":
+                events_read += 1
+                if isinstance(gr, str) and gr:
+                    guardrail_catches[gr] = guardrail_catches.get(gr, 0) + 1
+                continue
+
+            try:
+                wt = ev.get("worker_tokens") or {}
+                if not isinstance(wt, dict):
+                    raise TypeError("worker_tokens must be dict")
+                dur_i = max(0, int(ev.get("duration_ms") or 0))
+                in_t = max(0, int(wt.get("input") or 0))
+                cr_t = max(0, int(wt.get("cache_read") or 0))
+                cw_t = max(0, int(wt.get("cache_write") or 0))
+                out_t = max(0, int(wt.get("output") or 0))
+                brief_t = max(0, int(ev.get("brief_tokens_est") or 0))
+                sh_raw = ev.get("shielded_tokens")
+                sh_val = max(0, int(sh_raw)) if sh_raw is not None else None
+                w_cost = max(0.0, float(ev.get("worker_cost_usd") or 0.0))
+                b_cost = max(0.0, float(ev.get("est_brain_cost_usd") or 0.0))
+                saved = max(0.0, float(ev.get("est_saved_usd") or 0.0))
+                if not (math.isfinite(w_cost) and math.isfinite(b_cost) and math.isfinite(saved)):
+                    raise ValueError("non-finite cost")
+            except (TypeError, ValueError):
+                skipped_lines += 1
+                continue
+
+            events_read += 1
+            if isinstance(gr, str) and gr:
+                guardrail_catches[gr] = guardrail_catches.get(gr, 0) + 1
+
+            runs_total += 1
+            outcome = str(ev.get("outcome") or "error")
+            if outcome == "ok":
+                runs_ok += 1
+            elif outcome == "escalated":
+                runs_escalated += 1
+            elif outcome == "partial_timeout":
+                runs_partial += 1
+            else:
+                runs_failed += 1
+
+            total_duration_ms += dur_i
+            total_worker_input += in_t
+            total_worker_cache_read += cr_t
+            total_worker_cache_write += cw_t
+            total_worker_output += out_t
+            total_brief_tokens_est += brief_t
+
+            if sh_val is not None:
+                sh_int = sh_val
+                total_shielded_tokens += sh_int
+                runs_measured_tokens += 1
+            else:
+                sh_int = 0
+                runs_unmeasured_tokens += 1
+
+            total_worker_cost_usd += w_cost
+            total_est_brain_cost_usd += b_cost
+            total_est_saved_usd += saved
+            if ev.get("ref_brain_model"):
+                ref_brains.add(str(ev["ref_brain_model"]))
+
+            sc_name = str(ev.get("scene") or "unknown")
+            sc_b = by_scene.setdefault(
+                sc_name, {"runs": 0, "ok": 0, "shielded_tokens": 0, "worker_cost_usd": 0.0, "est_saved_usd": 0.0}
+            )
+            sc_b["runs"] += 1
+            if outcome in ("ok", "escalated"):
+                sc_b["ok"] += 1
+            sc_b["shielded_tokens"] += sh_int
+            sc_b["worker_cost_usd"] = round(sc_b["worker_cost_usd"] + w_cost, 6)
+            sc_b["est_saved_usd"] = round(sc_b["est_saved_usd"] + saved, 6)
+
+            bk_name = str(ev.get("backend") or "unknown")
+            bk_b = by_backend.setdefault(
+                bk_name, {"runs": 0, "ok": 0, "shielded_tokens": 0, "worker_cost_usd": 0.0, "est_saved_usd": 0.0}
+            )
+            bk_b["runs"] += 1
+            if outcome in ("ok", "escalated"):
+                bk_b["ok"] += 1
+            bk_b["shielded_tokens"] += sh_int
+            bk_b["worker_cost_usd"] = round(bk_b["worker_cost_usd"] + w_cost, 6)
+            bk_b["est_saved_usd"] = round(bk_b["est_saved_usd"] + saved, 6)
+
+    total_in_all = total_worker_input + total_worker_cache_read + total_worker_cache_write
+    kv_hit_pct = round(100.0 * total_worker_cache_read / total_in_all, 1) if total_in_all > 0 else 0.0
+
+    return {
+        "window": window,
+        "audit_path": str(audit_path),
+        "events_read": events_read,
+        "skipped_lines": skipped_lines,
+        "runs_total": runs_total,
+        "runs_ok": runs_ok,
+        "runs_partial": runs_partial,
+        "runs_escalated": runs_escalated,
+        "runs_failed": runs_failed,
+        "runs_measured_tokens": runs_measured_tokens,
+        "runs_unmeasured_tokens": runs_unmeasured_tokens,
+        "total_duration_ms": total_duration_ms,
+        "total_shielded_tokens": total_shielded_tokens,
+        "total_brief_tokens_est": total_brief_tokens_est,
+        "total_worker_input": total_worker_input,
+        "total_worker_cache_read": total_worker_cache_read,
+        "total_worker_cache_write": total_worker_cache_write,
+        "total_worker_output": total_worker_output,
+        "kv_cache_hit_rate_pct": kv_hit_pct,
+        "total_worker_cost_usd": round(total_worker_cost_usd, 6),
+        "total_est_brain_cost_usd": round(total_est_brain_cost_usd, 6),
+        "total_est_saved_usd": round(total_est_saved_usd, 6),
+        "ref_brain_models": sorted(ref_brains),
+        "guardrail_catches": dict(sorted(guardrail_catches.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "by_scene": dict(sorted(by_scene.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
+        "by_backend": dict(sorted(by_backend.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
+    }
+
+
+def _fmt_tokens(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000.0:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000.0:.1f}k"
+    return str(n)
+
+
+def format_stats_report(summary: dict[str, Any]) -> str:
+    lines: list[str] = [
+        f"# agent-offload Stats ({summary['window']})",
+        f"- Ledger: `{summary['audit_path']}`",
+    ]
+    if summary["runs_total"] == 0 and not summary["guardrail_catches"]:
+        lines.append("- No audit events recorded in this window yet.")
+        if summary["skipped_lines"]:
+            lines.append(f"- Note: skipped {summary['skipped_lines']} malformed JSONL line(s).")
+        return "\n".join(lines)
+
+    dur_s = summary["total_duration_ms"] / 1000.0
+    lines.append(
+        f"- Runs: **{summary['runs_total']}** "
+        f"(ok={summary['runs_ok']}, partial={summary['runs_partial']}, "
+        f"escalated={summary['runs_escalated']}, failed={summary['runs_failed']}) · total {dur_s:.1f}s"
+    )
+    unm = summary["runs_unmeasured_tokens"]
+    unm_note = f" ({unm} run(s) had no token telemetry)" if unm else ""
+    lines.append(
+        f"- Brain context shielded (est.): **~{_fmt_tokens(summary['total_shielded_tokens'])} tok** "
+        f"across {summary['runs_measured_tokens']} measured run(s){unm_note}"
+    )
+    lines.append(f"- Worker KV cache hit rate: **{summary['kv_cache_hit_rate_pct']:.1f}%**")
+    refs = ", ".join(summary["ref_brain_models"]) or "default"
+    lines.append(
+        f"- Cost & savings (est. vs `{refs}`): "
+        f"worker `${summary['total_worker_cost_usd']:.4f}` · "
+        f"flagship avoided (est.) `${summary['total_est_brain_cost_usd']:.4f}` · "
+        f"**saved (est.) `${summary['total_est_saved_usd']:.4f}`**"
+    )
+
+    if summary["guardrail_catches"]:
+        catches = ", ".join(f"{k}={v}" for k, v in summary["guardrail_catches"].items())
+        lines.append(f"- Guardrail catches ({sum(summary['guardrail_catches'].values())}): {catches}")
+    else:
+        lines.append("- Guardrail catches: 0")
+
+    if summary["by_scene"]:
+        lines.append("\n## By Scene")
+        for sc, d in summary["by_scene"].items():
+            lines.append(
+                f"- `{sc}`: {d['runs']} runs ({d['ok']} ok) | "
+                f"shielded≈{_fmt_tokens(d['shielded_tokens'])} tok | "
+                f"worker=${d['worker_cost_usd']:.4f} | saved(est.)=${d['est_saved_usd']:.4f}"
+            )
+
+    if summary["by_backend"]:
+        lines.append("\n## By Backend")
+        for bk, d in summary["by_backend"].items():
+            lines.append(
+                f"- `{bk}`: {d['runs']} runs ({d['ok']} ok) | "
+                f"shielded≈{_fmt_tokens(d['shielded_tokens'])} tok | "
+                f"worker=${d['worker_cost_usd']:.4f} | saved(est.)=${d['est_saved_usd']:.4f}"
+            )
+
+    if summary["skipped_lines"]:
+        lines.append(f"\n> Note: skipped {summary['skipped_lines']} malformed JSONL line(s) in ledger.")
+
+    return "\n".join(lines)

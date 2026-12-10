@@ -7,9 +7,11 @@ import json
 import os
 import pathlib
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest import mock
@@ -18,7 +20,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import audit  # noqa: E402
 import backends  # noqa: E402
+import catalog  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
 import scenes  # noqa: E402
@@ -126,21 +130,26 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
 
     def test_parallel_write_overlap_and_parent_child_cwd_blocked(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            with self.assertRaises(offload.OffloadPolicyError):
-                offload.run_batch([
-                    {"label": "a", "scene": "exec", "prompt": "edit dir", "files": ["src"]},
-                    {"label": "b", "scene": "exec", "prompt": "edit child", "files": ["src/app.py"]},
-                ], default_cwd=td)
-            with self.assertRaises(offload.OffloadPolicyError):
-                offload.run_batch([
-                    {"label": "p", "scene": "exec", "prompt": "edit root", "cwd": td},
-                    {"label": "c", "scene": "exec", "prompt": "edit sub", "cwd": os.path.join(td, "sub"), "files": ["x.py"]},
-                ], default_cwd=td)
-            # Parallel read scenes on same file allowed
-            offload._check_parallel_write_overlap([
-                {"label": "r1", "scene": "research", "prompt": "a", "files": ["src/app.py"]},
-                {"label": "r2", "scene": "review-diff", "prompt": "b", "files": ["src/app.py"]},
-            ], td)
+            old_s = offload.STATE_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                with self.assertRaises(offload.OffloadPolicyError):
+                    offload.run_batch([
+                        {"label": "a", "scene": "exec", "prompt": "edit dir", "files": ["src"]},
+                        {"label": "b", "scene": "exec", "prompt": "edit child", "files": ["src/app.py"]},
+                    ], default_cwd=td)
+                with self.assertRaises(offload.OffloadPolicyError):
+                    offload.run_batch([
+                        {"label": "p", "scene": "exec", "prompt": "edit root", "cwd": td},
+                        {"label": "c", "scene": "exec", "prompt": "edit sub", "cwd": os.path.join(td, "sub"), "files": ["x.py"]},
+                    ], default_cwd=td)
+                # Parallel read scenes on same file allowed
+                offload._check_parallel_write_overlap([
+                    {"label": "r1", "scene": "research", "prompt": "a", "files": ["src/app.py"]},
+                    {"label": "r2", "scene": "review-diff", "prompt": "b", "files": ["src/app.py"]},
+                ], td)
+            finally:
+                offload.STATE_DIR = old_s
 
     def test_needs_brain_decision_and_after_note(self) -> None:
         ndjson = json.dumps({
@@ -901,6 +910,262 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
         with mock.patch.object(mcp_server, "run_offload", return_value=partial_res):
             result = mcp_server._handle_tool_call("offload_run", {"prompt": "p", "cwd": "/tmp"})
         self.assertIs(result["isError"], False)
+
+
+class TestV13AuditLedgerAndCatalog(unittest.TestCase):
+    def test_catalog_lookup_tiers_overrides_and_token_estimator(self) -> None:
+        haiku = catalog.lookup_model("anthropic/claude-haiku-4-5-20251001")
+        self.assertTrue(haiku["known"])
+        self.assertEqual(haiku["canonical"], "claude-haiku-4-5")
+        self.assertEqual(haiku["tier"], "worker_fast")
+        self.assertEqual(haiku["family"], "anthropic")
+
+        mini = catalog.lookup_model("openai/gpt-5-mini")
+        self.assertEqual(mini["canonical"], "gpt-5-mini")
+        self.assertEqual(mini["tier"], "worker_strong")
+
+        lite = catalog.lookup_model("google/gemini-2.5-flash-lite")
+        self.assertEqual(lite["canonical"], "gemini-2.5-flash-lite")
+        self.assertEqual(lite["tier"], "worker_fast")
+
+        local = catalog.lookup_model("ollama/qwen2.5-coder:14b")
+        self.assertEqual(local["tier"], "local")
+        self.assertEqual(local["cost_per_1m"]["input"], 0.0)
+
+        unk = catalog.lookup_model("acme/mystery-model-9000")
+        self.assertFalse(unk["known"])
+        self.assertEqual(unk["tier"], "unknown")
+        self.assertIsNone(unk["cost_per_1m"])
+
+        custom_cfg = {
+            "reference_brain_model": "gpt-5-pro",
+            "pricing": {"acme/mystery-model-9000": {"input": 0.5, "output": 1.5}},
+        }
+        over = catalog.lookup_model("acme/mystery-model-9000", user_config=custom_cfg)
+        self.assertTrue(over.get("pricing_overridden"))
+        self.assertEqual(over["cost_per_1m"]["input"], 0.5)
+
+        ref = catalog.get_reference_brain(custom_cfg)
+        self.assertEqual(ref["canonical"], "gpt-5-pro")
+        self.assertEqual(ref["cost_per_1m"]["input"], 15.0)
+
+        self.assertEqual(catalog.estimate_tokens(""), 0)
+        self.assertEqual(catalog.estimate_tokens("   "), 0)
+        self.assertGreater(catalog.estimate_tokens("hello world " * 40), 80)
+        self.assertGreater(catalog.estimate_tokens("中文测试字符" * 20), 100)
+
+    def test_audit_shielded_tokens_zero_backend_and_kv_honest_savings(self) -> None:
+        zero_evt = audit.build_run_event(
+            scene="research", access="read", backend="codex", model="gpt-5-mini", thinking="medium",
+            ok=True, partial=False, timed_out=False, needs_brain_decision=False,
+            config_error=False, read_only_violation=False, circuit_breaker_tripped=False,
+            error=None, duration_ms=2000, turns=1, tool_calls=0,
+            input_tokens=0, output_tokens=0, cache_read_tokens=0, cache_write_tokens=0,
+            worker_cost_usd=0.0, returned_text="Summary text",
+        )
+        self.assertIsNone(zero_evt["shielded_tokens"])
+        self.assertEqual(zero_evt["est_saved_usd"], 0.0)
+
+        big_evt = audit.build_run_event(
+            scene="research", access="read", backend="pi", model="deepseek-v3", thinking="medium",
+            ok=True, partial=False, timed_out=False, needs_brain_decision=False,
+            config_error=False, read_only_violation=False, circuit_breaker_tripped=False,
+            error=None, duration_ms=12000, turns=5, tool_calls=10,
+            input_tokens=10_000, output_tokens=2_000, cache_read_tokens=100_000, cache_write_tokens=0,
+            worker_cost_usd=0.02, returned_text="Short brief.",
+        )
+        self.assertIsNotNone(big_evt["shielded_tokens"])
+        self.assertGreater(big_evt["shielded_tokens"], 100_000)
+        # Verify KV cache_read discount was applied (must be far less than naive 110k * $5/1M = $0.55)
+        self.assertLess(big_evt["est_brain_cost_usd"], 0.25)
+        self.assertGreater(big_evt["est_saved_usd"], 0.05)
+
+        clamped_evt = audit.build_run_event(
+            scene="fast", access="read", backend="pi", model="gemini-2.5-flash-lite", thinking="low",
+            ok=True, partial=False, timed_out=False, needs_brain_decision=False,
+            config_error=False, read_only_violation=False, circuit_breaker_tripped=False,
+            error=None, duration_ms=500, turns=1, tool_calls=0,
+            input_tokens=10, output_tokens=5, cache_read_tokens=0, cache_write_tokens=0,
+            worker_cost_usd=0.0001, returned_text="word " * 500,
+        )
+        self.assertEqual(clamped_evt["shielded_tokens"], 0)
+
+    def test_audit_concurrent_append_integrity_and_permissions(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ap = pathlib.Path(td) / "audit.jsonl"
+            errors: list[Exception] = []
+
+            def _worker(tid: int) -> None:
+                try:
+                    for i in range(25):
+                        audit.append_audit_event(
+                            {"v": 1, "ts": time.time(), "event": "guardrail", "guardrail_reason": f"t{tid}_{i}"},
+                            audit_path=ap,
+                        )
+                except Exception as exc:
+                    errors.append(exc)
+
+            threads = [threading.Thread(target=_worker, args=(t,)) for t in range(4)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+
+            self.assertEqual(errors, [])
+            lines = [ln for ln in ap.read_text(encoding="utf-8").splitlines() if ln.strip()]
+            self.assertEqual(len(lines), 100)
+            for ln in lines:
+                obj = json.loads(ln)
+                self.assertEqual(obj["v"], 1)
+            if os.name == "posix":
+                mode = stat.S_IMODE(ap.stat().st_mode)
+                self.assertEqual(mode, 0o600)
+
+    def test_run_offload_records_audit_footer_and_guardrail_blocks(self) -> None:
+        pi_info = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "deepseek/deepseek-v3", "google/gemini-2.5-flash")
+        ndjson_with_tokens = json.dumps({
+            "type": "turn_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Concise answer."}],
+                "usage": {"input": 20000, "output": 500, "cacheRead": 80000, "cacheWrite": 0, "cost": {"total": 0.015}},
+                "durationMs": 3200,
+                "stopReason": "stop",
+            },
+            "toolResults": [],
+        }) + "\n"
+        ndjson_no_tokens = json.dumps({
+            "type": "turn_end",
+            "message": {
+                "role": "assistant",
+                "content": [{"type": "text", "text": "Zero telemetry answer."}],
+                "usage": {},
+                "durationMs": 400,
+                "stopReason": "stop",
+            },
+            "toolResults": [],
+        }) + "\n"
+
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                audit_file = audit.resolve_audit_path(offload.STATE_DIR)
+
+                with mock.patch.object(offload, "resolve_backend", return_value=pi_info), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_with_tokens, "")):
+                    r1 = offload.run_offload("inspect architecture", scene="research", cwd=td)
+                self.assertTrue(r1.ok)
+                self.assertIsNotNone(r1.shielded_tokens)
+                self.assertGreater(r1.shielded_tokens, 95_000)
+                self.assertIn("shielded≈", r1.format_for_brain())
+
+                with mock.patch.object(offload, "resolve_backend", return_value=pi_info), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_no_tokens, "")):
+                    r2 = offload.run_offload("quick check", scene="fast", cwd=td)
+                self.assertTrue(r2.ok)
+                self.assertIsNone(r2.shielded_tokens)
+                self.assertNotIn("shielded≈", r2.format_for_brain())
+
+                with mock.patch.object(offload, "resolve_backend", return_value=pi_info):
+                    with self.assertRaises(offload.OffloadPolicyError):
+                        offload.run_offload("do work", scene="research", cwd=td, model="claude-opus-4-5")
+
+                with self.assertRaises(offload.OffloadPolicyError):
+                    offload.run_batch(
+                        [
+                            {"label": "a", "scene": "exec", "prompt": "p1", "files": ["shared.py"]},
+                            {"label": "b", "scene": "exec", "prompt": "p2", "files": ["shared.py"]},
+                        ],
+                        default_cwd=td,
+                    )
+
+                records = [json.loads(ln) for ln in audit_file.read_text(encoding="utf-8").splitlines() if ln.strip()]
+                self.assertEqual(len(records), 4)
+                self.assertEqual(records[0]["event"], "run")
+                self.assertEqual(records[1]["event"], "run")
+                self.assertEqual(records[2]["guardrail_reason"], "forbidden_model_blocked")
+                self.assertEqual(records[3]["guardrail_reason"], "parallel_write_overlap")
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_stats_windows_corrupt_lines_and_cli_json(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            ap = pathlib.Path(td) / "audit.jsonl"
+            empty = audit.compute_stats(ap, window="all")
+            self.assertEqual(empty["runs_total"], 0)
+            self.assertIn("No audit events recorded", audit.format_stats_report(empty))
+
+            now_ts = time.time()
+            ev_today = {
+                "v": 1, "ts": now_ts - 60, "event": "run", "outcome": "ok",
+                "scene": "research", "backend": "pi", "duration_ms": 5000,
+                "worker_tokens": {"input": 10000, "output": 1000, "cache_read": 90000, "cache_write": 0, "total": 101000},
+                "brief_tokens_est": 500, "shielded_tokens": 100500,
+                "worker_cost_usd": 0.02, "est_brain_cost_usd": 0.12, "est_saved_usd": 0.10,
+                "ref_brain_model": "claude-opus-4-5", "guardrail_reason": None,
+            }
+            ev_3d = {
+                "v": 1, "ts": now_ts - 3 * 86400, "event": "run", "outcome": "partial_timeout",
+                "scene": "exec", "backend": "opencode", "duration_ms": 15000,
+                "worker_tokens": {"input": 5000, "output": 500, "cache_read": 5000, "cache_write": 0, "total": 10500},
+                "brief_tokens_est": 400, "shielded_tokens": 10100,
+                "worker_cost_usd": 0.01, "est_brain_cost_usd": 0.05, "est_saved_usd": 0.04,
+                "ref_brain_model": "claude-opus-4-5", "guardrail_reason": None,
+            }
+            ev_20d = {
+                "v": 1, "ts": now_ts - 20 * 86400, "event": "guardrail", "outcome": "blocked",
+                "guardrail_reason": "bare_default_blocked",
+            }
+            ap.write_text(
+                "\n".join([
+                    json.dumps(ev_today),
+                    "{corrupt json line",
+                    json.dumps(ev_3d),
+                    "not-a-dict-json",
+                    json.dumps(ev_20d),
+                ]) + "\n",
+                encoding="utf-8",
+            )
+
+            s_today = audit.compute_stats(ap, window="today", now=now_ts)
+            self.assertEqual(s_today["runs_total"], 1)
+            self.assertEqual(s_today["runs_ok"], 1)
+            self.assertEqual(s_today["total_shielded_tokens"], 100500)
+            self.assertEqual(s_today["kv_cache_hit_rate_pct"], 90.0)
+            self.assertEqual(s_today["skipped_lines"], 2)
+
+            s_7d = audit.compute_stats(ap, window="7d", now=now_ts)
+            self.assertEqual(s_7d["runs_total"], 2)
+            self.assertEqual(s_7d["runs_partial"], 1)
+            self.assertEqual(s_7d["total_shielded_tokens"], 110600)
+
+            s_all = audit.compute_stats(ap, window="all", now=now_ts)
+            self.assertEqual(s_all["runs_total"], 2)
+            self.assertEqual(s_all["guardrail_catches"].get("bare_default_blocked"), 1)
+            self.assertIn("research", s_all["by_scene"])
+            self.assertIn("pi", s_all["by_backend"])
+
+            # CLI smoke test (`stats --all --json` and human-readable)
+            env = os.environ.copy()
+            env["AGENT_OFFLOAD_AUDIT_PATH"] = str(ap)
+            env.pop("AGENT_OFFLOAD_DEPTH", None)
+            proc_json = subprocess.run(
+                [sys.executable, str(SCRIPTS / "offload.py"), "stats", "--all", "--json"],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            parsed = json.loads(proc_json.stdout)
+            self.assertEqual(parsed["runs_total"], 2)
+            self.assertEqual(parsed["skipped_lines"], 2)
+
+            proc_txt = subprocess.run(
+                [sys.executable, str(SCRIPTS / "offload.py"), "stats", "--7d"],
+                env=env, capture_output=True, text=True, check=True,
+            )
+            self.assertIn("Brain context shielded (est.)", proc_txt.stdout)
+            self.assertIn("KV cache hit rate", proc_txt.stdout)
 
 
 if __name__ == "__main__":

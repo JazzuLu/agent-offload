@@ -28,13 +28,18 @@
   - Harvest streamed partial output on timeout cleanly instead of discarding 95%-finished synthesis
   - Tighten `pi_guard_ext.ts` wrap-up budget so slow final tool batches leave enough headroom to emit the final brief
   - Emit standard MCP `notifications/progress` heartbeats during long synchronous calls
-- [ ] **Own-harness & zero-cold-start cheap model backends**:
-  - `backend="gemini"` adapter (`gemini -p --model gemini-2.5-flash` etc.)
-  - `backend="api"` zero-dependency HTTP adapter (`urllib.request` for OpenAI-compatible / Anthropic / Gemini / Ollama endpoints) so `fast` & pure-text offloads run in `<1s` with zero CLI context tax — letting any Brain call its own provider's cheap tier (`haiku`, `flash`, `mini`, local Ollama) directly
-- [ ] **Per-run Audit Ledger & Token/Cost Savings (`audit.jsonl` + `offload.py stats`)**:
+- [x] **Per-run Audit Ledger, Shared `MODEL_CATALOG` & Token/Cost Savings (`audit.jsonl` + `offload.py stats`)**:
+  - Zero-dependency built-in `MODEL_CATALOG` (model families, `tier`: `brain`/`worker_strong`/`worker_fast`/`local`, strengths, and versioned estimated `cost_per_1m` pricing — shared across savings calculation, `setup` wizard recommendations, and v1.4 heterogeneous review)
   - Append a structured JSONL audit event on every run (`~/.local/state/agent-offload/audit.jsonl`): scene, backend, model, duration, tokens, **Brain context tokens shielded** (`worker_total_tokens - returned_brief_tokens`), worker `$cost` vs estimated flagship `$cost` avoided (clearly labeled `est.`, configurable reference pricing), and guardrail trigger counts
   - Display crisp 1-line savings signal right in the Brain footer (`shielded≈124k tok`)
   - `offload.py stats [--today|--7d|--all|--json]` CLI summary of cumulative tokens shielded, KV cache hit rate, estimated savings, and guardrail catches
+- [ ] **Own-harness & zero-cold-start cheap model backends**:
+  - `backend="gemini"` adapter (`gemini -p --model gemini-2.5-flash` etc.)
+  - `backend="api"` zero-dependency HTTP adapter (`urllib.request` for OpenAI-compatible / Anthropic / Gemini / Ollama endpoints) so `fast` & pure-text offloads run in `<1s` with zero CLI context tax — letting any Brain call its own provider's cheap tier (`haiku`, `flash`, `mini`, local Ollama) directly
+- [ ] **Interactive Choice-First `setup` Wizard & Multi-Worker Role Pool**:
+  - Single Brain reference (auto-protect detected flagship models + anchor savings baseline) × multi-model Worker role pool (`worker` / `fast` / optional heterogeneous `review_pool`)
+  - Choice-first UX with zero free-text model typing: numbered stdlib interactive CLI wizard + structured `choices` payload from MCP `offload_setup` so host Brains render native multiple-choice prompts, backed by `MODEL_CATALOG` recommendations + 2s smoke latency check
+  - Outage-only fallback: worker pool order doubles as `primary -> backup` **strictly on external unavailability (`429`/5xx/quota/CLI missing)** — never on timeout or task failure, never escalating to flagship, and always transparently tagged (`[FALLBACK: A -> B]`) in footer and `audit.jsonl`
 - [ ] **Context-Rot defense & Handoff Capsules**:
   - `handoff_from=<job_id>` parameter to pass Stage 1's distilled artifact directly to Stage 2 worker without inflating Brain's context window (anti-context-rot alternative to dumping raw noise into 1M long context)
   - `offload.py doctor` — one-command environment check (Python version, `nvm`/PATH pitfalls, MCP boot self-test, permissions)
