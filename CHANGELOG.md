@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.0] — 2026-12-10
+
+**Milestone 2 · "Cross-Host Guardrails, Cost Governance & Local Audit Web UI"**
+
+### Added
+- **Unified multi-host `pre_tool_guard.py` + host hook manifests (`hooks/antigravity.json`, `hooks/claude-code.json`)**: normalizes Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case + `hookSpecificOutput`), and Codex (`Bash`/`shell`/`apply_patch` multi-file patch parsing) in one zero-dependency script while keeping root `hooks.json` backwards-compatible.
+- **Cross-CLI Budget Ledger (`scripts/budget.py`, `offload.py budget`)**: tracks cumulative USD & token spend per day and per session across all backends in locked atomic `~/.local/state/agent-offload/budget.json` (`0600`), with configurable soft warnings (`warn_ratio`), hard caps (`[BUDGET_EXCEEDED]`), env overrides, and `budget --reset today|session|all`.
+- **Heterogeneous Diff Review (`scripts/council.py`, `review-diff --council`)**: dispatches 2 cheap models from strictly different model families in parallel on the same diff under one shared `max_rounds=2` cap, returning consensus/divergence signals and side-by-side findings for Brain adjudication (CLI `--council`/`--council-models` + MCP `council`/`council_models`).
+- **3-Tier Scene Trust Policy (`scripts/trust.py`, `scenes/*.md`)**: enforces frontmatter `trust: read | scoped-write | external` — `read` auto-allowed, `scoped-write` confines worker edits to declared `files` with post-run git scope enforcement (`[TRUST_VIOLATION]`), and `external` blocks network/publish runs unless explicitly granted (`web=true` for read-external or `allow_external=true` for write-external).
+- **Zero-dependency Local Web Dashboard (`scripts/ui.py`, `offload.py ui`)**: on-demand loopback-only (`127.0.0.1`) stdlib HTTP viewer with CSRF-protected actions and safe trace inspection across 4 views — Savings & ROI + Budget Strip, Live 6-State Async Job Board (with 1-click cancel & brief preview), Filterable Audit Timeline & Turn-Bar Trace Inspector, and Backends/Guardrails Panel (with 1-click breaker/rounds/budget reset & copy-paste MCP/Hook snippets).
+
+---
+
 ## [1.3.0] — 2026-12-10
 
 **Milestone 1 · "Muse-Style Async Offload & Own-Provider Cheap Models"**

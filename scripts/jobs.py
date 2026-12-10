@@ -66,7 +66,7 @@ _RUN_KEYS = (
     "prompt", "scene", "cwd", "backend", "files", "web", "fff", "allow_read",
     "context_files", "session_id", "model", "thinking", "allow_brain",
     "allow_default_model", "max_chars", "timeout", "force",
-    "handoff_from", "allow_cross_repo",
+    "handoff_from", "allow_cross_repo", "allow_external",
 )
 
 
@@ -265,6 +265,7 @@ def start_job(
     force: bool = False,
     handoff_from: str | None = None,
     allow_cross_repo: bool = False,
+    allow_external: bool = False,
 ) -> dict[str, Any]:
     """Persist a ``working`` job record and spawn the detached worker.
 
@@ -325,6 +326,7 @@ def start_job(
             "force": bool(force),
             "handoff_from": normalized_handoff,
             "allow_cross_repo": bool(allow_cross_repo),
+            "allow_external": bool(allow_external),
         },
     }
     path = _job_path(job_id)

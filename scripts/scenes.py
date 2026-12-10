@@ -14,6 +14,8 @@ import pathlib
 from dataclasses import dataclass
 from typing import Any
 
+from trust import normalize_trust
+
 BUILTIN_SCENES_DIR = pathlib.Path(__file__).resolve().parent.parent / "scenes"
 USER_SCENES_DIR = pathlib.Path.home() / ".config" / "agent-offload" / "scenes"
 
@@ -31,6 +33,7 @@ class SceneSpec:
     max_rounds: int = 0
     preferred_backend: str | None = None
     source_path: str = ""
+    trust: str = "read"
 
 
 def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
@@ -83,6 +86,7 @@ def _load_scene_file(path: pathlib.Path) -> SceneSpec:
         max_rounds = 0
     pref = (meta.get("prefer") or meta.get("preferred_backend") or "").strip().lower() or None
     after = (meta.get("after") or "").strip()
+    trust_tier = normalize_trust(meta.get("trust"), access=access)
     return SceneSpec(
         name=name,
         access=access,
@@ -95,6 +99,7 @@ def _load_scene_file(path: pathlib.Path) -> SceneSpec:
         max_rounds=max_rounds,
         preferred_backend=pref,
         source_path=str(path),
+        trust=trust_tier,
     )
 
 
@@ -135,6 +140,7 @@ def list_scenes_summary(cwd: str | None = None) -> list[dict[str, Any]]:
         {
             "name": s.name,
             "access": s.access,
+            "trust": s.trust,
             "tier": s.tier,
             "default_thinking": s.default_thinking,
             "max_turns": s.max_turns,

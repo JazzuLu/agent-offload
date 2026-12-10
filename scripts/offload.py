@@ -1285,6 +1285,30 @@ def _record_audit_safe(event: dict[str, Any]) -> None:
         pass
 
 
+def _record_budget_safe(
+    event: dict[str, Any],
+    *,
+    session_key: str | None = None,
+    cwd: str | None = None,
+) -> None:
+    try:
+        import budget as _budget
+        tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
+        cost_usd = float(event.get("worker_cost_usd") or 0.0)
+        backend_name = str(event.get("backend") or "unknown")
+        if tokens > 0 or cost_usd > 0:
+            _budget.record_spend(
+                backend=backend_name,
+                cost_usd=cost_usd,
+                tokens=tokens,
+                session_key=_sanitize_session_id(session_key),
+                cwd=os.path.abspath(cwd or os.getcwd()),
+                budget_path=_budget.resolve_budget_path(STATE_DIR),
+            )
+    except Exception:
+        pass
+
+
 def run_offload(
     prompt: str,
     *,
@@ -1306,8 +1330,11 @@ def run_offload(
     force: bool = False,
     handoff_from: str | None = None,
     allow_cross_repo: bool = False,
+    allow_external: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
+    _skip_scoped_write_git_check: bool = False,
+    _skip_round_check: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
@@ -1347,11 +1374,14 @@ def run_offload(
         "thinking": thinking,
         "allow_brain": allow_brain,
         "allow_default_model": allow_default_model,
+        "allow_external": allow_external,
         "max_chars": max_chars,
         "timeout": timeout,
         "force": force,
         "extra_warnings": extra_warnings,
         "_skip_read_only_git_check": _skip_read_only_git_check,
+        "_skip_scoped_write_git_check": _skip_scoped_write_git_check,
+        "_skip_round_check": _skip_round_check,
         "on_progress": on_progress,
         "_capture_stream": _capture_stream,
     }
@@ -1494,6 +1524,7 @@ def run_offload(
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
     _record_audit_safe(evt)
+    _record_budget_safe(evt, session_key=session_id, cwd=cwd)
     return res
 
 
@@ -1513,11 +1544,14 @@ def _run_offload_impl(
     thinking: str | None = None,
     allow_brain: bool = False,
     allow_default_model: bool = False,
+    allow_external: bool = False,
     max_chars: int | None = None,
     timeout: int | None = None,
     force: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
+    _skip_scoped_write_git_check: bool = False,
+    _skip_round_check: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
@@ -1535,6 +1569,34 @@ def _run_offload_impl(
         scene_spec = get_scene(scene, cwd=work_dir)
     except ValueError as exc:
         raise OffloadPolicyError(str(exc)) from exc
+
+    import budget as _budget
+    import trust as _trust
+
+    trust_eval = _trust.evaluate_pre_run_trust(
+        scene_name=scene_spec.name,
+        trust=scene_spec.trust,
+        access=scene_spec.access,
+        files=files,
+        cwd=work_dir,
+        web=web,
+        allow_external=allow_external,
+    )
+    if not trust_eval["allowed"]:
+        raise OffloadPolicyError(str(trust_eval["error"]))
+    web = bool(trust_eval["effective_web"])
+    declared_scope: list[str] = list(trust_eval["declared_files"])
+    policy_warnings: list[str] = list(trust_eval["warnings"])
+
+    budget_check = _budget.check_budget(
+        load_user_config(),
+        session_key=_sanitize_session_id(session_id),
+        cwd=work_dir,
+        budget_path=_budget.resolve_budget_path(STATE_DIR),
+    )
+    if not budget_check["allowed"]:
+        raise OffloadPolicyError(str(budget_check["hard_block_reason"]))
+    policy_warnings.extend(budget_check["warnings"])
 
     try:
         backend_info = resolve_backend(backend or scene_spec.preferred_backend)
@@ -1604,7 +1666,7 @@ def _run_offload_impl(
             )
 
     round_key: str | None = None
-    if scene_spec.max_rounds > 0:
+    if scene_spec.max_rounds > 0 and not _skip_round_check:
         round_key = _round_key(scene_spec.name, work_dir, clean_session)
         allowed_round, cur_round = check_and_increment_round(round_key, scene_spec.max_rounds, force=force)
         if not allowed_round:
@@ -1638,6 +1700,8 @@ def _run_offload_impl(
             effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
 
     sys_prompt = scene_spec.prompt
+    if scene_spec.tier != "fast" or scene_spec.trust in ("scoped-write", "external"):
+        sys_prompt += "\n\n" + _trust.format_trust_prompt_constraint(scene_spec.trust, declared_scope)
     if scene_spec.tier != "fast":
         sys_prompt += (
             f"\n\nTime budget: ~{effective_timeout}s wall clock total. "
@@ -1646,7 +1710,7 @@ def _run_offload_impl(
 
     final_prompt = prompt.strip()
     at_files: list[str] = []
-    warnings: list[str] = list(extra_warnings or [])
+    warnings: list[str] = list(extra_warnings or []) + policy_warnings
 
     if backend_info.name == "api":
         try:
@@ -1831,6 +1895,59 @@ def _run_offload_impl(
         if (scene_spec.access == "read" and not _skip_read_only_git_check)
         else None
     )
+    scoped_write_git_before: dict[str, Any] | None = (
+        _snapshot_git_state(work_dir)
+        if (
+            scene_spec.trust == "scoped-write"
+            and bool(declared_scope)
+            and not _skip_scoped_write_git_check
+        )
+        else None
+    )
+
+    def _check_scoped_write_mutation() -> tuple[list[str], str | None]:
+        if scoped_write_git_before is None:
+            return [], None
+        if not scoped_write_git_before.get("is_git"):
+            return [], "[SCOPED_WRITE_UNVERIFIED: not a git repo]"
+        git_after = _snapshot_git_state(work_dir)
+        mutated = _diff_git_state(scoped_write_git_before, git_after)
+        if not mutated:
+            return [], None
+        # Resolve mutated git paths against git toplevel (not work_dir) so repo-subdir cwds stay exact.
+        try:
+            top = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"],
+                cwd=work_dir,
+                text=True,
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            repo_root = pathlib.Path(top.stdout.strip()).resolve() if top.returncode == 0 and top.stdout.strip() else pathlib.Path(work_dir).resolve()
+        except Exception:
+            repo_root = pathlib.Path(work_dir).resolve()
+        # Exclude offload's own state/log/session/audit/budget paths if configured inside work_dir.
+        internal_paths: list[pathlib.Path] = []
+        for p in (
+            STATE_DIR,
+            LOG_DIR,
+            SESSION_DIR,
+            resolve_audit_path(STATE_DIR),
+            _budget.resolve_budget_path(STATE_DIR),
+            _budget.resolve_budget_path(STATE_DIR).with_name("budget.json.lock"),
+        ):
+            try:
+                internal_paths.append(pathlib.Path(p).resolve())
+            except OSError:
+                pass
+        filtered: list[str] = []
+        for rel in mutated:
+            abs_p = (repo_root / rel).resolve()
+            if any(abs_p == ip or ip in abs_p.parents for ip in internal_paths):
+                continue
+            filtered.append(str(abs_p))
+        return _trust.check_scoped_write_violations(filtered, declared_scope, cwd=work_dir), None
 
     def _check_read_only_mutation() -> tuple[bool, list[str], str | None]:
         if git_before is None:
@@ -2187,9 +2304,17 @@ def _run_offload_impl(
             + "\nReview `git diff` / `git status` and revert unintended changes immediately.\n\n"
         )
         text = violation_banner + text
+    scope_violations, scope_note = _check_scoped_write_mutation()
+    if scope_note:
+        warnings.append(scope_note)
+    if scope_violations:
+        scope_banner = _trust.format_trust_violation(
+            scene_spec.name, scene_spec.trust, scope_violations, declared_scope
+        )
+        text = scope_banner + "\n\n" + text
     trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
-        ok=not ro_violated,
+        ok=(not ro_violated and not scope_violations),
         scene=scene_spec.name,
         access=scene_spec.access,
         backend=backend_info.name,
@@ -2213,7 +2338,7 @@ def _run_offload_impl(
         trace_path=trace_path,
         needs_brain_decision=needs_decision,
         read_only_violation=ro_violated,
-        error="read_only_violation" if ro_violated else None,
+        error="read_only_violation" if ro_violated else ("trust_violation" if scope_violations else None),
         after_note=scene_spec.after,
         warnings=warnings,
     )
@@ -2325,12 +2450,18 @@ def run_batch(
         task_cwd = spec.get("cwd") or default_cwd
         task_real = pathlib.Path(os.path.realpath(os.path.abspath(task_cwd or os.getcwd())))
         skip_ro_git = False
+        skip_scoped_write_git = False
         batch_warns: list[str] = []
         try:
-            if write_cwds and get_scene(scene_name, cwd=str(task_real)).access == "read":
+            sc_obj = get_scene(scene_name, cwd=str(task_real))
+            if write_cwds and sc_obj.access == "read":
                 if any(_paths_overlap(task_real, wc) for wc in write_cwds):
                     skip_ro_git = True
                     batch_warns.append("[READ_ONLY_GIT_CHECK_DEFERRED: concurrent write task active in same repo]")
+            elif sc_obj.access == "write":
+                same_repo_writes = sum(1 for wc in write_cwds if _paths_overlap(task_real, wc))
+                if same_repo_writes > 1:
+                    skip_scoped_write_git = True
         except ValueError:
             pass
         try:
@@ -2349,11 +2480,13 @@ def run_batch(
                 thinking=spec.get("thinking"),
                 allow_brain=bool(spec.get("allow_brain", False)),
                 allow_default_model=bool(spec.get("allow_default_model", False)),
+                allow_external=bool(spec.get("allow_external", False)),
                 max_chars=spec.get("max_chars"),
                 timeout=spec.get("timeout"),
                 force=bool(spec.get("force", False)),
                 extra_warnings=batch_warns or None,
                 _skip_read_only_git_check=skip_ro_git,
+                _skip_scoped_write_git_check=skip_scoped_write_git,
             )
         except Exception as exc:
             res = OffloadResult(
@@ -2879,6 +3012,9 @@ def _cli() -> int:
     pr.add_argument("--force", action="store_true")
     pr.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
     pr.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
+    pr.add_argument("--allow-external", action="store_true", help="Explicitly grant external/network/publish access for trust=external scenes")
+    pr.add_argument("--council", action="store_true", help="For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2")
+    pr.add_argument("--council-models", action="append", default=None, help="Explicit heterogeneous reviewer pairs, e.g. pi:deepseek-v3,opencode:qwen3-coder")
     pr.add_argument("--json", action="store_true")
 
     pb = sub.add_parser("batch", help="Run 1-6 offloaded tasks concurrently")
@@ -2907,6 +3043,7 @@ def _cli() -> int:
     pstart.add_argument("--force", action="store_true")
     pstart.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
     pstart.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
+    pstart.add_argument("--allow-external", action="store_true", help="Explicitly grant external/network/publish access for trust=external scenes")
     pstart.add_argument("--json", action="store_true")
 
     pstatus = sub.add_parser("status", help="Show one async job (or every job when no id is given); self-heals dead workers to interrupted")
@@ -2936,6 +3073,18 @@ def _cli() -> int:
     pdoc.add_argument("--no-mcp", action="store_true", help="Skip spawning mcp_server.py stdio handshake self-test")
     pdoc.add_argument("--timeout", type=float, default=5.0, help="MCP boot self-test timeout in seconds (default 5)")
     pdoc.add_argument("--json", action="store_true")
+
+    pbud = sub.add_parser("budget", help="Inspect or reset the cross-CLI USD/token budget ledger (budget.json)")
+    pbud.add_argument("--cwd", default=None)
+    pbud.add_argument("--session-id", default=None)
+    pbud.add_argument("--reset", choices=["today", "daily", "session", "all"], default=None, help="Reset budget counters for the given scope")
+    pbud.add_argument("--json", action="store_true")
+
+    pui = sub.add_parser("ui", help="Launch zero-dependency local Web Dashboard on 127.0.0.1 (on-demand, Ctrl+C to stop)")
+    pui.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
+    pui.add_argument("--port", type=int, default=8765, help="Port number (default 8765)")
+    pui.add_argument("--cwd", default=None)
+    pui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
 
     args = parser.parse_args()
     import jobs
@@ -2977,6 +3126,30 @@ def _cli() -> int:
                 return 1
             return 0
         if args.cmd == "run":
+            if args.council:
+                if (args.scene or "research").strip().lower() != "review-diff":
+                    raise OffloadPolicyError("`--council` is only supported with `--scene review-diff`.")
+                import council as _council
+                cm_list: list[str] = []
+                for item in args.council_models or []:
+                    cm_list.extend(p.strip() for p in str(item).split(",") if p.strip())
+                cres = _council.run_council_review(
+                    prompt=args.prompt,
+                    cwd=args.cwd,
+                    files=args.files,
+                    council_models=cm_list or None,
+                    thinking=args.thinking,
+                    session_id=args.session_id,
+                    allow_brain=args.allow_brain,
+                    allow_default_model=args.allow_default_model,
+                    max_chars=args.max_chars,
+                    timeout=args.timeout,
+                    force=args.force,
+                    handoff_from=args.handoff_from,
+                    allow_cross_repo=args.allow_cross_repo,
+                )
+                print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2) if args.json else cres.format_for_brain())
+                return 0 if cres.ok else 1
             res = run_offload(
                 prompt=args.prompt,
                 scene=args.scene,
@@ -2997,6 +3170,7 @@ def _cli() -> int:
                 force=args.force,
                 handoff_from=args.handoff_from,
                 allow_cross_repo=args.allow_cross_repo,
+                allow_external=args.allow_external,
             )
             print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2) if args.json else res.format_for_brain())
             return 0 if res.ok else 1
@@ -3019,6 +3193,31 @@ def _cli() -> int:
             rep = _doctor.run_doctor(cwd=args.cwd, mcp_self_test=not args.no_mcp, timeout=args.timeout)
             print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else _doctor.format_doctor_report(rep))
             return 0 if rep.get("ok") else 1
+        if args.cmd == "budget":
+            import budget as _budget
+            bpath = _budget.resolve_budget_path(STATE_DIR)
+            if args.reset:
+                res_info = _budget.reset_budget(
+                    scope=args.reset, session_key=args.session_id, cwd=args.cwd or os.getcwd(), budget_path=bpath
+                )
+                if args.json:
+                    print(json.dumps(res_info, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Budget reset ({res_info['scope']}): {res_info['budget_path']}")
+                return 0
+            summary = _budget.get_budget_summary(
+                load_user_config(), session_key=args.session_id, cwd=args.cwd or os.getcwd(), budget_path=bpath
+            )
+            print(_budget.format_budget_report(summary, as_json=args.json))
+            return 0
+        if args.cmd == "ui":
+            import ui as _ui
+            return _ui.serve_dashboard(
+                host=args.host,
+                port=args.port,
+                open_browser=not args.no_open,
+                cwd=args.cwd,
+            )
         if args.cmd in ("start", "status", "result", "cancel", "_job-worker"):
             if args.cmd == "start":
                 info = jobs.start_job(
@@ -3029,6 +3228,7 @@ def _cli() -> int:
                     allow_default_model=args.allow_default_model, max_chars=args.max_chars,
                     timeout=args.timeout, force=args.force,
                     handoff_from=args.handoff_from, allow_cross_repo=args.allow_cross_repo,
+                    allow_external=args.allow_external,
                 )
                 print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else f"job {info['job_id']} started (pid {info['pid']})")
                 return 0

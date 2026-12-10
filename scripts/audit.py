@@ -276,6 +276,10 @@ def classify_policy_error_reason(message: str) -> str:
         return "parallel_write_overlap"
     if "session" in low and "backend" in low:
         return "session_backend_mismatch"
+    if "budget_exceeded" in low or "budget" in low:
+        return "budget_exceeded"
+    if "trust_violation" in low or "trust=" in low:
+        return "trust_violation"
     if "thinking" in low:
         return "invalid_thinking"
     return "policy_error"

@@ -1,6 +1,7 @@
 ---
 name: fact-check
 access: read
+trust: external
 tier: worker
 default_thinking: medium
 max_turns: 10

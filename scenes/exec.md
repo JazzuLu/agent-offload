@@ -1,6 +1,7 @@
 ---
 name: exec
 access: write
+trust: scoped-write
 tier: worker
 default_thinking: high
 max_turns: 16

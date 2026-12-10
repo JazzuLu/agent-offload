@@ -25,7 +25,7 @@ from offload import (  # noqa: E402
     run_setup,
 )
 
-SERVER_INFO = {"name": "agent-offload", "version": "1.3.0"}
+SERVER_INFO = {"name": "agent-offload", "version": "1.4.0"}
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
@@ -128,6 +128,9 @@ TOOLS: list[dict[str, Any]] = [
                 "force": {"type": "boolean", "description": "Bypass circuit breaker or reset max_rounds counter ONLY after redesigning."},
                 "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker (anti-context-rot)."},
                 "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
+                "allow_external": {"type": "boolean", "description": "Explicitly grant external/network/publish access for trust=external scenes (default false)."},
+                "council": {"type": "boolean", "description": "For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2 (default false)."},
+                "council_models": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit heterogeneous reviewer bindings as 'backend:model' for council mode."},
             },
             "required": ["prompt", "cwd"],
         },
@@ -182,6 +185,7 @@ TOOLS: list[dict[str, Any]] = [
                             "allow_read": {"type": "boolean"},
                             "allow_brain": {"type": "boolean"},
                             "allow_default_model": {"type": "boolean"},
+                            "allow_external": {"type": "boolean"},
                             "session_id": {"type": "string"},
                             "timeout": {"type": "integer"},
                             "force": {"type": "boolean"},
@@ -225,6 +229,7 @@ TOOLS: list[dict[str, Any]] = [
                 "force": {"type": "boolean"},
                 "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker."},
                 "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
+                "allow_external": {"type": "boolean", "description": "Explicitly grant external/network/publish access for trust=external scenes (default false)."},
             },
             "required": ["prompt", "cwd"],
         },
@@ -466,6 +471,27 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
             )
             try:
                 emitter.start()
+                if bool(args.get("council", False)):
+                    if str(args.get("scene") or "research").strip().lower() != "review-diff":
+                        raise OffloadPolicyError("`council=true` is only supported with `scene='review-diff'`.")
+                    import council as _council
+                    cres = _council.run_council_review(
+                        prompt=args["prompt"],
+                        cwd=args.get("cwd"),
+                        files=args.get("files"),
+                        council_models=args.get("council_models"),
+                        thinking=args.get("thinking"),
+                        session_id=args.get("session_id"),
+                        allow_brain=bool(args.get("allow_brain", False)),
+                        allow_default_model=bool(args.get("allow_default_model", False)),
+                        max_chars=args.get("max_chars"),
+                        timeout=timeout_val,
+                        force=bool(args.get("force", False)),
+                        handoff_from=args.get("handoff_from"),
+                        allow_cross_repo=bool(args.get("allow_cross_repo", False)),
+                        on_progress=emitter.update if progress_token is not None else None,
+                    )
+                    return {"content": [{"type": "text", "text": cres.format_for_brain()}], "isError": not cres.ok}
                 run_kwargs: dict[str, Any] = {
                     "prompt": args["prompt"],
                     "scene": str(args.get("scene") or "research"),
@@ -485,6 +511,7 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                     "force": bool(args.get("force", False)),
                     "handoff_from": args.get("handoff_from"),
                     "allow_cross_repo": bool(args.get("allow_cross_repo", False)),
+                    "allow_external": bool(args.get("allow_external", False)),
                     "extra_warnings": [warn] if warn else None,
                 }
                 if progress_token is not None:
@@ -564,6 +591,7 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                 force=bool(args.get("force", False)),
                 handoff_from=args.get("handoff_from"),
                 allow_cross_repo=bool(args.get("allow_cross_repo", False)),
+                allow_external=bool(args.get("allow_external", False)),
             )
             return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
 

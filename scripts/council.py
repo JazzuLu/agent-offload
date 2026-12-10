@@ -1,0 +1,397 @@
+#!/usr/bin/env python3
+"""Heterogeneous multi-family diff review council for agent-offload (v1.4).
+
+Dispatches 2 cheap workers from DIFFERENT model families in parallel on the
+same `review-diff` task, counting as a single round under `max_rounds=2`, and
+returns a structured side-by-side brief for Brain adjudication.
+"""
+
+from __future__ import annotations
+
+import concurrent.futures
+import os
+import re
+import sys
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+import backends  # noqa: E402
+import catalog  # noqa: E402
+import role_pool  # noqa: E402
+
+_FAMILY_PATTERNS: tuple[tuple[str, str], ...] = (
+    ("deepseek", "deepseek"),
+    ("qwen", "qwen"),
+    ("glm", "zhipu"),
+    ("zhipu", "zhipu"),
+    ("kimi", "moonshot"),
+    ("moonshot", "moonshot"),
+    ("claude", "anthropic"),
+    ("anthropic", "anthropic"),
+    ("haiku", "anthropic"),
+    ("sonnet", "anthropic"),
+    ("gemini", "google"),
+    ("gemma", "google"),
+    ("gpt", "openai"),
+    ("o1", "openai"),
+    ("o3", "openai"),
+    ("o4", "openai"),
+    ("codex", "openai"),
+    ("llama", "meta"),
+    ("minimax", "minimax"),
+    ("mistral", "mistral"),
+    ("devstral", "mistral"),
+    ("codestral", "mistral"),
+    ("grok", "xai"),
+)
+
+_VERDICT_RE = re.compile(r"\bVERDICT\s*:\s*(PASS|NEEDS_FIX)\b", re.IGNORECASE)
+_SEV_HIGH_RE = re.compile(r"\[HIGH\]", re.IGNORECASE)
+_SEV_MED_RE = re.compile(r"\[MEDIUM\]", re.IGNORECASE)
+_SEV_LOW_RE = re.compile(r"\[LOW\]", re.IGNORECASE)
+
+
+def infer_model_family(model: str, backend: str = "") -> str:
+    """Resolve a model's provider/architecture family using MODEL_CATALOG + heuristics."""
+    entry = catalog.lookup_model(model or "")
+    if entry and entry.get("family"):
+        return str(entry["family"]).strip().lower()
+    low = (model or "").strip().lower()
+    for needle, family in _FAMILY_PATTERNS:
+        if needle in low:
+            return family
+    # Strip provider prefix if present (e.g. "openrouter/foo-1" -> "openrouter")
+    if "/" in low:
+        prefix = low.split("/", 1)[0].strip()
+        if prefix:
+            return prefix
+    if backend:
+        return f"backend:{backend.strip().lower()}"
+    return "unknown"
+
+
+def _gather_candidates(
+    user_config: dict[str, Any] | None,
+    council_models: list[str] | None = None,
+    *,
+    allow_brain: bool = False,
+) -> list[dict[str, str]]:
+    """Collect ordered candidate {backend, model} entries from explicit args, pools, and backend bindings."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw_entries: list[dict[str, str]] = []
+
+    if council_models:
+        raw_entries.extend(role_pool.parse_pool_spec(council_models))
+    else:
+        for role in ("review_pool", "worker"):
+            raw_entries.extend(role_pool.parse_pool_spec((cfg.get("role_pool") or {}).get(role, [])))
+        cfg_backends = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
+        for bname, bcfg in cfg_backends.items():
+            if not isinstance(bcfg, dict):
+                continue
+            for mkey in ("worker_model", "model", "fast_model"):
+                mval = str(bcfg.get(mkey) or "").strip()
+                if mval:
+                    raw_entries.append({"backend": str(bname).strip().lower(), "model": mval})
+                    break
+        # Also consult discovered ready backends (in case env vars bind models)
+        for info in backends.discover_backends():
+            if info.available and info.default_worker_model:
+                raw_entries.append({"backend": info.name, "model": info.default_worker_model})
+
+    dedup: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for item in raw_entries:
+        b = str(item.get("backend") or "").strip().lower()
+        m = str(item.get("model") or "").strip()
+        if not b or not m:
+            continue
+        if not allow_brain and backends.is_forbidden_model(m)[0]:
+            continue
+        key = (b, m)
+        if key in seen:
+            continue
+        seen.add(key)
+        dedup.append({"backend": b, "model": m, "family": infer_model_family(m, b)})
+    return dedup
+
+
+def select_council_reviewers(
+    user_config: dict[str, Any] | None = None,
+    *,
+    council_models: list[str] | None = None,
+    allow_brain: bool = False,
+    count: int = 2,
+) -> list[dict[str, str]]:
+    """Pick `count` (default 2) cheap reviewers from strictly different model families.
+
+    Raises ``ValueError`` with an actionable setup hint if fewer than `count`
+    distinct families are available.
+    """
+    candidates = _gather_candidates(user_config, council_models, allow_brain=allow_brain)
+    picked: list[dict[str, str]] = []
+    used_families: set[str] = set()
+    for cand in candidates:
+        fam = cand["family"]
+        if fam in used_families:
+            continue
+        used_families.add(fam)
+        picked.append(cand)
+        if len(picked) >= count:
+            return picked
+
+    found_desc = (
+        ", ".join(f"{c['backend']}:{c['model']} ({c['family']})" for c in candidates)
+        if candidates
+        else "none"
+    )
+    raise ValueError(
+        f"[COUNCIL_CONFIG_ERROR] review-diff --council requires {count} cheap models from different families "
+        f"(found {len(picked)} distinct family: {found_desc}). "
+        "Configure `role_pool.review_pool` via `offload.py setup --review-pool <backendA:modelA>,<backendB:modelB> --write` "
+        "or pass `--council-models backendA:modelA,backendB:modelB`."
+    )
+
+
+def parse_review_signals(text: str) -> dict[str, Any]:
+    """Extract VERDICT and severity counts from a reviewer's brief."""
+    body = text or ""
+    matches = _VERDICT_RE.findall(body)
+    verdict = matches[-1].upper() if matches else "UNKNOWN"
+    return {
+        "verdict": verdict,
+        "high": len(_SEV_HIGH_RE.findall(body)),
+        "medium": len(_SEV_MED_RE.findall(body)),
+        "low": len(_SEV_LOW_RE.findall(body)),
+    }
+
+
+def compute_council_agreement(reviewer_summaries: list[dict[str, Any]]) -> str:
+    """Summarize consensus across council reviewers."""
+    ok_items = [r for r in reviewer_summaries if r.get("ok")]
+    if not ok_items:
+        return "failed"
+    if len(ok_items) < len(reviewer_summaries):
+        return "partial"
+    verdicts = {r["signals"]["verdict"] for r in ok_items}
+    if verdicts == {"PASS"}:
+        return "unanimous_pass"
+    if verdicts == {"NEEDS_FIX"}:
+        return "unanimous_needs_fix"
+    return "divergent"
+
+
+@dataclass
+class CouncilResult:
+    ok: bool
+    scene: str = "review-diff"
+    round_num: int = 0
+    max_rounds: int = 2
+    agreement: str = "unknown"
+    reviewers: list[dict[str, Any]] = field(default_factory=list)
+    needs_brain_decision: bool = False
+    error: str | None = None
+    total_cost_usd: float = 0.0
+    total_shielded_tokens: int = 0
+    after_note: str = (
+        "Reviewer findings are leads, not orders — Brain adjudicates agreements and "
+        "divergences directly against code before fixing; cap review loops at 2 rounds."
+    )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "ok": self.ok,
+            "scene": self.scene,
+            "council": True,
+            "round": self.round_num,
+            "max_rounds": self.max_rounds,
+            "agreement": self.agreement,
+            "needs_brain_decision": self.needs_brain_decision,
+            "error": self.error,
+            "total_cost_usd": round(self.total_cost_usd, 6),
+            "total_shielded_tokens": self.total_shielded_tokens,
+            "reviewers": self.reviewers,
+        }
+
+    def format_for_brain(self) -> str:
+        if self.error == "max_rounds_exceeded":
+            return (
+                f"[MAX_ROUNDS_EXCEEDED] Scene '{self.scene}' (--council) reached its hard round limit "
+                f"({self.round_num}/{self.max_rounds}) for this session/repo.\n"
+                "Action required: Brain must decide/merge/stop rather than looping further "
+                "(pass force=true only to explicitly start a fresh round cycle)."
+            )
+
+        lines: list[str] = [
+            f"=== Review Council (Heterogeneous · Round {self.round_num}/{self.max_rounds}) ===",
+        ]
+        labels = ["Reviewer A", "Reviewer B", "Reviewer C"]
+        for idx, rev in enumerate(self.reviewers):
+            tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
+            sig = rev.get("signals") or {}
+            status = sig.get("verdict", "UNKNOWN") if rev.get("ok") else f"ERROR({rev.get('error') or 'failed'})"
+            counts = f"HIGH={sig.get('high', 0)}, MEDIUM={sig.get('medium', 0)}, LOW={sig.get('low', 0)}"
+            lines.append(
+                f"- {tag} [{rev['family']}] (`{rev['backend']}:{rev['model']}`) — "
+                f"VERDICT: {status} ({counts})"
+            )
+        lines.append(f"- Consensus: **{self.agreement}**")
+
+        for idx, rev in enumerate(self.reviewers):
+            tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
+            lines.append("")
+            lines.append(f"## {tag} — {rev['family']} (`{rev['backend']}:{rev['model']}`)")
+            lines.append(rev.get("brain_text") or rev.get("text") or "(no output)")
+
+        if self.after_note:
+            lines.append("")
+            lines.append(f"[AFTER] {self.after_note}")
+        rev_spec = ",".join(f"{r['backend']}:{r['model']}({r['family']})" for r in self.reviewers)
+        shield_k = f"{self.total_shielded_tokens / 1000:.1f}k" if self.total_shielded_tokens >= 1000 else str(self.total_shielded_tokens)
+        lines.append(
+            f"[offload:{self.scene} --council | round={self.round_num}/{self.max_rounds} | "
+            f"reviewers={rev_spec} | shielded≈{shield_k} tok | ${self.total_cost_usd:.4f}]"
+        )
+        return "\n".join(lines)
+
+
+def run_council_review(
+    prompt: str,
+    *,
+    cwd: str | None = None,
+    files: list[str] | None = None,
+    council_models: list[str] | None = None,
+    thinking: str | None = None,
+    session_id: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+    max_chars: int | None = None,
+    timeout: int | None = None,
+    force: bool = False,
+    handoff_from: str | None = None,
+    allow_cross_repo: bool = False,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+) -> CouncilResult:
+    """Run heterogeneous 2-family `review-diff` in parallel under one shared round cap."""
+    import offload
+
+    work_dir = os.path.abspath(cwd or os.getcwd())
+    if not os.path.isdir(work_dir):
+        raise offload.OffloadPolicyError(f"Working directory does not exist: {work_dir}")
+    if not prompt or not prompt.strip():
+        raise offload.OffloadPolicyError("Prompt must be non-empty.")
+
+    try:
+        scene_spec = offload.get_scene("review-diff", cwd=work_dir)
+    except ValueError as exc:
+        raise offload.OffloadPolicyError(str(exc)) from exc
+
+    user_cfg = offload.load_user_config()
+    try:
+        picked = select_council_reviewers(
+            user_cfg,
+            council_models=council_models,
+            allow_brain=allow_brain,
+            count=2,
+        )
+    except ValueError as exc:
+        raise offload.OffloadPolicyError(str(exc)) from exc
+
+    clean_session = offload._sanitize_session_id(session_id)
+    max_rounds = scene_spec.max_rounds or 2
+    round_key = offload._round_key(scene_spec.name, work_dir, clean_session)
+    allowed_round, cur_round = offload.check_and_increment_round(round_key, max_rounds, force=force)
+    if not allowed_round:
+        return CouncilResult(
+            ok=False,
+            scene=scene_spec.name,
+            round_num=cur_round,
+            max_rounds=max_rounds,
+            agreement="blocked",
+            needs_brain_decision=True,
+            error="max_rounds_exceeded",
+        )
+
+    def _run_one(cand: dict[str, str]) -> dict[str, Any]:
+        try:
+            res = offload.run_offload(
+                prompt=prompt,
+                scene=scene_spec.name,
+                cwd=work_dir,
+                backend=cand["backend"],
+                model=cand["model"],
+                files=files,
+                thinking=thinking,
+                allow_brain=allow_brain,
+                allow_default_model=allow_default_model,
+                max_chars=max_chars,
+                timeout=timeout,
+                force=force,
+                handoff_from=handoff_from,
+                allow_cross_repo=allow_cross_repo,
+                on_progress=on_progress,
+                _skip_round_check=True,
+            )
+            signals = parse_review_signals(res.text)
+            return {
+                "backend": cand["backend"],
+                "model": cand["model"],
+                "family": cand["family"],
+                "ok": res.ok,
+                "error": res.error,
+                "config_error": res.config_error,
+                "cost_usd": float(res.cost_usd or 0.0),
+                "shielded_tokens": int(res.shielded_tokens or 0),
+                "duration_ms": int(res.duration_ms or 0),
+                "signals": signals,
+                "text": res.text,
+                "brain_text": res.format_for_brain(),
+                "trace_path": res.trace_path,
+            }
+        except Exception as exc:
+            return {
+                "backend": cand["backend"],
+                "model": cand["model"],
+                "family": cand["family"],
+                "ok": False,
+                "error": str(exc),
+                "config_error": False,
+                "cost_usd": 0.0,
+                "shielded_tokens": 0,
+                "duration_ms": 0,
+                "signals": {"verdict": "UNKNOWN", "high": 0, "medium": 0, "low": 0},
+                "text": f"[COUNCIL_REVIEWER_ERROR] {exc}",
+                "brain_text": f"[COUNCIL_REVIEWER_ERROR] {exc}",
+                "trace_path": None,
+            }
+
+    results: list[dict[str, Any] | None] = [None] * len(picked)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(picked)) as pool:
+        futs = {pool.submit(_run_one, cand): i for i, cand in enumerate(picked)}
+        for fut in concurrent.futures.as_completed(futs):
+            idx = futs[fut]
+            results[idx] = fut.result()
+
+    final_reviewers = [r for r in results if r is not None]
+    if final_reviewers and all(r.get("config_error") for r in final_reviewers):
+        offload.decrement_round(round_key)
+
+    agreement = compute_council_agreement(final_reviewers)
+    any_ok = any(r.get("ok") for r in final_reviewers)
+    total_cost = sum(float(r.get("cost_usd") or 0.0) for r in final_reviewers)
+    total_shield = sum(int(r.get("shielded_tokens") or 0) for r in final_reviewers)
+
+    return CouncilResult(
+        ok=any_ok,
+        scene=scene_spec.name,
+        round_num=cur_round,
+        max_rounds=max_rounds,
+        agreement=agreement,
+        reviewers=final_reviewers,
+        needs_brain_decision=(agreement in ("divergent", "unanimous_needs_fix")),
+        error=None if any_ok else "council_all_failed",
+        total_cost_usd=total_cost,
+        total_shielded_tokens=total_shield,
+    )

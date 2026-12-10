@@ -46,21 +46,21 @@
 
 ---
 
-## Milestone 2 · v1.4 — "Cross-Host Guardrails, Cost Governance & Local Audit Web UI"
+## Shipped · v1.4 — "Cross-Host Guardrails, Cost Governance & Local Audit Web UI" ✅
 
 *Goal: Bring native PreToolUse protection beyond Antigravity, add cross-CLI budget limits no single harness has, enable heterogeneous multi-family diff reviews, and ship a zero-dependency local web viewer for audits, savings, and live jobs.*
 
-- [ ] **Unified multi-host `pre_tool_guard.py`**:
+- [x] **Unified multi-host `pre_tool_guard.py`**:
   - Normalize Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case: `Read`/`Edit`/`Write`/`Bash`/`Agent`), and Codex (`Bash`/`apply_patch`) in one zero-dep script
   - Ship ready-to-drop hook manifests per host (`hooks/antigravity.json`, `hooks/claude-code.json`)
-- [ ] **Cross-CLI Budget Ledger (`budget.json`)**:
+- [x] **Cross-CLI Budget Ledger (`budget.json`)**:
   - Track cumulative USD & token spend per session / per day across all backends (`pi`, `opencode`, `claude`, `codex`, `api`)
   - Configurable soft warning + hard cap before spawning new workers
-- [ ] **Heterogeneous Diff Review (`review-diff --council`)**:
+- [x] **Heterogeneous Diff Review (`review-diff --council`)**:
   - Dispatch 2 different cheap model families in parallel on the same diff; Brain adjudicates findings under the existing `max_rounds=2` cap
-- [ ] **3-Tier Scene Trust Policy**:
+- [x] **3-Tier Scene Trust Policy**:
   - Scene frontmatter `trust: read | scoped-write | external` — read auto-allowed, scoped-write confined to declared files, external/network/publish blocked unless explicit grant
-- [ ] **Lightweight Local Web Dashboard (`offload.py ui`)**:
+- [x] **Lightweight Local Web Dashboard (`offload.py ui`)**:
   - **Zero-dependency, on-demand `127.0.0.1` viewer** (Python stdlib `http.server` + single self-contained HTML/CSS/JS over local `~/.local/state/agent-offload/` JSON/JSONL files — no build step, no resident daemon, no cloud upload)
   - **4 core views**:
     1. **Savings & ROI Strip**: Cumulative Brain tokens shielded (Context-Rot avoided), estimated `$` saved, avg KV cache hit rate, and guardrail catches (bare-default blocks, RO violations, `max_rounds` stops, `config_error` fast-fails)

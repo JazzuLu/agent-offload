@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for agent-offload (v1.2).
+"""Unified multi-host PreToolUse guard for agent-offload (v1.4).
+
+Supports Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case),
+and Codex (`Bash`/`shell`/`apply_patch`) in one zero-dependency script.
 
 Balanced Mode (default):
-- Blocks accidental inherit-model `invoke_subagent` calls (burns frontier quota twice).
+- Blocks accidental inherit-model subagent calls (`invoke_subagent` / Claude Code `Agent`/`Task`).
 - Soft-nudges (1-time) on unsliced large files, rapid multi-file reads, or multi-file edits.
 - Auto-relaxes for 10m after recent offload read/write failures so Brain can take over cleanly.
 
@@ -54,16 +57,171 @@ STRICT_SAFE_CMD_RE = re.compile(
     r"^\s*(?:"
     r"git\s+(?:status|diff|log|branch|show)\b|"
     r"ls\b|pwd\b|wc\b|head\b|tail\b|cat\b|rg\b|grep\b|find\b|"
-    r"python3\s+\S*offload\.py\b|"
     r"(?:touch|rm\s+-f)\s+\S*strict_\S*\.flag\b"
     r")"
 )
 STRICT_FORBIDDEN_CMD_RE = re.compile(r"[\n\r|&;><`]|\$\(")
-STRICT_FORBIDDEN_FIND_RE = re.compile(r"\bfind\b.*\s(?:-(?:delete|exec|execdir|ok|okdir))\b")
+STRICT_FORBIDDEN_FIND_RE = re.compile(r"\bfind\b.*\s(?:-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls))\b")
+STRICT_FORBIDDEN_ARG_RE = re.compile(
+    r"(?:^|\s)(?:--pre(?:-glob)?(?:=|\s|$)|--output(?:=|\s|$)|--ext-diff\b|-o(?:\s|$))"
+)
+_REAL_OFFLOAD_SCRIPT = pathlib.Path(__file__).resolve().with_name("offload.py")
+_OFFLOAD_CMD_RE = re.compile(r"^\s*python3\s+(\S*offload\.py)(?:\s|$)")
+PATCH_FILE_RE = re.compile(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+?)\s*$", re.MULTILINE)
+CLAUDE_CODE_TOOLS = {"Read", "Edit", "MultiEdit", "Write", "Bash", "Agent", "Task"}
+CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command"}
+ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "pro", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
+
+
+def _extract_patch_paths(patch_text: str) -> list[str]:
+    paths: list[str] = []
+    seen: set[str] = set()
+    for match in PATCH_FILE_RE.finditer(patch_text or ""):
+        p = match.group(1).strip()
+        if p and p not in seen:
+            seen.add(p)
+            paths.append(p)
+    return paths
+
+
+def _stringify_command(cmd: Any) -> str:
+    if isinstance(cmd, list):
+        return " ".join(str(x) for x in cmd)
+    return str(cmd or "")
+
+
+def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any], str]:
+    """Normalize Antigravity, Claude Code, and Codex hook payloads into canonical form.
+
+    Returns ``(host, canonical_tool, canonical_args, session_key)``.
+    """
+    if not isinstance(payload, dict):
+        return "antigravity", "", {}, "default"
+
+    # 1. Antigravity native camelCase shape: {"toolCall": {"name": ..., "args": ...}, "conversationId": ...}
+    if isinstance(payload.get("toolCall"), dict):
+        tc = payload["toolCall"]
+        name = str(tc.get("name") or "")
+        args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
+        conv_id = str(payload.get("conversationId") or "default")
+        return "antigravity", name, args, conv_id
+
+    # 2. Claude Code / Codex snake_case or tool/input shapes
+    raw_name = str(payload.get("tool_name") or payload.get("tool") or payload.get("name") or "")
+    raw_input = payload.get("tool_input")
+    if not isinstance(raw_input, dict):
+        raw_input = payload.get("input")
+    if not isinstance(raw_input, dict):
+        raw_input = payload.get("arguments")
+    if isinstance(raw_input, str):
+        try:
+            parsed_args = json.loads(raw_input)
+            raw_input = parsed_args if isinstance(parsed_args, dict) else {"patch": raw_input}
+        except Exception:
+            raw_input = {"patch": raw_input}
+    if not isinstance(raw_input, dict):
+        raw_input = {}
+
+    is_codex_hint = (
+        raw_name in CODEX_TOOLS
+        or str(payload.get("host") or "").strip().lower() == "codex"
+        or (
+            not payload.get("hook_event_name")
+            and bool(payload.get("thread_id") or payload.get("turn_id"))
+        )
+    )
+    host = "codex" if is_codex_hint else "claude-code"
+    session_key = str(
+        payload.get("session_id")
+        or payload.get("thread_id")
+        or payload.get("conversationId")
+        or "default"
+    )
+
+    if raw_name == "Read":
+        canon: dict[str, Any] = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+        if raw_input.get("offset") is not None:
+            canon["StartLine"] = raw_input.get("offset")
+        if raw_input.get("limit") is not None:
+            canon["EndLine"] = raw_input.get("limit")
+        return host, "read_file", canon, session_key
+
+    if raw_name in ("Edit", "MultiEdit"):
+        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+        return host, "edit_file", canon, session_key
+
+    if raw_name == "Write":
+        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+        return host, "write_file", canon, session_key
+
+    if raw_name in ("Bash", "shell", "exec_command", "shell_command"):
+        cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine"))
+        return host, "run_command", {"CommandLine": cmd}, session_key
+
+    if raw_name in ("Agent", "Task"):
+        canon = {
+            "Model": str(raw_input.get("model") or raw_input.get("Model") or ""),
+            "Prompt": str(raw_input.get("prompt") or raw_input.get("Prompt") or raw_input.get("description") or ""),
+        }
+        return host, "invoke_subagent", canon, session_key
+
+    if raw_name == "apply_patch":
+        patch_text = str(raw_input.get("patch") or raw_input.get("input") or raw_input.get("content") or "")
+        paths = _extract_patch_paths(patch_text)
+        explicit_path = str(raw_input.get("file_path") or raw_input.get("path") or "")
+        if explicit_path and explicit_path not in paths:
+            paths.insert(0, explicit_path)
+        canon = {"Path": paths[0] if paths else "", "_paths": paths}
+        return "codex", "edit_file", canon, session_key
+
+    if raw_name == "read_file":
+        canon = {
+            "Path": str(raw_input.get("Path") or raw_input.get("file_path") or raw_input.get("path") or ""),
+        }
+        if raw_input.get("StartLine") is not None or raw_input.get("offset") is not None:
+            canon["StartLine"] = raw_input.get("StartLine", raw_input.get("offset"))
+        if raw_input.get("EndLine") is not None or raw_input.get("limit") is not None:
+            canon["EndLine"] = raw_input.get("EndLine", raw_input.get("limit"))
+        return host, "read_file", canon, session_key
+
+    return host, raw_name, raw_input, session_key
+
+
+def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any]:
+    """Render host-appropriate PreToolUse JSON output."""
+    allow = decision == "allow"
+    if host == "claude-code":
+        inner: dict[str, Any] = {
+            "hookEventName": "PreToolUse",
+            "permissionDecision": "allow" if allow else "deny",
+        }
+        if not allow and reason:
+            inner["permissionDecisionReason"] = reason
+        return {"hookSpecificOutput": inner}
+    if allow:
+        return {"decision": "allow"}
+    return {"decision": "deny", "reason": reason}
+
+
+def _is_safe_offload_invocation(cmd: str) -> bool:
+    m = _OFFLOAD_CMD_RE.match(cmd)
+    if not m:
+        return False
+    target = m.group(1).strip().strip('"').strip("'")
+    if target in ("scripts/offload.py", "./scripts/offload.py"):
+        return True
+    try:
+        return pathlib.Path(target).expanduser().resolve() == _REAL_OFFLOAD_SCRIPT
+    except OSError:
+        return False
 
 
 def _is_strict_safe_command(cmd: str) -> bool:
     if not cmd or STRICT_FORBIDDEN_CMD_RE.search(cmd) or STRICT_FORBIDDEN_FIND_RE.search(cmd):
+        return False
+    if _is_safe_offload_invocation(cmd):
+        return True
+    if STRICT_FORBIDDEN_ARG_RE.search(cmd):
         return False
     return bool(STRICT_SAFE_CMD_RE.search(cmd))
 
@@ -148,22 +306,33 @@ def _state_file(conv_id: str) -> pathlib.Path:
 def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
     model = str(args.get("Model") or "").strip().lower()
     prompt = str(args.get("Prompt") or "")
-    if model in ("flash", "flash_lite", "pro") or "[ALLOW_FRONTIER_SUBAGENT]" in prompt:
+    if (
+        model in ALLOWED_SUBAGENT_MODELS
+        or "haiku" in model
+        or "flash" in model
+        or "[ALLOW_FRONTIER_SUBAGENT]" in prompt
+    ):
         return {"decision": "allow"}
     return {
         "decision": "deny",
         "reason": (
-            "agent-offload guard: `invoke_subagent` without an explicit Model defaults to `inherit` "
+            "agent-offload guard: subagent call without an explicit cheap Model defaults to `inherit` "
             "(burns frontier quota twice). Use `offload_run`/`offload_batch` on cheap workers instead, "
-            "or pass `Model='flash'` / `[ALLOW_FRONTIER_SUBAGENT]` explicitly."
+            "or pass `Model='flash'`/`'haiku'` or `[ALLOW_FRONTIER_SUBAGENT]` explicitly."
         ),
     }
 
 
 def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
-    path_str = str(args.get("Path") or "")
-    if not path_str or _is_exempt_path(path_str):
+    raw_paths = args.get("_paths")
+    paths: list[str] = [str(p) for p in raw_paths if p] if isinstance(raw_paths, list) else []
+    primary = str(args.get("Path") or "")
+    if primary and primary not in paths:
+        paths.insert(0, primary)
+    paths = [p for p in paths if p and not _is_exempt_path(p)]
+    if not paths:
         return {"decision": "allow"}
+    path_str = paths[0]
     now = time.time()
     if _has_recent_failure("last_exec_failure_at", now):
         return {"decision": "allow"}
@@ -180,8 +349,9 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
         if now - acked > EDIT_BURST_WINDOW_SEC:
             acked = 0.0
 
-        if acked > 0 or path_str in nudged:
-            recent.append({"t": now, "p": path_str})
+        if acked > 0 or all(p in nudged for p in paths):
+            for p in paths:
+                recent.append({"t": now, "p": p})
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
             st["edit_burst_acked_at"] = acked or now
@@ -189,9 +359,10 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
             return {"decision": "allow"}
 
         distinct = {str(e.get("p", "")) for e in recent if e.get("p")}
-        distinct.add(path_str)
+        distinct.update(paths)
         if len(distinct) >= EDIT_BURST_DISTINCT_FILES:
-            nudged[path_str] = now
+            for p in paths:
+                nudged[p] = now
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
             _save_atomic(sf, st)
@@ -204,7 +375,8 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
                 ),
             }
 
-        recent.append({"t": now, "p": path_str})
+        for p in paths:
+            recent.append({"t": now, "p": p})
         st["recent_edits"] = recent[-30:]
         st["edit_nudged"] = nudged
         _save_atomic(sf, st)
@@ -297,23 +469,27 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
         return {"decision": "allow"}
 
 
+def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Evaluate a normalized hook payload and return host-formatted response dict."""
+    host, name, args, conv_id = normalize_payload(payload)
+    if name == "invoke_subagent":
+        res = _handle_invoke_subagent(args)
+    elif name == "read_file":
+        res = _handle_read_file(args, conv_id)
+    elif name in ("edit_file", "write_file", "run_command"):
+        res = _handle_mutating(name, args, conv_id)
+    else:
+        res = {"decision": "allow"}
+    return format_response(host, str(res.get("decision") or "allow"), str(res.get("reason") or ""))
+
+
 def main() -> int:
     try:
         raw = sys.stdin.read()
         if not raw.strip():
             return _out({"decision": "allow"})
         payload = json.loads(raw)
-        tc = payload.get("toolCall") or {}
-        name = str(tc.get("name") or "")
-        args = tc.get("args") or {}
-        conv_id = str(payload.get("conversationId") or "default")
-        if name == "invoke_subagent":
-            return _out(_handle_invoke_subagent(args))
-        if name == "read_file":
-            return _out(_handle_read_file(args, conv_id))
-        if name in ("edit_file", "write_file", "run_command"):
-            return _out(_handle_mutating(name, args, conv_id))
-        return _out({"decision": "allow"})
+        return _out(evaluate_payload(payload))
     except Exception:
         return _out({"decision": "allow"})
 

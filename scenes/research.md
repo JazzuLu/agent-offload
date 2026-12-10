@@ -1,6 +1,7 @@
 ---
 name: research
 access: read
+trust: read
 tier: worker
 default_thinking: medium
 max_turns: 10

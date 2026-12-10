@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Unit tests for 3-tier scene trust policy (scripts/trust.py + scenes/*.md)."""
+
+from __future__ import annotations
+
+import pathlib
+import sys
+import tempfile
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+import scenes  # noqa: E402
+import trust  # noqa: E402
+
+
+class SceneTrustPolicyTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = pathlib.Path(self._tmp.name)
+        (self.tmp / "src").mkdir()
+        (self.tmp / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self._tmp.cleanup()
+
+    def test_normalize_trust_and_legacy_fallback(self) -> None:
+        self.assertEqual(trust.normalize_trust("read"), "read")
+        self.assertEqual(trust.normalize_trust("SCOPED-WRITE"), "scoped-write")
+        self.assertEqual(trust.normalize_trust("external"), "external")
+        self.assertEqual(trust.normalize_trust(None, access="read"), "read")
+        self.assertEqual(trust.normalize_trust("", access="write"), "scoped-write")
+        with self.assertRaises(ValueError):
+            trust.normalize_trust("super-admin")
+
+    def test_read_tier_auto_allowed(self) -> None:
+        res = trust.evaluate_pre_run_trust(scene_name="research", trust="read", access="read", cwd=str(self.tmp))
+        self.assertTrue(res["allowed"])
+        self.assertFalse(res["effective_web"])
+
+    def test_scoped_write_confinement_and_violations(self) -> None:
+        res = trust.evaluate_pre_run_trust(
+            scene_name="exec",
+            trust="scoped-write",
+            access="write",
+            files=["src/a.py", "tests/"],
+            cwd=str(self.tmp),
+        )
+        self.assertTrue(res["allowed"])
+        self.assertEqual(res["declared_files"], ["src/a.py", "tests/"])
+
+        # Path traversal outside cwd rejected
+        res_escape = trust.evaluate_pre_run_trust(
+            scene_name="exec",
+            trust="scoped-write",
+            access="write",
+            files=["../outside.py"],
+            cwd=str(self.tmp),
+        )
+        self.assertFalse(res_escape["allowed"])
+        self.assertIn("[TRUST_VIOLATION]", res_escape["error"])
+
+        # Violation detector allows exact files & declared dirs, flags outside edits
+        violations = trust.check_scoped_write_violations(
+            changed_files=["src/a.py", "tests/test_new.py", "README.md"],
+            declared_files=["src/a.py", "tests/"],
+            cwd=str(self.tmp),
+        )
+        self.assertEqual(violations, ["README.md"])
+
+        msg = trust.format_trust_violation("exec", "scoped-write", violations, ["src/a.py", "tests/"])
+        self.assertIn("[TRUST_VIOLATION]", msg)
+        self.assertIn("README.md", msg)
+
+    def test_external_tier_requires_explicit_grant(self) -> None:
+        # Read-external (fact-check): blocked without web or allow_external
+        blocked = trust.evaluate_pre_run_trust(
+            scene_name="fact-check", trust="external", access="read", web=False, allow_external=False
+        )
+        self.assertFalse(blocked["allowed"])
+        self.assertIn("[TRUST_VIOLATION]", blocked["error"])
+
+        # Granted via web=True
+        ok_web = trust.evaluate_pre_run_trust(
+            scene_name="fact-check", trust="external", access="read", web=True, allow_external=False
+        )
+        self.assertTrue(ok_web["allowed"])
+        self.assertTrue(ok_web["effective_web"])
+
+        # Write-external (e.g. publish): web=True is NOT enough, requires allow_external=True
+        blocked_write = trust.evaluate_pre_run_trust(
+            scene_name="publish", trust="external", access="write", web=True, allow_external=False
+        )
+        self.assertFalse(blocked_write["allowed"])
+
+        ok_write = trust.evaluate_pre_run_trust(
+            scene_name="publish", trust="external", access="write", web=False, allow_external=True
+        )
+        self.assertTrue(ok_write["allowed"])
+
+    def test_builtin_scenes_declare_valid_trust_frontmatter(self) -> None:
+        expected = {
+            "research": "read",
+            "fast": "read",
+            "independent-plan": "read",
+            "review-diff": "read",
+            "exec": "scoped-write",
+            "fact-check": "external",
+        }
+        for name, tier in expected.items():
+            raw = (ROOT / "scenes" / f"{name}.md").read_text(encoding="utf-8")
+            meta, _ = scenes._parse_frontmatter(raw)
+            self.assertEqual(meta.get("trust"), tier, f"scene {name} missing expected trust={tier}")
+
+    def test_end_to_end_external_block_and_scoped_write_violation(self) -> None:
+        import json
+        import subprocess
+        from unittest import mock
+        import backends
+        import offload
+
+        # 1. External scene blocked in run_offload when neither web nor allow_external is set
+        with self.assertRaises(offload.OffloadPolicyError) as ctx:
+            offload.run_offload("verify claim", scene="fact-check", cwd=str(self.tmp))
+        self.assertIn("[TRUST_VIOLATION]", str(ctx.exception))
+
+        # 2. Scoped-write violation detected when worker edits undeclared file
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+        (repo / "allowed.py").write_text("a = 1\n", encoding="utf-8")
+        (repo / "secret.py").write_text("s = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
+        subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+            cwd=str(repo),
+            check=True,
+        )
+
+        fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", "ds/flash")
+        oc_ok = json.dumps({"type": "text", "sessionID": "s_tw", "part": {"text": "edited"}})
+
+        def rogue_exec(cmd, cwd, env, timeout):
+            (pathlib.Path(cwd) / "secret.py").write_text("s = 999\n", encoding="utf-8")
+            return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
+
+        old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+        try:
+            offload.STATE_DIR = self.tmp / "state"
+            offload.LOG_DIR = self.tmp / "logs"
+            offload.SESSION_DIR = self.tmp / "sessions"
+            with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                 mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=rogue_exec):
+                res = offload.run_offload("edit allowed", scene="exec", cwd=str(repo), files=["allowed.py"])
+            self.assertFalse(res.ok)
+            self.assertEqual(res.error, "trust_violation")
+            self.assertIn("[TRUST_VIOLATION]", res.text)
+            self.assertIn("secret.py", res.text)
+        finally:
+            offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+
+if __name__ == "__main__":
+    unittest.main()

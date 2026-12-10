@@ -1,6 +1,7 @@
 ---
 name: fast
 access: read
+trust: read
 tier: fast
 default_thinking: low
 max_turns: 6

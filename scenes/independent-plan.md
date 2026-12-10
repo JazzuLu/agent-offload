@@ -1,6 +1,7 @@
 ---
 name: independent-plan
 access: read
+trust: read
 tier: worker
 default_thinking: high
 max_turns: 10

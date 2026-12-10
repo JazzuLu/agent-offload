@@ -252,7 +252,7 @@ class TestMcpAndHooks(unittest.TestCase):
         )
         lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
-        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.3.0")
+        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.4.0")
         self.assertEqual(
             [t["name"] for t in lines[1]["result"]["tools"]],
             [
@@ -269,7 +269,7 @@ class TestMcpAndHooks(unittest.TestCase):
     def test_mcp_timeout_contract_descriptions_and_plugin_version_alignment(self) -> None:
         plugin_meta = json.loads((SCRIPTS.parent / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin_meta["version"], mcp_server.SERVER_INFO["version"])
-        self.assertEqual(plugin_meta["version"], "1.3.0")
+        self.assertEqual(plugin_meta["version"], "1.4.0")
 
         tools_by_name = {t["name"]: t for t in mcp_server.TOOLS}
         batch_desc = tools_by_name["offload_batch"]["description"]
@@ -1891,7 +1891,7 @@ class TestV13AsyncJobs(unittest.TestCase):
             cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {shlex.quote(str(pid_file))}"
             with mock.patch.dict(os.environ, {"OFFLOAD_CUSTOM_CMD": cmd}, clear=False):
                 with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
-                    info = jobs.start_job("cancel me", cwd=td, scene="fact-check", backend="custom")
+                    info = jobs.start_job("cancel me", cwd=td, scene="fact-check", backend="custom", web=True)
 
                 def _cancel_soon() -> None:
                     # Let the worker get as far as blocking on the inner CLI in its

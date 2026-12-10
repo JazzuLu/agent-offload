@@ -1,0 +1,493 @@
+#!/usr/bin/env python3
+"""Cross-CLI budget ledger for agent-offload: per-day and per-session USD/token caps (v1).
+
+Tracks spend across all CLI backends in one shared JSON ledger
+(``~/.local/state/agent-offload/budget.json`` by default), with soft
+warnings and hard caps enforced by the dispatcher.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import json
+import os
+import pathlib
+import sys
+import tempfile
+import threading
+import time
+from datetime import datetime, timezone
+from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    fcntl = None  # type: ignore[assignment]
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from backends import default_state_root  # noqa: E402
+
+BUDGET_SCHEMA_VERSION = 1
+BUDGET_KEEP_DAYS = 90
+BUDGET_KEEP_SESSIONS = 100
+BUDGET_THREAD_LOCK = threading.Lock()
+_WARN_RATIO_MIN = 0.1
+_WARN_RATIO_MAX = 0.99
+
+_LIMIT_ENV_KEYS = {
+    "daily_usd": "AGENT_OFFLOAD_DAILY_BUDGET_USD",
+    "session_usd": "AGENT_OFFLOAD_SESSION_BUDGET_USD",
+    "daily_tokens": "AGENT_OFFLOAD_DAILY_TOKEN_CAP",
+    "session_tokens": "AGENT_OFFLOAD_SESSION_TOKEN_CAP",
+}
+
+
+def resolve_budget_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
+    """Resolve the private budget.json path (sibling of the state dir)."""
+    override = os.environ.get("AGENT_OFFLOAD_BUDGET_PATH")
+    if override:
+        return pathlib.Path(override).expanduser()
+    if state_dir is not None:
+        return state_dir.parent / "budget.json"
+    return default_state_root() / "budget.json"
+
+
+def _day_key(now: float | None = None) -> str:
+    ts = time.time() if now is None else now
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+
+
+def _utc_iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_float_env(value: str) -> float | None:
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if parsed >= 0 else None
+
+
+def _parse_int_env(value: str) -> int | None:
+    parsed = _parse_float_env(value)
+    if parsed is None:
+        return None
+    return int(parsed)
+
+
+def _env_overrides() -> dict[str, float | int | None]:
+    return {
+        "daily_usd": _parse_float_env(os.environ.get("AGENT_OFFLOAD_DAILY_BUDGET_USD", "")),
+        "session_usd": _parse_float_env(os.environ.get("AGENT_OFFLOAD_SESSION_BUDGET_USD", "")),
+        "daily_tokens": _parse_int_env(os.environ.get("AGENT_OFFLOAD_DAILY_TOKEN_CAP", "")),
+        "session_tokens": _parse_int_env(os.environ.get("AGENT_OFFLOAD_SESSION_TOKEN_CAP", "")),
+        "warn_ratio": _parse_float_env(os.environ.get("AGENT_OFFLOAD_BUDGET_WARN_RATIO", "")),
+    }
+
+
+def load_budget_limits(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve budget limits from config ``budget`` keys with env overrides taking priority."""
+    cfg_budget = {}
+    if isinstance(config, dict):
+        raw = config.get("budget")
+        if isinstance(raw, dict):
+            cfg_budget = raw
+
+    def _num(key: str, *, as_int: bool = False) -> float | int | None:
+        env = _env_overrides().get(key)
+        if env is not None:
+            return int(env) if as_int else env
+        raw_value = cfg_budget.get(key)
+        try:
+            value = float(raw_value)
+        except (TypeError, ValueError):
+            return None
+        if value < 0:
+            return None
+        return int(value) if as_int else value
+
+    warn_ratio = _env_overrides().get("warn_ratio")
+    if warn_ratio is None:
+        try:
+            warn_ratio = float(cfg_budget.get("warn_ratio", 0.8))
+        except (TypeError, ValueError):
+            warn_ratio = 0.8
+    warn_ratio = min(max(warn_ratio, _WARN_RATIO_MIN), _WARN_RATIO_MAX)
+
+    return {
+        "daily_usd": _num("daily_usd"),
+        "session_usd": _num("session_usd"),
+        "daily_tokens": _num("daily_tokens", as_int=True),
+        "session_tokens": _num("session_tokens", as_int=True),
+        "warn_ratio": warn_ratio,
+    }
+
+
+def derive_session_key(
+    cwd: str = "", explicit_session: str | None = None, now: float | None = None
+) -> str:
+    """Derive a stable session key: explicit id > env ids > daily fallback per cwd."""
+    for candidate in (
+        explicit_session,
+        os.environ.get("AGENT_OFFLOAD_SESSION_ID", ""),
+        os.environ.get("CLAUDE_SESSION_ID", ""),
+        os.environ.get("CONVERSATION_ID", ""),
+    ):
+        candidate = (candidate or "").strip()
+        if candidate:
+            return candidate
+    cwd_name = pathlib.Path(cwd).name if cwd else ""
+    return f"day:{_day_key(now)}:{cwd_name or 'global'}"
+
+
+def _new_backend_entry() -> dict[str, Any]:
+    return {"usd": 0.0, "tokens": 0, "runs": 0}
+
+
+def _empty_ledger(now: float | None = None) -> dict[str, Any]:
+    ts = time.time() if now is None else now
+    return {
+        "v": BUDGET_SCHEMA_VERSION,
+        "updated_at": ts,
+        "updated_iso": _utc_iso(ts),
+        "days": {},
+        "sessions": {},
+    }
+
+
+def _prune(ledger: dict[str, Any]) -> None:
+    days = ledger.get("days")
+    if isinstance(days, dict) and len(days) > BUDGET_KEEP_DAYS:
+        for key in sorted(days.keys())[: len(days) - BUDGET_KEEP_DAYS]:
+            days.pop(key, None)
+    sessions = ledger.get("sessions")
+    if isinstance(sessions, dict) and len(sessions) > BUDGET_KEEP_SESSIONS:
+        for key in sorted(sessions.keys(), key=lambda k: sessions[k].get("updated_at", 0.0))[
+            : len(sessions) - BUDGET_KEEP_SESSIONS
+        ]:
+            sessions.pop(key, None)
+
+
+@contextlib.contextmanager
+def _budget_lock(path: pathlib.Path):
+    """Cross-process exclusive lock on a persistent sibling lock file."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    lock_path = path.with_name(f"{path.name}.lock")
+    fh = None
+    try:
+        fh = lock_path.open("a+", encoding="utf-8")
+        try:
+            os.chmod(lock_path, 0o600)
+        except OSError:
+            pass
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+    except OSError:
+        if fh is not None:
+            try:
+                fh.close()
+            except OSError:
+                pass
+            fh = None
+    try:
+        yield
+    finally:
+        if fh is not None:
+            try:
+                if fcntl is not None:
+                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+            try:
+                fh.close()
+            except OSError:
+                pass
+
+
+def _write_ledger(path: pathlib.Path, ledger: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    payload = json.dumps(ledger, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    fd, tmp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(payload)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+    finally:
+        if os.path.exists(tmp_name):
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
+def load_ledger(budget_path: pathlib.Path) -> dict[str, Any]:
+    """Load the ledger, returning a fresh v=1 ledger on missing or corrupt files."""
+    try:
+        raw = budget_path.read_text(encoding="utf-8")
+        data = json.loads(raw)
+    except (OSError, ValueError):
+        return _empty_ledger()
+    if not isinstance(data, dict) or data.get("v") != BUDGET_SCHEMA_VERSION:
+        return _empty_ledger()
+    ledger = _empty_ledger()
+    ts = data.get("updated_at")
+    ledger["updated_at"] = float(ts) if isinstance(ts, (int, float)) else time.time()
+    ledger["updated_iso"] = _utc_iso(ledger["updated_at"])
+    for section in ("days", "sessions"):
+        raw_section = data.get(section)
+        if isinstance(raw_section, dict):
+            ledger[section] = {str(k): v for k, v in raw_section.items() if isinstance(v, dict)}
+    _prune(ledger)
+    return ledger
+
+
+def _apply_backend_delta(entry: dict[str, Any], backend: str, cost_usd: float, tokens: int) -> None:
+    by_backend = entry.setdefault("by_backend", {})
+    sub = by_backend.setdefault(backend, _new_backend_entry())
+    sub["usd"] = round(float(sub.get("usd", 0.0)) + cost_usd, 6)
+    sub["tokens"] = int(sub.get("tokens", 0)) + max(0, int(tokens))
+    sub["runs"] = int(sub.get("runs", 0)) + 1
+
+
+def record_spend(
+    *,
+    backend: str,
+    cost_usd: float,
+    tokens: int,
+    session_key: str | None = None,
+    cwd: str = "",
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Record one successful run's cost/tokens for a backend into day + session buckets."""
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
+    backend = backend or "unknown"
+    cost = max(0.0, float(cost_usd))
+    tokens = max(0, int(tokens))
+    day = _day_key(ts)
+    with BUDGET_THREAD_LOCK, _budget_lock(path):
+        ledger = load_ledger(path)
+        day_entry = ledger["days"].setdefault(day, {"usd": 0.0, "tokens": 0, "runs": 0})
+        session_entry = ledger["sessions"].setdefault(
+            key,
+            {"usd": 0.0, "tokens": 0, "runs": 0, "updated_at": ts},
+        )
+        for entry in (day_entry, session_entry):
+            entry["usd"] = round(float(entry.get("usd", 0.0)) + cost, 6)
+            entry["tokens"] = int(entry.get("tokens", 0)) + tokens
+            entry["runs"] = int(entry.get("runs", 0)) + 1
+            entry["updated_at"] = ts
+            _apply_backend_delta(entry, backend, cost, tokens)
+        ledger["updated_at"] = ts
+        ledger["updated_iso"] = _utc_iso(ts)
+        _prune(ledger)
+        _write_ledger(path, ledger)
+    return {"ok": True, "day_key": day, "session_key": key, "budget_path": str(path)}
+
+
+def _bucket_view(entry: dict[str, Any] | None) -> dict[str, Any]:
+    entry = entry if isinstance(entry, dict) else {}
+    return {
+        "usd": float(entry.get("usd", 0.0)),
+        "tokens": int(entry.get("tokens", 0)),
+        "runs": int(entry.get("runs", 0)),
+        "by_backend": {
+            str(b): {
+                "usd": float(v.get("usd", 0.0)),
+                "tokens": int(v.get("tokens", 0)),
+                "runs": int(v.get("runs", 0)),
+            }
+            for b, v in (entry.get("by_backend") or {}).items()
+            if isinstance(v, dict)
+        },
+    }
+
+
+def _cap_check(spent_usd: float, spent_tokens: int, limits: dict[str, Any], scope: str) -> tuple[bool, list[str], str | None]:
+    warnings: list[str] = []
+    block: str | None = None
+    usd_cap = limits.get(f"{scope}_usd")
+    token_cap = limits.get(f"{scope}_tokens")
+    warn_ratio = limits.get("warn_ratio", 0.8)
+    label = "daily" if scope == "daily" else "session"
+    reset_arg = "today" if scope == "daily" else "session"
+    if usd_cap is not None and usd_cap > 0:
+        cap = float(usd_cap)
+        if spent_usd >= cap:
+            block = (
+                f"[BUDGET_EXCEEDED] {label} spend ${spent_usd:.4f} >= cap ${cap:.2f}; "
+                f"run 'python3 scripts/offload.py budget --reset {reset_arg}' or raise budget.{scope}_usd in config"
+            )
+        elif spent_usd >= cap * warn_ratio:
+            warnings.append(
+                f"[BUDGET_WARNING] {label} spend ${spent_usd:.4f} >= {warn_ratio:.0%} of ${cap:.2f} cap"
+            )
+    if token_cap is not None and token_cap > 0:
+        cap = int(token_cap)
+        if spent_tokens >= cap:
+            tok_msg = (
+                f"[BUDGET_EXCEEDED] {label} tokens {spent_tokens} >= cap {cap}; "
+                f"run 'python3 scripts/offload.py budget --reset {reset_arg}' or raise budget.{scope}_tokens in config"
+            )
+            block = block or tok_msg
+        elif spent_tokens >= cap * warn_ratio:
+            warnings.append(
+                f"[BUDGET_WARNING] {label} tokens {spent_tokens} >= {warn_ratio:.0%} of {cap} token cap"
+            )
+    return block is None, warnings, block
+
+
+def check_budget(
+    config: dict[str, Any] | None = None,
+    *,
+    session_key: str | None = None,
+    cwd: str = "",
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Evaluate daily/session spend against configured caps; returns allow/block decision."""
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    limits = load_budget_limits(config)
+    key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
+    day = _day_key(ts)
+    ledger = load_ledger(path)
+    daily_view = _bucket_view(ledger["days"].get(day))
+    session_view = _bucket_view(ledger["sessions"].get(key))
+    daily_ok, daily_warn, daily_block = _cap_check(daily_view["usd"], daily_view["tokens"], limits, "daily")
+    session_ok, session_warn, session_block = _cap_check(
+        session_view["usd"], session_view["tokens"], limits, "session"
+    )
+    warnings = daily_warn + session_warn
+    block = daily_block or session_block
+    return {
+        "allowed": daily_ok and session_ok,
+        "warnings": warnings,
+        "hard_block_reason": block,
+        "daily": daily_view,
+        "session": session_view,
+        "limits": limits,
+        "day_key": day,
+        "session_key": key,
+    }
+
+
+def get_budget_summary(
+    config: dict[str, Any] | None = None,
+    *,
+    session_key: str | None = None,
+    cwd: str = "",
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Summarize current day/session spend, limits, and recent ledger history."""
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
+    day = _day_key(ts)
+    ledger = load_ledger(path)
+    recent_days = sorted(ledger["days"].keys())[-7:]
+    return {
+        "budget_path": str(path),
+        "day_key": day,
+        "session_key": key,
+        "daily": _bucket_view(ledger["days"].get(day)),
+        "session": _bucket_view(ledger["sessions"].get(key)),
+        "limits": load_budget_limits(config),
+        "recent_days": {
+            d: {
+                "usd": float(ledger["days"][d].get("usd", 0.0)),
+                "tokens": int(ledger["days"][d].get("tokens", 0)),
+                "runs": int(ledger["days"][d].get("runs", 0)),
+            }
+            for d in recent_days
+        },
+        "active_sessions": len(ledger["sessions"]),
+        "updated_iso": ledger.get("updated_iso", ""),
+    }
+
+
+def format_budget_report(summary: dict[str, Any], *, as_json: bool = False) -> str:
+    """Render a budget summary as JSON or a human-readable multi-line report."""
+    if as_json:
+        return json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True)
+    daily = summary.get("daily") or {}
+    session = summary.get("session") or {}
+    limits = summary.get("limits") or {}
+    lines = [
+        "Budget ledger (cross-CLI)",
+        f"  ledger:   {summary.get('budget_path', '?')}",
+        f"  day:      {summary.get('day_key', '?')}  usd=${float(daily.get('usd', 0.0)):.4f}  tokens={int(daily.get('tokens', 0))}  runs={int(daily.get('runs', 0))}",
+        f"  session:  {summary.get('session_key', '?')}  usd=${float(session.get('usd', 0.0)):.4f}  tokens={int(session.get('tokens', 0))}  runs={int(session.get('runs', 0))}",
+        "  limits:   "
+        + ", ".join(
+            f"{k}={limits[k]}" if limits.get(k) is not None else f"{k}=none"
+            for k in ("daily_usd", "session_usd", "daily_tokens", "session_tokens", "warn_ratio")
+        ),
+    ]
+    by_backend = daily.get("by_backend") or {}
+    if by_backend:
+        lines.append("  today by backend:")
+        for name in sorted(by_backend):
+            sub = by_backend[name]
+            lines.append(
+                f"    {name}: usd=${float(sub.get('usd', 0.0)):.4f}  tokens={int(sub.get('tokens', 0))}  runs={int(sub.get('runs', 0))}"
+            )
+    recent = summary.get("recent_days") or {}
+    if recent:
+        lines.append("  recent days:")
+        for d in sorted(recent):
+            sub = recent[d]
+            lines.append(f"    {d}: usd=${float(sub.get('usd', 0.0)):.4f}  tokens={int(sub.get('tokens', 0))}  runs={int(sub.get('runs', 0))}")
+    return "\n".join(lines)
+
+
+def reset_budget(
+    *,
+    scope: str = "today",
+    session_key: str | None = None,
+    cwd: str = "",
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Reset ledger buckets: scope in {"today", "daily", "session", "all"}."""
+    if scope == "daily":
+        scope = "today"
+    if scope not in ("today", "session", "all"):
+        raise ValueError(f"invalid reset scope: {scope!r}")
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
+    day = _day_key(ts)
+    with BUDGET_THREAD_LOCK, _budget_lock(path):
+        ledger = load_ledger(path)
+        if scope in ("today", "all"):
+            ledger["days"].pop(day, None)
+        if scope in ("session", "all"):
+            ledger["sessions"].pop(key, None)
+        if scope == "all":
+            ledger["days"].clear()
+            ledger["sessions"].clear()
+        ledger["updated_at"] = ts
+        ledger["updated_iso"] = _utc_iso(ts)
+        _write_ledger(path, ledger)
+    return {"ok": True, "scope": scope, "day_key": day, "session_key": key, "budget_path": str(path)}
