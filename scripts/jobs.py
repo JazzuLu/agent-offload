@@ -26,6 +26,7 @@ reuses ``run_offload(...)`` and writes its own terminal state.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import pathlib
@@ -35,6 +36,11 @@ import sys
 import time
 import uuid
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows / exotic platforms
+    fcntl = None  # type: ignore[assignment]
 
 from offload import (  # noqa: E402
     STATE_DIR,
@@ -48,7 +54,6 @@ JOB_STATES = ("working", "needs_input", "completed", "failed", "interrupted", "s
 TERMINAL_STATES = ("needs_input", "completed", "failed", "interrupted", "stopped")
 
 NEEDS_BRAIN_MARKER = "[NEEDS_BRAIN_DECISION]"
-STOP_REQUEST_MARKER = "stop.requested"
 
 # How long cancel waits for the worker to harvest its partial output and
 # write the terminal record before the SIGKILL fallback.
@@ -83,10 +88,6 @@ def _live_state_dir() -> pathlib.Path:
 def _job_path(job_id: str) -> pathlib.Path:
     safe = _validate_job_id(job_id)
     return jobs_dir() / f"{safe}.json"
-
-
-def _stop_marker_path(job_id: str) -> pathlib.Path:
-    return jobs_dir() / f"{_validate_job_id(job_id)}.{STOP_REQUEST_MARKER}"
 
 
 def _validate_job_id(job_id: str) -> str:
@@ -143,8 +144,16 @@ def _spawn_worker(job_id: str) -> int:
     )
     assert proc.stdout is not None
     try:
-        line = proc.stdout.readline()
-        rc = proc.wait(timeout=5)
+        try:
+            line = proc.stdout.readline()
+            rc = proc.wait(timeout=5)
+        except subprocess.TimeoutExpired as exc:
+            proc.kill()
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+            raise JobError("Failed to detach worker: launcher did not exit within 5s") from exc
     finally:
         proc.stdout.close()
     text = line.strip()
@@ -157,9 +166,41 @@ def _new_job_id() -> str:
     return uuid.uuid4().hex[:12]
 
 
+def _lock_path(path: pathlib.Path) -> pathlib.Path:
+    return path.with_suffix(path.suffix + ".lock")
+
+
+@contextlib.contextmanager
+def _job_lock(path: pathlib.Path):
+    """Exclusive lock on ``<job>.json.lock``. No-op where ``fcntl`` is absent."""
+    if fcntl is None:
+        yield
+        return
+    lock_file = _lock_path(path)
+    _ensure_private_dir(lock_file.parent)
+    fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
 def _write_job(path: pathlib.Path, record: dict[str, Any]) -> None:
     record["updated_at"] = _now()
     _atomic_write_json(path, record)
+
+
+def _update_job(path: pathlib.Path, mutator) -> dict[str, Any]:
+    """Locked read-modify-write. ``mutator`` receives the current record."""
+    with _job_lock(path):
+        record = _read_job(path)
+        mutator(record)
+        _write_job(path, record)
+        return record
 
 
 def _read_job(path: pathlib.Path) -> dict[str, Any]:
@@ -193,6 +234,8 @@ def _public_view(record: dict[str, Any]) -> dict[str, Any]:
     """Caller-facing view: full record minus the bulky internal request payload."""
     view = {k: v for k, v in record.items() if k != "request"}
     view["job_file"] = str(_job_path(record["job_id"]))
+    request = record.get("request") if isinstance(record.get("request"), dict) else {}
+    view["scene"] = (request or {}).get("scene") or view.get("scene") or ""
     return view
 
 
@@ -271,15 +314,29 @@ def start_job(
     try:
         worker_pid = _spawn_worker(job_id)
     except JobError as exc:
-        record["status"] = "failed"
-        record["finished_at"] = _now()
-        record["error"] = str(exc)
-        _write_job(path, record)
+        def _mark_failed(current: dict[str, Any]) -> None:
+            if current.get("status") != "working":
+                return
+            current["status"] = "failed"
+            current["finished_at"] = current.get("finished_at") or _now()
+            current["error"] = current.get("error") or str(exc)
+        _update_job(path, _mark_failed)
         raise
-    record["pid"] = worker_pid
-    record["pgid"] = worker_pid  # grandchild called setsid(); it leads its own group
-    _write_job(path, record)
-    return {"job_id": job_id, "status": "working", "job_file": str(path), "pid": worker_pid}
+
+    def _fill_pid(current: dict[str, Any]) -> None:
+        # Never clobber a terminal record the worker already wrote.
+        if current.get("status") != "working":
+            return
+        current["pid"] = worker_pid
+        current["pgid"] = worker_pid  # grandchild called setsid(); it leads its own group
+    _update_job(path, _fill_pid)
+    view = _read_job(path)
+    return {
+        "job_id": job_id,
+        "status": view.get("status") or "working",
+        "job_file": str(path),
+        "pid": view.get("pid") or worker_pid,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -358,7 +415,7 @@ def format_status(view: dict[str, Any] | list[dict[str, Any]]) -> str:
         bits = [f"{r['job_id']}", f"status={r['status']}"]
         if r.get("pid"):
             bits.append(f"pid={r['pid']}")
-        req_scene = ""
+        req_scene = str(r.get("scene") or "")
         lines.append(" | ".join(bits) + (f" | scene={req_scene}" if req_scene else ""))
         if r.get("error"):
             lines.append(f"    error: {r['error']}")
@@ -381,25 +438,26 @@ def format_result(payload: dict[str, Any]) -> str:
 # Cancel
 # ---------------------------------------------------------------------------
 
-def _signal_group(pid: int, sig: int) -> None:
-    """Signal the worker's process group; fall back to the pid alone."""
+def _signal_group(pgid: int, sig: int, *, pid: int | None = None) -> None:
+    """Signal ``pgid`` (the worker session). Fall back to ``pid`` only if it is still alive."""
     try:
-        os.killpg(pid, sig)
+        os.killpg(pgid, sig)
         return
     except (ProcessLookupError, PermissionError, OSError):
         pass
-    try:
-        os.kill(pid, sig)
-    except (ProcessLookupError, PermissionError, OSError):
-        pass
+    if isinstance(pid, int) and pid > 0 and pid_alive(pid):
+        try:
+            os.kill(pid, sig)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
 
 
 def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str, Any]:
     """Stop a running job, preserving any partial summary already produced.
 
-    1. Drop a stop marker and send ``SIGTERM`` to the worker process group so
-       the worker can harvest its streamed partial output and write a
-       ``stopped`` record itself.
+    1. Send ``SIGTERM`` to the recorded process group (only if the worker pid
+       is still alive, so a recycled pid is never signaled) so the worker can
+       harvest its streamed partial output and write a ``stopped`` record.
     2. Poll until the record leaves ``working`` or ``grace_sec`` elapses.
     3. On timeout, ``SIGKILL`` the group and (only if the worker died before
        writing) record ``stopped`` ourselves, keeping whatever partial summary
@@ -410,14 +468,10 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
     if record.get("status") != "working":
         return _public_view(record)
 
-    try:
-        _stop_marker_path(job_id).write_text(_now(), encoding="utf-8")
-    except OSError:
-        pass
-
     pid = record.get("pid")
-    if isinstance(pid, int) and pid > 0:
-        _signal_group(pid, signal.SIGTERM)
+    pgid = record.get("pgid") if isinstance(record.get("pgid"), int) and record.get("pgid") > 0 else pid
+    if isinstance(pid, int) and pid > 0 and pid_alive(pid) and isinstance(pgid, int) and pgid > 0:
+        _signal_group(pgid, signal.SIGTERM, pid=pid)
 
     deadline = time.monotonic() + max(0.0, grace_sec)
     while time.monotonic() < deadline:
@@ -428,20 +482,22 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
             break
         time.sleep(CANCEL_POLL_SEC)
 
-    if isinstance(pid, int) and pid > 0 and pid_alive(pid):
-        _signal_group(pid, signal.SIGKILL)
+    if isinstance(pid, int) and pid > 0 and pid_alive(pid) and isinstance(pgid, int) and pgid > 0:
+        _signal_group(pgid, signal.SIGKILL, pid=pid)
         kill_deadline = time.monotonic() + 2.0
         while pid_alive(pid) and time.monotonic() < kill_deadline:
             time.sleep(CANCEL_POLL_SEC)
 
-    record = _read_job(path)
-    if record.get("status") == "working":
+    def _mark_stopped(current: dict[str, Any]) -> None:
+        if current.get("status") != "working":
+            return
         # Worker died before it could write; preserve everything it streamed.
-        record["status"] = "stopped"
-        record["finished_at"] = record.get("finished_at") or _now()
-        record["error"] = record.get("error") or "cancelled by user"
-        record["partial"] = bool(record.get("partial_text"))
-        _write_job(path, record)
+        current["status"] = "stopped"
+        current["finished_at"] = current.get("finished_at") or _now()
+        current["error"] = current.get("error") or "cancelled by user"
+        current["partial"] = bool(current.get("partial_text"))
+
+    record = _update_job(path, _mark_stopped)
     return _public_view(record)
 
 
@@ -472,10 +528,15 @@ def execute_job(job_id: str) -> dict[str, Any]:
     ``cancel_job`` preserves work instead of discarding it.
     """
     path = _job_path(job_id)
-    record = _read_job(path)
-    record["pid"] = os.getpid()
-    record["started_at"] = _now()
-    _write_job(path, record)
+
+    def _mark_started(current: dict[str, Any]) -> None:
+        # Locked read-modify-write: `start_job` may already have filled pid/pgid.
+        if current.get("status") != "working":
+            return
+        current["pid"] = os.getpid()
+        current["started_at"] = current.get("started_at") or _now()
+
+    record = _update_job(path, _mark_started)
 
     stream_chunks: list[str] = []
 
@@ -499,6 +560,10 @@ def execute_job(job_id: str) -> dict[str, Any]:
         return raw.strip()
 
     def _write_stopped(signum: int, _frame: Any) -> None:
+        # Runs inside the signal handler, so it deliberately does NOT take the
+        # job lock: `flock` on a second fd of the same file would deadlock the
+        # thread that already holds it. Keep every other field from the record
+        # on disk (pid/pgid/log paths) and only stamp the terminal state.
         try:
             current = _read_job(path)
         except JobError:

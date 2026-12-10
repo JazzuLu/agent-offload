@@ -1209,6 +1209,14 @@ def _run_subprocess_pgkill(
         harvester.terminate(grace=1.0)
         partial_out, partial_err = harvester.finalize(drain_timeout=0.3, stop_immediately=True)
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=partial_out, stderr=partial_err)
+    except BaseException:
+        # SIGTERM/SystemExit and any other escape must still kill the inner CLI
+        # session. The worker's own session is a different process group, so a
+        # cancel that only signals the worker would otherwise orphan this child.
+        if proc.poll() is None:
+            harvester.terminate(grace=1.0)
+            harvester.finalize(drain_timeout=0.3, stop_immediately=True)
+        raise
 
 
 def _ready_fallback_backends(exclude: str) -> list[str]:
@@ -1287,6 +1295,36 @@ def run_offload(
                 cwd=cwd,
             )
         )
+        raise
+    except BaseException as exc:
+        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+            _record_audit_safe(
+                build_run_event(
+                    scene=scene,
+                    access="",
+                    backend=str(backend or ""),
+                    model=str(model or ""),
+                    thinking=str(thinking or ""),
+                    ok=False,
+                    partial=False,
+                    timed_out=False,
+                    needs_brain_decision=False,
+                    config_error=False,
+                    read_only_violation=False,
+                    circuit_breaker_tripped=False,
+                    error="stopped",
+                    duration_ms=0,
+                    turns=0,
+                    tool_calls=0,
+                    input_tokens=0,
+                    output_tokens=0,
+                    cache_read_tokens=0,
+                    cache_write_tokens=0,
+                    worker_cost_usd=0.0,
+                    returned_text="",
+                    cwd=cwd,
+                )
+            )
         raise
     evt = build_run_event(
         scene=res.scene,

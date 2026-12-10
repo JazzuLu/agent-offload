@@ -8,6 +8,7 @@ import io
 import json
 import os
 import pathlib
+import shlex
 import signal
 import stat
 import subprocess
@@ -1681,6 +1682,107 @@ class TestV13AsyncJobs(unittest.TestCase):
 
             again = mcp_server._handle_tool_call("offload_cancel", {"job_id": job_id})
             self.assertEqual(json.loads(again["content"][0]["text"])["status"], "completed")
+
+            start_schema = next(t for t in mcp_server.TOOLS if t["name"] == "offload_start")
+            self.assertIn("allow_read", start_schema["inputSchema"]["properties"])
+
+    def test_start_does_not_clobber_fast_terminal_state(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            real_spawn = jobs._spawn_worker
+
+            def _fail_fast(job_id: str) -> int:
+                path = jobs._job_path(job_id)
+
+                def _mark(current: dict) -> None:
+                    current["status"] = "failed"
+                    current["started_at"] = "already-started"
+                    current["error"] = "[POLICY_ERROR] refused"
+                    current["pid"] = os.getpid()
+
+                jobs._update_job(path, _mark)
+                return real_spawn.__wrapped__(job_id) if hasattr(real_spawn, "__wrapped__") else 424242
+
+            def _spawn_then_fail(job_id: str) -> int:
+                path = jobs._job_path(job_id)
+
+                def _mark(current: dict) -> None:
+                    current["status"] = "failed"
+                    current["started_at"] = "already-started"
+                    current["error"] = "[POLICY_ERROR] refused"
+
+                jobs._update_job(path, _mark)
+                return 424242
+
+            with mock.patch("jobs._spawn_worker", side_effect=_spawn_then_fail):
+                info = jobs.start_job("will fail immediately", cwd=td, scene="research")
+            self.assertEqual(info["status"], "failed")
+            saved = json.loads(pathlib.Path(info["job_file"]).read_text(encoding="utf-8"))
+            self.assertEqual(saved["status"], "failed")
+            self.assertEqual(saved["started_at"], "already-started")
+            self.assertEqual(saved["error"], "[POLICY_ERROR] refused")
+            self.assertIsNone(saved["pid"])
+
+    def test_cancel_kills_inner_session_and_audits_stop(self) -> None:
+        """cancel interrupts the worker; the inner CLI must die with it and be audited."""
+        with tempfile.TemporaryDirectory() as td:
+            self._patch_dirs(td)
+            pid_file = pathlib.Path(td) / "inner.pid"
+            script = pathlib.Path(td) / "stub_cli.py"
+            script.write_text(
+                "import os, sys, time\n"
+                "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+                "print('partial from inner', flush=True)\n"
+                "time.sleep(60)\n",
+                encoding="utf-8",
+            )
+            cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {shlex.quote(str(pid_file))}"
+            with mock.patch.dict(os.environ, {"OFFLOAD_CUSTOM_CMD": cmd}, clear=False):
+                with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
+                    info = jobs.start_job("cancel me", cwd=td, scene="fact-check", backend="custom")
+
+                def _cancel_soon() -> None:
+                    # Let the worker get as far as blocking on the inner CLI in its
+                    # own session, then deliver the same SIGTERM `cancel` sends.
+                    deadline = time.monotonic() + 15
+                    while time.monotonic() < deadline and not pid_file.exists():
+                        time.sleep(0.02)
+                    time.sleep(0.2)
+                    os.kill(os.getpid(), signal.SIGTERM)
+
+                watchdog = threading.Thread(target=_cancel_soon, daemon=True)
+                watchdog.start()
+                try:
+                    with self.assertRaises(SystemExit):
+                        jobs.execute_job(info["job_id"])
+                finally:
+                    watchdog.join(timeout=5)
+
+            self.assertTrue(pid_file.exists(), "inner CLI was never started")
+            inner_pid = int(pid_file.read_text(encoding="utf-8").strip() or 0)
+            self.assertTrue(inner_pid > 0)
+            self.assertFalse(_alive(inner_pid), "inner CLI session survived cancel")
+
+            view = jobs.job_status(info["job_id"])
+            self.assertEqual(view["status"], "stopped")
+            self.assertIn("partial from inner", view.get("partial_text") or "")
+
+            text = jobs.format_status(view)
+            self.assertIn("scene=fact-check", text)
+            self.assertIn("status=stopped", text)
+
+            audit_path = offload.resolve_audit_path(offload.STATE_DIR)
+            self.assertTrue(audit_path.is_file(), "cancel did not write audit.jsonl")
+            events = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line.strip()]
+            stopped = [ev for ev in events if ev.get("outcome") == "stopped"]
+            self.assertTrue(stopped, events)
+            self.assertEqual(stopped[-1]["scene"], "fact-check")
+
+            # `offload.py stats` must count the cancelled run, not drop it.
+            stats = audit.compute_stats(audit_path, window="all")
+            self.assertEqual(stats["runs_total"], 1)
+            self.assertEqual(stats["runs_stopped"], 1)
+            self.assertEqual(stats["runs_failed"], 0)
 
 
 def _alive(pid: int) -> bool:

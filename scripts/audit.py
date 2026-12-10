@@ -122,6 +122,9 @@ def build_run_event(
     elif error == "max_rounds_exceeded":
         outcome = "max_rounds_exceeded"
         guardrail_reason = "max_rounds_exceeded"
+    elif error == "stopped":
+        outcome = "stopped"
+        guardrail_reason = None
     elif needs_brain_decision:
         outcome = "escalated"
         guardrail_reason = None
@@ -288,6 +291,7 @@ def compute_stats(
     runs_ok = 0
     runs_partial = 0
     runs_failed = 0
+    runs_stopped = 0
     runs_escalated = 0
     runs_measured_tokens = 0
     runs_unmeasured_tokens = 0
@@ -374,6 +378,8 @@ def compute_stats(
                 runs_escalated += 1
             elif outcome == "partial_timeout":
                 runs_partial += 1
+            elif outcome == "stopped":
+                runs_stopped += 1
             else:
                 runs_failed += 1
 
@@ -433,6 +439,7 @@ def compute_stats(
         "runs_partial": runs_partial,
         "runs_escalated": runs_escalated,
         "runs_failed": runs_failed,
+        "runs_stopped": runs_stopped,
         "runs_measured_tokens": runs_measured_tokens,
         "runs_unmeasured_tokens": runs_unmeasured_tokens,
         "total_duration_ms": total_duration_ms,
@@ -476,7 +483,8 @@ def format_stats_report(summary: dict[str, Any]) -> str:
     lines.append(
         f"- Runs: **{summary['runs_total']}** "
         f"(ok={summary['runs_ok']}, partial={summary['runs_partial']}, "
-        f"escalated={summary['runs_escalated']}, failed={summary['runs_failed']}) · total {dur_s:.1f}s"
+        f"escalated={summary['runs_escalated']}, stopped={summary['runs_stopped']}, "
+        f"failed={summary['runs_failed']}) · total {dur_s:.1f}s"
     )
     unm = summary["runs_unmeasured_tokens"]
     unm_note = f" ({unm} run(s) had no token telemetry)" if unm else ""
