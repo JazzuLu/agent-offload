@@ -24,7 +24,7 @@
   - Detached worker process + single-writer file state machine in `~/.local/state/agent-offload/jobs/<job_id>.json`
   - 6-state job board (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`) — returns `job_id` in `<50ms` so Brain stays conversational
   - Graceful cancel that preserves any partial summary produced before interruption
-- [ ] **Timeout harvest & wrap-up hardening** (from real dogfooding post-mortem):
+- [x] **Timeout harvest & wrap-up hardening** (from real dogfooding post-mortem):
   - Harvest streamed partial output on timeout cleanly instead of discarding 95%-finished synthesis
   - Tighten `pi_guard_ext.ts` wrap-up budget so slow final tool batches leave enough headroom to emit the final brief
   - Emit standard MCP `notifications/progress` heartbeats during long synchronous calls

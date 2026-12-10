@@ -17,6 +17,10 @@ const GUARD_MODE = (process.env.PI_GUARD_MODE || "research").toLowerCase();
 const RAW_CWD = process.env.PI_GUARD_CWD || process.cwd();
 const WRAPUP_AT_MS = Number(process.env.PI_GUARD_WRAPUP_AT_MS || "0");
 const MAX_TURNS = Number(process.env.PI_GUARD_MAX_TURNS || "0");
+const _rawHardWrap = Number(process.env.PI_GUARD_HARD_WRAP_MS);
+const HARD_WRAP_MS = Number.isFinite(_rawHardWrap) && _rawHardWrap >= 0 ? _rawHardWrap : 12000;
+const _rawBriefMax = Number(process.env.PI_GUARD_BRIEF_MAX_CHARS);
+const BRIEF_MAX_CHARS = Number.isFinite(_rawBriefMax) && _rawBriefMax > 0 ? Math.floor(_rawBriefMax) : 0;
 
 function safeRealpath(p: string): string {
   try {
@@ -138,14 +142,18 @@ export default function piDelegateGuard(pi: any) {
 
     if (timeExpired || turnsExpired) {
       const hardExecWrap =
-        (WRAPUP_AT_MS > 0 && now >= WRAPUP_AT_MS + 8000) ||
+        (WRAPUP_AT_MS > 0 && now >= WRAPUP_AT_MS + HARD_WRAP_MS) ||
         (MAX_TURNS > 0 && turnCount > MAX_TURNS);
       if (GUARD_MODE !== "exec" || EXPLORATION_TOOLS.has(toolName) || hardExecWrap) {
+        let reason =
+          "WRAP_UP_NOW: Time/turn budget nearly exhausted. Do NOT call any more tools. " +
+          "Immediately write your final concise report now from the evidence already gathered.";
+        if (BRIEF_MAX_CHARS > 0) {
+          reason += ` Target <= ${BRIEF_MAX_CHARS} chars, no preamble.`;
+        }
         return {
           block: true,
-          reason:
-            "WRAP_UP_NOW: Time/turn budget nearly exhausted. Do NOT call any more tools. " +
-            "Immediately write your final concise report now from the evidence already gathered.",
+          reason,
         };
       }
     }

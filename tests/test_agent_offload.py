@@ -6,9 +6,11 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -646,6 +648,259 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertIn("READ_ONLY_GIT_CHECK_DEFERRED", by_lbl["r"].format_for_brain())
             finally:
                 offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+
+class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
+    def _fake_pi(self) -> backends.BackendInfo:
+        return backends.BackendInfo(
+            "pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast"
+        )
+
+    @staticmethod
+    def _synthesis_ndjson(char: str, count: int) -> str:
+        events = [json.dumps({"type": "message_start", "message": {"role": "assistant"}})]
+        for chunk in (char * (count // 3), char * (count // 3), char * (count - 2 * (count // 3))):
+            events.append(json.dumps({
+                "type": "message_update",
+                "assistantMessageEvent": {"type": "text_delta", "delta": chunk},
+            }))
+        return "\n".join(events) + "\n"
+
+    def test_harvest_partial_stdout_survives_sigkill(self) -> None:
+        script = (
+            "import json, signal, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "for s in ('DELTA_ONE', 'DELTA_TWO', 'DELTA_THREE'):\n"
+            "    print(json.dumps({'type': 'message_update', 'assistantMessageEvent': {'type': 'text_delta', 'delta': s}}), flush=True)\n"
+            "time.sleep(30)\n"
+        )
+        with tempfile.TemporaryDirectory() as td:
+            t0 = time.monotonic()
+            with self.assertRaises(subprocess.TimeoutExpired) as ctx:
+                offload._run_subprocess_pgkill(
+                    [sys.executable, "-u", "-c", script],
+                    cwd=td,
+                    env=os.environ.copy(),
+                    timeout=1,
+                )
+            elapsed = time.monotonic() - t0
+            harvested = offload._decode_stream(ctx.exception.stdout)
+            for delta in ("DELTA_ONE", "DELTA_TWO", "DELTA_THREE"):
+                self.assertIn(delta, harvested)
+            self.assertLess(elapsed, 5.0)
+
+    def test_harvest_not_blocked_by_escaping_grandchild(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            pid_file = pathlib.Path(td) / "grandchild.pid"
+            script = (
+                "import pathlib, subprocess, sys, time\n"
+                "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], start_new_session=True)\n"
+                f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8')\n"
+                "print('HARVESTED_BEFORE_TIMEOUT', flush=True)\n"
+                "time.sleep(20)\n"
+            )
+            try:
+                t0 = time.monotonic()
+                with self.assertRaises(subprocess.TimeoutExpired) as ctx:
+                    offload._run_subprocess_pgkill(
+                        [sys.executable, "-u", "-c", script],
+                        cwd=td,
+                        env=os.environ.copy(),
+                        timeout=1,
+                    )
+                elapsed = time.monotonic() - t0
+                self.assertLess(elapsed, 5.0)
+                self.assertIn("HARVESTED_BEFORE_TIMEOUT", offload._decode_stream(ctx.exception.stdout))
+            finally:
+                if pid_file.exists():
+                    try:
+                        os.kill(int(pid_file.read_text(encoding="utf-8").strip()), signal.SIGKILL)
+                    except (ProcessLookupError, ValueError):
+                        pass
+
+    def test_parse_pi_ndjson_prefers_in_progress_deltas_over_stale_preamble(self) -> None:
+        preamble = "Let me check files."
+        turn1 = [
+            json.dumps({
+                "type": "message_end",
+                "message": {"role": "assistant", "content": [{"type": "text", "text": preamble}]},
+            }),
+            json.dumps({
+                "type": "turn_end",
+                "message": {
+                    "role": "assistant",
+                    "content": [{"type": "text", "text": preamble}],
+                    "usage": {},
+                    "durationMs": 100,
+                    "stopReason": "stop",
+                },
+                "toolResults": [],
+            }),
+        ]
+        synthesis_parts = ["Turn two synthesis: ", "verified findings against callers; ", "A" * 90, "B" * 90, "C" * 90]
+        turn2 = [json.dumps({"type": "message_start", "message": {"role": "assistant"}})]
+        turn2.extend(
+            json.dumps({
+                "type": "message_update",
+                "assistantMessageEvent": {"type": "text_delta", "delta": part},
+            })
+            for part in synthesis_parts
+        )
+        parsed = offload.parse_pi_ndjson("\n".join(turn1 + turn2) + "\n")
+        synthesis = "".join(synthesis_parts)
+        self.assertGreaterEqual(len(synthesis), 250)
+        self.assertIn(synthesis, parsed["text"])
+        self.assertNotIn(preamble, parsed["text"])
+
+    def test_timeout_partial_brief_tagged_and_breaker_neutral(self) -> None:
+        ndjson = self._synthesis_ndjson("P", 260)
+        exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output=ndjson, stderr="")
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                    res = offload.run_offload("review changes", scene="review-diff", cwd=td)
+                self.assertTrue(res.partial)
+                self.assertFalse(res.ok)
+                self.assertTrue(res.timed_out)
+                formatted = res.format_for_brain()
+                self.assertIn("[PARTIAL_BRIEF:", formatted)
+                self.assertIn("status=partial", formatted)
+                self.assertIn("[DIAGNOSTICS]", res.text)
+                self.assertEqual(offload._load_breaker_state()["entries"], {})
+                rounds = json.loads((offload.STATE_DIR / "rounds.json").read_text(encoding="utf-8"))
+                self.assertEqual([int(v["count"]) for v in rounds["entries"].values()], [1])
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_timeout_empty_stream_counts_breaker_failure(self) -> None:
+        exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output="", stderr="")
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                    res = offload.run_offload("review changes", scene="review-diff", cwd=td)
+                self.assertFalse(res.partial)
+                self.assertTrue(res.timed_out)
+                self.assertIn("[OFFLOAD_WORKER_ERROR:", res.format_for_brain())
+                entries = offload._load_breaker_state()["entries"]
+                self.assertTrue(entries)
+                self.assertGreaterEqual(max(int(v.get("failures", 0)) for v in entries.values()), 1)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_timeout_read_only_violation_overrides_partial(self) -> None:
+        ndjson = self._synthesis_ndjson("R", 280)
+        with tempfile.TemporaryDirectory() as td:
+            repo = pathlib.Path(td) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=str(repo), check=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=str(repo), check=True)
+            target = repo / "a.txt"
+            target.write_text("original\n", encoding="utf-8")
+            subprocess.run(["git", "add", "a.txt"], cwd=str(repo), check=True)
+            subprocess.run(["git", "commit", "-qm", "init"], cwd=str(repo), check=True)
+
+            def mutate_then_timeout(*args, **kwargs):
+                target.write_text("mutated by read-only worker\n", encoding="utf-8")
+                raise subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output=ndjson, stderr="")
+
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_then_timeout):
+                    res = offload.run_offload("inspect repo", scene="research", cwd=str(repo))
+                formatted = res.format_for_brain()
+                self.assertTrue(res.read_only_violation)
+                self.assertFalse(res.partial)
+                self.assertEqual(res.error, "read_only_violation")
+                self.assertIn("[READ_ONLY_VIOLATION]", formatted)
+                self.assertNotIn("[PARTIAL_BRIEF:", formatted)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_wrapup_budget_math(self) -> None:
+        for timeout_sec in (30, 60, 120, 150, 165):
+            b = offload._compute_wrapup_budget(timeout_sec, 3000)
+            self.assertGreaterEqual(b["wrapup_sec"], 10)
+            self.assertEqual(b["wrapup_sec"] + b["buffer_sec"] + b["brief_sec"], timeout_sec)
+            self.assertGreaterEqual(b["hard_grace_ms"], 8000)
+            self.assertLessEqual(b["hard_grace_ms"], 20000)
+            self.assertGreaterEqual(b["brief_max_chars"], 600)
+            self.assertLessEqual(b["brief_max_chars"], 2400)
+            if timeout_sec >= 60:
+                self.assertGreaterEqual(b["brief_sec"], 25)
+                self.assertLessEqual(b["brief_sec"], 45)
+
+    def test_mcp_progress_notifications_emitted_and_valid(self) -> None:
+        captured: list[dict] = []
+        emitter = mcp_server.ProgressEmitter(
+            "tok-42",
+            total_sec=120,
+            label="offload_run (research)",
+            interval_sec=0.04,
+            writer=captured.append,
+        )
+        emitter.start()
+        emitter.update({"turns": 3, "tool_calls": 7})
+        time.sleep(0.18)
+        emitter.stop()
+        count_after_stop = len(captured)
+        time.sleep(0.08)
+        self.assertEqual(len(captured), count_after_stop)
+        self.assertGreaterEqual(len(captured), 2)
+        last_progress = -1.0
+        for msg in captured:
+            self.assertNotIn("id", msg)
+            self.assertEqual(msg["method"], "notifications/progress")
+            self.assertEqual(msg["params"]["progressToken"], "tok-42")
+            self.assertEqual(msg["params"]["total"], 120)
+            progress = msg["params"]["progress"]
+            self.assertGreater(progress, last_progress)
+            self.assertLessEqual(progress, 120)
+            last_progress = progress
+        self.assertTrue(any("3 turns · 7 tools" in msg["params"]["message"] for msg in captured))
+
+    def test_mcp_progress_silent_without_token_and_partial_not_is_error(self) -> None:
+        captured: list[dict] = []
+        emitter = mcp_server.ProgressEmitter(
+            None, 60, "test", interval_sec=0.02, writer=captured.append
+        )
+        emitter.start()
+        time.sleep(0.08)
+        emitter.stop()
+        self.assertEqual(captured, [])
+
+        self.assertEqual(mcp_server._extract_progress_token({"_meta": {"progressToken": "abc"}}), "abc")
+        self.assertIsNone(mcp_server._extract_progress_token({"_meta": {"progressToken": True}}))
+        self.assertIsNone(mcp_server._extract_progress_token({}))
+
+        partial_res = offload.OffloadResult(
+            ok=False,
+            scene="research",
+            access="read",
+            backend="pi",
+            model="cheap/worker",
+            thinking="medium",
+            text="harvested partial brief",
+            partial=True,
+            timed_out=True,
+        )
+        with mock.patch.object(mcp_server, "run_offload", return_value=partial_res):
+            result = mcp_server._handle_tool_call("offload_run", {"prompt": "p", "cwd": "/tmp"})
+        self.assertIs(result["isError"], False)
 
 
 if __name__ == "__main__":

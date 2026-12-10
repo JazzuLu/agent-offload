@@ -19,6 +19,7 @@ Design:
 from __future__ import annotations
 
 import argparse
+import codecs
 import concurrent.futures
 import contextlib
 import hashlib
@@ -26,12 +27,14 @@ import json
 import os
 import pathlib
 import re
+import selectors
 import signal
 import subprocess
 import sys
 import threading
 import time
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -116,6 +119,8 @@ class OffloadResult:
     needs_brain_decision: bool = False
     config_error: bool = False
     read_only_violation: bool = False
+    partial: bool = False
+    timed_out: bool = False
     after_note: str = ""
     error: str | None = None
     warnings: list[str] = field(default_factory=list)
@@ -130,6 +135,8 @@ class OffloadResult:
             parts.append(f"[CONFIG_ERROR: {self.error or 'config_error'}]")
         elif self.needs_brain_decision:
             parts.append("[NEEDS_BRAIN_DECISION: WORKER_ESCALATED]")
+        elif self.partial:
+            parts.append(f"[PARTIAL_BRIEF: {self.error or 'timeout'} — harvested from stream, unverified]")
         elif not self.ok:
             parts.append(f"[OFFLOAD_WORKER_ERROR: {self.error or 'unknown error'}]")
 
@@ -168,7 +175,11 @@ class OffloadResult:
 
         sec = self.duration_ms / 1000.0
         trace_part = f" | trace={self.trace_path}" if self.trace_path else ""
-        status_part = " | status=escalated" if self.needs_brain_decision else ""
+        status_part = (
+            " | status=escalated"
+            if self.needs_brain_decision
+            else (" | status=partial" if self.partial else "")
+        )
         cost_part = f" | ${self.cost_usd:.4f}" if self.cost_usd > 0 else ""
         model_label = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
         footer = (
@@ -208,6 +219,8 @@ class OffloadResult:
             "needs_brain_decision": self.needs_brain_decision,
             "config_error": self.config_error,
             "read_only_violation": self.read_only_violation,
+            "partial": self.partial,
+            "timed_out": self.timed_out,
             "after_note": self.after_note,
             "error": self.error,
             "warnings": self.warnings,
@@ -802,6 +815,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     stop_reason = None
     error_msg = None
     text_deltas: list[str] = []
+    current_turn_deltas: list[str] = []
     thinking_chars = 0
     trace_lines: list[str] = []
     last_tool: str | None = None
@@ -820,16 +834,22 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         except json.JSONDecodeError:
             continue
         etype = ev.get("type")
-        if etype == "message_update":
+        if etype == "message_start":
+            msg = ev.get("message") or {}
+            if msg.get("role") == "assistant":
+                current_turn_deltas.clear()
+        elif etype == "message_update":
             ame = ev.get("assistantMessageEvent") or {}
             if ame.get("type") == "text_delta" and isinstance(ame.get("delta"), str):
                 text_deltas.append(ame["delta"])
+                current_turn_deltas.append(ame["delta"])
             elif ame.get("type") == "thinking_delta" and isinstance(ame.get("delta"), str):
                 thinking_chars += len(ame["delta"])
         elif etype == "message_end":
             msg = ev.get("message") or {}
             if msg.get("role") == "assistant":
                 pending_assistant_msg = msg
+                current_turn_deltas.clear()
         elif etype == "tool_execution_start":
             sig = f"{ev.get('toolName') or 'tool'}({json.dumps(ev.get('args') or {}, ensure_ascii=False)[:140]})"
             in_flight_tool = sig
@@ -840,6 +860,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
             turns += 1
             pending_assistant_msg = None
             in_flight_tool = None
+            current_turn_deltas.clear()
             msg = ev.get("message") or {}
             usage = msg.get("usage") or {}
             input_tokens += int(usage.get("input") or 0)
@@ -903,7 +924,10 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     elif in_flight_tool:
         trace_lines.append(f"T{turns + 1} IN-FLIGHT: {in_flight_tool}")
 
-    if not last_text and text_deltas:
+    in_progress_text = "".join(current_turn_deltas).strip()
+    if in_progress_text and (not last_text or len(in_progress_text) >= 40):
+        last_text = in_progress_text
+    elif not last_text and text_deltas:
         last_text = "".join(text_deltas)
 
     return {
@@ -966,54 +990,205 @@ def _decode_stream(data: str | bytes | None) -> str:
     return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)
 
 
+PARTIAL_HARVEST_MIN_CHARS = 200
+TOOL_BATCH_BUFFER_SEC = 8
+
+
+def _compute_wrapup_budget(timeout_sec: int, max_chars: int) -> dict[str, int]:
+    """Compute wrap-up gate timings leaving headroom for a slow final tool batch and brief synthesis."""
+    t = max(15, int(timeout_sec))
+    buffer_sec = min(TOOL_BATCH_BUFFER_SEC, max(2, t // 5))
+    brief_sec = min(45, max(25, int(t * 0.28))) if t >= 60 else max(10, int(t * 0.35))
+    wrapup_sec = max(10, t - buffer_sec - brief_sec)
+    hard_grace_sec = min(20, max(8, int(brief_sec * 0.4)))
+    return {
+        "buffer_sec": buffer_sec,
+        "brief_sec": brief_sec,
+        "wrapup_sec": wrapup_sec,
+        "hard_grace_ms": hard_grace_sec * 1000,
+        "brief_max_chars": max(600, min(int(max_chars), 2400)),
+    }
+
+
+class _StreamHarvester:
+    """Continuously drains subprocess stdout/stderr on daemon threads so timeout/cancel never drops streamed output."""
+
+    def __init__(
+        self,
+        proc: subprocess.Popen[bytes],
+        use_pg: bool,
+        on_stdout_chunk: Callable[[str], None] | None = None,
+    ) -> None:
+        self._proc = proc
+        self._use_pg = use_pg
+        self._lock = threading.Lock()
+        self._stop = threading.Event()
+        self._out_chunks: list[str] = []
+        self._err_chunks: list[str] = []
+        self._out_eof = False
+        self._err_eof = False
+        self._threads: list[threading.Thread] = []
+        if proc.stdout is not None:
+            t_out = threading.Thread(
+                target=self._drain_stream,
+                args=(proc.stdout, self._out_chunks, True, on_stdout_chunk),
+                daemon=True,
+                name=f"offload-stdout-{proc.pid}",
+            )
+            t_out.start()
+            self._threads.append(t_out)
+        if proc.stderr is not None:
+            t_err = threading.Thread(
+                target=self._drain_stream,
+                args=(proc.stderr, self._err_chunks, False, None),
+                daemon=True,
+                name=f"offload-stderr-{proc.pid}",
+            )
+            t_err.start()
+            self._threads.append(t_err)
+
+    def _drain_stream(
+        self,
+        stream: Any,
+        chunks: list[str],
+        is_stdout: bool,
+        on_chunk: Callable[[str], None] | None,
+    ) -> None:
+        decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        try:
+            fd = stream.fileno()
+        except (OSError, ValueError):
+            return
+        sel = selectors.DefaultSelector()
+        try:
+            sel.register(fd, selectors.EVENT_READ)
+            post_stop_reads = 0
+            while True:
+                stopping = self._stop.is_set()
+                if stopping and post_stop_reads >= 8:
+                    break
+                wait_sec = 0.0 if stopping else 0.05
+                events = sel.select(timeout=wait_sec)
+                if not events:
+                    if stopping:
+                        break
+                    continue
+                if stopping:
+                    post_stop_reads += 1
+                try:
+                    data = os.read(fd, 8192)
+                except OSError:
+                    break
+                if not data:
+                    tail = decoder.decode(b"", final=True)
+                    if tail:
+                        with self._lock:
+                            chunks.append(tail)
+                        if on_chunk is not None:
+                            try:
+                                on_chunk(tail)
+                            except Exception:
+                                pass
+                    with self._lock:
+                        if is_stdout:
+                            self._out_eof = True
+                        else:
+                            self._err_eof = True
+                    break
+                text = decoder.decode(data, final=False)
+                if text:
+                    with self._lock:
+                        chunks.append(text)
+                    if on_chunk is not None:
+                        try:
+                            on_chunk(text)
+                        except Exception:
+                            pass
+        finally:
+            sel.close()
+
+    def snapshot(self) -> tuple[str, str]:
+        with self._lock:
+            return "".join(self._out_chunks), "".join(self._err_chunks)
+
+    def terminate(self, grace: float = 1.0) -> None:
+        proc = self._proc
+        if proc.poll() is None:
+            try:
+                if self._use_pg:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                else:
+                    proc.terminate()
+            except (ProcessLookupError, PermissionError, OSError):
+                try:
+                    proc.terminate()
+                except Exception:
+                    pass
+            try:
+                proc.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
+                try:
+                    if self._use_pg:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    else:
+                        proc.kill()
+                except (ProcessLookupError, PermissionError, OSError):
+                    try:
+                        proc.kill()
+                    except Exception:
+                        pass
+                try:
+                    proc.wait(timeout=2.0)
+                except subprocess.TimeoutExpired:
+                    pass
+
+    def finalize(self, drain_timeout: float = 0.5, *, stop_immediately: bool = False) -> tuple[str, str]:
+        if stop_immediately:
+            self._stop.set()
+        deadline = time.monotonic() + max(0.05, drain_timeout)
+        for t in self._threads:
+            rem = max(0.0, deadline - time.monotonic())
+            t.join(timeout=rem)
+        if any(t.is_alive() for t in self._threads):
+            self._stop.set()
+            for t in self._threads:
+                t.join(timeout=0.3)
+        for stream in (self._proc.stdout, self._proc.stderr):
+            if stream is not None:
+                try:
+                    stream.close()
+                except OSError:
+                    pass
+        return self.snapshot()
+
+
 def _run_subprocess_pgkill(
     cmd: list[str],
     cwd: str,
     env: dict[str, str],
     timeout: int,
+    *,
+    on_stdout_chunk: Callable[[str], None] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     use_pg = hasattr(os, "killpg")
-    proc = subprocess.Popen(
+    proc: subprocess.Popen[bytes] = subprocess.Popen(
         cmd,
         cwd=cwd,
         env=env,
         stdin=subprocess.DEVNULL,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        text=False,
         start_new_session=use_pg,
     )
+    harvester = _StreamHarvester(proc, use_pg=use_pg, on_stdout_chunk=on_stdout_chunk)
     try:
-        stdout, stderr = proc.communicate(timeout=timeout)
+        proc.wait(timeout=timeout)
+        stdout, stderr = harvester.finalize(drain_timeout=0.5)
         return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
     except subprocess.TimeoutExpired:
-        try:
-            if use_pg:
-                os.killpg(proc.pid, signal.SIGTERM)
-            else:
-                proc.terminate()
-        except (ProcessLookupError, PermissionError, OSError):
-            try:
-                proc.terminate()
-            except Exception:
-                pass
-        try:
-            partial_out, partial_err = proc.communicate(timeout=0.3)
-        except subprocess.TimeoutExpired:
-            try:
-                if use_pg:
-                    os.killpg(proc.pid, signal.SIGKILL)
-                else:
-                    proc.kill()
-            except (ProcessLookupError, PermissionError, OSError):
-                try:
-                    proc.kill()
-                except Exception:
-                    pass
-            try:
-                partial_out, partial_err = proc.communicate(timeout=2)
-            except Exception:
-                partial_out, partial_err = "", ""
+        harvester.terminate(grace=1.0)
+        partial_out, partial_err = harvester.finalize(drain_timeout=0.3, stop_immediately=True)
         raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=partial_out, stderr=partial_err)
 
 
@@ -1048,6 +1223,7 @@ def run_offload(
     force: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1209,12 +1385,13 @@ def run_offload(
                 if not fp_obj.is_absolute():
                     fp_obj = pathlib.Path(work_dir) / fp_obj
                 allowed_paths.append(str(fp_obj))
-        reserve_sec = max(22, int(effective_timeout * 0.22))
-        wrapup_sec = max(12, effective_timeout - reserve_sec)
+        budget = _compute_wrapup_budget(effective_timeout, effective_max_chars)
         env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
         env["PI_GUARD_CWD"] = work_dir
         env["PI_GUARD_ALLOWED_PATHS"] = json.dumps(allowed_paths)
-        env["PI_GUARD_WRAPUP_AT_MS"] = str(int((time.time() + wrapup_sec) * 1000))
+        env["PI_GUARD_WRAPUP_AT_MS"] = str(int((time.time() + budget["wrapup_sec"]) * 1000))
+        env["PI_GUARD_HARD_WRAP_MS"] = str(budget["hard_grace_ms"])
+        env["PI_GUARD_BRIEF_MAX_CHARS"] = str(budget["brief_max_chars"])
         env["PI_GUARD_MAX_TURNS"] = str(scene_spec.max_turns)
 
     def _parse(out: str) -> dict[str, Any]:
@@ -1242,9 +1419,44 @@ def run_offload(
             return True, mutated, note
         return False, [], note
 
+    chunk_cb: Callable[[str], None] | None = None
+    if on_progress is not None and backend_info.name == "pi":
+        line_buf = ""
+        live_turns = 0
+        live_tools = 0
+
+        def _on_pi_chunk(chunk: str) -> None:
+            nonlocal line_buf, live_turns, live_tools
+            line_buf += chunk
+            changed = False
+            while "\n" in line_buf:
+                raw_line, line_buf = line_buf.split("\n", 1)
+                raw_line = raw_line.strip()
+                if not raw_line.startswith("{"):
+                    continue
+                if '"turn_end"' in raw_line or '"tool_execution_start"' in raw_line:
+                    try:
+                        ev = json.loads(raw_line)
+                    except json.JSONDecodeError:
+                        continue
+                    et = ev.get("type")
+                    if et == "turn_end":
+                        live_turns += 1
+                        changed = True
+                    elif et == "tool_execution_start":
+                        live_tools += 1
+                        changed = True
+            if changed:
+                on_progress({"turns": live_turns, "tool_calls": live_tools, "scene": scene_spec.name})
+
+        chunk_cb = _on_pi_chunk
+
     t0 = time.monotonic()
     try:
-        proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout)
+        if chunk_cb is not None:
+            proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout, on_stdout_chunk=chunk_cb)
+        else:
+            proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout)
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         partial = _decode_stream(exc.stdout)
@@ -1262,6 +1474,64 @@ def run_offload(
             resolved_thinking, work_dir, prompt, parsed, effective_resume_id,
         )
         err_msg = f"Offload worker ({backend_info.name}) timed out after {effective_timeout}s"
+        partial_text = (parsed.get("text") or "").strip()
+        has_substantial_partial = (
+            not ro_violated
+            and len(re.sub(r"\s+", "", partial_text)) >= PARTIAL_HARVEST_MIN_CHARS
+        )
+        dirty_tree = _git_dirty_summary(work_dir) if scene_spec.access == "write" else None
+        timeout_resume = effective_resume_id or parsed.get("backend_session_id")
+        if timeout_resume and backend_info.supports_resume:
+            record_session_backend(timeout_resume, backend_info.name, work_dir)
+
+        if has_substantial_partial:
+            # Neutral for circuit breaker (do not increment or reset); keep max_rounds consumed.
+            trimmed_partial, was_truncated, trunc_log = truncate_output(
+                partial_text, effective_max_chars, f"{scene_spec.name}-partial"
+            )
+            diag_bits = [f"Progress before timeout: {parsed['turns']} turns, {parsed['tool_calls']} tools"]
+            if scene_spec.access == "write":
+                diag_bits[0] += f" ({parsed['edit_write_calls']} edits/writes)"
+            if parsed.get("in_flight_tool"):
+                diag_bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
+            elif parsed.get("last_tool"):
+                diag_bits.append(f"Last tool: {parsed['last_tool']}")
+            if scene_spec.access == "write":
+                diag_bits.append("[PARTIAL_WRITE: verify git diff before continuing]")
+                if dirty_tree:
+                    diag_bits.append(f"Working tree status:\n{dirty_tree}")
+            composed = f"{trimmed_partial}\n\n[DIAGNOSTICS]\n" + "\n".join(diag_bits)
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend=backend_info.name,
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=composed,
+                duration_ms=elapsed_ms,
+                turns=parsed["turns"],
+                tool_calls=parsed["tool_calls"],
+                input_tokens=parsed["input_tokens"],
+                output_tokens=parsed["output_tokens"],
+                cache_read_tokens=parsed["cache_read_tokens"],
+                cache_write_tokens=parsed["cache_write_tokens"],
+                cost_usd=parsed["cost_usd"],
+                stop_reason=parsed["stop_reason"],
+                turn_durations_ms=parsed["turn_durations_ms"],
+                session_id=clean_session,
+                resume_id=timeout_resume,
+                dirty_tree=dirty_tree,
+                truncated=was_truncated,
+                log_path=trunc_log or log_path,
+                trace_path=trace_path,
+                read_only_violation=False,
+                partial=True,
+                timed_out=True,
+                error=f"TIMEOUT @{effective_timeout}s",
+                warnings=warnings,
+            )
+
         recent_cwd_failures = record_breaker_outcome(
             fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
             err_msg=err_msg, log_path=log_path, access=scene_spec.access, cwd=work_dir,
@@ -1271,7 +1541,7 @@ def run_offload(
             bits[0] += f" ({parsed['edit_write_calls']} edits/writes)"
         if parsed.get("in_flight_tool"):
             bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
-        elif parsed.get("thinking_chars", 0) >= 1000 and not (parsed.get("text") or "").strip():
+        elif parsed.get("thinking_chars", 0) >= 1000 and not partial_text:
             bits.append(
                 f"Interrupted mid-thinking (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final text yet — "
                 "model over-thought on a single turn; tip: split into smaller scoped edits or lower thinking level)"
@@ -1283,10 +1553,8 @@ def run_offload(
                 "[READ_ONLY_VIOLATION] Read-only worker mutated workspace files before timeout:\n"
                 + "\n".join(f"- {p}" for p in ro_files)
             )
-        dirty_tree = _git_dirty_summary(work_dir) if scene_spec.access == "write" else None
         if dirty_tree:
             bits.append(f"\nWorking tree status after timeout (verify before retrying):\n{dirty_tree}")
-        partial_text = (parsed.get("text") or "").strip()
         if partial_text:
             snippet = partial_text[-1200:]
             lbl = "Last assistant preamble before timeout:" if len(snippet) < 160 and parsed["tool_calls"] > 0 else "Last assistant output before timeout:"
@@ -1303,9 +1571,6 @@ def run_offload(
                 else "Split into smaller file groups or narrow the question scope"
             )
             bits.append(f"{advice} (read guard auto-relaxed for 10m so Brain can inspect directly).")
-        timeout_resume = effective_resume_id or parsed.get("backend_session_id")
-        if timeout_resume and backend_info.supports_resume:
-            record_session_backend(timeout_resume, backend_info.name, work_dir)
         return OffloadResult(
             ok=False,
             scene=scene_spec.name,
@@ -1330,6 +1595,8 @@ def run_offload(
             log_path=log_path,
             trace_path=trace_path,
             read_only_violation=ro_violated,
+            partial=False,
+            timed_out=True,
             error="read_only_violation" if ro_violated else err_msg,
             warnings=warnings,
         )
@@ -1579,6 +1846,8 @@ def run_batch(
     tasks: list[dict[str, Any]],
     default_cwd: str | None = None,
     max_concurrency: int = 4,
+    *,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> list[tuple[str, OffloadResult]]:
     if not tasks:
         raise OffloadPolicyError("Batch tasks list cannot be empty.")
@@ -1648,11 +1917,18 @@ def run_batch(
             )
         return idx, label, res
 
+    done_count = 0
     with concurrent.futures.ThreadPoolExecutor(max_workers=workers) as pool:
         futs = [pool.submit(_one, i, t) for i, t in enumerate(tasks)]
         for fut in concurrent.futures.as_completed(futs):
             idx, label, res = fut.result()
             results[idx] = (label, res)
+            done_count += 1
+            if on_progress is not None:
+                try:
+                    on_progress({"done": done_count, "total_tasks": len(tasks), "last_label": label})
+                except Exception:
+                    pass
 
     return [r for r in results if r is not None]
 
@@ -1660,8 +1936,10 @@ def run_batch(
 def format_batch_for_brain(items: list[tuple[str, OffloadResult]]) -> str:
     esc_count = sum(1 for _, r in items if r.ok and r.needs_brain_decision)
     ok_count = sum(1 for _, r in items if r.ok and not r.needs_brain_decision)
+    partial_count = sum(1 for _, r in items if not r.ok and r.partial)
     esc_part = f", {esc_count} escalated [NEEDS_BRAIN_DECISION]" if esc_count else ""
-    sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{esc_part} ==="]
+    partial_part = f", {partial_count} partial" if partial_count else ""
+    sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{partial_part}{esc_part} ==="]
     for label, res in items:
         sections.append(f"\n## [{label}]\n{res.format_for_brain()}")
     return "\n".join(sections)

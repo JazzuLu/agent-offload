@@ -7,8 +7,10 @@ import json
 import math
 import os
 import sys
+import threading
+import time
 import traceback
-from typing import Any
+from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -175,9 +177,116 @@ TOOLS: list[dict[str, Any]] = [
 ]
 
 
+_STDOUT_LOCK = threading.Lock()
+
+
 def _write_message(msg: dict[str, Any]) -> None:
-    sys.stdout.write(json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n")
-    sys.stdout.flush()
+    with _STDOUT_LOCK:
+        sys.stdout.write(json.dumps(msg, ensure_ascii=False, separators=(",", ":")) + "\n")
+        sys.stdout.flush()
+
+
+class ProgressEmitter:
+    def __init__(
+        self,
+        token: str | int | None,
+        total_sec: int,
+        label: str,
+        interval_sec: float = 10.0,
+        writer: Callable[[dict[str, Any]], None] = _write_message,
+    ) -> None:
+        self._token = token
+        self._total = max(1, int(total_sec))
+        self._label = label
+        self._interval_sec = interval_sec
+        self._writer = writer
+        self._state_lock = threading.Lock()
+        self._turns = 0
+        self._tool_calls = 0
+        self._done = 0
+        self._total_tasks: int | None = None
+        self._last_label: str | None = None
+        self._last_progress = 0.0
+        self._stop = threading.Event()
+        self._thread: threading.Thread | None = None
+        self._t0 = 0.0
+
+    def update(self, info: dict[str, Any]) -> None:
+        with self._state_lock:
+            if "turns" in info:
+                self._turns = info["turns"]
+            if "tool_calls" in info:
+                self._tool_calls = info["tool_calls"]
+            if "done" in info:
+                self._done = info["done"]
+            if "total_tasks" in info:
+                self._total_tasks = info["total_tasks"]
+            if "last_label" in info:
+                self._last_label = info["last_label"]
+
+    def _format_message(self, elapsed: float) -> str:
+        with self._state_lock:
+            if self._total_tasks is not None:
+                msg = f"{self._label} {int(elapsed)}s/{self._total}s · {self._done}/{self._total_tasks} tasks"
+                if self._last_label:
+                    msg += f" (last: {self._last_label})"
+                return msg
+            if self._turns or self._tool_calls:
+                return f"{self._label} {int(elapsed)}s/{self._total}s · {self._turns} turns · {self._tool_calls} tools"
+            return f"{self._label} {int(elapsed)}s/{self._total}s"
+
+    def _emit_tick(self) -> None:
+        elapsed = max(0.01, time.monotonic() - self._t0)
+        cap = max(0.01, float(self._total) - 0.01)
+        with self._state_lock:
+            next_prog = round(min(cap, max(self._last_progress + 0.01, elapsed)), 2)
+            if next_prog <= self._last_progress:
+                return
+            self._last_progress = next_prog
+        msg = self._format_message(elapsed)
+        try:
+            self._writer({
+                "jsonrpc": "2.0",
+                "method": "notifications/progress",
+                "params": {
+                    "progressToken": self._token,
+                    "progress": next_prog,
+                    "total": self._total,
+                    "message": msg,
+                },
+            })
+        except OSError:
+            self._stop.set()
+
+    def start(self) -> None:
+        if self._token is None:
+            return
+        self._t0 = time.monotonic()
+
+        def _loop() -> None:
+            while not self._stop.wait(self._interval_sec):
+                self._emit_tick()
+
+        self._thread = threading.Thread(target=_loop, daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+        if self._thread is not None and self._thread.is_alive():
+            self._thread.join(timeout=1.5)
+
+
+def _extract_progress_token(params: dict[str, Any]) -> str | int | None:
+    meta = params.get("_meta")
+    if isinstance(meta, dict):
+        tok = meta.get("progressToken")
+        if isinstance(tok, bool):
+            return None
+        if isinstance(tok, str):
+            return tok if tok else None
+        if isinstance(tok, int):
+            return tok
+    return None
 
 
 def _send_result(req_id: Any, result: dict[str, Any]) -> None:
@@ -221,7 +330,7 @@ def _clamp_batch_tasks(tasks: list[dict[str, Any]], max_concurrency: int) -> lis
     return out
 
 
-def _handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
+def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int | None = None) -> dict[str, Any]:
     try:
         if name == "offload_discover":
             return {"content": [{"type": "text", "text": format_discovery(args.get("cwd"))}], "isError": False}
@@ -240,51 +349,87 @@ def _handle_tool_call(name: str, args: dict[str, Any]) -> dict[str, Any]:
 
         if name == "offload_run":
             timeout_val, warn = _clamp_mcp_timeout(args.get("timeout"))
-            res = run_offload(
-                prompt=args["prompt"],
-                scene=str(args.get("scene") or "research"),
-                cwd=args.get("cwd"),
-                backend=args.get("backend"),
-                files=args.get("files"),
-                web=bool(args.get("web", False)),
-                fff=args.get("fff"),
-                context_files=bool(args.get("context_files", False)),
-                session_id=args.get("session_id"),
-                model=args.get("model"),
-                thinking=args.get("thinking"),
-                allow_brain=bool(args.get("allow_brain", False)),
-                allow_default_model=bool(args.get("allow_default_model", False)),
-                max_chars=args.get("max_chars"),
-                timeout=timeout_val,
-                force=bool(args.get("force", False)),
-                extra_warnings=[warn] if warn else None,
+            emitter = ProgressEmitter(
+                progress_token,
+                total_sec=timeout_val or 150,
+                label=f"offload_run ({args.get('scene') or 'research'})",
             )
-            return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not res.ok}
+            try:
+                emitter.start()
+                run_kwargs: dict[str, Any] = {
+                    "prompt": args["prompt"],
+                    "scene": str(args.get("scene") or "research"),
+                    "cwd": args.get("cwd"),
+                    "backend": args.get("backend"),
+                    "files": args.get("files"),
+                    "web": bool(args.get("web", False)),
+                    "fff": args.get("fff"),
+                    "context_files": bool(args.get("context_files", False)),
+                    "session_id": args.get("session_id"),
+                    "model": args.get("model"),
+                    "thinking": args.get("thinking"),
+                    "allow_brain": bool(args.get("allow_brain", False)),
+                    "allow_default_model": bool(args.get("allow_default_model", False)),
+                    "max_chars": args.get("max_chars"),
+                    "timeout": timeout_val,
+                    "force": bool(args.get("force", False)),
+                    "extra_warnings": [warn] if warn else None,
+                }
+                if progress_token is not None:
+                    run_kwargs["on_progress"] = emitter.update
+                res = run_offload(**run_kwargs)
+                return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not (res.ok or res.partial)}
+            finally:
+                emitter.stop()
 
         if name == "offload_fast":
-            res = run_offload(
-                prompt=args["prompt"],
-                scene="fast",
-                cwd=args.get("cwd"),
-                backend=args.get("backend"),
-                model=args.get("model"),
-                allow_read=bool(args.get("allow_read", False)),
-                allow_default_model=bool(args.get("allow_default_model", False)),
-                files=args.get("files"),
-                max_chars=args.get("max_chars"),
-            )
-            return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not res.ok}
+            emitter = ProgressEmitter(progress_token, total_sec=60, label="offload_fast")
+            try:
+                emitter.start()
+                fast_kwargs: dict[str, Any] = {
+                    "prompt": args["prompt"],
+                    "scene": "fast",
+                    "cwd": args.get("cwd"),
+                    "backend": args.get("backend"),
+                    "model": args.get("model"),
+                    "allow_read": bool(args.get("allow_read", False)),
+                    "allow_default_model": bool(args.get("allow_default_model", False)),
+                    "files": args.get("files"),
+                    "max_chars": args.get("max_chars"),
+                }
+                if progress_token is not None:
+                    fast_kwargs["on_progress"] = emitter.update
+                res = run_offload(**fast_kwargs)
+                return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not (res.ok or res.partial)}
+            finally:
+                emitter.stop()
 
         if name == "offload_batch":
             tasks = args["tasks"]
             raw_conc = int(args.get("max_concurrency", 4))
             norm_conc = max(1, min(raw_conc, len(tasks) if tasks else 1, 6))
             clamped = _clamp_batch_tasks(tasks, norm_conc)
-            items = run_batch(tasks=clamped, default_cwd=args.get("cwd"), max_concurrency=norm_conc)
-            return {
-                "content": [{"type": "text", "text": format_batch_for_brain(items)}],
-                "isError": all(not r.ok for _, r in items),
-            }
+            emitter = ProgressEmitter(
+                progress_token,
+                total_sec=MCP_BATCH_BUDGET_SEC,
+                label=f"offload_batch ({len(tasks)} tasks)",
+            )
+            try:
+                emitter.start()
+                batch_kwargs: dict[str, Any] = {
+                    "tasks": clamped,
+                    "default_cwd": args.get("cwd"),
+                    "max_concurrency": norm_conc,
+                }
+                if progress_token is not None:
+                    batch_kwargs["on_progress"] = emitter.update
+                items = run_batch(**batch_kwargs)
+                return {
+                    "content": [{"type": "text", "text": format_batch_for_brain(items)}],
+                    "isError": all(not (r.ok or r.partial) for _, r in items),
+                }
+            finally:
+                emitter.stop()
 
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
     except (OffloadPolicyError, KeyError, TypeError, ValueError) as exc:
@@ -320,7 +465,8 @@ def main() -> int:
         elif method == "tools/list":
             _send_result(req_id, {"tools": TOOLS})
         elif method == "tools/call":
-            _send_result(req_id, _handle_tool_call(params.get("name", ""), params.get("arguments") or {}))
+            token = _extract_progress_token(params)
+            _send_result(req_id, _handle_tool_call(params.get("name", ""), params.get("arguments") or {}, progress_token=token))
         else:
             _send_error(req_id, -32601, f"Method not found: {method}")
     return 0
