@@ -1,0 +1,56 @@
+"""Unit tests for release version & changelog consistency gate."""
+
+from __future__ import annotations
+
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parents[1] / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import check_release  # noqa: E402
+
+
+class TestReleaseGate(unittest.TestCase):
+    def test_repo_passes_release_check_and_extracts_notes(self) -> None:
+        info = check_release.verify_release()
+        self.assertEqual(info["version"], check_release.read_plugin_version())
+        notes = check_release.extract_changelog_section(info["version"])
+        self.assertIsNotNone(notes)
+        assert notes is not None
+        self.assertIn("Added", notes)
+
+    def test_mismatched_version_or_tag_or_missing_changelog_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "scripts").mkdir()
+            (root / "plugin.json").write_text(json.dumps({"version": "2.0.0"}), encoding="utf-8")
+            (root / "scripts" / "mcp_server.py").write_text(
+                'SERVER_INFO = {"name": "agent-offload", "version": "1.9.0"}\n',
+                encoding="utf-8",
+            )
+            (root / "CHANGELOG.md").write_text("## [2.0.0]\n- ok\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Version mismatch"):
+                check_release.verify_release(root=root)
+
+            (root / "scripts" / "mcp_server.py").write_text(
+                'SERVER_INFO = {"name": "agent-offload", "version": "2.0.0"}\n',
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "Tag mismatch"):
+                check_release.verify_release(tag="v1.9.9", root=root)
+
+            info = check_release.verify_release(tag="v2.0.0", root=root)
+            self.assertEqual(info["tag"], "v2.0.0")
+
+            (root / "CHANGELOG.md").write_text("## [1.0.0]\n- old\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "missing"):
+                check_release.verify_release(root=root)
+
+
+if __name__ == "__main__":
+    unittest.main()

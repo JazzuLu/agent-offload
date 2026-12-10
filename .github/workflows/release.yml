@@ -1,0 +1,68 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
+
+permissions:
+  contents: write
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.11", "3.12"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Verify tag, versions, changelog, and compile all scripts
+        run: |
+          python3 -m compileall -q scripts tests
+          python3 scripts/check_release.py --tag "${GITHUB_REF_NAME}"
+      - name: Run full unit test suite
+        run: |
+          python3 -m unittest discover -s tests -v
+      - name: MCP boot & guardrails self-test
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"
+
+  publish:
+    needs: verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Extract release notes & build clean archive
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          python3 scripts/check_release.py --extract-notes "${TAG}" > release_notes.md
+          mkdir -p dist
+          git archive --format=tar.gz --prefix="agent-offload-${TAG}/" -o "dist/agent-offload-${TAG}.tar.gz" HEAD
+          (cd dist && sha256sum "agent-offload-${TAG}.tar.gz" > SHA256SUMS.txt)
+          cat dist/SHA256SUMS.txt
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          PRERELEASE_FLAG=""
+          if [[ "${TAG}" == *-* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            gh release edit "${TAG}" --title "agent-offload ${TAG}" --notes-file release_notes.md ${PRERELEASE_FLAG}
+            gh release upload "${TAG}" "dist/agent-offload-${TAG}.tar.gz" dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${TAG}" "dist/agent-offload-${TAG}.tar.gz" dist/SHA256SUMS.txt \
+              --title "agent-offload ${TAG}" \
+              --notes-file release_notes.md \
+              ${PRERELEASE_FLAG}
+          fi

@@ -16,7 +16,7 @@
 
 ---
 
-## Milestone 1 · v1.3 — "Muse-Style Async Offload & Own-Provider Cheap Models"
+## Shipped · v1.3 — "Muse-Style Async Offload & Own-Provider Cheap Models" ✅
 
 *Goal: Deliver the signature Personal Agent UX ("dispatch immediately, keep talking") without a resident daemon, fix timeout edge cases, and allow calling your own provider's cheap models with zero CLI cold-start tax.*
 

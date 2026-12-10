@@ -5,9 +5,14 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   unittest:
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest]
         python-version: ["3.11", "3.12"]
@@ -17,7 +22,13 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Syntax check & unit tests
+      - name: Compile all Python modules & check version consistency
         run: |
-          python3 -m py_compile scripts/backends.py scripts/offload.py scripts/mcp_server.py scripts/scenes.py scripts/pre_tool_guard.py
+          python3 -m compileall -q scripts tests
+          python3 scripts/check_release.py
+      - name: Run full unit test suite
+        run: |
           python3 -m unittest discover -s tests -v
+      - name: MCP boot & guardrails self-test
+        run: |
+          python3 -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"
