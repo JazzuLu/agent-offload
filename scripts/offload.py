@@ -62,6 +62,7 @@ from backends import (  # noqa: E402
     scan_all_backends,
     user_config_path,
 )
+from api_client import ApiPolicyError, call_api_backend  # noqa: E402
 from audit import (  # noqa: E402
     append_audit_event,
     build_guardrail_event,
@@ -1368,6 +1369,16 @@ def _run_offload_impl(
         allow_brain=allow_brain,
         allow_default_model=allow_default_model,
     )
+    if backend_info.name == "api" and scene_spec.access == "write":
+        raise OffloadPolicyError(
+            f"Backend 'api' is read-only/pure-text and cannot execute write scene '{scene_spec.name}'. "
+            "Use a tool-capable CLI backend (pi, opencode, claude, codex)."
+        )
+    if backend_info.name == "gemini" and scene_spec.access == "write":
+        raise OffloadPolicyError(
+            f"Backend 'gemini' headless write requires --yolo which bypasses safety guardrails; "
+            f"cannot execute write scene '{scene_spec.name}'. Use pi, opencode, claude, or codex for write scenes."
+        )
     clean_session = _sanitize_session_id(session_id)
     if clean_session:
         if not backend_info.supports_resume:
@@ -1456,6 +1467,114 @@ def _run_offload_impl(
     final_prompt = prompt.strip()
     at_files: list[str] = []
     warnings: list[str] = list(extra_warnings or [])
+
+    if backend_info.name == "api":
+        try:
+            api_res = call_api_backend(
+                sys_prompt=sys_prompt,
+                user_prompt=final_prompt,
+                model=resolved_model or "",
+                cwd=work_dir,
+                files=files,
+                max_chars=effective_max_chars,
+                timeout=effective_timeout,
+                user_config=load_user_config(),
+            )
+        except ApiPolicyError as exc:
+            if round_key:
+                decrement_round(round_key)
+            raise OffloadPolicyError(str(exc)) from exc
+
+        warnings.extend(api_res.get("warnings") or [])
+        parsed_api = api_res["parsed"]
+        dur_ms = int(api_res.get("duration_ms") or parsed_api.get("duration_ms") or 0)
+        if api_res.get("config_error"):
+            if round_key:
+                decrement_round(round_key)
+            cfg_msg = f"Non-retryable configuration/auth error on backend 'api': {api_res['config_error']}."
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend="api",
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=cfg_msg,
+                duration_ms=dur_ms,
+                session_id=clean_session,
+                config_error=True,
+                error="config_error",
+                warnings=warnings,
+            )
+        if api_res.get("timed_out"):
+            err_msg = str(api_res.get("error") or f"API request timed out after {effective_timeout}s")
+            record_breaker_outcome(
+                fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
+                err_msg=err_msg, access=scene_spec.access, cwd=work_dir,
+            )
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend="api",
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=err_msg,
+                duration_ms=dur_ms,
+                session_id=clean_session,
+                timed_out=True,
+                error=err_msg,
+                warnings=warnings,
+            )
+        if not api_res.get("ok"):
+            err_msg = str(api_res.get("error") or "api_error")
+            record_breaker_outcome(
+                fp, session_key, ok=False, err_sig=_error_signature(err_msg, ""),
+                err_msg=err_msg, access=scene_spec.access, cwd=work_dir,
+            )
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend="api",
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=err_msg,
+                duration_ms=dur_ms,
+                session_id=clean_session,
+                error=err_msg,
+                warnings=warnings,
+            )
+        text = parsed_api["text"]
+        needs_decision = "[NEEDS_BRAIN_DECISION]" in text
+        if not needs_decision:
+            record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
+        trimmed, truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
+        return OffloadResult(
+            ok=True,
+            scene=scene_spec.name,
+            access=scene_spec.access,
+            backend="api",
+            model=resolved_model or "default",
+            thinking=resolved_thinking,
+            text=trimmed,
+            duration_ms=dur_ms,
+            turns=parsed_api["turns"],
+            tool_calls=0,
+            input_tokens=parsed_api["input_tokens"],
+            output_tokens=parsed_api["output_tokens"],
+            cache_read_tokens=parsed_api["cache_read_tokens"],
+            cache_write_tokens=parsed_api["cache_write_tokens"],
+            cost_usd=parsed_api["cost_usd"],
+            stop_reason=parsed_api["stop_reason"],
+            session_id=clean_session,
+            truncated=truncated,
+            log_path=log_path,
+            needs_brain_decision=needs_decision,
+            after_note=scene_spec.after,
+            warnings=warnings,
+        )
+
     if files:
         if scene_spec.tier == "fast" and not allow_read and backend_info.name == "pi":
             for f in files:
@@ -2111,6 +2230,29 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
     if not model and binfo.name != "custom":
         return {"ok": False, "backend": backend_name, "model": None, "error": "no cheap model bound for smoke test"}
 
+    if binfo.name == "api":
+        try:
+            api_res = call_api_backend(
+                sys_prompt="Connectivity check. Reply with exactly: OK",
+                user_prompt="Reply with exactly: OK",
+                model=model or "",
+                cwd=os.getcwd(),
+                files=None,
+                max_chars=200,
+                timeout=timeout,
+                user_config=load_user_config(),
+            )
+        except ApiPolicyError as exc:
+            return {"ok": False, "backend": "api", "model": model, "error": str(exc)}
+        return {
+            "ok": bool(api_res.get("ok")),
+            "backend": "api",
+            "model": model,
+            "duration_ms": int(api_res.get("duration_ms") or 0),
+            "reply": (api_res["parsed"].get("text") or "")[:120],
+            "error": api_res.get("config_error") or api_res.get("error"),
+        }
+
     cmd, _, _ = build_backend_command(
         binfo,
         access="read",
@@ -2436,7 +2578,7 @@ def _cli() -> int:
     ps = sub.add_parser("setup", help="Scan models, recommend cheap worker/fast bindings, write config, smoke-test, and print MCP snippets")
     ps.add_argument("--write", action="store_true", help="Atomically write recommended bindings to ~/.config/agent-offload/config.json")
     ps.add_argument("--smoke", action="store_true", help="Run a short connectivity smoke test on the chosen default backend")
-    ps.add_argument("--default-backend", default=None, help="Preferred default backend (pi|opencode|kimi|claude|codex|custom)")
+    ps.add_argument("--default-backend", default=None, help="Preferred default backend (pi|opencode|kimi|claude|codex|gemini|api|custom)")
     ps.add_argument("--bind", action="append", default=None, help="Manually bind a cheap model for a backend, e.g. `--bind claude=haiku` or `--bind codex=worker,fast` (repeatable)")
     ps.add_argument("--timeout", type=int, default=8, help="Per-CLI model scan timeout in seconds (default 8)")
     ps.add_argument("--json", action="store_true")
@@ -2445,7 +2587,7 @@ def _cli() -> int:
     pr.add_argument("--scene", "-s", default="research", help="Scene name (research|exec|fast|independent-plan|review-diff|fact-check|custom)")
     pr.add_argument("--prompt", "-p", required=True)
     pr.add_argument("--cwd", default=None)
-    pr.add_argument("--backend", "-b", default=None, help="Backend override: auto|pi|opencode|kimi|claude|codex|custom")
+    pr.add_argument("--backend", "-b", default=None, help="Backend override: auto|pi|opencode|kimi|claude|codex|gemini|api|custom")
     pr.add_argument("--files", nargs="*", default=None)
     pr.add_argument("--web", action="store_true")
     pr.add_argument("--fff", action=argparse.BooleanOptionalAction, default=None)

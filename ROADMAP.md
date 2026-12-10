@@ -33,7 +33,7 @@
   - Append a structured JSONL audit event on every run (`~/.local/state/agent-offload/audit.jsonl`): scene, backend, model, duration, tokens, **Brain context tokens shielded** (`worker_total_tokens - returned_brief_tokens`), worker `$cost` vs estimated flagship `$cost` avoided (clearly labeled `est.`, configurable reference pricing), and guardrail trigger counts
   - Display crisp 1-line savings signal right in the Brain footer (`shielded≈124k tok`)
   - `offload.py stats [--today|--7d|--all|--json]` CLI summary of cumulative tokens shielded, KV cache hit rate, estimated savings, and guardrail catches
-- [ ] **Own-harness & zero-cold-start cheap model backends**:
+- [x] **Own-harness & zero-cold-start cheap model backends**:
   - `backend="gemini"` adapter (`gemini -p --model gemini-2.5-flash` etc.)
   - `backend="api"` zero-dependency HTTP adapter (`urllib.request` for OpenAI-compatible / Anthropic / Gemini / Ollama endpoints) so `fast` & pure-text offloads run in `<1s` with zero CLI context tax — letting any Brain call its own provider's cheap tier (`haiku`, `flash`, `mini`, local Ollama) directly
 - [ ] **Interactive Choice-First `setup` Wizard & Multi-Worker Role Pool**:

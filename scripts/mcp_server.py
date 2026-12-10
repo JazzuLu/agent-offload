@@ -33,7 +33,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "offload_discover",
         "description": (
-            "Scan installed local agent backends (pi, opencode, kimi, claude, codex, custom) "
+            "Scan installed local agent backends (pi, opencode, kimi, claude, codex, gemini, api, custom) "
             "and available Markdown scenes (built-in + project `.agent-offload/scenes/`)."
         ),
         "inputSchema": {
@@ -58,7 +58,7 @@ TOOLS: list[dict[str, Any]] = [
                 "smoke": {"type": "boolean", "description": "Run a tiny connectivity smoke test on the chosen default backend (default false)."},
                 "default_backend": {
                     "type": "string",
-                    "enum": ["pi", "opencode", "kimi", "claude", "codex", "custom"],
+                    "enum": ["pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"],
                     "description": "Preferred default backend override.",
                 },
                 "bind": {
@@ -75,7 +75,7 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Offload a scoped task to a cheap/isolated worker process using a Markdown scene "
             "(research, exec, independent-plan, review-diff, fact-check, or custom) and any installed backend "
-            "(auto/pi/opencode/kimi/claude/codex/custom). Preserves Brain's KV cache and enforces runtime guardrails."
+            "(auto/pi/opencode/kimi/claude/codex/gemini/api/custom). Preserves Brain's KV cache and enforces runtime guardrails."
         ),
         "inputSchema": {
             "type": "object",
@@ -88,8 +88,8 @@ TOOLS: list[dict[str, Any]] = [
                 "cwd": {"type": "string", "description": "Absolute working directory."},
                 "backend": {
                     "type": "string",
-                    "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "custom"],
-                    "description": "Backend CLI to dispatch (default: auto).",
+                    "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"],
+                    "description": "Backend CLI or zero-cold-start HTTP API to dispatch (default: auto).",
                 },
                 "files": {"type": "array", "items": {"type": "string"}, "description": "Priority/owned file pointers."},
                 "model": {"type": "string", "description": "Optional cheap model override (frontier models blocked)."},
@@ -122,7 +122,7 @@ TOOLS: list[dict[str, Any]] = [
             "properties": {
                 "prompt": {"type": "string", "description": "Exact extraction, summary, or transformation instruction."},
                 "cwd": {"type": "string", "description": "Optional working directory."},
-                "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "custom"]},
+                "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
                 "model": {"type": "string", "description": "Optional cheap/fast model override."},
                 "allow_read": {"type": "boolean", "description": "Allow read-only file inspection (default false)."},
                 "allow_default_model": {"type": "boolean", "description": "Explicitly allow running an unbound backend CLI default model (default false)."},
@@ -150,7 +150,7 @@ TOOLS: list[dict[str, Any]] = [
                         "properties": {
                             "label": {"type": "string"},
                             "scene": {"type": "string"},
-                            "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "custom"]},
+                            "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
                             "prompt": {"type": "string"},
                             "cwd": {"type": "string"},
                             "files": {"type": "array", "items": {"type": "string"}},

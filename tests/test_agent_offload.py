@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import pathlib
@@ -20,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import api_client  # noqa: E402
 import audit  # noqa: E402
 import backends  # noqa: E402
 import catalog  # noqa: E402
@@ -1166,6 +1168,313 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
             )
             self.assertIn("Brain context shielded (est.)", proc_txt.stdout)
             self.assertIn("KV cache hit rate", proc_txt.stdout)
+
+
+class TestV13GeminiAndApiBackends(unittest.TestCase):
+    def test_api_security_rejects_raw_key_query_key_non_loopback_http_and_redacts(self) -> None:
+        with self.assertRaises(api_client.ApiPolicyError):
+            api_client.resolve_api_settings(
+                "gpt-5-mini",
+                user_config={"backends": {"api": {"provider": "openai", "api_key": "raw-secret"}}},
+            )
+        with self.assertRaises(api_client.ApiPolicyError):
+            api_client.resolve_api_settings(
+                "gemini-2.5-flash",
+                user_config={"backends": {"api": {"provider": "gemini", "base_url": "https://example.com?key=abc"}}},
+            )
+        with self.assertRaises(api_client.ApiPolicyError):
+            api_client.resolve_api_settings(
+                "gpt-5-mini",
+                user_config={"backends": {"api": {"provider": "openai", "base_url": "https://user:pass@example.com/v1"}}},
+            )
+        with self.assertRaises(api_client.ApiPolicyError):
+            api_client.resolve_api_settings(
+                "gpt-5-mini",
+                user_config={"backends": {"api": {"provider": "openai", "base_url": "http://api.example.com/v1"}}},
+            )
+        # Loopback HTTP for local Ollama is allowed
+        local_cfg = api_client.resolve_api_settings(
+            "ollama/qwen2.5-coder:14b",
+            user_config={"backends": {"api": {"provider": "ollama", "base_url": "http://127.0.0.1:11434"}}},
+        )
+        self.assertEqual(local_cfg["provider"], "ollama")
+        self.assertEqual(local_cfg["model"], "qwen2.5-coder:14b")
+
+        redacted = api_client.redact_secrets(
+            "err Bearer tok_1234567890 sk-test123456789012 AIzaSyDummyKeyValue1234567890 ?key=xyz my-custom-secret",
+            secret="my-custom-secret",
+        )
+        self.assertNotIn("tok_1234567890", redacted)
+        self.assertNotIn("sk-test123456789012", redacted)
+        self.assertNotIn("AIzaSyDummyKeyValue1234567890", redacted)
+        self.assertNotIn("my-custom-secret", redacted)
+        self.assertNotIn("?key=xyz", redacted)
+
+    def test_api_four_wire_formats_request_and_response_parsing(self) -> None:
+        # 1. OpenAI
+        url, hdrs, body = api_client.build_api_request(
+            provider="openai", base_url="https://api.openai.com/v1", api_key="k1",
+            model="gpt-5-mini", sys_prompt="sys", user_prompt="usr", max_tokens=1000,
+        )
+        self.assertEqual(url, "https://api.openai.com/v1/chat/completions")
+        self.assertEqual(hdrs["Authorization"], "Bearer k1")
+        self.assertEqual(body["model"], "gpt-5-mini")
+        p_oa = api_client.parse_api_response("openai", {
+            "choices": [{"message": {"content": "oa reply"}, "finish_reason": "stop"}],
+            "usage": {"prompt_tokens": 1000, "completion_tokens": 200, "prompt_tokens_details": {"cached_tokens": 600}},
+        })
+        self.assertEqual(p_oa["text"], "oa reply")
+        self.assertEqual(p_oa["input_tokens"], 400)
+        self.assertEqual(p_oa["cache_read_tokens"], 600)
+        self.assertEqual(p_oa["output_tokens"], 200)
+
+        # 2. Anthropic
+        url, hdrs, body = api_client.build_api_request(
+            provider="anthropic", base_url="https://api.anthropic.com", api_key="k2",
+            model="claude-haiku-4-5", sys_prompt="sys", user_prompt="usr", max_tokens=1024,
+        )
+        self.assertEqual(url, "https://api.anthropic.com/v1/messages")
+        self.assertEqual(hdrs["x-api-key"], "k2")
+        self.assertEqual(hdrs["anthropic-version"], "2023-06-01")
+        self.assertEqual(body["max_tokens"], 1024)
+        p_an = api_client.parse_api_response("anthropic", {
+            "content": [{"type": "text", "text": "an reply"}],
+            "stop_reason": "end_turn",
+            "usage": {"input_tokens": 300, "output_tokens": 80, "cache_read_input_tokens": 900, "cache_creation_input_tokens": 100},
+        })
+        self.assertEqual(p_an["text"], "an reply")
+        self.assertEqual(p_an["cache_read_tokens"], 900)
+        self.assertEqual(p_an["cache_write_tokens"], 100)
+
+        # 3. Gemini (header auth only, NEVER ?key=)
+        url, hdrs, body = api_client.build_api_request(
+            provider="gemini", base_url="https://generativelanguage.googleapis.com", api_key="k3",
+            model="gemini-2.5-flash", sys_prompt="sys", user_prompt="usr", max_tokens=1000,
+        )
+        self.assertNotIn("?key=", url)
+        self.assertIn("/v1beta/models/gemini-2.5-flash:generateContent", url)
+        self.assertEqual(hdrs["x-goog-api-key"], "k3")
+        p_gm = api_client.parse_api_response("gemini", {
+            "candidates": [{"content": {"parts": [{"text": "gm reply"}]}, "finishReason": "STOP"}],
+            "usageMetadata": {"promptTokenCount": 500, "candidatesTokenCount": 50, "cachedContentTokenCount": 200},
+        })
+        self.assertEqual(p_gm["text"], "gm reply")
+        self.assertEqual(p_gm["input_tokens"], 300)
+        self.assertEqual(p_gm["cache_read_tokens"], 200)
+        self.assertEqual(p_gm["output_tokens"], 50)
+
+        # 4. Ollama native & /v1 compat
+        url, hdrs, body = api_client.build_api_request(
+            provider="ollama", base_url="http://127.0.0.1:11434", api_key="",
+            model="qwen2.5-coder:14b", sys_prompt="sys", user_prompt="usr", max_tokens=1000,
+        )
+        self.assertEqual(url, "http://127.0.0.1:11434/api/chat")
+        self.assertNotIn("Authorization", hdrs)
+        self.assertFalse(body["stream"])
+        p_ol = api_client.parse_api_response("ollama", {
+            "message": {"content": "ol reply"}, "done": True, "prompt_eval_count": 120, "eval_count": 30,
+        })
+        self.assertEqual(p_ol["text"], "ol reply")
+        self.assertEqual(p_ol["input_tokens"], 120)
+        self.assertEqual(p_ol["output_tokens"], 30)
+
+        url_v1, _, _ = api_client.build_api_request(
+            provider="ollama", base_url="http://127.0.0.1:11434/v1", api_key="",
+            model="qwen2.5-coder:14b", sys_prompt="sys", user_prompt="usr", max_tokens=1000,
+        )
+        self.assertEqual(url_v1, "http://127.0.0.1:11434/v1/chat/completions")
+
+    def test_api_inline_files_workspace_sandbox_sensitive_filter_and_cap(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td) / "ws"
+            root.mkdir()
+            (root / "ok.py").write_text("print('hi')\n", encoding="utf-8")
+            (root / ".env").write_text("SECRET=1\n", encoding="utf-8")
+            (root / "bin.dat").write_bytes(b"\x00\x01\x02binary")
+            (root / "big.txt").write_text("X" * 500, encoding="utf-8")
+            outside = pathlib.Path(td) / "outside.txt"
+            outside.write_text("outside", encoding="utf-8")
+
+            block, warns = api_client.inline_files_for_api(
+                ["ok.py", ".env", "bin.dat", str(outside), "big.txt"],
+                cwd=str(root),
+                max_bytes=120,
+            )
+            self.assertIn("print('hi')", block)
+            self.assertNotIn("SECRET=1", block)
+            self.assertNotIn("outside", block)
+            self.assertTrue(any(".env" in w for w in warns))
+            self.assertTrue(any("out-of-workspace" in w for w in warns))
+            self.assertTrue(any("binary" in w for w in warns))
+            self.assertTrue(any("Truncated" in w for w in warns))
+
+    def test_api_end_to_end_loopback_http_status_classification_and_redirect_block(self) -> None:
+        mode = {"status": 200}
+
+        class _Handler(http.server.BaseHTTPRequestHandler):
+            def do_POST(self) -> None:
+                length = int(self.headers.get("Content-Length") or "0")
+                _ = self.rfile.read(length)
+                st = mode["status"]
+                if st == 200:
+                    payload = json.dumps({
+                        "choices": [{"message": {"content": "Fast API summary OK."}, "finish_reason": "stop"}],
+                        "usage": {"prompt_tokens": 5000, "completion_tokens": 40, "prompt_tokens_details": {"cached_tokens": 3000}},
+                    }).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(payload)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(payload)
+                elif st == 401:
+                    body = b'{"error":"invalid api key super-secret-key-999"}'
+                    self.send_response(401)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif st == 429:
+                    body = b'{"error":"rate limit exceeded"}'
+                    self.send_response(429)
+                    self.send_header("Content-Length", str(len(body)))
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+                    self.wfile.write(body)
+                elif st == 302:
+                    self.send_response(302)
+                    self.send_header("Location", "https://evil.example.com/steal")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("Connection", "close")
+                    self.end_headers()
+
+            def log_message(self, format: str, *args: object) -> None:
+                return
+
+        class _FastHTTPServer(http.server.HTTPServer):
+            def server_bind(self) -> None:
+                http.server.socketserver.TCPServer.server_bind(self)
+                host, port_num = self.server_address[:2]
+                self.server_name = str(host)
+                self.server_port = int(port_num)
+
+        srv = _FastHTTPServer(("127.0.0.1", 0), _Handler)
+        port = srv.server_address[1]
+        th = threading.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+                cfg_path = pathlib.Path(td) / "config.json"
+                cfg_path.write_text(json.dumps({
+                    "backends": {
+                        "api": {
+                            "provider": "openai",
+                            "base_url": f"http://127.0.0.1:{port}/v1",
+                            "api_key_env": "TEST_OFFLOAD_API_KEY",
+                            "fast_model": "gpt-5-mini",
+                            "worker_model": "gpt-5-mini",
+                        }
+                    }
+                }), encoding="utf-8")
+                env_patch = {
+                    "AGENT_OFFLOAD_CONFIG": str(cfg_path),
+                    "TEST_OFFLOAD_API_KEY": "super-secret-key-999",
+                }
+                try:
+                    offload.STATE_DIR = pathlib.Path(td) / "state"
+                    offload.LOG_DIR = pathlib.Path(td) / "logs"
+                    offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                    with mock.patch.dict(os.environ, env_patch, clear=False):
+                        os.environ.pop("OFFLOAD_API_KEY", None)
+                        os.environ.pop("OFFLOAD_API_BASE_URL", None)
+                        os.environ.pop("OFFLOAD_API_PROVIDER", None)
+
+                        # 200 OK
+                        mode["status"] = 200
+                        r_ok = offload.run_offload("summarize", scene="fast", backend="api", cwd=td)
+                        self.assertTrue(r_ok.ok)
+                        self.assertEqual(r_ok.text, "Fast API summary OK.")
+                        self.assertGreater(r_ok.shielded_tokens or 0, 4000)
+
+                        # 401 -> config_error + redacted + does not trip breaker
+                        mode["status"] = 401
+                        r_401 = offload.run_offload("summarize 401", scene="fast", backend="api", cwd=td)
+                        self.assertFalse(r_401.ok)
+                        self.assertTrue(r_401.config_error)
+                        self.assertNotIn("super-secret-key-999", r_401.text)
+                        self.assertEqual(offload._load_breaker_state()["entries"], {})
+
+                        # 429 -> NOT config_error (stays retryable/outage for future fallback)
+                        mode["status"] = 429
+                        r_429 = offload.run_offload("summarize 429", scene="fast", backend="api", cwd=td)
+                        self.assertFalse(r_429.ok)
+                        self.assertFalse(r_429.config_error)
+                        self.assertIn("429", r_429.error or "")
+
+                        # 302 -> redirect blocked cleanly
+                        mode["status"] = 302
+                        r_302 = offload.run_offload("summarize 302", scene="fast", backend="api", cwd=td)
+                        self.assertFalse(r_302.ok)
+                        self.assertIn("302", r_302.error or "")
+                finally:
+                    offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+    def test_api_and_gemini_block_write_scenes(self) -> None:
+        api_info = backends.BackendInfo("api", True, "http-api", False, False, True, "gpt-5-mini", "gpt-5-mini")
+        gem_info = backends.BackendInfo("gemini", True, "/usr/bin/gemini", False, False, True, "gemini-2.5-flash", "gemini-2.5-flash-lite")
+        with tempfile.TemporaryDirectory() as td:
+            old_s = offload.STATE_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                with mock.patch.object(offload, "resolve_backend", return_value=api_info):
+                    with self.assertRaises(offload.OffloadPolicyError) as ctx_a:
+                        offload.run_offload("edit code", scene="exec", backend="api", cwd=td)
+                self.assertIn("read-only", str(ctx_a.exception).lower())
+
+                with mock.patch.object(offload, "resolve_backend", return_value=gem_info):
+                    with self.assertRaises(offload.OffloadPolicyError) as ctx_g:
+                        offload.run_offload("edit code", scene="exec", backend="gemini", cwd=td)
+                self.assertIn("--yolo", str(ctx_g.exception))
+            finally:
+                offload.STATE_DIR = old_s
+
+    def test_gemini_cli_builder_no_yolo_pretty_json_parser_and_setup_hint(self) -> None:
+        gem_info = backends.BackendInfo("gemini", True, "/usr/bin/gemini", False, False, True, "gemini-2.5-flash", "gemini-2.5-flash-lite")
+        cmd, uses_guard, _ = backends.build_backend_command(
+            gem_info,
+            access="read", tier="worker", sys_prompt="sys", final_prompt="find bug",
+            model="gemini-2.5-flash", thinking="medium",
+            session_dir=pathlib.Path("/tmp"), session_id=None,
+            allow_read=True, web=False, fff=False, context_files=False, at_files=[],
+        )
+        self.assertFalse(uses_guard)
+        self.assertEqual(cmd[0], "/usr/bin/gemini")
+        self.assertIn("--output-format", cmd)
+        self.assertIn("json", cmd)
+        self.assertIn("--model", cmd)
+        self.assertIn("gemini-2.5-flash", cmd)
+        self.assertNotIn("--yolo", cmd)
+
+        pretty_json = json.dumps({
+            "response": "Gemini analysis result.",
+            "stats": {
+                "models": {
+                    "gemini-2.5-flash": {
+                        "tokens": {"prompt": 4000, "cached": 1500, "candidates": 320}
+                    }
+                }
+            },
+        }, indent=2)
+        parsed = backends.parse_generic_output("gemini", pretty_json)
+        self.assertEqual(parsed["text"], "Gemini analysis result.")
+        self.assertEqual(parsed["input_tokens"], 2500)
+        self.assertEqual(parsed["cache_read_tokens"], 1500)
+        self.assertEqual(parsed["output_tokens"], 320)
+        self.assertEqual(backends.NON_LISTABLE_HINTS["gemini"]["bind_example"], "gemini=gemini-2.5-flash")
 
 
 if __name__ == "__main__":

@@ -16,9 +16,14 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 from dataclasses import dataclass
 from typing import Any
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
+from api_client import api_backend_configured  # noqa: E402
 
 USER_CONFIG_PATH = pathlib.Path(
     os.environ.get("AGENT_OFFLOAD_CONFIG", str(pathlib.Path.home() / ".config/agent-offload/config.json"))
@@ -88,6 +93,18 @@ NON_LISTABLE_HINTS: dict[str, dict[str, str]] = {
         "bind_example": "kimi=<model>",
         "note": "Kimi CLI has no non-interactive model list; run `/login` first, then bind via `setup --bind kimi=<model> --write`.",
     },
+    "gemini": {
+        "suggested_worker": "gemini-2.5-flash",
+        "suggested_fast": "gemini-2.5-flash-lite",
+        "bind_example": "gemini=gemini-2.5-flash",
+        "note": "Gemini CLI has no non-interactive model list; bind a cheap Flash tier via `setup --bind gemini=gemini-2.5-flash --write`.",
+    },
+    "api": {
+        "suggested_worker": "gpt-5-mini",
+        "suggested_fast": "gemini-2.5-flash-lite",
+        "bind_example": "api=gpt-5-mini",
+        "note": "Zero-cold-start HTTP API backend (OpenAI-compat / Anthropic / Gemini / Ollama); bind via `setup --bind api=<cheap-model> --write` and set `api_key_env` (or `OFFLOAD_API_KEY` / `OLLAMA_HOST`).",
+    },
 }
 
 COLD_START_NOTES: dict[str, str] = {
@@ -96,6 +113,8 @@ COLD_START_NOTES: dict[str, str] = {
     "kimi": "Requires local `/login` and configured model; no runtime guard extension.",
     "claude": "Supports `--permission-mode plan` for read-only scenes; no runtime guard extension.",
     "codex": "Uses OS sandbox (`read-only` / `workspace-write`); session resume not supported.",
+    "gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked).",
+    "api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); read-only, no shell tools.",
     "custom": "User-defined CLI/ACP command via OFFLOAD_CUSTOM_CMD (e.g. Ollama / aider); guardrails depend on target command.",
 }
 
@@ -646,6 +665,34 @@ def detect_backend(name: str) -> BackendInfo:
             default_fast_model=_cfg_model("codex", "fast"),
             notes="Headless `codex exec --json` with OS sandbox (`read-only` vs `workspace-write`).",
         )
+    if key == "gemini":
+        bin_p = os.environ.get("OFFLOAD_GEMINI_BIN") or _which_with_fallbacks(
+            "gemini", ("~/.local/bin/gemini", "/opt/homebrew/bin/gemini")
+        )
+        return BackendInfo(
+            name="gemini",
+            available=bool(bin_p),
+            binary=bin_p,
+            supports_runtime_guard=False,
+            supports_resume=False,
+            supports_json_telemetry=True,
+            default_worker_model=_cfg_model("gemini", "worker"),
+            default_fast_model=_cfg_model("gemini", "fast"),
+            notes="Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`).",
+        )
+    if key == "api":
+        avail = api_backend_configured(load_user_config())
+        return BackendInfo(
+            name="api",
+            available=avail,
+            binary="http-api" if avail else None,
+            supports_runtime_guard=False,
+            supports_resume=False,
+            supports_json_telemetry=True,
+            default_worker_model=_cfg_model("api", "worker"),
+            default_fast_model=_cfg_model("api", "fast"),
+            notes="Zero-cold-start stdlib HTTP adapter (OpenAI-compat / Anthropic / Gemini / Ollama); read-only pure-text.",
+        )
     if key == "custom":
         tmpl = os.environ.get("OFFLOAD_CUSTOM_CMD", "").strip()
         if not tmpl:
@@ -662,10 +709,13 @@ def detect_backend(name: str) -> BackendInfo:
             default_fast_model=_cfg_model("custom", "fast"),
             notes="Generic CLI / ACP bridge configured via OFFLOAD_CUSTOM_CMD.",
         )
-    raise ValueError(f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, codex, custom.")
+    raise ValueError(
+        f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, codex, gemini, api, custom."
+    )
 
 
-KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "custom")
+KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom")
+AUTO_PICK_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "custom")
 
 
 def discover_backends() -> list[BackendInfo]:
@@ -691,14 +741,19 @@ def resolve_backend(requested: str | None = None) -> BackendInfo:
         if info.available:
             return info
 
-    # Auto-pick first installed backend in priority order (pi preferred for runtime guard)
-    for name in KNOWN_BACKENDS:
+    # Auto-pick first installed tool-capable CLI backend (pi preferred for runtime guard;
+    # `gemini` and `api` are opt-in via explicit --backend or default_backend).
+    for name in AUTO_PICK_BACKENDS:
+        info = detect_backend(name)
+        if info.available:
+            return info
+    for name in ("gemini", "api"):
         info = detect_backend(name)
         if info.available:
             return info
     raise RuntimeError(
-        "No supported worker backend found (checked: pi, opencode, kimi, claude, codex, custom). "
-        "Install one or set OFFLOAD_CUSTOM_CMD."
+        "No supported worker backend found (checked: pi, opencode, kimi, claude, codex, gemini, api, custom). "
+        "Install one, configure `backends.api`, or set OFFLOAD_CUSTOM_CMD."
     )
 
 
@@ -822,6 +877,16 @@ def build_backend_command(
         cmd.append(combined_prompt)
         return cmd, False, warnings
 
+    if bname == "gemini":
+        # Never pass `--yolo` — headless write scenes are rejected upstream by offload.py.
+        cmd = [backend.binary, "-p", combined_prompt, "--output-format", "json"]
+        if model:
+            cmd.extend(["--model", model])
+        return cmd, False, warnings
+
+    if bname == "api":
+        raise ValueError("Backend 'api' runs via stdlib HTTP (`api_client.call_api_backend`), not subprocess CLI.")
+
     if bname == "custom":
         parts = shlex.split(backend.binary)
         expanded = [
@@ -854,24 +919,65 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
     trace_lines: list[str] = []
     extracted_session_id: str | None = None
 
-    lines = [ln.strip() for ln in raw_stdout.splitlines() if ln.strip()]
-    json_events = 0
-
-    for ln in lines:
-        if not ln.startswith("{"):
-            continue
+    raw_stripped = raw_stdout.strip()
+    events: list[dict[str, Any]] = []
+    if raw_stripped.startswith("{") and raw_stripped.endswith("}"):
         try:
-            ev = json.loads(ln)
+            whole = json.loads(raw_stripped)
+            if isinstance(whole, dict):
+                events = [whole]
         except json.JSONDecodeError:
-            continue
-        if not isinstance(ev, dict):
-            continue
-        json_events += 1
+            events = []
 
-        # Capture session id if backend emits one (opencode / kimi / claude)
+    if not events:
+        lines = [ln.strip() for ln in raw_stdout.splitlines() if ln.strip()]
+        for ln in lines:
+            if not ln.startswith("{"):
+                continue
+            try:
+                ev = json.loads(ln)
+            except json.JSONDecodeError:
+                continue
+            if isinstance(ev, dict):
+                events.append(ev)
+
+    json_events = len(events)
+
+    for ev in events:
+        # Capture session id if backend emits one (opencode / kimi / claude / gemini)
         for sid_key in ("sessionID", "session_id", "sessionId"):
             if isinstance(ev.get(sid_key), str) and ev[sid_key]:
                 extracted_session_id = ev[sid_key]
+
+        # Gemini CLI single-object JSON output (`gemini -p ... --output-format json`)
+        if backend_name == "gemini" and any(k in ev for k in ("response", "stats", "error", "text", "result")):
+            for txt_key in ("response", "text", "result"):
+                if isinstance(ev.get(txt_key), str) and ev[txt_key].strip():
+                    last_text = ev[txt_key].strip()
+                    turns = max(turns, 1)
+                    break
+            if isinstance(ev.get("error"), dict):
+                error_msg = str(ev["error"].get("message") or ev["error"])
+            elif isinstance(ev.get("error"), str) and ev["error"]:
+                error_msg = ev["error"]
+            stats = ev.get("stats") if isinstance(ev.get("stats"), dict) else {}
+            models_stats = stats.get("models") if isinstance(stats.get("models"), dict) else {}
+            for m_obj in models_stats.values():
+                if not isinstance(m_obj, dict):
+                    continue
+                toks = m_obj.get("tokens") if isinstance(m_obj.get("tokens"), dict) else {}
+                prompt_t = int(toks.get("prompt") or toks.get("input") or 0)
+                cached_t = int(toks.get("cached") or 0)
+                cand_t = int(toks.get("candidates") or toks.get("output") or 0)
+                cache_read_tokens += cached_t
+                input_tokens += max(0, prompt_t - cached_t)
+                output_tokens += cand_t
+            if input_tokens == 0 and output_tokens == 0 and isinstance(ev.get("usage"), dict):
+                u = ev["usage"]
+                input_tokens = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+                output_tokens = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
+                cache_read_tokens = int(u.get("cached_tokens") or u.get("cache_read_input_tokens") or 0)
+            continue
 
         # Claude single-object JSON output
         if backend_name == "claude" and "result" in ev:
