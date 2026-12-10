@@ -134,7 +134,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "offload_fast",
         "description": (
             "Ultra-fast utility offload (summaries, log filtering, extraction, formatting, short translations). "
-            "NEVER use for nuanced coding or core editorial voice."
+            "For nuanced coding or core editorial voice, use offload_run with an appropriate scene."
         ),
         "inputSchema": {
             "type": "object",
@@ -155,7 +155,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "offload_batch",
         "description": (
             "Run 2-6 independent offloaded tasks concurrently across any scenes and backends. "
-            "Hard-blocks overlapping files/directories across parallel write tasks and clamps multi-wave timeouts under 180s."
+            "Hard-blocks overlapping files/directories across parallel write tasks and clamps multi-wave timeouts under 165s; batch budget 160s."
         ),
         "inputSchema": {
             "type": "object",

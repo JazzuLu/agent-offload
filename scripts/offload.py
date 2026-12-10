@@ -62,7 +62,12 @@ from backends import (  # noqa: E402
     scan_all_backends,
     user_config_path,
 )
-from api_client import ApiPolicyError, call_api_backend  # noqa: E402
+from api_client import (  # noqa: E402
+    ApiPolicyError,
+    call_api_backend,
+    is_refusal_stop_reason,
+    is_truncation_stop_reason,
+)
 from audit import (  # noqa: E402
     append_audit_event,
     build_guardrail_event,
@@ -170,6 +175,10 @@ class OffloadResult:
 
         if self.truncated and self.log_path:
             parts.append(f"\n[TRUNCATED: full output saved to {self.log_path}]")
+        elif self.truncated:
+            parts.append(
+                f"\n[TRUNCATED: output reached stop_reason={self.stop_reason or 'limit'}]"
+            )
         elif not self.ok and self.log_path:
             parts.append(f"\n[RAW_LOG: {self.log_path}]")
 
@@ -197,11 +206,16 @@ class OffloadResult:
 
         sec = self.duration_ms / 1000.0
         trace_part = f" | trace={self.trace_path}" if self.trace_path else ""
-        status_part = (
-            " | status=escalated"
-            if self.needs_brain_decision
-            else (" | status=partial" if self.partial else "")
-        )
+        if self.needs_brain_decision:
+            status_part = " | status=escalated"
+        elif self.partial:
+            status_part = " | status=partial"
+        elif is_refusal_stop_reason(self.stop_reason):
+            status_part = " | status=refused"
+        elif self.truncated:
+            status_part = " | status=truncated"
+        else:
+            status_part = ""
         cost_part = f" | ${self.cost_usd:.4f}" if self.cost_usd > 0 else ""
         shielded_part = (
             f" | shielded≈{_fmt_k(self.shielded_tokens)} tok"
@@ -809,6 +823,22 @@ def truncate_output(text: str, max_chars: int, prefix: str) -> tuple[str, bool, 
         marker = f"\n\n... [omitted {omitted} chars] ...\n\n"
         trimmed = f"{head}{marker}{tail}"[:max_chars]
     return trimmed, True, log_path
+
+
+def _apply_stop_reason_status(
+    stop_reason: str | None,
+    err: str | None,
+    warnings: list[str],
+) -> tuple[str | None, bool]:
+    """Surface explicit model refusal errors and token-limit truncation warnings."""
+    if is_refusal_stop_reason(stop_reason) and not err:
+        err = f"model_refusal: request refused by model (stop_reason={stop_reason})"
+    stop_truncated = is_truncation_stop_reason(stop_reason)
+    if stop_truncated:
+        warnings.append(
+            f"Output truncated by model token limit (stop_reason={stop_reason})."
+        )
+    return err, stop_truncated
 
 
 def _extract_text_blocks(content: Any) -> str:
@@ -1613,6 +1643,10 @@ def _run_offload_impl(
         warnings.extend(api_res.get("warnings") or [])
         parsed_api = api_res["parsed"]
         dur_ms = int(api_res.get("duration_ms") or parsed_api.get("duration_ms") or 0)
+        stop_reason_api = parsed_api.get("stop_reason")
+        api_err, stop_truncated = _apply_stop_reason_status(
+            stop_reason_api, api_res.get("error"), warnings
+        )
         if api_res.get("config_error"):
             if round_key:
                 decrement_round(round_key)
@@ -1651,12 +1685,14 @@ def _run_offload_impl(
                 error=err_msg,
                 warnings=warnings,
             )
-        if not api_res.get("ok"):
-            err_msg = str(api_res.get("error") or "api_error")
+        if not api_res.get("ok") or is_refusal_stop_reason(stop_reason_api):
+            err_msg = str(api_err or "api_error")
             record_breaker_outcome(
                 fp, session_key, ok=False, err_sig=_error_signature(err_msg, ""),
                 err_msg=err_msg, access=scene_spec.access, cwd=work_dir,
             )
+            err_body = (parsed_api.get("text") or "").strip() or err_msg
+            trimmed, char_truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
             return OffloadResult(
                 ok=False,
                 scene=scene_spec.name,
@@ -1664,9 +1700,18 @@ def _run_offload_impl(
                 backend="api",
                 model=resolved_model or "default",
                 thinking=resolved_thinking,
-                text=err_msg,
+                text=trimmed,
                 duration_ms=dur_ms,
+                turns=parsed_api.get("turns", 0),
+                tool_calls=0,
+                input_tokens=parsed_api.get("input_tokens", 0),
+                output_tokens=parsed_api.get("output_tokens", 0),
+                cache_read_tokens=parsed_api.get("cache_read_tokens", 0),
+                cache_write_tokens=parsed_api.get("cache_write_tokens", 0),
+                cost_usd=parsed_api.get("cost_usd", 0.0),
+                stop_reason=stop_reason_api,
                 session_id=clean_session,
+                truncated=char_truncated or stop_truncated,
                 error=err_msg,
                 warnings=warnings,
             )
@@ -1674,7 +1719,7 @@ def _run_offload_impl(
         needs_decision = "[NEEDS_BRAIN_DECISION]" in text
         if not needs_decision:
             record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
-        trimmed, truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
+        trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
         return OffloadResult(
             ok=True,
             scene=scene_spec.name,
@@ -1691,9 +1736,9 @@ def _run_offload_impl(
             cache_read_tokens=parsed_api["cache_read_tokens"],
             cache_write_tokens=parsed_api["cache_write_tokens"],
             cost_usd=parsed_api["cost_usd"],
-            stop_reason=parsed_api["stop_reason"],
+            stop_reason=stop_reason_api,
             session_id=clean_session,
-            truncated=truncated,
+            truncated=char_truncated or stop_truncated,
             log_path=log_path,
             needs_brain_decision=needs_decision,
             after_note=scene_spec.after,
@@ -1989,11 +2034,13 @@ def _run_offload_impl(
     parsed = _parse(proc.stdout)
     text = parsed["text"]
     err = parsed["error"]
+    stop_reason = parsed.get("stop_reason")
     if proc.returncode != 0 and not err:
         snip = (proc.stderr or "").strip()[:400]
         err = f"exit_code={proc.returncode}" + (f": {snip}" if snip else "")
 
-    ok = proc.returncode == 0 and not err and bool(text.strip())
+    err, stop_truncated = _apply_stop_reason_status(stop_reason, err, warnings)
+    ok = proc.returncode == 0 and not err and bool(text.strip()) and not is_refusal_stop_reason(stop_reason)
     if not ok and not err:
         err = "empty_response"
 
@@ -2067,7 +2114,7 @@ def _run_offload_impl(
                 + "\n".join(f"- {p}" for p in ro_files)
                 + (f"\n\n{err_body}" if err_body else "")
             )
-        trimmed, truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
+        trimmed, char_truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
         return OffloadResult(
             ok=False,
             scene=scene_spec.name,
@@ -2084,11 +2131,11 @@ def _run_offload_impl(
             cache_read_tokens=parsed["cache_read_tokens"],
             cache_write_tokens=parsed["cache_write_tokens"],
             cost_usd=parsed["cost_usd"],
-            stop_reason=parsed["stop_reason"],
+            stop_reason=stop_reason,
             turn_durations_ms=parsed["turn_durations_ms"],
             session_id=clean_session,
             resume_id=resolved_resume,
-            truncated=truncated,
+            truncated=char_truncated or stop_truncated,
             log_path=log_path,
             trace_path=err_trace,
             read_only_violation=ro_violated,
@@ -2115,7 +2162,7 @@ def _run_offload_impl(
             + "\nReview `git diff` / `git status` and revert unintended changes immediately.\n\n"
         )
         text = violation_banner + text
-    trimmed, truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
+    trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
         ok=not ro_violated,
         scene=scene_spec.name,
@@ -2132,12 +2179,12 @@ def _run_offload_impl(
         cache_read_tokens=parsed["cache_read_tokens"],
         cache_write_tokens=parsed["cache_write_tokens"],
         cost_usd=parsed["cost_usd"],
-        stop_reason=parsed["stop_reason"],
+        stop_reason=stop_reason,
         turn_durations_ms=parsed["turn_durations_ms"],
         session_id=clean_session,
         resume_id=resolved_resume,
-        truncated=truncated,
-        log_path=log_path or (trace_path if truncated else None),
+        truncated=char_truncated or stop_truncated,
+        log_path=log_path or (trace_path if char_truncated else None),
         trace_path=trace_path,
         needs_brain_decision=needs_decision,
         read_only_violation=ro_violated,

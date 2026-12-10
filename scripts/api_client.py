@@ -29,6 +29,18 @@ import urllib.request
 from typing import Any
 
 SUPPORTED_API_PROVIDERS: tuple[str, ...] = ("openai", "anthropic", "gemini", "ollama")
+REFUSAL_STOP_REASONS: frozenset[str] = frozenset({"refusal"})
+TRUNCATION_STOP_REASONS: frozenset[str] = frozenset({"max_tokens", "length"})
+
+
+def is_refusal_stop_reason(stop_reason: str | None) -> bool:
+    """Return True when a provider stop_reason indicates an explicit model refusal."""
+    return str(stop_reason or "").strip().lower() in REFUSAL_STOP_REASONS
+
+
+def is_truncation_stop_reason(stop_reason: str | None) -> bool:
+    """Return True when a provider stop_reason indicates output truncation by token limit."""
+    return str(stop_reason or "").strip().lower() in TRUNCATION_STOP_REASONS
 
 DEFAULT_API_BASE_URLS: dict[str, str] = {
     "openai": "https://api.openai.com/v1",
@@ -359,6 +371,12 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
                     str(b.get("text") or "") for b in content if isinstance(b, dict) and b.get("type") == "text"
                 ).strip()
             stop_reason = choices[0].get("finish_reason")
+            refusal_msg = msg.get("refusal")
+            if isinstance(refusal_msg, str) and refusal_msg.strip():
+                if not text:
+                    text = refusal_msg.strip()
+                if not error_msg:
+                    error_msg = f"model_refusal: {refusal_msg.strip()[:200]}"
         usage = data.get("usage") or {}
         if isinstance(usage, dict):
             input_tokens = int(usage.get("prompt_tokens") or 0)
@@ -418,6 +436,9 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
     elif isinstance(data.get("error"), str) and data["error"]:
         error_msg = data["error"]
 
+    if not error_msg and is_refusal_stop_reason(stop_reason):
+        error_msg = f"model_refusal: request refused by model (stop_reason={stop_reason})"
+
     return {
         "text": text,
         "turns": 1 if text else 0,
@@ -431,6 +452,7 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
         "duration_ms": 0,
         "turn_durations_ms": [],
         "stop_reason": stop_reason,
+        "truncated": is_truncation_stop_reason(stop_reason),
         "error": error_msg,
         "trace_lines": [],
         "last_tool": None,
@@ -454,6 +476,7 @@ def _empty_parsed(error: str | None = None) -> dict[str, Any]:
         "duration_ms": 0,
         "turn_durations_ms": [],
         "stop_reason": None,
+        "truncated": False,
         "error": error,
         "trace_lines": [],
         "last_tool": None,
@@ -650,8 +673,13 @@ def call_api_backend(
 
     parsed = parse_api_response(provider, payload, base_url=base_url)
     parsed["duration_ms"] = elapsed_ms
-    ok = bool(parsed["text"]) and not parsed["error"]
-    err = parsed["error"] or (None if ok else "empty_response")
+    refused = is_refusal_stop_reason(parsed.get("stop_reason"))
+    ok = bool(parsed["text"]) and not parsed["error"] and not refused
+    err = parsed["error"] or (
+        f"model_refusal: request refused by model (stop_reason={parsed.get('stop_reason')})"
+        if refused
+        else (None if ok else "empty_response")
+    )
     return {
         "ok": ok,
         "parsed": parsed,
@@ -660,6 +688,7 @@ def call_api_backend(
         "timed_out": False,
         "status_code": status_code,
         "error": err,
+        "truncated": bool(parsed.get("truncated")),
         "warnings": warnings,
         "duration_ms": elapsed_ms,
         "provider": provider,

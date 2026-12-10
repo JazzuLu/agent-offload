@@ -988,6 +988,8 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             cost_usd = float(ev.get("total_cost_usd") or 0.0)
             if ev.get("is_error"):
                 error_msg = str(ev.get("result") or "claude_error")
+            if ev.get("stop_reason"):
+                stop_reason = str(ev["stop_reason"])
             usage = ev.get("usage") or {}
             input_tokens = int(usage.get("input_tokens") or 0)
             output_tokens = int(usage.get("output_tokens") or 0)
@@ -1009,7 +1011,8 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             cache_read_tokens += int(cache_obj.get("read") or 0)
             cache_write_tokens += int(cache_obj.get("write") or 0)
             cost_usd += float(part.get("cost") or 0.0)
-            stop_reason = str(part.get("reason") or stop_reason or "")
+            if part.get("reason"):
+                stop_reason = str(part["reason"])
         elif etype in ("tool_use", "tool_call"):
             tool_calls += 1
             tname = str(part.get("tool") or ev.get("name") or "tool")

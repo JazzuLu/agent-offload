@@ -266,6 +266,20 @@ class TestMcpAndHooks(unittest.TestCase):
         clamped = mcp_server._clamp_batch_tasks([{"prompt": f"t{i}"} for i in range(6)], max_concurrency=3)
         self.assertTrue(all(t["timeout"] == 80 for t in clamped))
 
+    def test_mcp_timeout_contract_descriptions_and_plugin_version_alignment(self) -> None:
+        plugin_meta = json.loads((SCRIPTS.parent / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(plugin_meta["version"], mcp_server.SERVER_INFO["version"])
+        self.assertEqual(plugin_meta["version"], "1.3.0")
+
+        tools_by_name = {t["name"]: t for t in mcp_server.TOOLS}
+        batch_desc = tools_by_name["offload_batch"]["description"]
+        self.assertNotIn("180s", batch_desc)
+        self.assertIn(f"under {mcp_server.MCP_MAX_TIMEOUT_SEC}s; batch budget {mcp_server.MCP_BATCH_BUDGET_SEC}s", batch_desc)
+
+        fast_desc = tools_by_name["offload_fast"]["description"]
+        self.assertNotIn("NEVER", fast_desc)
+        self.assertIn("offload_run", fast_desc)
+
     def test_pre_tool_guard_strict_bypasses_and_cooldowns(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             env = os.environ.copy()
@@ -1475,6 +1489,144 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
         self.assertEqual(parsed["cache_read_tokens"], 1500)
         self.assertEqual(parsed["output_tokens"], 320)
         self.assertEqual(backends.NON_LISTABLE_HINTS["gemini"]["bind_example"], "gemini=gemini-2.5-flash")
+
+    def test_stop_reason_refusal_fails_explicitly(self) -> None:
+        p_ref = api_client.parse_api_response("anthropic", {
+            "content": [{"type": "text", "text": "I cannot comply with that request."}],
+            "stop_reason": "refusal",
+            "usage": {"input_tokens": 50, "output_tokens": 12},
+        })
+        self.assertEqual(p_ref["stop_reason"], "refusal")
+        self.assertFalse(p_ref["truncated"])
+        self.assertIn("model_refusal", p_ref["error"] or "")
+
+        with tempfile.TemporaryDirectory() as td:
+            _isolate_state(self, td)
+            api_info = backends.BackendInfo("api", True, "http-api", False, False, True, "claude-haiku-4-5", "claude-haiku-4-5")
+            mock_api_res = {
+                "ok": False,
+                "parsed": p_ref,
+                "config_error": None,
+                "retryable": False,
+                "timed_out": False,
+                "status_code": 200,
+                "error": p_ref["error"],
+                "truncated": False,
+                "warnings": [],
+                "duration_ms": 25,
+                "provider": "anthropic",
+            }
+            with (
+                mock.patch.object(offload, "resolve_backend", return_value=api_info),
+                mock.patch.object(offload, "call_api_backend", return_value=mock_api_res),
+            ):
+                res_api = offload.run_offload("do unsafe thing", scene="fast", backend="api", cwd=td)
+            self.assertFalse(res_api.ok)
+            self.assertEqual(res_api.stop_reason, "refusal")
+            self.assertIn("model_refusal", res_api.error or "")
+            self.assertIn("I cannot comply", res_api.text)
+            formatted = res_api.format_for_brain()
+            self.assertIn("[OFFLOAD_WORKER_ERROR: model_refusal:", formatted)
+            self.assertIn("status=refused", formatted)
+
+            # CLI backend (pi NDJSON) with stopReason="refusal" and exit code 0 must also fail explicitly
+            ndjson_refusal = "\n".join([
+                json.dumps({
+                    "type": "turn_end",
+                    "message": {
+                        "role": "assistant",
+                        "stopReason": "refusal",
+                        "content": [{"type": "text", "text": "Refused by safety policy."}],
+                        "usage": {"input": 40, "output": 8},
+                    },
+                })
+            ]) + "\n"
+            pi_info = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+            fake_proc = subprocess.CompletedProcess(["pi"], 0, stdout=ndjson_refusal, stderr="")
+            with (
+                mock.patch.object(offload, "resolve_backend", return_value=pi_info),
+                mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fake_proc),
+            ):
+                res_cli = offload.run_offload("refuse cli", scene="fast", backend="pi", cwd=td)
+            self.assertFalse(res_cli.ok)
+            self.assertEqual(res_cli.stop_reason, "refusal")
+            self.assertIn("model_refusal", res_cli.error or "")
+            self.assertIn("status=refused", res_cli.format_for_brain())
+
+    def test_stop_reason_max_tokens_and_length_surface_truncation(self) -> None:
+        p_an = api_client.parse_api_response("anthropic", {
+            "content": [{"type": "text", "text": "Partial answer cut off"}],
+            "stop_reason": "max_tokens",
+            "usage": {"input_tokens": 100, "output_tokens": 512},
+        })
+        self.assertEqual(p_an["stop_reason"], "max_tokens")
+        self.assertTrue(p_an["truncated"])
+        self.assertIsNone(p_an["error"])
+
+        p_oa = api_client.parse_api_response("openai", {
+            "choices": [{"message": {"content": "OpenAI cut off"}, "finish_reason": "length"}],
+            "usage": {"prompt_tokens": 80, "completion_tokens": 256},
+        })
+        self.assertEqual(p_oa["stop_reason"], "length")
+        self.assertTrue(p_oa["truncated"])
+        self.assertIsNone(p_oa["error"])
+
+        with tempfile.TemporaryDirectory() as td:
+            _isolate_state(self, td)
+            api_info = backends.BackendInfo("api", True, "http-api", False, False, True, "claude-haiku-4-5", "claude-haiku-4-5")
+            for provider_name, parsed_item, expected_stop in (
+                ("anthropic", p_an, "max_tokens"),
+                ("openai", p_oa, "length"),
+            ):
+                mock_api_res = {
+                    "ok": True,
+                    "parsed": parsed_item,
+                    "config_error": None,
+                    "retryable": False,
+                    "timed_out": False,
+                    "status_code": 200,
+                    "error": None,
+                    "truncated": True,
+                    "warnings": [],
+                    "duration_ms": 30,
+                    "provider": provider_name,
+                }
+                with (
+                    mock.patch.object(offload, "resolve_backend", return_value=api_info),
+                    mock.patch.object(offload, "call_api_backend", return_value=mock_api_res),
+                ):
+                    res = offload.run_offload("long answer", scene="fast", backend="api", cwd=td)
+                self.assertTrue(res.ok)
+                self.assertTrue(res.truncated)
+                self.assertEqual(res.stop_reason, expected_stop)
+                self.assertTrue(any("truncated" in w.lower() and expected_stop in w for w in res.warnings))
+                formatted = res.format_for_brain()
+                self.assertIn("[WARNING]", formatted)
+                self.assertIn(f"stop_reason={expected_stop}", formatted)
+                self.assertIn("status=truncated", formatted)
+                self.assertTrue(res.to_dict()["truncated"])
+
+            # CLI backend (pi NDJSON) with stopReason="max_tokens"
+            ndjson_trunc = json.dumps({
+                "type": "turn_end",
+                "message": {
+                    "role": "assistant",
+                    "stopReason": "max_tokens",
+                    "content": [{"type": "text", "text": "Cut off CLI output"}],
+                    "usage": {"input": 50, "output": 512},
+                },
+            }) + "\n"
+            pi_info = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+            fake_proc = subprocess.CompletedProcess(["pi"], 0, stdout=ndjson_trunc, stderr="")
+            with (
+                mock.patch.object(offload, "resolve_backend", return_value=pi_info),
+                mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fake_proc),
+            ):
+                res_cli = offload.run_offload("long cli", scene="fast", backend="pi", cwd=td)
+            self.assertTrue(res_cli.ok)
+            self.assertTrue(res_cli.truncated)
+            self.assertEqual(res_cli.stop_reason, "max_tokens")
+            self.assertIn("status=truncated", res_cli.format_for_brain())
 
 def _isolate_state(testcase: unittest.TestCase, td: str):
     """Point offload state dirs at a temp root for the duration of one test."""
