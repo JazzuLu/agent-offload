@@ -1,0 +1,460 @@
+"""One-command environment self-check for ``agent-offload`` (``offload.py doctor``).
+
+Checks Python version, PATH/nvm pitfalls, installed backends & role-pool
+bindings, config/state directory permissions, MCP stdio boot self-test, and
+guardrail hooks. 100% Python stdlib, zero third-party dependencies.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import pathlib
+import platform
+import py_compile
+import stat
+import subprocess
+import sys
+import tempfile
+from typing import Any
+
+import backends
+import role_pool
+
+PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+REQUIRED_MCP_TOOLS = (
+    "offload_discover",
+    "offload_setup",
+    "offload_run",
+    "offload_fast",
+    "offload_batch",
+    "offload_start",
+    "offload_status",
+    "offload_result",
+    "offload_cancel",
+)
+
+
+def _check(check_id: str, name: str, status: str, detail: str, fix: str | None = None) -> dict[str, Any]:
+    return {
+        "id": check_id,
+        "name": name,
+        "status": status,
+        "detail": detail,
+        "fix": fix,
+    }
+
+
+def check_python_version(version_info: tuple[int, ...] | None = None) -> dict[str, Any]:
+    ver = tuple(version_info if version_info is not None else sys.version_info[:3])
+    ver_str = ".".join(str(x) for x in ver[:3])
+    if ver[:2] >= (3, 10):
+        return _check("python_version", "Python version", "PASS", f"Python {ver_str} (>= 3.10)")
+    return _check(
+        "python_version",
+        "Python version",
+        "FAIL",
+        f"Python {ver_str} detected; Python 3.10+ is required.",
+        "Install Python 3.10+ and point your MCP config/PATH to it.",
+    )
+
+
+def check_path_and_nvm(
+    env_path: str | None = None,
+    home: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    raw_path = os.environ.get("PATH", "") if env_path is None else env_path
+    home_dir = pathlib.Path.home() if home is None else pathlib.Path(home)
+    entries = [p for p in raw_path.split(os.pathsep) if p]
+
+    if not entries:
+        return _check(
+            "path_and_nvm",
+            "PATH & nvm environment",
+            "FAIL",
+            "PATH is empty; worker CLIs will not be found.",
+            'Set PATH in your shell/MCP env (e.g. "/usr/local/bin:/usr/bin:/bin:~/.local/bin").',
+        )
+
+    warnings: list[str] = []
+    fixes: list[str] = []
+
+    nvm_versions = home_dir / ".nvm" / "versions" / "node"
+    has_nvm_in_path = any(".nvm" in e for e in entries)
+    if nvm_versions.is_dir():
+        try:
+            node_dirs = sorted(p for p in nvm_versions.iterdir() if p.is_dir())
+        except OSError:
+            node_dirs = []
+        if node_dirs and not has_nvm_in_path:
+            latest = node_dirs[-1] / "bin"
+            warnings.append("nvm node versions exist on disk but ~/.nvm is missing from PATH")
+            fixes.append(f'Add "{latest}" to your MCP server PATH env.')
+
+    local_bin = home_dir / ".local" / "bin"
+    resolved_entries = set()
+    for e in entries:
+        try:
+            resolved_entries.add(str(pathlib.Path(e).expanduser().resolve()))
+        except OSError:
+            resolved_entries.add(e)
+    if local_bin.is_dir():
+        try:
+            local_resolved = str(local_bin.resolve())
+            has_local_files = any(local_bin.iterdir())
+        except OSError:
+            local_resolved = str(local_bin)
+            has_local_files = False
+        if has_local_files and local_resolved not in resolved_entries:
+            warnings.append("~/.local/bin has binaries but is missing from PATH")
+            fixes.append(f'Add "{local_bin}" to PATH.')
+
+    if warnings:
+        return _check(
+            "path_and_nvm",
+            "PATH & nvm environment",
+            "WARN",
+            "; ".join(warnings),
+            " ".join(fixes),
+        )
+    return _check(
+        "path_and_nvm",
+        "PATH & nvm environment",
+        "PASS",
+        f"{len(entries)} PATH entries; no nvm/~/.local/bin pitfalls detected.",
+    )
+
+
+def check_backends_and_role_pool() -> dict[str, Any]:
+    cfg = backends.load_user_config()
+    discovered = backends.discover_backends()
+    installed = [b for b in discovered if b.available]
+    ready = [
+        b
+        for b in installed
+        if b.default_worker_model or b.default_fast_model or b.name == "custom"
+    ]
+    worker_pool = role_pool.get_role_pool("worker", cfg)
+    fast_pool = role_pool.get_role_pool("fast", cfg)
+
+    installed_names = [b.name for b in installed]
+    ready_names = [b.name for b in ready]
+
+    if not installed and not worker_pool:
+        return _check(
+            "backends_and_role_pool",
+            "Backends & role pool",
+            "FAIL",
+            "Zero worker backends installed or configured.",
+            "Install a cheap worker CLI (pi/opencode/gemini/claude/codex) or configure backend='api', then run `python3 scripts/offload.py setup --interactive`.",
+        )
+
+    if not ready and not worker_pool:
+        return _check(
+            "backends_and_role_pool",
+            "Backends & role pool",
+            "WARN",
+            f"Installed ({', '.join(installed_names)}) but no cheap worker model bound yet.",
+            "Run `python3 scripts/offload.py setup --interactive` (or `--write` / `--bind <cli>=<model> --write`).",
+        )
+
+    pool_note = (
+        f"role_pool(worker={len(worker_pool)}, fast={len(fast_pool)})"
+        if (worker_pool or fast_pool)
+        else "legacy per-backend bindings"
+    )
+    return _check(
+        "backends_and_role_pool",
+        "Backends & role pool",
+        "PASS",
+        f"installed=[{', '.join(installed_names)}] ready=[{', '.join(ready_names)}] · {pool_note}",
+    )
+
+
+def _live_state_dir(state_dir: pathlib.Path | None = None) -> pathlib.Path:
+    if state_dir is not None:
+        return pathlib.Path(state_dir)
+    env_override = os.environ.get("AGENT_OFFLOAD_STATE_DIR", "").strip()
+    if env_override:
+        return pathlib.Path(env_override).expanduser()
+    return backends.default_state_root() / "state"
+
+
+def check_config_and_state_perms(
+    state_dir: pathlib.Path | None = None,
+    config_path: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    st_dir = _live_state_dir(state_dir)
+
+    issues: list[str] = []
+    fixes: list[str] = []
+    fatal = False
+
+    # Verify state directory writability
+    try:
+        existed = st_dir.exists()
+        st_dir.mkdir(parents=True, exist_ok=True)
+        if not existed and os.name == "posix":
+            try:
+                os.chmod(st_dir, 0o700)
+            except OSError:
+                pass
+        probe_fd, probe_name = tempfile.mkstemp(prefix=".doctor-", dir=str(st_dir))
+        os.close(probe_fd)
+        os.unlink(probe_name)
+    except OSError as exc:
+        fatal = True
+        issues.append(f"state dir {st_dir} is not writable ({exc})")
+        fixes.append(f'Fix directory ownership/permissions: `mkdir -p "{st_dir}" && chmod 700 "{st_dir}"`')
+
+    # POSIX permission hygiene on existing config and state dir
+    if os.name == "posix":
+        if st_dir.exists():
+            try:
+                mode = stat.S_IMODE(st_dir.stat().st_mode)
+                if mode & 0o077:
+                    issues.append(f"state dir {st_dir} has broad mode {oct(mode)}")
+                    fixes.append(f'Run `chmod 700 "{st_dir}"`.')
+            except OSError:
+                pass
+        if cfg_p.exists():
+            try:
+                mode = stat.S_IMODE(cfg_p.stat().st_mode)
+                if mode & 0o077:
+                    issues.append(f"config {cfg_p} has broad mode {oct(mode)}")
+                    fixes.append(f'Run `chmod 600 "{cfg_p}"`.')
+            except OSError:
+                pass
+
+    if fatal:
+        return _check("config_and_state_perms", "Config & state permissions", "FAIL", "; ".join(issues), " ".join(fixes))
+    if issues:
+        return _check("config_and_state_perms", "Config & state permissions", "WARN", "; ".join(issues), " ".join(fixes))
+    cfg_state = "present" if cfg_p.exists() else "not created yet"
+    return _check(
+        "config_and_state_perms",
+        "Config & state permissions",
+        "PASS",
+        f"state dir writable ({st_dir}); config {cfg_state} ({cfg_p}).",
+    )
+
+
+def check_mcp_boot_self_test(
+    *,
+    timeout: float = 5.0,
+    mcp_script: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    script = pathlib.Path(mcp_script) if mcp_script is not None else (PLUGIN_ROOT / "scripts" / "mcp_server.py")
+    if not script.is_file():
+        return _check(
+            "mcp_boot_self_test",
+            "MCP boot self-test",
+            "FAIL",
+            f"MCP server script not found: {script}",
+            "Re-clone or restore scripts/mcp_server.py.",
+        )
+
+    req_lines = [
+        json.dumps(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {
+                    "protocolVersion": "2024-11-05",
+                    "clientInfo": {"name": "agent-offload-doctor", "version": "1.0"},
+                    "capabilities": {},
+                },
+            }
+        ),
+        json.dumps({"jsonrpc": "2.0", "method": "notifications/initialized", "params": {}}),
+        json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}),
+    ]
+    stdin_payload = "\n".join(req_lines) + "\n"
+
+    try:
+        proc = subprocess.Popen(
+            [sys.executable, str(script)],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        try:
+            stdout, stderr = proc.communicate(input=stdin_payload, timeout=max(1.0, float(timeout)))
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            return _check(
+                "mcp_boot_self_test",
+                "MCP boot self-test",
+                "FAIL",
+                f"mcp_server.py did not respond within {timeout:.1f}s.",
+                "Run `python3 scripts/mcp_server.py` manually to inspect startup errors.",
+            )
+    except OSError as exc:
+        return _check(
+            "mcp_boot_self_test",
+            "MCP boot self-test",
+            "FAIL",
+            f"Failed to launch mcp_server.py: {exc}",
+            "Verify Python executable and scripts/mcp_server.py permissions.",
+        )
+
+    responses: dict[int, dict[str, Any]] = {}
+    for line in (stdout or "").splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            msg = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(msg, dict) and isinstance(msg.get("id"), int):
+            responses[msg["id"]] = msg
+
+    init_res = (responses.get(1) or {}).get("result") or {}
+    tools_res = (responses.get(2) or {}).get("result") or {}
+    server_info = init_res.get("serverInfo") if isinstance(init_res, dict) else None
+    tools_list = tools_res.get("tools") if isinstance(tools_res, dict) else None
+
+    if not isinstance(server_info, dict) or not isinstance(tools_list, list):
+        err_snip = (stderr or stdout or "").strip().splitlines()[:2]
+        return _check(
+            "mcp_boot_self_test",
+            "MCP boot self-test",
+            "FAIL",
+            f"Invalid JSON-RPC handshake (rc={proc.returncode}): {' | '.join(err_snip) or 'empty output'}",
+            "Check scripts/mcp_server.py syntax and imports.",
+        )
+
+    tool_names = {str(t.get("name") or "") for t in tools_list if isinstance(t, dict)}
+    missing = [t for t in REQUIRED_MCP_TOOLS if t not in tool_names]
+    if missing:
+        return _check(
+            "mcp_boot_self_test",
+            "MCP boot self-test",
+            "FAIL",
+            f"MCP server booted ({server_info.get('version')}) but missing tools: {', '.join(missing)}",
+            "Verify scripts/mcp_server.py registers all core offload_* tools.",
+        )
+
+    return _check(
+        "mcp_boot_self_test",
+        "MCP boot self-test",
+        "PASS",
+        f"stdio JSON-RPC OK ({server_info.get('name')} v{server_info.get('version')}, {len(tool_names)} tools registered).",
+    )
+
+
+def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[str, Any]:
+    root = pathlib.Path(plugin_root) if plugin_root is not None else PLUGIN_ROOT
+    hooks_file = root / "hooks.json"
+    guard_py = root / "scripts" / "pre_tool_guard.py"
+    pi_ext = root / "scripts" / "pi_guard_ext.ts"
+
+    missing: list[str] = []
+    for p in (hooks_file, guard_py, pi_ext):
+        if not p.is_file():
+            missing.append(str(p.relative_to(root)))
+    if missing:
+        return _check(
+            "guardrails_and_hooks",
+            "Guardrails & hooks",
+            "WARN",
+            f"Missing guardrail files: {', '.join(missing)}",
+            "Restore missing files from the agent-offload repository.",
+        )
+
+    try:
+        json.loads(hooks_file.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return _check(
+            "guardrails_and_hooks",
+            "Guardrails & hooks",
+            "FAIL",
+            f"Invalid hooks.json: {exc}",
+            "Fix JSON syntax in hooks.json.",
+        )
+
+    try:
+        py_compile.compile(str(guard_py), doraise=True)
+    except py_compile.PyCompileError as exc:
+        return _check(
+            "guardrails_and_hooks",
+            "Guardrails & hooks",
+            "FAIL",
+            f"pre_tool_guard.py compile error: {exc}",
+            "Fix Python syntax errors in scripts/pre_tool_guard.py.",
+        )
+
+    return _check(
+        "guardrails_and_hooks",
+        "Guardrails & hooks",
+        "PASS",
+        "hooks.json valid; pre_tool_guard.py compiles; pi_guard_ext.ts present.",
+    )
+
+
+def run_doctor(
+    *,
+    cwd: str | None = None,
+    mcp_self_test: bool = True,
+    timeout: float = 5.0,
+) -> dict[str, Any]:
+    checks = [
+        check_python_version(),
+        check_path_and_nvm(),
+        check_backends_and_role_pool(),
+        check_config_and_state_perms(),
+        (
+            check_mcp_boot_self_test(timeout=timeout)
+            if mcp_self_test
+            else _check("mcp_boot_self_test", "MCP boot self-test", "PASS", "Skipped (--no-mcp).")
+        ),
+        check_guardrails_and_hooks(),
+    ]
+    counts = {
+        "pass": sum(1 for c in checks if c["status"] == "PASS"),
+        "warn": sum(1 for c in checks if c["status"] == "WARN"),
+        "fail": sum(1 for c in checks if c["status"] == "FAIL"),
+    }
+    return {
+        "ok": counts["fail"] == 0,
+        "counts": counts,
+        "python": platform.python_version(),
+        "platform": platform.platform(),
+        "cwd": cwd or os.getcwd(),
+        "config_path": str(backends.user_config_path()),
+        "state_dir": str(_live_state_dir()),
+        "checks": checks,
+    }
+
+
+def format_doctor_report(report: dict[str, Any]) -> str:
+    counts = report.get("counts") or {}
+    if counts.get("fail", 0) > 0:
+        verdict = "ISSUES FOUND"
+    elif counts.get("warn", 0) > 0:
+        verdict = "WARNINGS"
+    else:
+        verdict = "HEALTHY"
+
+    lines = [
+        f"# agent-offload Doctor — {verdict}",
+        (
+            f"- Summary: **{counts.get('pass', 0)} PASS** · "
+            f"**{counts.get('warn', 0)} WARN** · **{counts.get('fail', 0)} FAIL** "
+            f"(Python {report.get('python')}, {report.get('platform')})"
+        ),
+        "",
+    ]
+    icons = {"PASS": "✅", "WARN": "⚠️", "FAIL": "❌"}
+    for c in report.get("checks") or []:
+        icon = icons.get(c.get("status", ""), "•")
+        lines.append(f"- {icon} **{c.get('name')}** [{c.get('status')}]: {c.get('detail')}")
+        if c.get("fix"):
+            lines.append(f"  - Fix: {c['fix']}")
+    return "\n".join(lines)

@@ -66,6 +66,7 @@ _RUN_KEYS = (
     "prompt", "scene", "cwd", "backend", "files", "web", "fff", "allow_read",
     "context_files", "session_id", "model", "thinking", "allow_brain",
     "allow_default_model", "max_chars", "timeout", "force",
+    "handoff_from", "allow_cross_repo",
 )
 
 
@@ -262,6 +263,8 @@ def start_job(
     max_chars: int | None = None,
     timeout: int | None = None,
     force: bool = False,
+    handoff_from: str | None = None,
+    allow_cross_repo: bool = False,
 ) -> dict[str, Any]:
     """Persist a ``working`` job record and spawn the detached worker.
 
@@ -270,6 +273,19 @@ def start_job(
     """
     if not prompt or not str(prompt).strip():
         raise OffloadPolicyError("Prompt must be non-empty.")
+
+    normalized_handoff: str | None = None
+    if handoff_from and str(handoff_from).strip():
+        import handoff as _handoff
+        try:
+            cap = _handoff.resolve_handoff_capsule(
+                str(handoff_from).strip(),
+                target_cwd=cwd,
+                allow_cross_repo=bool(allow_cross_repo),
+            )
+            normalized_handoff = cap["job_id"]
+        except _handoff.HandoffError as exc:
+            raise OffloadPolicyError(f"Invalid handoff_from: {exc}") from exc
 
     job_id = _new_job_id()
     record: dict[str, Any] = {
@@ -288,6 +304,7 @@ def start_job(
         "partial_text": None,
         "log_path": None,
         "trace_path": None,
+        "handoff_from": normalized_handoff,
         "request": {
             "prompt": prompt,
             "scene": scene,
@@ -306,6 +323,8 @@ def start_job(
             "max_chars": max_chars,
             "timeout": timeout,
             "force": bool(force),
+            "handoff_from": normalized_handoff,
+            "allow_cross_repo": bool(allow_cross_repo),
         },
     }
     path = _job_path(job_id)

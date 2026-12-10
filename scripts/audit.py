@@ -112,6 +112,7 @@ def build_run_event(
     fallback_from: str | None = None,
     fallback_to: str | None = None,
     fallback_reason: str | None = None,
+    handoff_from: str | None = None,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -231,6 +232,8 @@ def build_run_event(
         evt["fallback_to"] = fallback_to
         evt["fallback_reason"] = fallback_reason or ""
         evt["fallback_tag"] = f"[FALLBACK: {fallback_from} -> {fallback_to}]"
+    if handoff_from:
+        evt["handoff_from"] = handoff_from
     return evt
 
 

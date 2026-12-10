@@ -126,6 +126,8 @@ TOOLS: list[dict[str, Any]] = [
                 "allow_brain": {"type": "boolean", "description": "Explicitly allow a forbidden frontier model (default false)."},
                 "allow_default_model": {"type": "boolean", "description": "Explicitly allow running an unbound backend CLI default model (default false)."},
                 "force": {"type": "boolean", "description": "Bypass circuit breaker or reset max_rounds counter ONLY after redesigning."},
+                "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker (anti-context-rot)."},
+                "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
             },
             "required": ["prompt", "cwd"],
         },
@@ -221,6 +223,8 @@ TOOLS: list[dict[str, Any]] = [
                 "allow_brain": {"type": "boolean"},
                 "allow_default_model": {"type": "boolean"},
                 "force": {"type": "boolean"},
+                "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker."},
+                "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
             },
             "required": ["prompt", "cwd"],
         },
@@ -479,6 +483,8 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                     "max_chars": args.get("max_chars"),
                     "timeout": timeout_val,
                     "force": bool(args.get("force", False)),
+                    "handoff_from": args.get("handoff_from"),
+                    "allow_cross_repo": bool(args.get("allow_cross_repo", False)),
                     "extra_warnings": [warn] if warn else None,
                 }
                 if progress_token is not None:
@@ -556,6 +562,8 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                 max_chars=args.get("max_chars"),
                 timeout=args.get("timeout"),
                 force=bool(args.get("force", False)),
+                handoff_from=args.get("handoff_from"),
+                allow_cross_repo=bool(args.get("allow_cross_repo", False)),
             )
             return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
 

@@ -137,6 +137,12 @@ python3 scripts/offload.py setup --bind codex=gpt-5-mini --write
 # Choice-first numbered wizard (no free-text model typing)
 python3 scripts/offload.py setup --interactive
 
+# One-command environment self-check (Python, PATH/nvm, backends, perms, MCP boot)
+python3 scripts/offload.py doctor
+
+# Stage 1 -> Stage 2 handoff capsule (pass distilled job output without inflating Brain context)
+python3 scripts/offload.py run --scene exec --handoff-from <job_id> --cwd /path/to/repo --prompt "Implement the fix"
+
 # Only have local Ollama / aider (no supported CLI)? Use `custom`:
 export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"
 

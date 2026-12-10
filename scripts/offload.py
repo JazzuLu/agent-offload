@@ -151,6 +151,7 @@ class OffloadResult:
     fallback_from: str | None = None
     fallback_to: str | None = None
     fallback_reason: str | None = None
+    handoff_from: str | None = None
 
     def format_for_brain(self) -> str:
         parts: list[str] = []
@@ -229,6 +230,8 @@ class OffloadResult:
             f"session={sess}{trace_part}]"
         )
         parts.append(footer)
+        if self.handoff_from:
+            parts.append(f"[HANDOFF_FROM: {self.handoff_from}]")
         if self.fallback_from and self.fallback_to:
             parts.append(f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}]")
         return "\n".join(parts)
@@ -272,6 +275,7 @@ class OffloadResult:
             "fallback_from": self.fallback_from,
             "fallback_to": self.fallback_to,
             "fallback_reason": self.fallback_reason,
+            "handoff_from": self.handoff_from,
         }
 
 
@@ -1300,11 +1304,16 @@ def run_offload(
     max_chars: int | None = None,
     timeout: int | None = None,
     force: bool = False,
+    handoff_from: str | None = None,
+    allow_cross_repo: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
+    resolved_handoff_id: str | None = None
+    effective_prompt = prompt
+
     role = "fast" if scene == "fast" else "worker"
     user_cfg = load_user_config()
     candidates: list[dict[str, str]] = []
@@ -1347,6 +1356,19 @@ def run_offload(
         "_capture_stream": _capture_stream,
     }
     try:
+        if handoff_from and str(handoff_from).strip():
+            import handoff as _handoff
+            try:
+                capsule = _handoff.resolve_handoff_capsule(
+                    str(handoff_from).strip(),
+                    target_cwd=cwd,
+                    allow_cross_repo=bool(allow_cross_repo),
+                )
+            except _handoff.HandoffError as exc:
+                raise OffloadPolicyError(f"Invalid handoff_from: {exc}") from exc
+            resolved_handoff_id = capsule["job_id"]
+            effective_prompt = _handoff.inject_handoff_capsule(prompt, capsule)
+
         if candidates:
             res: OffloadResult | None = None
             primary_label = ""
@@ -1354,7 +1376,7 @@ def run_offload(
             for idx, cand in enumerate(candidates):
                 try:
                     res = _run_offload_impl(
-                        prompt,
+                        effective_prompt,
                         backend=cand["backend"],
                         model=cand["model"],
                         **call_kwargs,
@@ -1394,7 +1416,7 @@ def run_offload(
             if res is None:  # pragma: no cover - defensive
                 raise RuntimeError("No offload candidate produced a result")
         else:
-            res = _run_offload_impl(prompt, backend=backend, model=model, **call_kwargs)
+            res = _run_offload_impl(effective_prompt, backend=backend, model=model, **call_kwargs)
     except OffloadPolicyError as exc:
         _record_audit_safe(
             build_guardrail_event(
@@ -1437,6 +1459,8 @@ def run_offload(
                 )
             )
         raise
+    if resolved_handoff_id:
+        res.handoff_from = resolved_handoff_id
     evt = build_run_event(
         scene=res.scene,
         access=res.access,
@@ -1465,6 +1489,7 @@ def run_offload(
         fallback_from=res.fallback_from,
         fallback_to=res.fallback_to,
         fallback_reason=res.fallback_reason,
+        handoff_from=res.handoff_from,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
@@ -2852,6 +2877,8 @@ def _cli() -> int:
     pr.add_argument("--max-chars", type=int, default=None)
     pr.add_argument("--timeout", type=int, default=None)
     pr.add_argument("--force", action="store_true")
+    pr.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
+    pr.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
     pr.add_argument("--json", action="store_true")
 
     pb = sub.add_parser("batch", help="Run 1-6 offloaded tasks concurrently")
@@ -2878,6 +2905,8 @@ def _cli() -> int:
     pstart.add_argument("--max-chars", type=int, default=None)
     pstart.add_argument("--timeout", type=int, default=None)
     pstart.add_argument("--force", action="store_true")
+    pstart.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
+    pstart.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
     pstart.add_argument("--json", action="store_true")
 
     pstatus = sub.add_parser("status", help="Show one async job (or every job when no id is given); self-heals dead workers to interrupted")
@@ -2901,6 +2930,12 @@ def _cli() -> int:
     win_grp.add_argument("--7d", dest="last_7d", action="store_true", help="Filter events from the last 7 days")
     win_grp.add_argument("--all", dest="all_time", action="store_true", help="Include all recorded events (default)")
     pst.add_argument("--json", action="store_true")
+
+    pdoc = sub.add_parser("doctor", help="One-command environment self-check (Python, PATH/nvm, backends, permissions, MCP boot, guardrails)")
+    pdoc.add_argument("--cwd", default=None)
+    pdoc.add_argument("--no-mcp", action="store_true", help="Skip spawning mcp_server.py stdio handshake self-test")
+    pdoc.add_argument("--timeout", type=float, default=5.0, help="MCP boot self-test timeout in seconds (default 5)")
+    pdoc.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     import jobs
@@ -2960,6 +2995,8 @@ def _cli() -> int:
                 max_chars=args.max_chars,
                 timeout=args.timeout,
                 force=args.force,
+                handoff_from=args.handoff_from,
+                allow_cross_repo=args.allow_cross_repo,
             )
             print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2) if args.json else res.format_for_brain())
             return 0 if res.ok else 1
@@ -2977,6 +3014,11 @@ def _cli() -> int:
             summary = compute_stats(resolve_audit_path(STATE_DIR), window=win)
             print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary))
             return 0
+        if args.cmd == "doctor":
+            import doctor as _doctor
+            rep = _doctor.run_doctor(cwd=args.cwd, mcp_self_test=not args.no_mcp, timeout=args.timeout)
+            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else _doctor.format_doctor_report(rep))
+            return 0 if rep.get("ok") else 1
         if args.cmd in ("start", "status", "result", "cancel", "_job-worker"):
             if args.cmd == "start":
                 info = jobs.start_job(
@@ -2986,6 +3028,7 @@ def _cli() -> int:
                     thinking=args.thinking, allow_brain=args.allow_brain,
                     allow_default_model=args.allow_default_model, max_chars=args.max_chars,
                     timeout=args.timeout, force=args.force,
+                    handoff_from=args.handoff_from, allow_cross_repo=args.allow_cross_repo,
                 )
                 print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else f"job {info['job_id']} started (pid {info['pid']})")
                 return 0

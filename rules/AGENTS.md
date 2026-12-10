@@ -23,7 +23,7 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
 ## Orchestration, Verification & Anti-Loop Discipline
 
 - **Plan first on multi-step work:** State a brief split (what workers run, what Brain owns, how it's verified) before dispatching batches.
-- **Research → Exec handoff (do NOT re-read raw files):** Pass the research brief / truncated log path + target `files=[...]` to `offload_run(scene="exec")` instead of reading raw files in Brain; review the final git diff instead.
+- **Research → Exec handoff (do NOT re-read raw files):** Pass `handoff_from=<job_id>` (auto-injects Stage 1's distilled capsule directly into Stage 2 with cross-repo & truncation guards) or pass the research brief / trace path + target `files=[...]` to `offload_run(scene="exec")` instead of reading raw files in Brain; review the final git diff instead.
 - **Default to `agent-offload` over `invoke_subagent`:** Never call `invoke_subagent` with omitted/`inherit` model for routine work. Use `Model="flash"` only for host-exclusive tools (transcripts, host-only MCPs), or `[ALLOW_FRONTIER_SUBAGENT]` / `Model="pro"` for rare frontier second opinions.
 - **Fresh by default, warm `resume_id` on demand:** Omit `session_id` for new tasks, fact-checks, or post-edit checks. Reuse `session=fresh(resume=<id>)` (1h TTL, backend-bound) only for a quick follow-up when a brief missed 1 detail.
 - **Check, don't blindly trust:** Read the saved `trace=` card only when a brief looks thin or suspicious. Keep `offload_run(scene="exec")` scoped to edits + fast targeted tests; run slow full-repo suites via `run_command` (MCP timeout cap `<=165s`).
@@ -32,7 +32,7 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
 - **Quick MCP signatures (`agent-offload`):**
   - `offload_discover`: `{cwd?}`
   - `offload_setup`: `{write?: false, smoke?: false, default_backend?, bind?: ["claude=haiku"], brain_model?, worker_pool?, fast_pool?, review_pool?, probe?, include_choices?, timeout?: 8}`
-  - `offload_run`: `{prompt, cwd, scene?: "research"|"exec"|"independent-plan"|"review-diff"|"fact-check"|..., backend?: "auto"|"pi"|"opencode"|"kimi"|"claude"|"codex"|"custom", files?: [...], model?, thinking?: "low"|"medium"|"high", web?: bool, fff?: bool, context_files?: bool, session_id?, allow_brain?: bool, allow_default_model?: bool, max_chars?, timeout?: 150, force?: bool}`
+  - `offload_run`: `{prompt, cwd, scene?: "research"|"exec"|"independent-plan"|"review-diff"|"fact-check"|..., backend?: "auto"|"pi"|"opencode"|"kimi"|"claude"|"codex"|"gemini"|"api"|"custom", files?: [...], model?, thinking?: "low"|"medium"|"high", web?: bool, fff?: bool, context_files?: bool, session_id?, allow_brain?: bool, allow_default_model?: bool, max_chars?, timeout?: 150, force?: bool, handoff_from?, allow_cross_repo?: bool}`
   - `offload_fast`: `{prompt, cwd?, backend?, model?, allow_read?: bool, allow_default_model?: bool, files?: [...], max_chars?: 3000}`
   - `offload_batch`: `{tasks: [{prompt, label?, scene?, backend?, cwd?, files?, model?, thinking?, web?, fff?, allow_read?, allow_brain?, allow_default_model?, session_id?, timeout?, force?}], cwd?, max_concurrency?: 4}`
   - `offload_start`: same fields as `offload_run` (timeout is not clamped to 165s)
