@@ -31,16 +31,19 @@
 - [ ] **Own-harness & zero-cold-start cheap model backends**:
   - `backend="gemini"` adapter (`gemini -p --model gemini-2.5-flash` etc.)
   - `backend="api"` zero-dependency HTTP adapter (`urllib.request` for OpenAI-compatible / Anthropic / Gemini / Ollama endpoints) so `fast` & pure-text offloads run in `<1s` with zero CLI context tax — letting any Brain call its own provider's cheap tier (`haiku`, `flash`, `mini`, local Ollama) directly
+- [ ] **Per-run Audit Ledger & Token/Cost Savings (`audit.jsonl` + `offload.py stats`)**:
+  - Append a structured JSONL audit event on every run (`~/.local/state/agent-offload/audit.jsonl`): scene, backend, model, duration, tokens, **Brain context tokens shielded** (`worker_total_tokens - returned_brief_tokens`), worker `$cost` vs estimated flagship `$cost` avoided (clearly labeled `est.`, configurable reference pricing), and guardrail trigger counts
+  - Display crisp 1-line savings signal right in the Brain footer (`shielded≈124k tok`)
+  - `offload.py stats [--today|--7d|--all|--json]` CLI summary of cumulative tokens shielded, KV cache hit rate, estimated savings, and guardrail catches
 - [ ] **Context-Rot defense & Handoff Capsules**:
   - `handoff_from=<job_id>` parameter to pass Stage 1's distilled artifact directly to Stage 2 worker without inflating Brain's context window (anti-context-rot alternative to dumping raw noise into 1M long context)
-  - `offload.py stats` — local telemetry dashboard showing total tokens offloaded (kept out of Brain context), cache hit rate, and estimated savings
   - `offload.py doctor` — one-command environment check (Python version, `nvm`/PATH pitfalls, MCP boot self-test, permissions)
 
 ---
 
-## Milestone 2 · v1.4 — "Cross-Host Guardrails & Cost Governance"
+## Milestone 2 · v1.4 — "Cross-Host Guardrails, Cost Governance & Local Audit Web UI"
 
-*Goal: Bring native PreToolUse protection beyond Antigravity, add cross-CLI budget limits no single harness has, and enable heterogeneous multi-family diff reviews.*
+*Goal: Bring native PreToolUse protection beyond Antigravity, add cross-CLI budget limits no single harness has, enable heterogeneous multi-family diff reviews, and ship a zero-dependency local web viewer for audits, savings, and live jobs.*
 
 - [ ] **Unified multi-host `pre_tool_guard.py`**:
   - Normalize Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case: `Read`/`Edit`/`Write`/`Bash`/`Agent`), and Codex (`Bash`/`apply_patch`) in one zero-dep script
@@ -52,6 +55,13 @@
   - Dispatch 2 different cheap model families in parallel on the same diff; Brain adjudicates findings under the existing `max_rounds=2` cap
 - [ ] **3-Tier Scene Trust Policy**:
   - Scene frontmatter `trust: read | scoped-write | external` — read auto-allowed, scoped-write confined to declared files, external/network/publish blocked unless explicit grant
+- [ ] **Lightweight Local Web Dashboard (`offload.py ui`)**:
+  - **Zero-dependency, on-demand `127.0.0.1` viewer** (Python stdlib `http.server` + single self-contained HTML/CSS/JS over local `~/.local/state/agent-offload/` JSON/JSONL files — no build step, no resident daemon, no cloud upload)
+  - **4 core views**:
+    1. **Savings & ROI Strip**: Cumulative Brain tokens shielded (Context-Rot avoided), estimated `$` saved, avg KV cache hit rate, and guardrail catches (bare-default blocks, RO violations, `max_rounds` stops, `config_error` fast-fails)
+    2. **Live Async Job Board**: Real-time 6-state board of `offload_start` jobs (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`) with 1-click cancel & brief preview
+    3. **Audit Timeline & Trace Inspector**: Filterable run history by repo/scene/backend/status, expandable turn-by-turn tool timeline (`T1..Tn` duration bars, cache %, brief vs raw trace card)
+    4. **Backends & Guardrails Panel**: Installed CLIs, bound models, cold-start comparison, active circuit breaker / `rounds.json` states with 1-click reset, and copy-paste MCP registration snippets
 
 ---
 
@@ -72,7 +82,7 @@
 
 To keep `agent-offload` fast, auditable, and instant to adopt on any harness, we deliberately **will NOT build**:
 - Third-party Python/Node runtime dependencies (keep core 100% stdlib)
-- Always-on 24/7 resident daemons, systemd supervisors, or cron/heartbeat schedulers
+- Always-on 24/7 resident daemons, systemd supervisors, or cron/heartbeat schedulers (the optional `v1.4` `offload.py ui` dashboard is an on-demand `127.0.0.1` stdlib server, never a background daemon)
 - IM/chat bridges (WhatsApp / Telegram / Slack / WeChat gateways)
 - Docker-per-session / Secure VM sandboxes
 - Vector databases or cloud-synced memory silos

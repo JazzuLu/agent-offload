@@ -59,7 +59,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`api`** (Direct HTTP cheap models) | 🔜 v1.3 | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
 | **`acp`** (Universal Agent Client Protocol) | 🔜 v2.0 | Protocol discovery | Stdlib JSON-RPC adapter for `agent acp`, `agy acp`, `codex-acp`, `claude-agent-acp`, `pi-acp` |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (`v1.3` Muse-style async dispatch → `v1.4` cross-host hooks & cost ledger → `v2.0` ACP & scene packs) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (`v1.3` Muse-style async dispatch, direct `api` cheap models & per-run token-savings audit → `v1.4` cross-host hooks, cost budget & zero-dep local web dashboard `offload.py ui` → `v2.0` ACP & scene packs) and explicit non-goals.
 
 ---
 
