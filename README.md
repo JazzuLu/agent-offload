@@ -1,6 +1,10 @@
 # agent-offload
 
-> **One flagship Brain with an unbroken KV cache; cheap isolated Hands with mechanical guardrails.**
+[![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+> **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews & scoped edits to any cheap local agent CLI with mechanical guardrails.**
 
 `agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with an optional Antigravity `PreToolUse` hook bundle.
 
@@ -10,26 +14,43 @@
 
 Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, or any custom/ACP command) in an isolated child process.
 
-![agent-offload v1.1 architecture](docs/assets/architecture.png)
+![agent-offload v1.2 architecture](docs/assets/architecture.png)
 
 ---
 
-## Why `agent-offload`?
+## Any Brain × Any Worker
 
-Existing multi-agent tools split into two extremes:
-- **Heavy worktree / tmux orchestrators** (`claude-squad`, `Vibe Kanban`, `Conductor`, `Superset`, `Gas Town`): great for hour-long parallel feature builds, but expensive to cold-start and rarely enforce cheap-model routing or loop caps.
-- **Single-host plugins & prompt-only MCP bridges** (`pal-mcp-server`, `oh-my-opencode`, `oh-my-claudecode`, `claude-code-router`): either tied to one host/protocol or rely on prompt instructions and relaxed permission flags (`--yolo`) instead of code-enforced guardrails.
+Yes — the MCP server and CLI are completely decoupled on both ends:
 
-`agent-offload` fills the middle lane: **sub-minute, backend-agnostic offloading with deterministic, code-level safety rails.**
+- **Any MCP-capable (or CLI-capable) Agent can be the Brain**: Antigravity, Claude Code, Codex, Cursor, Windsurf, OpenCode, Cline, Roo Code, or your own script.
+- **Any installed local CLI can be the Worker**: `pi`, `opencode`, `kimi`, `claude`, `codex`, or any custom/ACP/Ollama/aider command via `OFFLOAD_CUSTOM_CMD`.
+- **Mix across vendors & billing pools freely**: e.g. Claude Code (Brain) → `pi` / `codex` / local Ollama (Worker), Antigravity (Brain) → `pi` / `claude --model haiku` (Worker), or Codex (Brain) → `claude haiku` / `opencode` (Worker) — while your Brain stays pinned to one model and keeps its KV cache warm.
+- *(Honest boundary: the MCP server + CLI + all 6 runtime guardrails work for every Brain; only the optional `PreToolUse` nudge hook in `hooks.json` currently targets Antigravity tool names.)*
 
-| Capability | `agent-offload` v1.2 | Prompt-only MCP Bridges | Heavy Worktree Factories |
-| --- | --- | --- | --- |
-| Preserves Brain KV cache | **Yes** (main thread never switches models) | Yes | Partial (separate sessions) |
-| Pluggable CLIs (`pi` / `opencode` / `kimi` / `claude` / `codex` / `custom`) | **Yes** | Limited / API-only | Mostly Claude/Codex |
-| Blocks unbound CLI default flagship models | **Code-enforced** | No | No |
-| Read-only violation check across *all* backends | **Runtime guard (`pi`) + git porcelain & SHA-256** | Prompt / `--yolo` | Worktree isolation |
-| Hard `max_rounds` loop cap & `config_error` fast-fail | **Code-enforced** (`rounds.json`, skips breaker) | Prompt-only | Rare |
-| Third-party runtime dependencies | **Zero** (Python stdlib + optional Node TS guard) | Heavy | Heavy |
+---
+
+## How `agent-offload` Compares
+
+A candid comparison against real-world multi-agent tools (verified against repo docs & issues):
+
+| Project | Brain / Host | Worker / Backend | Mechanical Read-Only Guard | Blocks Unbound Flagship Defaults & Caps Rounds | Runtime Deps |
+| --- | --- | --- | --- | --- | --- |
+| **`agent-offload`** | **Any MCP / CLI host** (Antigravity, Claude Code, Codex, Cursor, etc.) | **Any local CLI** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `custom`/Ollama) | **Yes** — Pi runtime guard + universal `git porcelain` & dirty-file SHA-256 across all backends | **Yes** — refuses unbound CLI defaults + persisted `rounds.json` (`max_rounds`) + `config_error` fast-fail | **Zero** (Python stdlib + optional Node TS guard) |
+| [`pal-mcp-server`](https://github.com/BeehiveInnovations/pal-mcp-server) *(ex `zen-mcp-server`)* | Multi-host MCP (Claude Code, Gemini CLI, Codex, Cursor, etc.) | Provider APIs (50+ models) + `clink` CLI bridge (`gemini`/`codex`/`claude`) | **No** — `clink` runs external CLIs with permissive write flags ([issue #389](https://github.com/BeehiveInnovations/pal-mcp-server/issues/389)) | **No** — step counts are Brain-self-reported, no hard round cap or unbound-default gate | Python 3.10+, `uvx`, pydantic |
+| [`oh-my-openagent`](https://github.com/code-yeongyu/oh-my-openagent) *(pkg `oh-my-opencode`)* | Multi-harness (OpenCode, Codex, standalone `omo`) | Host-managed agent roles & cheap-model routing | Host-scoped lifecycle hooks (not across arbitrary external CLIs) | No cross-CLI bare-default block or persisted round counter | Node/Bun + bundled MCPs |
+| [`oh-my-claudecode`](https://github.com/Yeachan-Heo/oh-my-claudecode) | Claude Code plugin | Claude models & tmux worker pipelines | Partial — opt-in PreToolUse hooks (session / 5h limit guards) | No persisted `max_rounds` counter across prompts | Node/npm plugin |
+| [`claude-code-router`](https://github.com/musistudio/claude-code-router) | Multi-client API proxy (Claude Code, Codex, OpenCode, Pi, Kimi, Grok CLI) | Local Anthropic-spec gateway → external API providers | No (pure HTTP request routing, not an isolated runner) | Routes by rule; no sandbox or loop cap | Node, PM2/Docker |
+| [`vibe-kanban`](https://github.com/BloopAI/vibe-kanban) \* / [`claude-squad`](https://github.com/smtg-ai/claude-squad) / [`agent-deck`](https://github.com/asheshgoplani/agent-deck) | Standalone UI / tmux TUI managing multiple sessions | Parallel CLIs in `git worktree` / tmux panes (minutes-to-hours tasks) | Worktree isolation (heavy cold-start; `vibe-kanban` cannot disable worktrees) | No unbound-flagship block or review round cap | Rust/TS (`npx`) or Go + tmux |
+| **Built-in Subagents** *(Claude Code `Agent`, OpenCode subagents)* | Native to host | Same host / billing pool (model alias only) | OpenCode: yes (`permissions: deny`); Claude Code: permission rules | No cross-CLI heterogeneity or persisted `max_rounds` | Ships with host |
+
+<sub>\* Note: Vibe Kanban's company announced shutdown on 2026-04-10 and the repository continues as community-maintained OSS.</sub>
+
+### Where `agent-offload` wins vs. when to pick another tool
+
+- **Pick `agent-offload`** when you want **30–90 second, zero-dependency, cross-CLI offloads** (mix Claude/Codex/Pi/OpenCode/Ollama across different billing pools) with **code-enforced guardrails** — blocking unbound flagship defaults, catching read-only mutations on *every* backend, capping review loops in `rounds.json`, and fast-failing auth/config errors in <1s.
+- **Pick `pal-mcp-server`** when you want **N-model blinded consensus debates** over direct LLM APIs without spawning local coding CLIs.
+- **Pick `vibe-kanban` / `claude-squad` / `agent-deck`** when you want **multi-hour parallel feature branches** with isolated `git worktree`s and a dedicated human review UI (where cold-start overhead doesn't matter).
+- **Stick to built-in subagents** when you stay inside **one vendor & one billing pool** and need zero extra setup.
 
 ---
 
