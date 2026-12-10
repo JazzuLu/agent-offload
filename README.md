@@ -31,14 +31,35 @@ Instead of switching models mid-conversation (which invalidates prefix KV caches
 
 ---
 
-## Any Brain × Any Worker
+## Any Brain × Any Worker (Supported Matrix)
 
-Yes — the MCP server and CLI are completely decoupled on both ends:
+The MCP server and CLI are completely decoupled on both ends — mix across vendors, harnesses, and billing pools freely while keeping your Brain pinned to one model and its KV cache warm.
 
-- **Any MCP-capable (or CLI-capable) Agent can be the Brain**: Antigravity, Claude Code, Codex, Cursor, Windsurf, OpenCode, Cline, Roo Code, or your own script.
-- **Any installed local CLI can be the Worker**: `pi`, `opencode`, `kimi`, `claude`, `codex`, or any custom/ACP/Ollama/aider command via `OFFLOAD_CUSTOM_CMD`.
-- **Mix across vendors & billing pools freely**: e.g. Claude Code (Brain) → `pi` / `codex` / local Ollama (Worker), Antigravity (Brain) → `pi` / `claude --model haiku` (Worker), or Codex (Brain) → `claude haiku` / `opencode` (Worker) — while your Brain stays pinned to one model and keeps its KV cache warm.
-- *(Honest boundary: the MCP server + CLI + all 6 runtime guardrails work for every Brain; only the optional `PreToolUse` nudge hook in `hooks.json` currently targets Antigravity tool names.)*
+### Supported Brains (Hosts)
+
+| Brain / Host | MCP + CLI | PreToolUse Guard Hook | Status |
+| --- | :---: | :---: | --- |
+| **Antigravity** | ✅ | ✅ Native (`hooks.json`) | Live (v1.2) |
+| **Claude Code** | ✅ | 🔜 Planned (v1.4) | Live (v1.2) |
+| **Codex CLI** | ✅ | 🔜 Planned (v1.4) | Live (v1.2) |
+| **Cursor / Windsurf / Cline / Roo Code / OpenCode** | ✅ | — (MCP + CLI) | Live (v1.2) |
+| **Any custom script / CI / workflow** | ✅ CLI (`--json`) | — | Live (v1.2) |
+
+### Supported Workers (Backends)
+
+| Worker Backend | Status | Model Auto-Scan | Guardrails & Notes |
+| --- | :---: | :---: | --- |
+| **`pi`** | ✅ Live | ✅ `pi --list-models` | Recommended: lowest cold-start (~7k tok) + `pi_guard_ext.ts` runtime guard + git RO check |
+| **`opencode`** | ✅ Live | ✅ `opencode models` | Multi-provider JSON + git porcelain & SHA-256 RO check (~50k tok cold-start) |
+| **`claude`** | ✅ Live | Manual (`--bind claude=haiku`) | Supports `--permission-mode plan` + git RO check + native `--resume` |
+| **`codex`** | ✅ Live | Manual (`--bind codex=<model>`) | OS `--sandbox read-only` / `workspace-write` + git RO check |
+| **`kimi`** | ✅ Live | Manual (`--bind kimi=<model>`) | Headless `stream-json` + `config_error` fast-fail + git RO check |
+| **`custom`** (Ollama / aider / any CLI) | ✅ Live | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
+| **`gemini` CLI** | 🔜 v1.3 | Planned | Call Gemini CLI cheap models (`gemini-2.5-flash`) directly |
+| **`api`** (Direct HTTP cheap models) | 🔜 v1.3 | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
+| **`acp`** (Universal Agent Client Protocol) | 🔜 v2.0 | Protocol discovery | Stdlib JSON-RPC adapter for `agent acp`, `agy acp`, `codex-acp`, `claude-agent-acp`, `pi-acp` |
+
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (`v1.3` Muse-style async dispatch → `v1.4` cross-host hooks & cost ledger → `v2.0` ACP & scene packs) and explicit non-goals.
 
 ---
 
