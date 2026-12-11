@@ -50,7 +50,8 @@ from offload import (  # noqa: E402
     run_offload,
 )
 
-JOB_STATES = ("working", "needs_input", "completed", "failed", "interrupted", "stopped")
+JOB_STATES = ("starting", "working", "needs_input", "completed", "failed", "interrupted", "stopped")
+ACTIVE_STATES = ("starting", "working")
 TERMINAL_STATES = ("needs_input", "completed", "failed", "interrupted", "stopped")
 
 NEEDS_BRAIN_MARKER = "[NEEDS_BRAIN_DECISION]"
@@ -59,6 +60,21 @@ NEEDS_BRAIN_MARKER = "[NEEDS_BRAIN_DECISION]"
 # write the terminal record before the SIGKILL fallback.
 CANCEL_GRACE_SEC = 8.0
 CANCEL_POLL_SEC = 0.05
+STARTUP_GRACE_SEC = 10.0
+PROGRESS_THROTTLE_SEC = 1.0
+MAX_PARTIAL_CHARS = 8000
+
+_PI_NDJSON_TYPES = frozenset({
+    "session",
+    "message_start",
+    "message_update",
+    "message_end",
+    "turn_start",
+    "turn_end",
+    "tool_execution_start",
+    "tool_execution_end",
+    "agent_end",
+})
 
 # Keys copied verbatim from the caller into the job record so the detached
 # worker can reconstruct the exact run_offload(...) call.
@@ -72,6 +88,18 @@ _RUN_KEYS = (
 
 class JobError(ValueError):
     """Raised for unknown job ids or malformed job state."""
+
+
+class _JobCancelled(SystemExit):
+    """Raised from the async-signal-safe SIGTERM/SIGINT handler to unwind cleanly.
+
+    Subclasses ``SystemExit`` so ``run_offload``'s cancel-audit/cleanup hook runs
+    before ``execute_job`` catches it and writes the locked ``stopped`` record.
+    """
+
+    def __init__(self, signum: int) -> None:
+        super().__init__(0)
+        self.signum = signum
 
 
 def jobs_dir() -> pathlib.Path:
@@ -231,6 +259,85 @@ def pid_alive(pid: int | None) -> bool:
     return True
 
 
+def _read_proc_identity(pid: int) -> tuple[str | None, str | None]:
+    """Return ``(proc_start, proc_cmdline)`` for a live POSIX pid, or ``(None, None)``."""
+    if not isinstance(pid, int) or pid <= 0:
+        return None, None
+    proc_start: str | None = None
+    proc_cmdline: str | None = None
+
+    # Fast path on Linux: read /proc directly without spawning a subprocess.
+    proc_dir = pathlib.Path(f"/proc/{pid}")
+    if proc_dir.is_dir():
+        try:
+            raw_cmd = (proc_dir / "cmdline").read_bytes()
+            if raw_cmd:
+                proc_cmdline = " ".join(
+                    part.decode("utf-8", errors="replace") for part in raw_cmd.split(b"\x00") if part
+                ).strip() or None
+        except OSError:
+            pass
+        try:
+            stat_text = (proc_dir / "stat").read_text(encoding="utf-8", errors="replace")
+            rparen = stat_text.rfind(")")
+            if rparen != -1:
+                fields = stat_text[rparen + 2 :].split()
+                if len(fields) > 19:
+                    proc_start = fields[19]  # starttime in clock ticks since boot
+        except OSError:
+            pass
+        return proc_start, proc_cmdline
+
+    # macOS / BSD fallback via a single `ps` invocation (`lstart` is 5 whitespace tokens)
+    if os.name == "posix":
+        try:
+            res = subprocess.run(
+                ["ps", "-o", "lstart=,args=", "-p", str(pid)],
+                capture_output=True,
+                text=True,
+                timeout=2,
+            )
+            out = (res.stdout or "").strip()
+            if res.returncode == 0 and out:
+                parts = out.split(None, 5)
+                if len(parts) >= 5:
+                    proc_start = " ".join(parts[:5])
+                if len(parts) == 6:
+                    proc_cmdline = parts[5].strip() or None
+        except Exception:
+            pass
+    return proc_start, proc_cmdline
+
+
+def _process_matches_job(pid: int | None, job_id: str, record: dict[str, Any] | None = None) -> bool:
+    """Verify ``pid`` is alive AND still belongs to this worker (guards against PID reuse)."""
+    if not pid_alive(pid):
+        return False
+    assert isinstance(pid, int)
+    rec = record or {}
+
+    expected_pgid = rec.get("pgid")
+    if isinstance(expected_pgid, int) and expected_pgid > 0 and hasattr(os, "getpgid"):
+        try:
+            actual_pgid = os.getpgid(pid)
+            if actual_pgid != expected_pgid and pid != os.getpid():
+                return False
+        except OSError:
+            pass
+
+    cur_start, cur_cmdline = _read_proc_identity(pid)
+    expected_start = rec.get("proc_start")
+    expected_cmdline = rec.get("proc_cmdline")
+
+    if expected_start and cur_start and cur_start != expected_start:
+        return False
+    if job_id and cur_cmdline and job_id in cur_cmdline:
+        return True
+    if expected_cmdline and cur_cmdline:
+        return cur_cmdline == expected_cmdline
+    return True
+
+
 def _public_view(record: dict[str, Any]) -> dict[str, Any]:
     """Caller-facing view: full record minus the bulky internal request payload."""
     view = {k: v for k, v in record.items() if k != "request"}
@@ -289,12 +396,16 @@ def start_job(
             raise OffloadPolicyError(f"Invalid handoff_from: {exc}") from exc
 
     job_id = _new_job_id()
+    now_str = _now()
     record: dict[str, Any] = {
         "job_id": job_id,
-        "status": "working",
+        "status": "starting",
         "pid": None,
         "pgid": None,
-        "created_at": _now(),
+        "proc_start": None,
+        "proc_cmdline": None,
+        "created_at": now_str,
+        "created_epoch": time.time(),
         "updated_at": None,
         "started_at": None,
         "finished_at": None,
@@ -303,6 +414,7 @@ def start_job(
         "partial": False,
         "result": None,
         "partial_text": None,
+        "progress": None,
         "log_path": None,
         "trace_path": None,
         "handoff_from": normalized_handoff,
@@ -330,13 +442,14 @@ def start_job(
         },
     }
     path = _job_path(job_id)
-    _write_job(path, record)
+    with _job_lock(path):
+        _write_job(path, record)
 
     try:
         worker_pid = _spawn_worker(job_id)
     except JobError as exc:
         def _mark_failed(current: dict[str, Any]) -> None:
-            if current.get("status") != "working":
+            if current.get("status") not in ACTIVE_STATES:
                 return
             current["status"] = "failed"
             current["finished_at"] = current.get("finished_at") or _now()
@@ -344,12 +457,19 @@ def start_job(
         _update_job(path, _mark_failed)
         raise
 
+    proc_start, proc_cmdline = _read_proc_identity(worker_pid) if pid_alive(worker_pid) else (None, None)
+
     def _fill_pid(current: dict[str, Any]) -> None:
         # Never clobber a terminal record the worker already wrote.
-        if current.get("status") != "working":
+        if current.get("status") not in ACTIVE_STATES:
             return
+        current["status"] = "working"
         current["pid"] = worker_pid
         current["pgid"] = worker_pid  # grandchild called setsid(); it leads its own group
+        if proc_start and not current.get("proc_start"):
+            current["proc_start"] = proc_start
+        if proc_cmdline and not current.get("proc_cmdline"):
+            current["proc_cmdline"] = proc_cmdline
     _update_job(path, _fill_pid)
     view = _read_job(path)
     return {
@@ -364,17 +484,38 @@ def start_job(
 # Status / result (with stale-PID self-heal)
 # ---------------------------------------------------------------------------
 
+def _within_startup_grace(record: dict[str, Any]) -> bool:
+    if record.get("status") != "starting" or record.get("pid") is not None:
+        return False
+    created_epoch = record.get("created_epoch")
+    if isinstance(created_epoch, (int, float)):
+        return (time.time() - float(created_epoch)) < STARTUP_GRACE_SEC
+    return False
+
+
 def _self_heal(record: dict[str, Any], path: pathlib.Path) -> dict[str, Any]:
-    """Rewrite ``working`` records whose worker PID is gone as ``interrupted``."""
-    if record.get("status") != "working":
+    """Rewrite active records whose worker PID is gone/reused as ``interrupted`` under lock."""
+    status = record.get("status")
+    if status not in ACTIVE_STATES:
         return record
-    if pid_alive(record.get("pid")):
+    if _within_startup_grace(record):
         return record
-    record["status"] = "interrupted"
-    record["finished_at"] = record.get("finished_at") or _now()
-    record["error"] = record.get("error") or "worker process disappeared before writing a terminal state"
-    _write_job(path, record)
-    return record
+    if _process_matches_job(record.get("pid"), str(record.get("job_id") or ""), record):
+        return record
+
+    def _heal(current: dict[str, Any]) -> None:
+        cur_status = current.get("status")
+        if cur_status not in ACTIVE_STATES:
+            return
+        if _within_startup_grace(current):
+            return
+        if _process_matches_job(current.get("pid"), str(current.get("job_id") or ""), current):
+            return
+        current["status"] = "interrupted"
+        current["finished_at"] = current.get("finished_at") or _now()
+        current["error"] = current.get("error") or "worker process disappeared before writing a terminal state"
+
+    return _update_job(path, _heal)
 
 
 def job_status(job_id: str | None = None) -> dict[str, Any] | list[dict[str, Any]]:
@@ -402,8 +543,8 @@ def job_result(job_id: str) -> dict[str, Any]:
     """
     view = job_status(job_id)
     assert isinstance(view, dict)
-    if view["status"] == "working":
-        return {"ready": False, "job_id": job_id, "status": "working", "job_file": view["job_file"]}
+    if view["status"] in ACTIVE_STATES:
+        return {"ready": False, "job_id": job_id, "status": view["status"], "job_file": view["job_file"]}
     result = view.get("result")
     if not isinstance(result, dict):
         result = {
@@ -486,39 +627,60 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
     """
     path = _job_path(job_id)
     record = _read_job(path)
-    if record.get("status") != "working":
+    if record.get("status") not in ACTIVE_STATES:
         return _public_view(record)
 
     pid = record.get("pid")
     pgid = record.get("pgid") if isinstance(record.get("pgid"), int) and record.get("pgid") > 0 else pid
-    if isinstance(pid, int) and pid > 0 and pid_alive(pid) and isinstance(pgid, int) and pgid > 0:
+    if (
+        isinstance(pid, int)
+        and pid > 0
+        and isinstance(pgid, int)
+        and pgid > 0
+        and _process_matches_job(pid, job_id, record)
+    ):
         _signal_group(pgid, signal.SIGTERM, pid=pid)
 
-    deadline = time.monotonic() + max(0.0, grace_sec)
-    while time.monotonic() < deadline:
-        record = _read_job(path)
-        if record.get("status") != "working":
-            return _public_view(record)
-        if isinstance(pid, int) and pid > 0 and not pid_alive(pid):
-            break
-        time.sleep(CANCEL_POLL_SEC)
-
-    if isinstance(pid, int) and pid > 0 and pid_alive(pid) and isinstance(pgid, int) and pgid > 0:
-        _signal_group(pgid, signal.SIGKILL, pid=pid)
-        kill_deadline = time.monotonic() + 2.0
-        while pid_alive(pid) and time.monotonic() < kill_deadline:
+        deadline = time.monotonic() + max(0.0, grace_sec)
+        while time.monotonic() < deadline:
+            record = _read_job(path)
+            if record.get("status") not in ACTIVE_STATES:
+                return _public_view(record)
+            if not pid_alive(pid):
+                break
             time.sleep(CANCEL_POLL_SEC)
 
+        if _process_matches_job(pid, job_id, record):
+            _signal_group(pgid, signal.SIGKILL, pid=pid)
+            kill_deadline = time.monotonic() + 2.0
+            while pid_alive(pid) and time.monotonic() < kill_deadline:
+                time.sleep(CANCEL_POLL_SEC)
+
     def _mark_stopped(current: dict[str, Any]) -> None:
-        if current.get("status") != "working":
+        if current.get("status") not in ACTIVE_STATES:
             return
-        # Worker died before it could write; preserve everything it streamed.
+        # Worker died, hasn't recorded pid yet, or PID was no longer ours.
         current["status"] = "stopped"
         current["finished_at"] = current.get("finished_at") or _now()
         current["error"] = current.get("error") or "cancelled by user"
         current["partial"] = bool(current.get("partial_text"))
 
     record = _update_job(path, _mark_stopped)
+    # Handle tiny race where worker populated pid while cancel_job saw starting/pid=None
+    late_pid = record.get("pid")
+    if (
+        (not isinstance(pid, int) or pid <= 0)
+        and isinstance(late_pid, int)
+        and late_pid > 0
+        and _process_matches_job(late_pid, job_id, record)
+    ):
+        late_pgid = record.get("pgid") if isinstance(record.get("pgid"), int) and record.get("pgid") > 0 else late_pid
+        _signal_group(late_pgid, signal.SIGTERM, pid=late_pid)
+        late_deadline = time.monotonic() + min(max(0.0, grace_sec), 2.0)
+        while pid_alive(late_pid) and time.monotonic() < late_deadline:
+            time.sleep(CANCEL_POLL_SEC)
+        if _process_matches_job(late_pid, job_id, record):
+            _signal_group(late_pgid, signal.SIGKILL, pid=late_pid)
     return _public_view(record)
 
 
@@ -541,122 +703,248 @@ def _result_payload(result: Any) -> dict[str, Any]:
     return payload
 
 
+def _looks_like_pi_ndjson(raw: str) -> bool:
+    checked = 0
+    for ln in raw.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        checked += 1
+        if s.startswith("{"):
+            try:
+                obj = json.loads(s)
+            except ValueError:
+                pass
+            else:
+                if isinstance(obj, dict) and (
+                    obj.get("type") in _PI_NDJSON_TYPES or "assistantMessageEvent" in obj
+                ):
+                    return True
+        if checked >= 20:
+            break
+    return False
+
+
+def _looks_like_json_lines(raw: str) -> bool:
+    non_empty = [ln.strip() for ln in raw.splitlines() if ln.strip()][:20]
+    if not non_empty:
+        return False
+    json_objs = 0
+    for s in non_empty:
+        if not s.startswith("{"):
+            continue
+        try:
+            if isinstance(json.loads(s), dict):
+                json_objs += 1
+        except ValueError:
+            pass
+    return json_objs >= max(1, (len(non_empty) + 1) // 2)
+
+
+def _cap_partial_text(text: str, max_chars: int = MAX_PARTIAL_CHARS) -> str:
+    clean = (text or "").strip()
+    if len(clean) <= max_chars:
+        return clean
+    return clean[:max_chars].rstrip() + "\n...[partial truncated]"
+
+
+def _extract_json_lines_text(raw: str) -> str:
+    """Fallback prose extractor for simple JSONL event streams (e.g. `{type:'text', text:...}`)."""
+    parts: list[str] = []
+    for ln in raw.splitlines():
+        s = ln.strip()
+        if not s.startswith("{"):
+            continue
+        try:
+            obj = json.loads(s)
+        except ValueError:
+            continue
+        if not isinstance(obj, dict):
+            continue
+        ev_type = str(obj.get("type") or "").lower()
+        if ev_type in ("text", "message", "assistant", "result"):
+            val = obj.get("text") or obj.get("result")
+            if isinstance(val, str) and val.strip():
+                parts.append(val.strip())
+                continue
+            part = obj.get("part")
+            if isinstance(part, dict) and isinstance(part.get("text"), str) and part["text"].strip():
+                parts.append(part["text"].strip())
+    return "\n".join(parts).strip()
+
+
+def harvest_stream_text(raw: str, *, backend: str | None = None, max_chars: int = MAX_PARTIAL_CHARS) -> str:
+    """Extract clean assistant prose from raw worker stream output (never raw NDJSON)."""
+    if not raw or not raw.strip():
+        return ""
+    backend_name = (backend or "").strip().lower()
+    if backend_name == "pi" or _looks_like_pi_ndjson(raw):
+        try:
+            import offload
+
+            parsed = offload.parse_pi_ndjson(raw)
+            text = (parsed.get("text") or "").strip()
+            return _cap_partial_text(text, max_chars=max_chars) if text else ""
+        except Exception:
+            return ""
+    try:
+        from backends import parse_generic_output
+
+        parsed = parse_generic_output(backend_name or "custom", raw)
+        text = (parsed.get("text") or "").strip()
+        if text:
+            if _looks_like_json_lines(raw) and text == raw.strip():
+                extracted = _extract_json_lines_text(raw)
+                return _cap_partial_text(extracted, max_chars=max_chars) if extracted else ""
+            return _cap_partial_text(text, max_chars=max_chars)
+    except Exception:
+        pass
+    if _looks_like_json_lines(raw):
+        extracted = _extract_json_lines_text(raw)
+        return _cap_partial_text(extracted, max_chars=max_chars) if extracted else ""
+    return _cap_partial_text(raw, max_chars=max_chars)
+
+
 def execute_job(job_id: str) -> dict[str, Any]:
     """Worker entrypoint: run the stored request and write the terminal state.
 
-    Installs ``SIGTERM``/``SIGINT`` handlers that convert the in-flight
-    streamed output into a ``stopped`` record carrying the partial summary, so
-    ``cancel_job`` preserves work instead of discarding it.
+    Installs async-signal-safe ``SIGTERM``/``SIGINT`` handlers that unwind via
+    ``_JobCancelled`` so partial output is harvested and written under the job
+    lock outside the signal handler.
     """
     path = _job_path(job_id)
+    my_pid = os.getpid()
+    my_start, my_cmdline = _read_proc_identity(my_pid)
 
     def _mark_started(current: dict[str, Any]) -> None:
         # Locked read-modify-write: `start_job` may already have filled pid/pgid.
-        if current.get("status") != "working":
+        if current.get("status") not in ACTIVE_STATES:
             return
-        current["pid"] = os.getpid()
+        current["status"] = "working"
+        current["pid"] = my_pid
+        if my_start:
+            current["proc_start"] = my_start
+        if my_cmdline:
+            current["proc_cmdline"] = my_cmdline
         current["started_at"] = current.get("started_at") or _now()
 
     record = _update_job(path, _mark_started)
+    # If cancelled/terminal before worker started (e.g. cancelled during `starting`), exit without running!
+    if record.get("status") not in ACTIVE_STATES:
+        return record
+    request = record.get("request") or {}
+    req_backend = str(request.get("backend") or "").strip().lower() or None
 
     stream_chunks: list[str] = []
+    last_progress_ts = [0.0]
 
     def _on_progress(progress: dict[str, Any]) -> None:
-        # Turn/tool heartbeats stay available for future live-tail UX; the
-        # cancel harvest reads the raw stream buffer below.
-        del progress
+        if not isinstance(progress, dict):
+            return
+        now_m = time.monotonic()
+        if last_progress_ts[0] > 0.0 and (now_m - last_progress_ts[0]) < PROGRESS_THROTTLE_SEC:
+            return
+        last_progress_ts[0] = now_m
+        snapshot = {
+            "turns": int(progress.get("turns") or 0),
+            "tools": int(progress.get("tools") if progress.get("tools") is not None else (progress.get("tool_calls") or 0)),
+            "last_tool": str(progress.get("last_tool") or "")[:120],
+            "updated_at": _now(),
+        }
 
-    def _harvested_text() -> str:
-        raw = "".join(stream_chunks)
-        if not raw.strip():
-            return ""
+        def _write_prog(current: dict[str, Any]) -> None:
+            if current.get("status") not in ACTIVE_STATES:
+                return
+            current["progress"] = snapshot
+
         try:
-            from backends import parse_generic_output
-            parsed = parse_generic_output("custom", raw)
-            text = (parsed.get("text") or "").strip()
-            if text:
-                return text
+            _update_job(path, _write_prog)
         except Exception:
             pass
-        return raw.strip()
 
-    def _write_stopped(signum: int, _frame: Any) -> None:
-        # Runs inside the signal handler, so it deliberately does NOT take the
-        # job lock: `flock` on a second fd of the same file would deadlock the
-        # thread that already holds it. Keep every other field from the record
-        # on disk (pid/pgid/log paths) and only stamp the terminal state.
-        try:
-            current = _read_job(path)
-        except JobError:
-            current = record
-        text = _harvested_text()
-        current["status"] = "stopped"
-        current["finished_at"] = _now()
-        current["error"] = f"cancelled by user (signal {signum})"
-        current["partial"] = bool(text)
-        if text:
-            current["partial_text"] = text
-        _write_job(path, current)
-        raise SystemExit(0)
+    def _harvested_text() -> str:
+        return harvest_stream_text("".join(stream_chunks), backend=req_backend)
+
+    def _handle_cancel_signal(signum: int, _frame: Any) -> None:
+        # Strictly async-signal-safe: no file I/O, JSON, or flock here.
+        raise _JobCancelled(signum)
 
     prev_term = signal.getsignal(signal.SIGTERM)
     prev_int = signal.getsignal(signal.SIGINT)
-    signal.signal(signal.SIGTERM, _write_stopped)
-    signal.signal(signal.SIGINT, _write_stopped)
+    signal.signal(signal.SIGTERM, _handle_cancel_signal)
+    signal.signal(signal.SIGINT, _handle_cancel_signal)
     try:
-        request = record.get("request") or {}
         kwargs = {k: request.get(k) for k in _RUN_KEYS}
         kwargs["on_progress"] = _on_progress
         kwargs["_capture_stream"] = stream_chunks
         try:
             result = run_offload(**kwargs)
+        except _JobCancelled as exc:
+            text = _harvested_text()
+
+            def _mark_stopped(current: dict[str, Any]) -> None:
+                if current.get("status") not in ACTIVE_STATES:
+                    return
+                current["status"] = "stopped"
+                current["finished_at"] = current.get("finished_at") or _now()
+                current["error"] = f"cancelled by user (signal {exc.signum})"
+                current["partial"] = bool(text)
+                if text:
+                    current["partial_text"] = text
+
+            _update_job(path, _mark_stopped)
+            raise SystemExit(0)
         except OffloadPolicyError as exc:
-            rec = _read_job(path)
-            if rec.get("status") == "stopped":
-                return rec
-            rec["status"] = "failed"
-            rec["finished_at"] = _now()
-            rec["error"] = f"[POLICY_ERROR] {exc}"
-            rec["partial_text"] = _harvested_text() or None
-            rec["partial"] = bool(rec["partial_text"])
-            _write_job(path, rec)
-            return rec
+            text = _harvested_text() or None
+
+            def _mark_policy_err(current: dict[str, Any]) -> None:
+                if current.get("status") == "stopped":
+                    return
+                current["status"] = "failed"
+                current["finished_at"] = _now()
+                current["error"] = f"[POLICY_ERROR] {exc}"
+                current["partial_text"] = text
+                current["partial"] = bool(text)
+
+            return _update_job(path, _mark_policy_err)
         except SystemExit:
             raise
         except Exception as exc:  # worker must always leave a terminal record
-            rec = _read_job(path)
-            if rec.get("status") == "stopped":
-                return rec
-            rec["status"] = "failed"
-            rec["finished_at"] = _now()
-            rec["error"] = f"{type(exc).__name__}: {exc}"
-            rec["partial_text"] = _harvested_text() or None
-            rec["partial"] = bool(rec["partial_text"])
-            _write_job(path, rec)
-            return rec
+            text = _harvested_text() or None
 
-        rec = _read_job(path)
-        if rec.get("status") == "stopped":
-            # Cancelled while finishing: keep the stop but attach what we produced.
-            if result.text and not rec.get("partial_text"):
-                rec["partial_text"] = result.text
-                rec["partial"] = True
-            rec["log_path"] = rec.get("log_path") or result.log_path
-            rec["trace_path"] = rec.get("trace_path") or result.trace_path
-            _write_job(path, rec)
-            return rec
+            def _mark_exc(current: dict[str, Any]) -> None:
+                if current.get("status") == "stopped":
+                    return
+                current["status"] = "failed"
+                current["finished_at"] = _now()
+                current["error"] = f"{type(exc).__name__}: {exc}"
+                current["partial_text"] = text
+                current["partial"] = bool(text)
 
-        rec["status"] = _classify_status(result)
-        rec["finished_at"] = _now()
-        rec["exit_code"] = 0 if result.ok else 1
-        rec["partial"] = bool(result.partial)
-        rec["error"] = result.error
-        rec["result"] = _result_payload(result)
-        rec["log_path"] = result.log_path
-        rec["trace_path"] = result.trace_path
-        rec["partial_text"] = result.text if result.partial else None
-        _write_job(path, rec)
-        return rec
+            return _update_job(path, _mark_exc)
+
+        payload = _result_payload(result)
+
+        def _mark_done(current: dict[str, Any]) -> None:
+            if current.get("status") == "stopped":
+                # Cancelled while finishing: keep the stop but attach what we produced.
+                if result.text and not current.get("partial_text"):
+                    current["partial_text"] = _cap_partial_text(result.text)
+                    current["partial"] = True
+                current["log_path"] = current.get("log_path") or result.log_path
+                current["trace_path"] = current.get("trace_path") or result.trace_path
+                return
+            current["status"] = _classify_status(result)
+            current["finished_at"] = _now()
+            current["exit_code"] = 0 if result.ok else 1
+            current["partial"] = bool(result.partial)
+            current["error"] = result.error
+            current["result"] = payload
+            current["log_path"] = result.log_path
+            current["trace_path"] = result.trace_path
+            current["partial_text"] = result.text if result.partial else None
+
+        return _update_job(path, _mark_done)
     finally:
         signal.signal(signal.SIGTERM, prev_term)
         signal.signal(signal.SIGINT, prev_int)
