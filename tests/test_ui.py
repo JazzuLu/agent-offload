@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import pathlib
 import re
@@ -98,15 +99,86 @@ class LocalWebDashboardTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            # 1. HTML dashboard
-            with urllib.request.urlopen(f"{base}/") as resp:
+            # 0. Unauthenticated GET / and /api/* rejected (403) without leaking token
+            for unauth_path in ("/", "/api/overview?window=all", "/api/jobs", "/api/jobs/deadbeef", "/api/trace?name=20261210-trace-research-abc.md"):
+                with self.assertRaises(urllib.error.HTTPError) as ctx_unauth:
+                    urllib.request.urlopen(f"{base}{unauth_path}")
+                self.assertEqual(ctx_unauth.exception.code, 403, f"expected 403 for {unauth_path}")
+                body_unauth = ctx_unauth.exception.read().decode("utf-8")
+                self.assertNotIn(token, body_unauth)
+                ctx_unauth.exception.close()
+
+            # 0b. Spoofed Host header (DNS Rebinding) rejected on GET / and /api/* and POST even with valid token
+            for bad_host in (f"evil.example:{port}", "127.0.0.1:9999", f"127.0.0.1.evil.example:{port}"):
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn.putrequest("GET", f"/?token={token}", skip_host=True)
+                    conn.putheader("Host", bad_host)
+                    conn.endheaders()
+                    resp_bad = conn.getresponse()
+                    self.assertEqual(resp_bad.status, 403, f"expected 403 for Host={bad_host} on /")
+                    self.assertNotIn(token, resp_bad.read().decode("utf-8"))
+                finally:
+                    conn.close()
+
+                conn_api = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn_api.putrequest("GET", "/api/overview?window=all", skip_host=True)
+                    conn_api.putheader("Host", bad_host)
+                    conn_api.putheader("X-Offload-Token", token)
+                    conn_api.endheaders()
+                    resp_api = conn_api.getresponse()
+                    self.assertEqual(resp_api.status, 403, f"expected 403 for Host={bad_host} on /api/overview")
+                    resp_api.read()
+                finally:
+                    conn_api.close()
+
+                conn_post = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                try:
+                    conn_post.putrequest("POST", "/api/reset/breaker", skip_host=True)
+                    conn_post.putheader("Host", bad_host)
+                    conn_post.putheader("X-Offload-Token", token)
+                    conn_post.endheaders()
+                    resp_post = conn_post.getresponse()
+                    self.assertEqual(resp_post.status, 403, f"expected 403 for Host={bad_host} on POST")
+                    resp_post.read()
+                finally:
+                    conn_post.close()
+
+            # 0c. Missing Host header (HTTP/1.0) rejected with 403
+            conn_nohost = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn_nohost._http_vsn = 10
+            conn_nohost._http_vsn_str = "HTTP/1.0"
+            try:
+                conn_nohost.putrequest("GET", f"/?token={token}", skip_host=True)
+                conn_nohost.endheaders()
+                resp_nh = conn_nohost.getresponse()
+                self.assertEqual(resp_nh.status, 403)
+                resp_nh.read()
+            finally:
+                conn_nohost.close()
+
+            # 1. HTML dashboard via tokenized entry URL mints HttpOnly SameSite=Strict cookie
+            with urllib.request.urlopen(f"{base}/?token={token}") as resp:
                 html_text = resp.read().decode("utf-8")
                 self.assertEqual(resp.status, 200)
                 self.assertIn("agent-offload", html_text)
                 self.assertIn(token, html_text)
+                set_cookie = resp.headers.get("Set-Cookie", "")
+                self.assertIn(f"{ui.SESSION_COOKIE_NAME}={token}", set_cookie)
+                self.assertIn("HttpOnly", set_cookie)
+                self.assertIn("SameSite=Strict", set_cookie)
 
-            # 2. Overview JSON contains all 4 views' payloads
-            with urllib.request.urlopen(f"{base}/api/overview?window=all") as resp:
+            cookie_header = f"{ui.SESSION_COOKIE_NAME}={token}"
+            # Subsequent GET / with session cookie succeeds
+            with urllib.request.urlopen(urllib.request.Request(f"{base}/", headers={"Cookie": cookie_header})) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("agent-offload", resp.read().decode("utf-8"))
+
+            # 2. Overview JSON works with X-Offload-Token header and with session cookie
+            with urllib.request.urlopen(
+                urllib.request.Request(f"{base}/api/overview?window=all", headers={"X-Offload-Token": token})
+            ) as resp:
                 ov = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(ov["stats"]["runs_total"], 1)
                 self.assertAlmostEqual(ov["budget"]["daily"]["usd"], 0.05, places=4)
@@ -115,24 +187,57 @@ class LocalWebDashboardTests(unittest.TestCase):
                 self.assertIn("antigravity", ov["snippets"])
                 self.assertEqual(ov["guardrails"]["breaker"]["failures"], 2)
 
-            # 3. Trace reader works and parses turn bars, rejects traversal
-            with urllib.request.urlopen(f"{base}/api/trace?name=20261210-trace-research-abc.md") as resp:
+            with urllib.request.urlopen(
+                urllib.request.Request(f"{base}/api/overview?window=all", headers={"Cookie": cookie_header})
+            ) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(json.loads(resp.read().decode("utf-8"))["stats"]["runs_total"], 1)
+
+            # 3. Trace reader works with auth and parses turn bars, rejects traversal
+            with urllib.request.urlopen(
+                urllib.request.Request(
+                    f"{base}/api/trace?name=20261210-trace-research-abc.md",
+                    headers={"X-Offload-Token": token},
+                )
+            ) as resp:
                 tr = json.loads(resp.read().decode("utf-8"))
                 self.assertEqual(len(tr["turn_bars"]), 2)
                 self.assertEqual(tr["turn_bars"][0]["ms"], 420)
                 self.assertEqual(tr["turn_bars"][1]["ms"], 1200)
 
             with self.assertRaises(urllib.error.HTTPError) as ctx_trav:
-                urllib.request.urlopen(f"{base}/api/trace?name=../state/breaker.json")
+                urllib.request.urlopen(
+                    urllib.request.Request(
+                        f"{base}/api/trace?name=../state/breaker.json",
+                        headers={"X-Offload-Token": token},
+                    )
+                )
             self.assertEqual(ctx_trav.exception.code, 404)
             ctx_trav.exception.close()
 
-            # 4. POST without CSRF token rejected (403)
-            req_no_csrf = urllib.request.Request(f"{base}/api/reset/breaker", method="POST")
-            with self.assertRaises(urllib.error.HTTPError) as ctx_csrf:
-                urllib.request.urlopen(req_no_csrf)
-            self.assertEqual(ctx_csrf.exception.code, 403)
-            ctx_csrf.exception.close()
+            # 4. POST without X-Offload-Token (even with valid cookie!) rejected (403)
+            # Also verify non-ASCII token & malformed/cross-port Origin return clean 403 (never 500/TypeError)
+            for req_no_csrf in (
+                urllib.request.Request(f"{base}/api/reset/breaker", method="POST"),
+                urllib.request.Request(
+                    f"{base}/api/reset/breaker", method="POST", headers={"Cookie": cookie_header}
+                ),
+                urllib.request.Request(
+                    f"{base}/?token=%C3%A9", method="GET"
+                ),
+                urllib.request.Request(
+                    f"{base}/api/overview?window=all",
+                    headers={"X-Offload-Token": token, "Origin": "http://127.0.0.1:9999"},
+                ),
+                urllib.request.Request(
+                    f"{base}/api/overview?window=all",
+                    headers={"X-Offload-Token": token, "Origin": "http://[::1"},
+                ),
+            ):
+                with self.assertRaises(urllib.error.HTTPError) as ctx_csrf:
+                    urllib.request.urlopen(req_no_csrf)
+                self.assertEqual(ctx_csrf.exception.code, 403)
+                ctx_csrf.exception.close()
 
             # 5. POST with valid CSRF token resets breaker, rounds, and budget
             for target in ("breaker", "rounds", "budget"):
@@ -151,6 +256,23 @@ class LocalWebDashboardTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
             offload.STATE_DIR, offload.LOG_DIR = old_s, old_l
+
+    def test_serve_dashboard_prints_tokenized_url(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+
+        fake_server = mock.MagicMock()
+        fake_server.server_address = ("127.0.0.1", 8765)
+        fake_server.serve_forever.side_effect = KeyboardInterrupt()
+        opened: list[str] = []
+        buf = io.StringIO()
+        with mock.patch.object(ui, "create_dashboard_server", return_value=(fake_server, "deadbeef1234")), \
+             mock.patch.object(ui.webbrowser, "open", side_effect=lambda u: opened.append(u)), \
+             redirect_stdout(buf):
+            rc = ui.serve_dashboard(host="127.0.0.1", port=8765, open_browser=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("http://127.0.0.1:8765/?token=deadbeef1234", buf.getvalue())
+        self.assertEqual(opened, ["http://127.0.0.1:8765/?token=deadbeef1234"])
 
     def _event(self, **kw: object) -> dict:
         ev = audit.build_run_event(

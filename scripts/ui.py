@@ -9,6 +9,7 @@ No build step, no resident daemon, no external network calls.
 from __future__ import annotations
 
 import html
+import http.cookies
 import http.server
 import json
 import os
@@ -31,6 +32,7 @@ import role_pool  # noqa: E402
 import scenes  # noqa: E402
 
 ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+SESSION_COOKIE_NAME = "offload_session"
 _TURN_LINE_RE = re.compile(r"T(\d+)[^\d]*?([\d.]+)\s*(ms|s)", re.IGNORECASE)
 
 
@@ -682,6 +684,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <script>
 const I18N = JSON.parse(document.getElementById('ao-i18n').textContent);
 const CSRF_TOKEN = __CSRF_JSON__;
+if (window.history && window.location && window.location.search.indexOf('token=') !== -1) {
+  try {
+    const _cleanUrl = new URL(window.location.href);
+    _cleanUrl.searchParams.delete('token');
+    window.history.replaceState(null, '', _cleanUrl.pathname + (_cleanUrl.search || '') + (_cleanUrl.hash || ''));
+  } catch (e) {}
+}
 const state = { repo: '', scene: '', backend: '', outcome: '', q: '' };
 let curWin = 'all';
 let snap = null;
@@ -1118,6 +1127,7 @@ def create_dashboard_server(
     if host not in ALLOWED_LOOPBACK_HOSTS:
         raise ValueError(f"Dashboard host must be loopback ({sorted(ALLOWED_LOOPBACK_HOSTS)}), got {host!r}")
     token = csrf_token or secrets.token_hex(16)
+    token_bytes = token.encode("utf-8")
     page_bytes = render_dashboard_html(token).encode("utf-8")
 
     class DashboardHandler(http.server.BaseHTTPRequestHandler):
@@ -1133,32 +1143,133 @@ def create_dashboard_server(
             self.end_headers()
             self.wfile.write(raw)
 
-        def _require_csrf(self) -> bool:
-            origin = self.headers.get("Origin", "").strip()
-            if origin:
+        def _send_forbidden_html(self, message: str) -> None:
+            body = (
+                "<!doctype html><html><head><meta charset='utf-8'><title>403 Forbidden</title></head>"
+                f"<body><h1>403 Forbidden</h1><p>{html.escape(message)}</p></body></html>"
+            ).encode("utf-8")
+            self.send_response(403)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _bound_port(self) -> int:
+            return int(self.server.server_address[1])
+
+        def _validate_host(self) -> bool:
+            host_headers = self.headers.get_all("Host") or []
+            if len(host_headers) != 1:
+                self._send_json(403, {"ok": False, "error": "invalid_host"})
+                return False
+            raw_host = host_headers[0].strip().lower()
+            bound_port = self._bound_port()
+            allowed_hosts = {
+                f"127.0.0.1:{bound_port}",
+                f"localhost:{bound_port}",
+                f"[::1]:{bound_port}",
+            }
+            if bound_port == 80:
+                allowed_hosts.update({"127.0.0.1", "localhost", "[::1]"})
+            if raw_host not in allowed_hosts:
+                self._send_json(403, {"ok": False, "error": "invalid_host"})
+                return False
+            return True
+
+        def _validate_origin(self) -> bool:
+            origin = (self.headers.get("Origin") or "").strip()
+            if not origin:
+                return True
+            try:
                 parsed_origin = urllib.parse.urlparse(origin)
-                if parsed_origin.hostname not in ALLOWED_LOOPBACK_HOSTS:
-                    self._send_json(403, {"ok": False, "error": "invalid_origin"})
-                    return False
-            got = self.headers.get("X-Offload-Token", "")
-            if not secrets.compare_digest(got, token):
+                origin_port = parsed_origin.port
+                origin_host = parsed_origin.hostname
+            except ValueError:
+                self._send_json(403, {"ok": False, "error": "invalid_origin"})
+                return False
+            bound_port = self._bound_port()
+            if origin_port is None:
+                origin_port = 80 if parsed_origin.scheme == "http" else (443 if parsed_origin.scheme == "https" else -1)
+            if (
+                parsed_origin.scheme != "http"
+                or origin_host not in ALLOWED_LOOPBACK_HOSTS
+                or origin_port != bound_port
+            ):
+                self._send_json(403, {"ok": False, "error": "invalid_origin"})
+                return False
+            return True
+
+        def _cookie_token(self) -> str:
+            raw_cookie = self.headers.get("Cookie", "")
+            if not raw_cookie:
+                return ""
+            jar: http.cookies.SimpleCookie = http.cookies.SimpleCookie()
+            try:
+                jar.load(raw_cookie)
+            except http.cookies.CookieError:
+                return ""
+            morsel = jar.get(SESSION_COOKIE_NAME)
+            return morsel.value if morsel is not None else ""
+
+        def _token_matches(self, candidate: str) -> bool:
+            if not candidate:
+                return False
+            return secrets.compare_digest(candidate.encode("utf-8", errors="replace"), token_bytes)
+
+        def _has_valid_header_token(self) -> bool:
+            return self._token_matches(self.headers.get("X-Offload-Token", ""))
+
+        def _has_valid_cookie_token(self) -> bool:
+            return self._token_matches(self._cookie_token())
+
+        def _require_api_auth(self) -> bool:
+            if not self._validate_origin():
+                return False
+            if self._has_valid_header_token() or self._has_valid_cookie_token():
+                return True
+            self._send_json(403, {"ok": False, "error": "unauthorized"})
+            return False
+
+        def _require_csrf(self) -> bool:
+            if not self._validate_origin():
+                return False
+            if not self._has_valid_header_token():
                 self._send_json(403, {"ok": False, "error": "invalid_csrf_token"})
                 return False
             return True
 
         def do_GET(self) -> None:  # noqa: N802
+            if not self._validate_host():
+                return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
 
             if path in ("/", "/index.html"):
+                q_token = (qs.get("token") or [""])[0]
+                via_query = self._token_matches(q_token)
+                if not (via_query or self._has_valid_header_token() or self._has_valid_cookie_token()):
+                    self._send_forbidden_html(
+                        "Authentication required. Open the tokenized URL printed by `offload.py ui`."
+                    )
+                    return
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
+                if via_query:
+                    self.send_header(
+                        "Set-Cookie",
+                        f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/",
+                    )
                 self.send_header("Content-Length", str(len(page_bytes)))
                 self.end_headers()
                 self.wfile.write(page_bytes)
                 return
+
+            if path.startswith("/api/"):
+                if not self._require_api_auth():
+                    return
 
             if path == "/api/overview":
                 win = (qs.get("window") or ["all"])[0]
@@ -1198,6 +1309,8 @@ def create_dashboard_server(
             self._send_json(404, {"ok": False, "error": "not_found"})
 
         def do_POST(self) -> None:  # noqa: N802
+            if not self._validate_host():
+                return
             if not self._require_csrf():
                 return
             parsed = urllib.parse.urlparse(self.path)
@@ -1235,9 +1348,10 @@ def serve_dashboard(
     cwd: str | None = None,
 ) -> int:
     """Launch the on-demand local dashboard until Ctrl+C."""
-    server, _token = create_dashboard_server(host=host, port=port, cwd=cwd)
+    server, token = create_dashboard_server(host=host, port=port, cwd=cwd)
     bound_host, bound_port = server.server_address[:2]
-    url = f"http://{bound_host}:{bound_port}/"
+    display_host = f"[{bound_host}]" if ":" in str(bound_host) else str(bound_host)
+    url = f"http://{display_host}:{bound_port}/?token={token}"
     print(f"agent-offload local dashboard running at {url} (Ctrl+C to stop)", flush=True)
     if open_browser:
         try:
