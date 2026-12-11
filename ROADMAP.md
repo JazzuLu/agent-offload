@@ -83,51 +83,51 @@
 
 ---
 
-## Next · v1.6.0 — "Architecture Slimdown, 3-Platform Core & ACP Guarded Runtime"
+## Next · v1.6.0 — "Slimdown, Trust & Concurrent MCP"
 
-*Goal: Cut standing Brain context tax by ~75% (`~4,800 tok -> <800 tok` CLI-First), harden scene protocols & zero-trust boundaries, establish a true 3-platform zero-dep OS core with an acyclic 5-layer DAG, pull stdlib ACP forward with fail-closed cheap-model enforcement, and slim optional MCP from 9 tools to 3 concurrent tools before wide registry distribution.*
+*Goal: Deliver a focused, shippable release that cuts standing Brain context tax (`CLI-First <800 tok`; `Slim 3-tool MCP ~1,450 tok`), hardens scene protocols & SHA-256 zero-trust boundaries, closes POSIX snapshot/parallel-write gaps, eliminates circular `offload` imports, and ships concurrent 3-tool MCP (`BREAKING` on MCP only; CLI 100% backward-compatible).*
 
-- **Stage 1 (`P3`) — Scene Protocol, Zero-Trust & Observability Honesty**
-  - [ ] **Scene Protocol Upgrade & Zero-Trust Project Scenes (`#45`, `p0`)**: de-empower `review-diff` (remove `VERDICT` veto) + dedicated `=== ROUND 2 ===` follow-up prompt; mandatory `[VERIFIED]`/`[INFERRED]` claim tags in `research` & `independent-plan`; new `check-plan` scene; default-deny all `.agent-offload/scenes/*.md` unless explicitly allowlisted via `trusted_project_scenes` (`offload.py trust-repo`)
+- **Scene Protocols, Zero-Trust & Observability**
+  - [ ] **Scene Protocol Upgrade & SHA-256 Zero-Trust Project Scenes (`#45`, `p0`, co-ships with `#37`)**: de-empower `review-diff` (remove `VERDICT` veto) + dedicated `=== ROUND 2 ===` follow-up prompt; `[VERIFIED]`/`[INFERRED]` claim tags + mechanical cited-path post-check (`[UNVERIFIED_PATH]` downgrade for nonexistent `path:line`); new `check-plan` scene; default-deny all `.agent-offload/scenes/*.md` unless explicitly pinned by canonical path + per-file SHA-256 hash (`offload.py trust-repo`)
+  - [ ] **Tool-Dependent API Guard & Council Parser Hardening (`#37`, `p1`, co-ships with `#45`)**: reject tool-less `backend="api"` on tool-dependent read scenes (`requires_tools`) and harden `council.py` severity synthesis for de-empowered review outputs
   - [ ] **Observability Honesty (`#46`, `p1`)**: track explicit `wasted_usd` on failed/timed-out/violated runs and mark backends without token telemetry as `unmetered` in `budget.py` & Web UI
-  - [ ] **Tool-Dependent API Guard & Council Parser Hardening (`#37`, `p1`)**: reject tool-less `backend="api"` on tool-dependent read scenes (`requires_tools`) and harden `council.py` severity synthesis for de-empowered review outputs
-- **Stage 2 (`P0a`) — CLI-First Entry & Standing Context-Tax Slimdown**
-  - [ ] **Self-Describing `offload.py show`, Slim Rules & CLI-First Mode (`#47`, `p0`)**: dynamic `offload.py show` entrypoint, compress always-on `rules/AGENTS.md` to `<=2,200 chars` (~500 tok, CI-tested), move deep docs into on-demand `SKILL.md`, and ship zero-MCP `CLI-First` install mode in `install.sh` & `AGENT-INSTALL-PROMPT.md`
-- **Stage 3 (`P2`) — 3-Platform OS Core & Acyclic Architecture**
-  - [ ] **Pi Guard Windows Paths & RO Matrix (`#25`, `p1`)**: normalize Windows path separators in `pi_guard_ext.ts` and clarify per-backend read-only enforcement matrix
-  - [ ] **Native 3-Platform OS Substrate (`#26`, `p1`)**: extract `scripts/platform_io.py` (`fcntl`/`msvcrt` locks + retry `atomic_replace`, thread+queue pipe pump replacing `selectors`, `killpg`/`taskkill` tree cleanup, long-prompt temp-file spill) + `scripts/snapshot.py` (`git --no-optional-locks`, non-git `os.walk` fallback, target-file-level dirty check & optional `--worktree`) + `windows-latest` CI
-  - [ ] **Acyclic 5-Layer Core Split (`#38`, `p1`)**: decompose `scripts/offload.py` (`3,455 -> <800` lines) into strict `L0 -> L4` DAG, eliminate all circular `import offload` sites enforced by an AST import-direction CI test, and deduplicate MCP/CLI snippet generation
-- **Stage 4 (`P1`) — ACP Guarded Runtime**
-  - [ ] **Stdlib ACP Worker Adapter (`#9`, `p1`, pulled forward from v2.0)**: `scripts/acp_client.py` + declarative `agents.json` (`model_control: "acp_set_model" | "cli_flag" | "none"`) with **fail-closed cheap-model binding gate** and `session/request_permission` interception framed honestly as Defense-in-Depth Layer 2 alongside mandatory post-run snapshot checks
-- **Stage 5 (`P0b`) — Concurrent & Ultra-Slim Optional MCP**
-  - [ ] **Concurrent Threaded MCP + Clean-Break 9→3 Tool Slimdown (`#27`, `p1`, `breaking` on MCP; CLI backward-compatible)**: bounded `ThreadPoolExecutor` stdio JSON-RPC dispatch + `notifications/cancelled`; collapse 9 tools to `offload` (`run` + `fast` + `async: true`), `offload_batch`, and `offload_job(action, job_id)` (`<3,600 chars` schema, >68% reduction; `discover`/`setup` move to CLI)
+  - [ ] **Pi Guard Hardening & Tiered RO Matrix (`#25`, `p1`)**: normalize Windows path separators, enforce `exec` write-scope & expanded bash/credential denylist in `pi_guard_ext.ts`, and replace blanket `Mechanical Read-Only Guard: Yes` README claims with accurate tiered enforcement (**OS sandbox** / **Runtime hook** / **CLI plan** / **Post-run audit**)
+- **CLI-First Entry & Standing Context-Tax Slimdown**
+  - [ ] **Self-Describing `offload.py show`, Slim Rules & CLI-First Mode (`#47`, `p0`)**: dynamic `offload.py show` entrypoint, compress always-on `rules/AGENTS.md` to `<=2,200 chars` (~550 tok, CI-tested), transparently disclose on-demand `SKILL.md` cost, and ship zero-MCP `CLI-First` install mode with shell allowlist & long-task `start/status` guidance
+- **Workspace Snapshots, Isolated Write Gate & Core Decoupling**
+  - [ ] **POSIX Workspace Snapshots & Optional `--worktree` Gate (`#49`, `p1`)**: `git --no-optional-locks`, non-git `os.walk` snapshot fallback, target-file-level dirty check, per-task diff verification on parallel writes, and opt-in `--worktree` + `--verify-cmd` clean-copy verification (keeping fast in-place `exec` as default)
+  - [ ] **Eliminate Circular `offload` Imports & Extract `runner.py` (`#38`, `p1`)**: break all 10 reverse `import offload` sites enforced by an AST CI test, extract leaf `job_store.py` & `runner.py`, migrate all 60 `patch.object(offload, ...)` tests cleanly (zero silent false-greens), and deduplicate MCP/CLI snippet generation
+- **Concurrent & Ultra-Slim Optional MCP**
+  - [ ] **Concurrent Threaded MCP + Clean-Break 9→3 Tool Slimdown (`#27`, `p1`, `breaking` on MCP; CLI unchanged)**: bounded `ThreadPoolExecutor` stdio JSON-RPC dispatch + `notifications/cancelled` + pre-flight hard-budget reservation; collapse 9 tools to `offload` (`run` + `fast` + `async: true`), `offload_batch`, and `offload_job(action, job_id)` (`<3,600 chars` schema snapshot test; no legacy shim)
 
 ---
 
-## Planned · v1.7.0 — "Ecosystem Distribution & Registry Publishing"
+## Planned · v1.7.0 — "Native Windows & ACP Runtime"
 
-*Goal: Publish the clean v1.6 CLI-First Skill + 3-tool MCP interface across major registries and add Cursor hook support.*
+*Goal: Land both OS/protocol substrate upgrades cleanly on top of v1.6.0's decoupled `runner.py` with dedicated platform & live-agent validation.*
 
-- [ ] **Multi-Registry Manifests (`#13`, `p1`)**: standardize skill, MCP, and plugin manifests for v1.6 surface
-- [ ] **Skill Registries (`#14`, `p1`)**: register on `skills.sh`, DSH, WorkBuddy, ClawHub, and SkillsMP
-- [ ] **MCP & Host Catalogs (`#15`, `p2`)**: list on Official MCP Registry, Smithery, Glama/PulseMCP, and Claude Code Marketplace
+- [ ] **Native Windows Substrate & CI (`#26`, `p1`)**: `scripts/platform_io.py` (`fcntl`/`msvcrt` locks, retry `atomic_replace`, thread+queue pipe pump replacing `selectors`, Windows-safe `jobs.py` liveness/detach/tree-kill eliminating `os.kill(pid,0)` / `SIGKILL` / `start_new_session=True`, `.cmd`/`.bat` long-prompt temp-file spill) + `windows-latest` CI
+- [ ] **Stdlib ACP Worker Adapter (`#9`, `p1`)**: `docs/specs/acp-adapter.md` + `scripts/acp_client.py` + declarative `agents.json` (`model_control: "acp_set_model" | "cli_flag" | "none"`) with **read-back model ID verification**, hard-cap fail-closed enforcement, Layer-2 `session/request_permission` interception, and live smoke tests against 1–2 real ACP agents
+
+---
+
+## Planned · v1.8.0 — "Focused Distribution & Cursor Hook"
+
+*Goal: Publish the stabilized v1.6/v1.7 interface to the top 3 high-ROI channels after resolving global registry naming.*
+
+- [ ] **Multi-Registry Manifests & Namespace Decision (`#13`, `p1`)**: resolve global registry slug (avoiding `igorxmel/agent-offload` collision) and standardize `SKILL.md`, `.claude-plugin/marketplace.json`, and Official MCP Registry `server.json`
+- [ ] **Focused Skill & MCP Launches (`#14`, `p1`; `#15`, `p2`)**: launch on `skills.sh`, Official MCP Registry, and Claude Code Marketplace first
 - [ ] **Cursor Hook Adapter (`#28`, `p2`)**: add Cursor `PreToolUse` payload normalization and `hooks/cursor.json` (keeping Balanced fail-open default)
 
 ---
 
-## Planned · v1.8.0 — "Project Portal, Docs & Release Automation"
+## Backlog · v2.0.0 — "Scene Ecosystem, MCP Tasks & Signal-Gated Portal"
 
-- [ ] **External Project Portal (`#17`, `p1`)**: bilingual Landing Page, Docs, Changelog, and Compatibility Matrix
-- [ ] **CI Portal Sync (`#18`, `p1`)**: automate docs, changelog, and release-data sync on feature & tag releases
+*Goal: Expand user-level composable scene workflows, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
 
----
-
-## Planned · v2.0.0 — "Composable Scene Ecosystem & Native MCP Tasks"
-
-*Goal: Expand community scene workflows (zero-trust compliant) and adopt native MCP Tasks once major hosts reach GA parity.*
-
-- [ ] **Composable Scene Packs (`#10`, `p1`)**: one-command install of community Markdown scene packs (`writing-pack`, `security-audit`, `frontend-qa`, `sql-review`) into user-level `~/.config/agent-offload/scenes/` (or explicitly allowlisted repos)
-- [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts (Claude Code, Cursor, Antigravity, Codex) reach GA parity
+- [ ] **Composable Scene Packs (`#10`, `p1`)**: one-command install of curated Markdown scene packs into user-level `~/.config/agent-offload/scenes/` (or SHA-256-trusted repos)
+- [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
+- [ ] **External Bilingual Portal & CI Sync (`#17`, `#18`, `p2`, Signal-Gated)**: build & automate external portal **only after `>= 100 GitHub stars` OR `>= 10 external issues/PRs`** (bilingual READMEs remain SSOT until then)
 
 ---
 
