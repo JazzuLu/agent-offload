@@ -1,6 +1,6 @@
 {
   "name": "agent-offload",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "description": "Multi-backend Brain-Hands task offloading plugin: keep your flagship model focused on decisions with an unbroken KV cache while offloading heavy reads, reviews, and scoped edits to cheap local agent CLIs or HTTP APIs (pi, opencode, kimi, claude, codex, gemini, api, custom) with Markdown scenes and runtime guardrails.",
   "author": "JazzuLu"
 }

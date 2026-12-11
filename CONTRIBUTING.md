@@ -20,8 +20,12 @@ Single source of truth for external contributors, maintainers, and local AI agen
 - **Blue-Green Worktree Invariant (Maintainer / Local Agents)**: Never edit `main` directly (live plugin symlink). Develop every ticket in an isolated worktree:
   - `fix/<issue>-<slug>` | `feat/<issue>-<slug>` | `chore/release-vX.Y.Z`
   - `hotfix/vX.Y.Z` (temporary only when `main` holds unreleased next-minor work and an older tag needs a `p0` patch).
-- **Parallel Branches**: Keep changes modular (independent stdlib modules + thin `offload.py` wiring). Rebase onto `origin/main` before merging (`git fetch origin && git rebase origin/main`). Never bump `plugin.json`, `scripts/mcp_server.py`, or `CHANGELOG.md` versions inside `fix/` or `feat/` branches.
-- **Cleanup**: Immediately after merge, remove the worktree (`git worktree remove <path>`) and delete the branch (`git branch -d` after `--ff-only`; `git branch -D` only after verifying a Squash Merge landed on `origin/main`). Periodically run `git worktree prune`.
+- **PR-First & Dual ReviewLoop (Every Issue / Feature Gets Its Own PR)**:
+  - Develop every ticket in an isolated worktree (`fix/<issue>-<slug>`, `feat/<issue>-<slug>`, `chore/release-vX.Y.Z`) and run local unit tests.
+  - Before opening/updating a PR, run a local **ReviewLoop** (`review-diff` -> Brain verifies real findings -> targeted fix + regression test -> re-verify, hard-capped at **2 rounds**).
+  - Push the branch and open a dedicated GitHub PR (`gh pr create`) referencing `Fixes #N` plus the ReviewLoop summary and `⚡ AO` receipt. Wait for the 3-platform CI matrix (`ubuntu-latest` 3.11/3.12 + `macos-latest` 3.12) to pass before merging.
+- **Parallel Branches**: Keep changes modular (independent stdlib modules + thin `offload.py` wiring). Rebase onto `origin/main` before merging if needed (`git fetch origin && git rebase origin/main`). Never bump `plugin.json`, `scripts/mcp_server.py`, or `CHANGELOG.md` versions inside `fix/` or `feat/` branches.
+- **Cleanup**: Merge via **Squash and Merge** with `--delete-branch` (Conventional Commit title + `Fixes #N`), then remove the local worktree (`git worktree remove <path>`), sync `main` (`git fetch origin && git merge --ff-only origin/main`), and periodically run `git worktree prune`.
 
 ## 3. External PRs, AI Policy & Merge Gate
 
@@ -35,7 +39,7 @@ Single source of truth for external contributors, maintainers, and local AI agen
   git -c core.hooksPath=/dev/null worktree add --detach ../agent-offload-pr-<PR> FETCH_HEAD
   env -u GH_TOKEN -u GITHUB_TOKEN AGENT_OFFLOAD_STATE_DIR="$(mktemp -d)" python3 -m unittest discover -s tests -q
   ```
-- **Merge Strategy**: Maintainer local branches use `--ff-only`; external PRs use **Squash and Merge** with a Conventional Commit title (`fix(scope): ... (#PR)` + `Fixes #N`).
+- **Merge Strategy**: All changes (maintainer/local agents and external contributors alike) land via **Pull Request** + **Squash and Merge** after 3-platform CI passes (Conventional Commit title `feat(scope): ... (#PR)` + `Fixes #N`). Internal/maintainer PRs auto-merge once ReviewLoop and CI are green; external PRs strictly require explicit maintainer approval.
 
 ## 4. Agent Claim & Close Protocol
 
@@ -46,8 +50,8 @@ Single source of truth for external contributors, maintainers, and local AI agen
 ## 5. SemVer, Tagging & CI/CD Release Pipeline
 
 - **Mapping**: `fix:` (`bug`) -> **PATCH** (`v1.4.1`); `feat:` (`feature`) -> **MINOR** (`v1.5.0`); `feat!:` -> **MAJOR** (`v2.0.0`); `-rc.N`/`-alpha.N` -> auto-marked GitHub Prerelease.
-- **Release Flow**:
-  1. When milestone `p0/p1` issues close, create `chore/release-vX.Y.Z` worktree -> bump `plugin.json`, `scripts/mcp_server.py`, `CHANGELOG.md`, `ROADMAP.md`, and version tests -> run `python3 scripts/check_release.py --tag vX.Y.Z` + full tests -> `--ff-only` merge to `main` and verify `Test` CI is green.
-  2. Push annotated tag: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z` -> triggers `release.yml` (cross-platform verify + tarball + `SHA256SUMS.txt` + GitHub Release).
+- **Release Flow (Auto-Release for Internal Milestones)**:
+  1. When all milestone `p0/p1` issues close via merged PRs, automatically create `chore/release-vX.Y.Z` worktree -> bump `plugin.json`, `scripts/mcp_server.py`, `CHANGELOG.md`, `ROADMAP.md`, `README*.md`, and version tests -> run `python3 scripts/check_release.py --tag vX.Y.Z` + full tests -> open release PR, wait for 3-platform CI green, and merge into `main`.
+  2. Pull `origin/main` and push annotated tag: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z` -> triggers `release.yml` (cross-platform verify + tarball + `SHA256SUMS.txt` + GitHub Release).
   3. Close milestone; restart local host session to reload MCP/hooks and verify with `python3 scripts/offload.py doctor`.
 - **Immutability & Hotfix**: Never delete or force-push published `v*` tags (rerun failed runner flakes via `gh run rerun --failed`; ship `vX.Y.(Z+1)` for real defects). For `hotfix/vX.Y.Z` off an old tag, bump versions only on the hotfix branch, tag there, and `cherry-pick` only the code-fix commit back to `main`.

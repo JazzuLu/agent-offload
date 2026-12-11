@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.0] — 2026-12-11
+
+**Minor Release — Dashboard Craft, Chinese i18n & AO User Visibility**
+
+### Added
+- **Local Web Dashboard Craft (`scripts/ui.py`, `#6`)**: upgraded the zero-dependency loopback dashboard with a right-side slide-over Detail Drawer (click any audit row, async job, or compact Trace Picker; replaces the flat trace button pile), Dark/Light theme toggle (`localStorage`), `font-variant-numeric: tabular-nums` across all numeric surfaces, inline + full-drawer guardrail `message` display, URL deep-linked filters (`?window=&repo=&scene=&backend=&outcome=&q=`), and keyboard shortcuts (`/` search focus, `Esc` drawer close), backed by static UI integrity tests (`tests/test_ui.py`).
+- **Web Dashboard Bilingual Toggle (`scripts/ui.py`, `#7`)**: added an embedded `I18N` catalog (110 keys with 100% `en`/`zh` key & placeholder parity tested) and top-header `中文 / EN` toggle (`navigator.language` auto-detection + `localStorage`) that re-renders all visible UI elements instantaneously while keeping programmatic tokens and guardrail error codes intact.
+- **Chinese CLI Reports & Interactive Setup Wizard (`scripts/i18n.py`, `#8`)**: added zero-dependency stdlib message catalog (102 keys, 100% parity tested) supporting `AGENT_OFFLOAD_LANG=zh|en` and `--lang zh|en` across `doctor`, `stats`, `budget` (including `--reset`), `discover`, and `setup` / `setup --interactive`, while keeping `--json` schemas and guardrail markers (`[BUDGET_WARNING]`, `[BUDGET_EXCEEDED]`, `[TRUST_VIOLATION]`) strictly English (`tests/test_i18n.py`).
+- **AO User Visibility (`scripts/offload.py`, `scripts/council.py`, `scripts/mcp_server.py`, `rules/AGENTS.md`, `#12`)**: added copy-ready 1-line `⚡ AO:` user-facing receipts to `OffloadResult.format_for_brain()`, `format_batch_for_brain()` (with optional `wall_ms`), and `CouncilResult.format_for_brain()`; prefixed MCP `notifications/progress` messages with `⚡ [agent-offload] `; and codified default-first AO usage + mandatory receipt surfacing in `rules/AGENTS.md` (`tests/test_visibility.py`).
+
+### Changed
+- **PR-First Engineering Workflow (`CONTRIBUTING.md`, `rules/AGENTS.md`)**: standardized one PR per issue/feature with local `reviewloop` (`<=2` rounds) + 3-platform CI gate before merge and automatic release prep for internal milestones (external PRs remain strictly gated on maintainer approval).
+
+---
+
 ## [1.4.3] — 2026-12-11
 
 **Patch Release — Claude Code Hook Absolute Path, Host Manifest Check & Bilingual README**

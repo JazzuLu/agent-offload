@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.4.3-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.5.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -13,7 +13,8 @@
 
 - **MCP Server + CLI:** Works across Antigravity, Claude Code, Codex, Cursor, and any stdio MCP client on **macOS & Linux** (Windows via WSL). Workers include the **`gemini` CLI** and a zero-cold-start HTTP **`api`** backend.
 - **Unified multi-host `PreToolUse` hooks:** `hooks/antigravity.json`, `hooks/claude-code.json`, and Codex `apply_patch` / `Bash` normalization in `scripts/pre_tool_guard.py` (root `hooks.json` stays backwards-compatible for Antigravity tool names `read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`).
-- **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer for savings, the async job board, audit traces, and guardrails.
+- **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer with a right-side Detail Drawer, Dark/Light themes, `中文 / EN` toggle, URL-synced filters, async job board, audit traces, and guardrails.
+- **Bilingual CLI & transparent `⚡ AO` receipts:** `AGENT_OFFLOAD_LANG=zh|en` / `--lang zh|en` across `doctor`, `stats`, `budget`, `discover`, and `setup -i`, plus copy-ready 1-line `⚡ AO:` user-facing receipts and `⚡ [agent-offload]` MCP progress labels.
 - **Private State Storage:** Logs, trace cards, circuit breaker, round counters, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
 
 Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
@@ -24,9 +25,9 @@ Instead of switching models mid-conversation (which invalidates prefix KV caches
 
 ![agent-offload v1.4 local web dashboard](docs/assets/dashboard-v14.png)
 
-- **Zero-dep `127.0.0.1` viewer:** on-demand stdlib HTTP server, loopback-only, no extra packages.
-- **Savings/Budget + 6-State Async Job Board:** ROI and budget strip next to a live board (`working`, `needs_input`, `completed`, `failed`, `interrupted`, `stopped`) with cancel and brief preview.
-- **Audit Timeline/Trace Inspector + Backends/Guardrails:** filterable audit timeline and turn-bar trace inspector, plus a backends/guardrails panel (breaker, rounds, and budget reset; copy-paste MCP/hook snippets).
+- **Zero-dep `127.0.0.1` viewer:** on-demand stdlib HTTP server, loopback-only, Dark/Light theme toggle, `中文 / EN` live switcher, and `tabular-nums` alignment.
+- **Savings/Budget + 6-State Async Job Board:** ROI and budget strip next to a live board (`working`, `needs_input`, `completed`, `failed`, `interrupted`, `stopped`) with cancel and slide-over brief/turn-bar preview.
+- **Audit Timeline, Slide-Over Detail Drawer & Guardrails:** URL-synced filterable timeline (`?window=&repo=&scene=&backend=&outcome=`), `/` search focus & `Esc` close, guardrail `message` display, compact Trace Picker, and breaker/rounds/budget reset + MCP/hook snippets.
 
 ---
 
@@ -71,7 +72,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`api`** (Direct HTTP cheap models) | ✅ Live (v1.3) | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
 | **`acp`** (Universal Agent Client Protocol) | 🔜 v2.0 | Protocol discovery | Stdlib JSON-RPC adapter for `agent acp`, `agy acp`, `codex-acp`, `claude-agent-acp`, `pi-acp` |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3` Muse-style async dispatch, `gemini` CLI & direct `api` cheap models, per-run token-savings audit; shipped: `v1.4` cross-host hooks, cost budget & zero-dep local web dashboard `offload.py ui`; next: `v2.0` ACP & scene packs) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3` async dispatch & audit; `v1.4` cross-host hooks, budget & local web dashboard; `v1.5` Dashboard Craft, Chinese i18n & 1-line `⚡ AO` receipts; next: `v2.0` ACP & scene packs) and explicit non-goals.
 
 ---
 
@@ -212,8 +213,9 @@ python3 scripts/offload.py run --scene review-diff --council -p "Review git diff
 # Local audit & savings dashboard (zero-dep, 127.0.0.1 only)
 python3 scripts/offload.py ui
 
-# Token-savings audit for the last 7 days
+# Token-savings audit & Chinese CLI output (--lang zh|en or AGENT_OFFLOAD_LANG=zh)
 python3 scripts/offload.py stats --7d
+python3 scripts/offload.py doctor --lang zh
 
 # Cross-CLI budget ledger (soft warning + hard cap)
 python3 scripts/offload.py budget

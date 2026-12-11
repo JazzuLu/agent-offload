@@ -25,7 +25,7 @@ from offload import (  # noqa: E402
     run_setup,
 )
 
-SERVER_INFO = {"name": "agent-offload", "version": "1.4.3"}
+SERVER_INFO = {"name": "agent-offload", "version": "1.5.0"}
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
