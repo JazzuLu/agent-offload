@@ -2,6 +2,7 @@
 name: fact-check
 access: read
 trust: external
+requires_tools: true
 tier: worker
 default_thinking: medium
 max_turns: 10

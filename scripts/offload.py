@@ -63,6 +63,7 @@ from backends import (  # noqa: E402
     user_config_path,
 )
 from api_client import (  # noqa: E402
+    API_INLINE_MAX_BYTES,
     ApiPolicyError,
     call_api_backend,
     is_refusal_stop_reason,
@@ -79,7 +80,14 @@ from audit import (  # noqa: E402
     format_stats_report,
     resolve_audit_path,
 )
-from scenes import SceneSpec, get_scene, list_scenes_summary  # noqa: E402
+from scenes import (  # noqa: E402
+    SceneSpec,
+    get_scene,
+    list_project_scene_trust_status,
+    list_scenes_summary,
+    trust_project_repo,
+    untrust_project_repo,
+)
 from role_pool import (  # noqa: E402
     apply_role_pool_to_config,
     build_setup_choices,
@@ -154,6 +162,8 @@ class OffloadResult:
     fallback_to: str | None = None
     fallback_reason: str | None = None
     handoff_from: str | None = None
+    unverified_paths: list[str] = field(default_factory=list)
+    round_num: int = 0
 
     def format_for_brain(self) -> str:
         parts: list[str] = []
@@ -187,6 +197,11 @@ class OffloadResult:
 
         if self.ok and self.after_note and not self.circuit_breaker_tripped:
             parts.append(f"\n[AFTER] {self.after_note}")
+
+        if self.unverified_paths:
+            shown = "; ".join(self.unverified_paths[:5])
+            more = f" (+{len(self.unverified_paths) - 5} more)" if len(self.unverified_paths) > 5 else ""
+            parts.append(f"[UNVERIFIED_PATH] Cited [VERIFIED] path(s) failed local check: {shown}{more}")
 
         if self.session_id:
             sess = self.session_id
@@ -513,6 +528,17 @@ def _load_pruned_entries(path: pathlib.Path, ttl_seconds: int, max_entries: int)
         return kept
     except Exception:
         return {}
+
+
+def peek_round_count(key: str) -> int:
+    """Read the current non-expired round counter without mutating rounds.json."""
+    with _breaker_lock():
+        entries = _load_pruned_entries(_rounds_path(), ROUNDS_TTL_SECONDS, ROUNDS_MAX_ENTRIES)
+        rec = entries.get(key) or {}
+        try:
+            return int(rec.get("count", 0))
+        except (TypeError, ValueError):
+            return 0
 
 
 def check_and_increment_round(key: str, max_rounds: int, *, force: bool = False) -> tuple[bool, int]:
@@ -1338,6 +1364,139 @@ def _record_budget_safe(
         pass
 
 
+_VERIFIED_TAG_RE = re.compile(r"\[VERIFIED\]", re.IGNORECASE)
+_URL_STRIP_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_CITED_PATH_LINE_RE = re.compile(
+    r"(?<![A-Za-z0-9_./\\-])"
+    r"((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|"
+    r"[A-Za-z0-9_-]+\.(?:py|ts|tsx|js|jsx|mjs|cjs|md|json|ya?ml|toml|sh|go|rs|java|kt|c|h|cpp|hpp|rb|php|css|html|sql|txt|cfg|ini|xml))"
+    r":(\d+)(?:-(\d+))?"
+)
+_API_NEVER_INLINE_SCENES: frozenset[str] = frozenset({
+    "review-diff",
+    "check-plan",
+    "fact-check",
+    "independent-plan",
+    "exec",
+})
+
+
+def verify_cited_paths(text: str, cwd: str) -> list[str]:
+    """Verify local `path:line` pointers cited on `[VERIFIED]` lines against `cwd`.
+
+    Command outputs and URLs without local `path:line` pointers are ignored (zero
+    false positives); missing files or out-of-range line numbers are returned as
+    concise failure descriptions so Brain sees an explicit `[UNVERIFIED_PATH]` flag.
+    """
+    if not text or not cwd:
+        return []
+    try:
+        root = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return []
+    if not root.is_dir():
+        return []
+
+    line_counts: dict[pathlib.Path, int] = {}
+    issues: list[str] = []
+    seen: set[str] = set()
+
+    for raw_line in text.splitlines():
+        if not _VERIFIED_TAG_RE.search(raw_line):
+            continue
+        cleaned = _URL_STRIP_RE.sub("", raw_line)
+        for m in _CITED_PATH_LINE_RE.finditer(cleaned):
+            rel_str, start_s, end_s = m.group(1), m.group(2), m.group(3)
+            start_ln = int(start_s)
+            end_ln = int(end_s) if end_s else None
+            label = f"{rel_str}:{start_ln}" + (f"-{end_ln}" if end_ln is not None else "")
+            if label in seen:
+                continue
+            seen.add(label)
+
+            try:
+                cand = (root / rel_str).resolve()
+                cand.relative_to(root)
+            except (OSError, ValueError):
+                issues.append(f"{label} (outside workspace)")
+                continue
+
+            if not cand.is_file():
+                issues.append(f"{label} (file not found)")
+                continue
+
+            if cand not in line_counts:
+                try:
+                    line_counts[cand] = len(cand.read_text(encoding="utf-8", errors="replace").splitlines())
+                except OSError:
+                    issues.append(f"{label} (unreadable)")
+                    continue
+            total = line_counts[cand]
+            if start_ln < 1 or start_ln > total:
+                issues.append(f"{label} (line {start_ln} > {total})")
+            elif end_ln is not None and (end_ln < start_ln or end_ln > total):
+                issues.append(f"{label} (invalid line range {start_ln}-{end_ln} for 1..{total})")
+    return issues
+
+
+def _check_api_tool_requirement(
+    scene_spec: SceneSpec,
+    files: list[str] | None,
+    work_dir: str,
+) -> None:
+    """Reject tool-less `backend='api'` on tool-dependent scenes without complete inline context."""
+    if not scene_spec.requires_tools:
+        return
+    if scene_spec.name in _API_NEVER_INLINE_SCENES:
+        raise OffloadPolicyError(
+            f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' requires agent tools (git/search/web/repo inspection) "
+            "that tool-less backend='api' cannot execute. Use a CLI worker backend (pi, claude, codex, opencode, gemini) "
+            "or scene='fast'."
+        )
+    if not files:
+        raise OffloadPolicyError(
+            f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' requires tools and no explicit files were supplied "
+            "for complete inline context. Pass a tool-capable CLI backend, use scene='fast', or supply explicit small files."
+        )
+    root = pathlib.Path(work_dir).resolve()
+    total_bytes = 0
+    for f in files:
+        raw_p = pathlib.Path(f)
+        cand = raw_p if raw_p.is_absolute() else (root / raw_p)
+        try:
+            resolved = cand.resolve()
+            resolved.relative_to(root)
+        except (OSError, ValueError) as exc:
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Target file {f!r} escapes workspace {work_dir!r}."
+            ) from exc
+        if resolved.is_dir():
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' cannot inline directory {f!r} on tool-less backend='api'. "
+                "Use a tool-capable CLI backend."
+            )
+        if not resolved.is_file():
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Target file {f!r} does not exist for inline context on backend='api'."
+            )
+        if is_sensitive_path(resolved):
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Target file {f!r} is blocked as a sensitive path on backend='api'."
+            )
+        try:
+            size = resolved.stat().st_size
+        except OSError as exc:
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Cannot stat target file {f!r} for backend='api'."
+            ) from exc
+        total_bytes += size
+        if total_bytes > API_INLINE_MAX_BYTES:
+            raise OffloadPolicyError(
+                f"[API_REQUIRES_TOOLS] Declared files exceed backend='api' {API_INLINE_MAX_BYTES // 1024} KiB inline cap "
+                f"for tool-dependent scene '{scene_spec.name}'. Use a tool-capable CLI backend."
+            )
+
+
 def run_offload(
     prompt: str,
     *,
@@ -1364,6 +1523,7 @@ def run_offload(
     _skip_read_only_git_check: bool = False,
     _skip_scoped_write_git_check: bool = False,
     _skip_round_check: bool = False,
+    _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
@@ -1419,6 +1579,7 @@ def run_offload(
         "_skip_read_only_git_check": _skip_read_only_git_check,
         "_skip_scoped_write_git_check": _skip_scoped_write_git_check,
         "_skip_round_check": _skip_round_check,
+        "_round_num": _round_num,
         "on_progress": on_progress,
         "_capture_stream": _capture_stream,
     }
@@ -1445,11 +1606,14 @@ def run_offload(
             prior_output_tokens = 0
             prior_cache_read = 0
             prior_cache_write = 0
+            last_round_num: int | None = _round_num
             for idx, cand in enumerate(candidates):
                 attempt_kwargs = dict(call_kwargs)
                 if idx > 0:
                     # Do not double-count max_rounds when retrying an external outage on a backup model.
                     attempt_kwargs["_skip_round_check"] = True
+                    if last_round_num is not None:
+                        attempt_kwargs["_round_num"] = last_round_num
                 try:
                     res = _run_offload_impl(
                         effective_prompt,
@@ -1470,6 +1634,8 @@ def run_offload(
                     raise
                 if res is None:  # pragma: no cover - defensive
                     continue
+                if res.round_num > 0:
+                    last_round_num = res.round_num
                 if idx > 0:
                     res.fallback_from = primary_label
                     res.fallback_to = f"{cand['backend']}:{cand['model']}"
@@ -1610,6 +1776,7 @@ def _run_offload_impl(
     _skip_read_only_git_check: bool = False,
     _skip_scoped_write_git_check: bool = False,
     _skip_round_check: bool = False,
+    _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
 ) -> OffloadResult:
@@ -1674,6 +1841,8 @@ def _run_offload_impl(
             f"Backend 'api' is read-only/pure-text and cannot execute write scene '{scene_spec.name}'. "
             "Use a tool-capable CLI backend (pi, opencode, claude, codex)."
         )
+    if backend_info.name == "api":
+        _check_api_tool_requirement(scene_spec, files, work_dir)
     if backend_info.name == "gemini" and scene_spec.access == "write":
         raise OffloadPolicyError(
             f"Backend 'gemini' headless write requires --yolo which bypasses safety guardrails; "
@@ -1724,28 +1893,34 @@ def _run_offload_impl(
             )
 
     round_key: str | None = None
-    if scene_spec.max_rounds > 0 and not _skip_round_check:
-        round_key = _round_key(scene_spec.name, work_dir, clean_session)
-        allowed_round, cur_round = check_and_increment_round(round_key, scene_spec.max_rounds, force=force)
-        if not allowed_round:
-            msg = (
-                f"[MAX_ROUNDS_EXCEEDED] Scene '{scene_spec.name}' reached its hard round limit "
-                f"({cur_round}/{scene_spec.max_rounds}) for this session/repo.\n"
-                "Action required: Brain must decide/merge/stop rather than looping further "
-                "(pass force=true only to explicitly start a fresh round cycle)."
-            )
-            return OffloadResult(
-                ok=False,
-                scene=scene_spec.name,
-                access=scene_spec.access,
-                backend=backend_info.name,
-                model=resolved_model or "default",
-                thinking=resolved_thinking,
-                text=msg,
-                session_id=clean_session,
-                needs_brain_decision=True,
-                error="max_rounds_exceeded",
-            )
+    active_round = int(_round_num) if _round_num and _round_num >= 1 else 1
+    if scene_spec.max_rounds > 0:
+        rk = _round_key(scene_spec.name, work_dir, clean_session)
+        if not _skip_round_check:
+            round_key = rk
+            allowed_round, cur_round = check_and_increment_round(round_key, scene_spec.max_rounds, force=force)
+            active_round = cur_round
+            if not allowed_round:
+                msg = (
+                    f"[MAX_ROUNDS_EXCEEDED] Scene '{scene_spec.name}' reached its hard round limit "
+                    f"({cur_round}/{scene_spec.max_rounds}) for this session/repo.\n"
+                    "Action required: Brain must decide/merge/stop rather than looping further "
+                    "(pass force=true only to explicitly start a fresh round cycle)."
+                )
+                return OffloadResult(
+                    ok=False,
+                    scene=scene_spec.name,
+                    access=scene_spec.access,
+                    backend=backend_info.name,
+                    model=resolved_model or "default",
+                    thinking=resolved_thinking,
+                    text=msg,
+                    session_id=clean_session,
+                    needs_brain_decision=True,
+                    error="max_rounds_exceeded",
+                )
+        elif _round_num is None:
+            active_round = max(1, peek_round_count(rk))
 
     effective_resume_id: str | None = clean_session
     if backend_info.name == "pi":
@@ -1757,7 +1932,7 @@ def _run_offload_impl(
             _gc_old_sessions()
             effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
 
-    sys_prompt = scene_spec.prompt
+    sys_prompt = scene_spec.prompt_for_round(active_round)
     if scene_spec.tier != "fast" or scene_spec.trust in ("scoped-write", "external"):
         sys_prompt += "\n\n" + _trust.format_trust_prompt_constraint(scene_spec.trust, declared_scope)
     if scene_spec.tier != "fast":
@@ -1863,6 +2038,7 @@ def _run_offload_impl(
                 warnings=warnings,
             )
         text = parsed_api["text"]
+        unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
         needs_decision = "[NEEDS_BRAIN_DECISION]" in text
         if not needs_decision:
             record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
@@ -1890,6 +2066,8 @@ def _run_offload_impl(
             needs_brain_decision=needs_decision,
             after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
             warnings=warnings,
+            unverified_paths=unverified_paths,
+            round_num=active_round if scene_spec.max_rounds > 0 else 0,
         )
 
     work_root = pathlib.Path(work_dir).resolve()
@@ -2396,6 +2574,7 @@ def _run_offload_impl(
             scene_spec.name, scene_spec.trust, scope_violations, declared_scope
         )
         text = scope_banner + "\n\n" + text
+    unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
     trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
         ok=(not ro_violated and not scope_violations),
@@ -2425,6 +2604,8 @@ def _run_offload_impl(
         error="read_only_violation" if ro_violated else ("trust_violation" if scope_violations else None),
         after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
         warnings=warnings,
+        unverified_paths=unverified_paths,
+        round_num=active_round if scene_spec.max_rounds > 0 else 0,
     )
 
 
@@ -3338,6 +3519,15 @@ def _cli() -> int:
     pui.add_argument("--cwd", default=None)
     pui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
 
+    ptrust = sub.add_parser(
+        "trust-repo",
+        help="Pin or inspect per-file SHA-256 hashes for project scenes in <repo>/.agent-offload/scenes/",
+    )
+    ptrust.add_argument("path", nargs="?", default=None, help="Repository path (defaults to current working directory)")
+    ptrust.add_argument("--revoke", action="store_true", help="Revoke project scene trust for this repository")
+    ptrust.add_argument("--status", action="store_true", help="Inspect pinned vs untrusted/modified project scenes without modifying config")
+    ptrust.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
 
@@ -3352,6 +3542,41 @@ def _cli() -> int:
                 }, ensure_ascii=False, indent=2))
             else:
                 print(format_discovery(args.cwd, lang=lang))
+            return 0
+        if args.cmd == "trust-repo":
+            target_repo = args.path or os.getcwd()
+            if args.status:
+                rep = list_project_scene_trust_status(target_repo)
+                if args.json:
+                    print(json.dumps(rep, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Repo: {rep['repo']}")
+                    print(f"  Trusted (SHA-256 matched): {', '.join(rep['trusted_files']) or '(none)'}")
+                    if rep["untrusted_or_modified"]:
+                        print(f"  Untrusted / modified:      {', '.join(rep['untrusted_or_modified'])}")
+                    if rep["missing_pinned"]:
+                        print(f"  Missing pinned files:      {', '.join(rep['missing_pinned'])}")
+                    if rep["escaped_symlinks"]:
+                        print(f"  Blocked escaping symlinks: {', '.join(rep['escaped_symlinks'])}")
+                return 0
+            if args.revoke:
+                rep = untrust_project_repo(target_repo)
+                if args.json:
+                    print(json.dumps(rep, ensure_ascii=False, indent=2))
+                else:
+                    msg = "Revoked" if rep["removed"] else "No trust entry found for"
+                    print(f"{msg}: {rep['repo']} (config: {rep['config_path']})")
+                return 0
+            rep = trust_project_repo(target_repo)
+            if args.json:
+                print(json.dumps(rep, ensure_ascii=False, indent=2))
+            else:
+                print(f"Pinned {len(rep['pinned'])} scene(s) for {rep['repo']}:")
+                for fname, digest in sorted(rep["pinned"].items()):
+                    print(f"  - {fname}  sha256:{digest[:12]}...")
+                if rep["skipped_symlinks"]:
+                    print(f"  Skipped escaping symlinks: {', '.join(rep['skipped_symlinks'])}")
+                print(f"Saved: {rep['config_path']}")
             return 0
         if args.cmd == "setup":
             def _split_pool(values: list[str] | None) -> list[str] | None:

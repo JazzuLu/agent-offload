@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
 """Zero-dependency Markdown scene loader for agent-offload.
 
-Loads built-in scenes from `<plugin>/scenes/*.md` plus optional user/project
-overrides from:
-1. `<cwd>/.agent-offload/scenes/*.md` (highest priority)
-2. `~/.config/agent-offload/scenes/*.md`
-3. `<plugin>/scenes/*.md` (built-in defaults)
+Loads built-in scenes from `<plugin>/scenes/*.md`, user scenes from
+`~/.config/agent-offload/scenes/*.md`, and (strictly opt-in via per-file
+SHA-256 pinning) project scenes from `<cwd>/.agent-offload/scenes/*.md`.
+
+Security invariant (v1.6 zero-trust):
+- Untrusted repositories load ZERO scenes from `<cwd>/.agent-offload/scenes/`.
+- Project scenes are loaded ONLY when `<cwd>` is pinned in user config
+  `trusted_project_scenes` (dict mapping canonical repo path -> `{filename: sha256}`)
+  AND the file resolves strictly inside `.agent-offload/scenes/` with a matching
+  SHA-256 digest. Legacy path-only list entries are rejected to block
+  `Trust -> git pull` scene injection.
 """
 
 from __future__ import annotations
 
+import hashlib
 import pathlib
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -18,6 +26,9 @@ from trust import normalize_trust
 
 BUILTIN_SCENES_DIR = pathlib.Path(__file__).resolve().parent.parent / "scenes"
 USER_SCENES_DIR = pathlib.Path.home() / ".config" / "agent-offload" / "scenes"
+
+_ROUND2_SPLIT_RE = re.compile(r"(?im)^\s*===\s*ROUND\s*2\s*===\s*$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 @dataclass(frozen=True)
@@ -36,6 +47,25 @@ class SceneSpec:
     trust: str = "read"
     source: str = "builtin"  # "builtin" | "user" | "project"
     trusted: bool = True
+    round2_prompt: str = ""
+    requires_tools: bool = False
+
+    def prompt_for_round(self, round_num: int = 1) -> str:
+        """Return the Round-2 lightweight prompt when round_num >= 2 and defined."""
+        if round_num >= 2 and self.round2_prompt:
+            return self.round2_prompt
+        return self.prompt
+
+
+def _parse_bool(raw: str | None, *, default: bool) -> bool:
+    if raw is None or not str(raw).strip():
+        return default
+    val = str(raw).strip().lower()
+    if val in ("true", "yes", "1", "on"):
+        return True
+    if val in ("false", "no", "0", "off"):
+        return False
+    return default
 
 
 def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
@@ -63,36 +93,215 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
     return meta, body
 
 
+def _split_round2_body(body: str) -> tuple[str, str]:
+    """Split scene body on `=== ROUND 2 ===` marker into (round1_prompt, round2_prompt)."""
+    parts = _ROUND2_SPLIT_RE.split(body, maxsplit=1)
+    if len(parts) == 2:
+        return parts[0].strip(), parts[1].strip()
+    return body.strip(), ""
+
+
+def compute_scene_sha256(path: pathlib.Path) -> str:
+    """Return lowercase SHA-256 hex digest of a scene file's raw bytes."""
+    return hashlib.sha256(path.read_bytes()).hexdigest().lower()
+
+
+def _is_contained_scene_file(
+    path: pathlib.Path,
+    scenes_root: pathlib.Path,
+    repo_root: pathlib.Path | None = None,
+) -> bool:
+    """Return True iff `scenes_root` (when repo_root given) and `path` resolve inside bounds."""
+    try:
+        root_resolved = scenes_root.resolve()
+        if repo_root is not None:
+            root_resolved.relative_to(repo_root.resolve())
+        file_resolved = path.resolve()
+        if not file_resolved.is_file():
+            return False
+        file_resolved.relative_to(root_resolved)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def _load_config_safe(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    if config is not None:
+        return config if isinstance(config, dict) else {}
+    try:
+        import backends
+
+        loaded = backends.load_user_config()
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def trusted_scene_hashes_for_cwd(
+    cwd: str | pathlib.Path | None,
+    config: dict[str, Any] | None = None,
+) -> dict[str, str]:
+    """Return `{filename: sha256_hex}` pinned for `cwd`, or `{}` if untrusted.
+
+    Strictly requires `trusted_project_scenes` to be a dict mapping canonical repo
+    paths to `{filename: sha256_hex}`. Unhashed legacy list entries are rejected
+    to close `Trust -> git pull` scene injection.
+    """
+    if not cwd:
+        return {}
+    try:
+        target = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return {}
+
+    cfg = _load_config_safe(config)
+    entries = cfg.get("trusted_project_scenes")
+    if not isinstance(entries, dict):
+        return {}
+
+    for raw_repo, raw_hashes in entries.items():
+        if not isinstance(raw_repo, str) or not raw_repo.strip() or not isinstance(raw_hashes, dict):
+            continue
+        try:
+            if pathlib.Path(raw_repo.strip()).expanduser().resolve() != target:
+                continue
+        except OSError:
+            continue
+        valid: dict[str, str] = {}
+        for fname, digest in raw_hashes.items():
+            if (
+                isinstance(fname, str)
+                and fname.strip()
+                and "/" not in fname
+                and "\\" not in fname
+                and isinstance(digest, str)
+                and _SHA256_HEX_RE.fullmatch(digest.strip())
+            ):
+                valid[fname.strip()] = digest.strip().lower()
+        return valid
+    return {}
+
+
 def is_trusted_project_cwd(
     cwd: str | pathlib.Path | None,
     config: dict[str, Any] | None = None,
 ) -> bool:
-    """Return True iff `cwd` is explicitly allowlisted in `trusted_project_scenes`."""
-    if not cwd:
-        return False
-    try:
-        target = pathlib.Path(cwd).expanduser().resolve()
-    except OSError:
-        return False
-    if config is None:
-        try:
-            import backends
+    """Return True iff `cwd` has at least one SHA-256-pinned project scene."""
+    return bool(trusted_scene_hashes_for_cwd(cwd, config=config))
 
-            config = backends.load_user_config()
-        except Exception:
-            config = {}
-    entries = config.get("trusted_project_scenes") if isinstance(config, dict) else None
-    if not isinstance(entries, list):
-        return False
-    for raw in entries:
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        try:
-            if pathlib.Path(raw.strip()).expanduser().resolve() == target:
-                return True
-        except OSError:
-            continue
-    return False
+
+def list_project_scene_trust_status(
+    cwd: str | pathlib.Path,
+    config: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Inspect `<cwd>/.agent-offload/scenes/*.md` against SHA-256 pinned hashes."""
+    repo_path = pathlib.Path(cwd).expanduser().resolve()
+    proj_dir = repo_path / ".agent-offload" / "scenes"
+    pinned = trusted_scene_hashes_for_cwd(repo_path, config=config)
+
+    trusted_files: list[str] = []
+    untrusted_or_modified: list[str] = []
+    escaped_symlinks: list[str] = []
+    present_names: set[str] = set()
+
+    if proj_dir.exists() and proj_dir.is_dir():
+        for p in sorted(proj_dir.glob("*.md")):
+            present_names.add(p.name)
+            if not _is_contained_scene_file(p, proj_dir, repo_root=repo_path):
+                escaped_symlinks.append(p.name)
+                continue
+            try:
+                digest = compute_scene_sha256(p)
+            except OSError:
+                untrusted_or_modified.append(p.name)
+                continue
+            if pinned.get(p.name) == digest:
+                trusted_files.append(p.name)
+            else:
+                untrusted_or_modified.append(p.name)
+
+    missing_pinned = sorted(name for name in pinned if name not in present_names)
+    return {
+        "repo": str(repo_path),
+        "scenes_dir": str(proj_dir),
+        "trusted_files": trusted_files,
+        "untrusted_or_modified": untrusted_or_modified,
+        "missing_pinned": missing_pinned,
+        "escaped_symlinks": escaped_symlinks,
+    }
+
+
+def trust_project_repo(cwd: str | pathlib.Path) -> dict[str, Any]:
+    """Pin SHA-256 hashes for all valid `.agent-offload/scenes/*.md` files in `cwd`."""
+    import backends
+
+    repo_path = pathlib.Path(cwd).expanduser().resolve()
+    if not repo_path.is_dir():
+        raise ValueError(f"Repository directory does not exist: {repo_path}")
+    proj_dir = repo_path / ".agent-offload" / "scenes"
+
+    pinned: dict[str, str] = {}
+    skipped_symlinks: list[str] = []
+    if proj_dir.exists() and proj_dir.is_dir():
+        for p in sorted(proj_dir.glob("*.md")):
+            if not _is_contained_scene_file(p, proj_dir, repo_root=repo_path):
+                skipped_symlinks.append(p.name)
+                continue
+            pinned[p.name] = compute_scene_sha256(p)
+
+    cfg = backends.load_user_config()
+    raw_map = cfg.get("trusted_project_scenes")
+    trust_map: dict[str, dict[str, str]] = {}
+    if isinstance(raw_map, dict):
+        for k, v in raw_map.items():
+            if isinstance(k, str) and isinstance(v, dict):
+                try:
+                    canon_k = str(pathlib.Path(k).expanduser().resolve())
+                except OSError:
+                    canon_k = k
+                if canon_k != str(repo_path):
+                    trust_map[canon_k] = v
+
+    if pinned:
+        trust_map[str(repo_path)] = pinned
+    cfg["trusted_project_scenes"] = trust_map
+    cfg_path = backends.save_user_config(cfg)
+    return {
+        "repo": str(repo_path),
+        "pinned": pinned,
+        "skipped_symlinks": skipped_symlinks,
+        "config_path": str(cfg_path),
+    }
+
+
+def untrust_project_repo(cwd: str | pathlib.Path) -> dict[str, Any]:
+    """Revoke SHA-256 project scene trust for `cwd`."""
+    import backends
+
+    repo_path = pathlib.Path(cwd).expanduser().resolve()
+    cfg = backends.load_user_config()
+    raw_map = cfg.get("trusted_project_scenes")
+    removed = False
+    new_map: dict[str, dict[str, str]] = {}
+    if isinstance(raw_map, dict):
+        for k, v in raw_map.items():
+            if not isinstance(k, str) or not isinstance(v, dict):
+                continue
+            try:
+                canon_k = str(pathlib.Path(k).expanduser().resolve())
+            except OSError:
+                canon_k = k
+            if canon_k == str(repo_path):
+                removed = True
+                continue
+            new_map[canon_k] = v
+    cfg["trusted_project_scenes"] = new_map
+    cfg_path = backends.save_user_config(cfg)
+    return {
+        "repo": str(repo_path),
+        "removed": removed,
+        "config_path": str(cfg_path),
+    }
 
 
 def _load_scene_file(
@@ -103,6 +312,7 @@ def _load_scene_file(
 ) -> SceneSpec:
     raw = path.read_text(encoding="utf-8")
     meta, body = _parse_frontmatter(raw)
+    round1_prompt, round2_prompt = _split_round2_body(body)
     name = (meta.get("name") or path.stem).strip().lower()
     access = (meta.get("access") or ("write" if name == "exec" else "read")).strip().lower()
     if access not in ("read", "write"):
@@ -126,6 +336,7 @@ def _load_scene_file(
     pref = (meta.get("prefer") or meta.get("preferred_backend") or "").strip().lower() or None
     after = (meta.get("after") or "").strip() if trusted else ""
     trust_tier = normalize_trust(meta.get("trust"), access=access)
+    requires_tools = _parse_bool(meta.get("requires_tools"), default=(tier != "fast"))
     return SceneSpec(
         name=name,
         access=access,
@@ -133,7 +344,7 @@ def _load_scene_file(
         default_thinking=default_thinking,
         max_turns=max_turns,
         max_chars=max_chars,
-        prompt=body,
+        prompt=round1_prompt,
         after=after,
         max_rounds=max_rounds,
         preferred_backend=pref,
@@ -141,23 +352,19 @@ def _load_scene_file(
         trust=trust_tier,
         source=source,
         trusted=trusted,
+        round2_prompt=round2_prompt,
+        requires_tools=requires_tools,
     )
 
 
-def _scene_dirs(cwd: str | None = None) -> list[pathlib.Path]:
-    dirs: list[pathlib.Path] = [BUILTIN_SCENES_DIR, USER_SCENES_DIR]
-    if cwd:
-        dirs.append(pathlib.Path(cwd) / ".agent-offload" / "scenes")
-    return dirs
-
-
 def load_all_scenes(cwd: str | None = None) -> dict[str, SceneSpec]:
-    """Load scenes safely: built-in & user scenes cannot be shadowed by untrusted repos.
+    """Load scenes safely with strict zero-trust default-deny for project scenes.
 
-    Untrusted project scenes (`.agent-offload/scenes/*.md` when `cwd` is not in
-    `trusted_project_scenes`) may define new custom scene names, but:
-    - cannot override built-in or user-defined scene names;
-    - have their Brain-facing `after` directives stripped (`trusted=False`).
+    Built-in and user scenes always load. Project scenes under
+    `<cwd>/.agent-offload/scenes/*.md` load ONLY when `<cwd>` has explicit
+    per-file SHA-256 hashes pinned in `trusted_project_scenes`, the file
+    resolves strictly inside `.agent-offload/scenes/`, and its current SHA-256
+    matches the pinned hash. Untrusted repos load zero project scenes.
     """
     registry: dict[str, SceneSpec] = {}
     for source, d in (("builtin", BUILTIN_SCENES_DIR), ("user", USER_SCENES_DIR)):
@@ -171,18 +378,24 @@ def load_all_scenes(cwd: str | None = None) -> dict[str, SceneSpec]:
                 continue
 
     if cwd:
-        proj_dir = pathlib.Path(cwd) / ".agent-offload" / "scenes"
+        repo_path = pathlib.Path(cwd).expanduser().resolve()
+        proj_dir = repo_path / ".agent-offload" / "scenes"
         if proj_dir.exists() and proj_dir.is_dir():
-            project_trusted = is_trusted_project_cwd(cwd)
-            protected_names = set(registry.keys())
-            for p in sorted(proj_dir.glob("*.md")):
-                try:
-                    spec = _load_scene_file(p, source="project", trusted=project_trusted)
-                    if not project_trusted and spec.name in protected_names:
+            pinned_hashes = trusted_scene_hashes_for_cwd(cwd)
+            if pinned_hashes:
+                for p in sorted(proj_dir.glob("*.md")):
+                    if not _is_contained_scene_file(p, proj_dir, repo_root=repo_path):
                         continue
-                    registry[spec.name] = spec
-                except Exception:
-                    continue
+                    expected = pinned_hashes.get(p.name)
+                    if not expected:
+                        continue
+                    try:
+                        if compute_scene_sha256(p) != expected:
+                            continue
+                        spec = _load_scene_file(p, source="project", trusted=True)
+                        registry[spec.name] = spec
+                    except Exception:
+                        continue
     return registry
 
 
@@ -202,6 +415,8 @@ def list_scenes_summary(cwd: str | None = None) -> list[dict[str, Any]]:
             "name": s.name,
             "access": s.access,
             "trust": s.trust,
+            "requires_tools": s.requires_tools,
+            "has_round2": bool(s.round2_prompt),
             "tier": s.tier,
             "default_thinking": s.default_thinking,
             "max_turns": s.max_turns,
