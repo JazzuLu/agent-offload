@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.2] — 2026-12-11
+
+**Patch Release — Pure-Patch Changelog Gate Fix (carries all v1.4.1 fixes)**
+
+### Fixed
+- **Release test gate**: updated `tests/test_release.py` to accept any standard Keep-a-Changelog section (`### Added` / `### Changed` / `### Fixed` / `### Security` / `### Removed`) so pure bugfix PATCH releases pass CI without requiring a dummy `### Added` section.
+- Carries all `v1.4.1` bugfixes (`#1` cache hit rate denominator, `#2` Today/7d event filter & dropdown placeholders, `#3` `test_trust.py` state isolation, `#4` `unbound` backend badge, `#5` trace `turn_bars` dedup & local timezone alignment).
+
+---
+
 ## [1.4.1] — 2026-12-11
 
 **Patch Release — Local Dashboard Telemetry, Filter & Test Isolation Fixes**

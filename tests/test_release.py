@@ -22,7 +22,10 @@ class TestReleaseGate(unittest.TestCase):
         notes = check_release.extract_changelog_section(info["version"])
         self.assertIsNotNone(notes)
         assert notes is not None
-        self.assertIn("Added", notes)
+        self.assertTrue(
+            any(sec in notes for sec in ("### Added", "### Changed", "### Fixed", "### Security", "### Removed")),
+            f"Expected Keep-a-Changelog section heading in release notes, got: {notes[:200]!r}",
+        )
 
     def test_mismatched_version_or_tag_or_missing_changelog_fails(self) -> None:
         with tempfile.TemporaryDirectory() as td:
