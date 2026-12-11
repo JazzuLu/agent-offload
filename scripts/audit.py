@@ -21,6 +21,8 @@ except ImportError:  # pragma: no cover
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from i18n import t  # noqa: E402
+
 from catalog import (  # noqa: E402
     CATALOG_VERSION,
     estimate_cost_usd,
@@ -488,15 +490,15 @@ def _fmt_tokens(n: int) -> str:
     return str(n)
 
 
-def format_stats_report(summary: dict[str, Any]) -> str:
+def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
     lines: list[str] = [
-        f"# agent-offload Stats ({summary['window']})",
-        f"- Ledger: `{summary['audit_path']}`",
+        t("stats.title", lang, window=summary["window"]),
+        t("stats.ledger", lang, path=summary["audit_path"]),
     ]
     if summary["runs_total"] == 0 and not summary["guardrail_catches"]:
-        lines.append("- No audit events recorded in this window yet.")
+        lines.append(t("stats.no_events", lang))
         if summary["skipped_lines"]:
-            lines.append(f"- Note: skipped {summary['skipped_lines']} malformed JSONL line(s).")
+            lines.append(t("stats.skipped_note", lang, count=summary["skipped_lines"]))
         return "\n".join(lines)
 
     dur_s = summary["total_duration_ms"] / 1000.0
@@ -506,51 +508,89 @@ def format_stats_report(summary: dict[str, Any]) -> str:
         else ""
     )
     lines.append(
-        f"- Runs: **{summary['runs_total']}** "
-        f"(ok={summary['runs_ok']}, partial={summary['runs_partial']}, "
-        f"escalated={summary['runs_escalated']}, stopped={summary['runs_stopped']}, "
-        f"failed={summary['runs_failed']}{fallback_note}) · total {dur_s:.1f}s"
+        t(
+            "stats.runs",
+            lang,
+            total=summary["runs_total"],
+            ok=summary["runs_ok"],
+            partial=summary["runs_partial"],
+            escalated=summary["runs_escalated"],
+            stopped=summary["runs_stopped"],
+            failed=summary["runs_failed"],
+            fallback_note=fallback_note,
+            seconds=dur_s,
+        )
     )
     unm = summary["runs_unmeasured_tokens"]
-    unm_note = f" ({unm} run(s) had no token telemetry)" if unm else ""
+    unm_note = t("stats.unmeasured_note", lang, count=unm) if unm else ""
     lines.append(
-        f"- Brain context shielded (est.): **~{_fmt_tokens(summary['total_shielded_tokens'])} tok** "
-        f"across {summary['runs_measured_tokens']} measured run(s){unm_note}"
+        t(
+            "stats.shielded",
+            lang,
+            tokens=_fmt_tokens(summary["total_shielded_tokens"]),
+            measured=summary["runs_measured_tokens"],
+            unmeasured_note=unm_note,
+        )
     )
-    lines.append(f"- Worker KV cache hit rate: **{summary['kv_cache_hit_rate_pct']:.1f}%**")
-    refs = ", ".join(summary["ref_brain_models"]) or "default"
+    lines.append(t("stats.kv", lang, rate=summary["kv_cache_hit_rate_pct"]))
+    refs = ", ".join(summary["ref_brain_models"]) or t("stats.default_refs", lang)
     lines.append(
-        f"- Cost & savings (est. vs `{refs}`): "
-        f"worker `${summary['total_worker_cost_usd']:.4f}` · "
-        f"flagship avoided (est.) `${summary['total_est_brain_cost_usd']:.4f}` · "
-        f"**saved (est.) `${summary['total_est_saved_usd']:.4f}`**"
+        t(
+            "stats.cost",
+            lang,
+            refs=refs,
+            worker=summary["total_worker_cost_usd"],
+            brain=summary["total_est_brain_cost_usd"],
+            saved=summary["total_est_saved_usd"],
+        )
     )
 
     if summary["guardrail_catches"]:
         catches = ", ".join(f"{k}={v}" for k, v in summary["guardrail_catches"].items())
-        lines.append(f"- Guardrail catches ({sum(summary['guardrail_catches'].values())}): {catches}")
+        lines.append(
+            t(
+                "stats.guardrails",
+                lang,
+                count=sum(summary["guardrail_catches"].values()),
+                catches=catches,
+            )
+        )
     else:
-        lines.append("- Guardrail catches: 0")
+        lines.append(t("stats.guardrails_none", lang))
 
     if summary["by_scene"]:
-        lines.append("\n## By Scene")
+        lines.append(t("stats.by_scene", lang))
         for sc, d in summary["by_scene"].items():
             lines.append(
-                f"- `{sc}`: {d['runs']} runs ({d['ok']} ok) | "
-                f"shielded≈{_fmt_tokens(d['shielded_tokens'])} tok | "
-                f"worker=${d['worker_cost_usd']:.4f} | saved(est.)=${d['est_saved_usd']:.4f}"
+                t(
+                    "stats.bucket_line",
+                    lang,
+                    name=sc,
+                    runs=d["runs"],
+                    ok=d["ok"],
+                    shielded=_fmt_tokens(d["shielded_tokens"]),
+                    worker=d["worker_cost_usd"],
+                    saved=d["est_saved_usd"],
+                )
             )
 
     if summary["by_backend"]:
-        lines.append("\n## By Backend")
+        lines.append(t("stats.by_backend", lang))
         for bk, d in summary["by_backend"].items():
             lines.append(
-                f"- `{bk}`: {d['runs']} runs ({d['ok']} ok) | "
-                f"shielded≈{_fmt_tokens(d['shielded_tokens'])} tok | "
-                f"worker=${d['worker_cost_usd']:.4f} | saved(est.)=${d['est_saved_usd']:.4f}"
+                t(
+                    "stats.bucket_line",
+                    lang,
+                    name=bk,
+                    runs=d["runs"],
+                    ok=d["ok"],
+                    shielded=_fmt_tokens(d["shielded_tokens"]),
+                    worker=d["worker_cost_usd"],
+                    saved=d["est_saved_usd"],
+                )
             )
 
     if summary["skipped_lines"]:
-        lines.append(f"\n> Note: skipped {summary['skipped_lines']} malformed JSONL line(s) in ledger.")
+        lines.append(t("stats.skipped_footer", lang, count=summary["skipped_lines"]))
 
     return "\n".join(lines)

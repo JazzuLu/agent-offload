@@ -27,6 +27,7 @@ except ImportError:  # pragma: no cover
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from backends import default_state_root  # noqa: E402
+from i18n import t  # noqa: E402
 
 BUDGET_SCHEMA_VERSION = 1
 BUDGET_KEEP_DAYS = 90
@@ -426,7 +427,9 @@ def get_budget_summary(
     }
 
 
-def format_budget_report(summary: dict[str, Any], *, as_json: bool = False) -> str:
+def format_budget_report(
+    summary: dict[str, Any], *, as_json: bool = False, lang: str = "en"
+) -> str:
     """Render a budget summary as JSON or a human-readable multi-line report."""
     if as_json:
         return json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True)
@@ -434,30 +437,63 @@ def format_budget_report(summary: dict[str, Any], *, as_json: bool = False) -> s
     session = summary.get("session") or {}
     limits = summary.get("limits") or {}
     lines = [
-        "Budget ledger (cross-CLI)",
-        f"  ledger:   {summary.get('budget_path', '?')}",
-        f"  day:      {summary.get('day_key', '?')}  usd=${float(daily.get('usd', 0.0)):.4f}  tokens={int(daily.get('tokens', 0))}  runs={int(daily.get('runs', 0))}",
-        f"  session:  {summary.get('session_key', '?')}  usd=${float(session.get('usd', 0.0)):.4f}  tokens={int(session.get('tokens', 0))}  runs={int(session.get('runs', 0))}",
-        "  limits:   "
-        + ", ".join(
-            f"{k}={limits[k]}" if limits.get(k) is not None else f"{k}=none"
-            for k in ("daily_usd", "session_usd", "daily_tokens", "session_tokens", "warn_ratio")
+        t("budget.title", lang),
+        t("budget.ledger", lang, path=summary.get("budget_path", "?")),
+        t(
+            "budget.day",
+            lang,
+            key=summary.get("day_key", "?"),
+            usd=float(daily.get("usd", 0.0)),
+            tokens=int(daily.get("tokens", 0)),
+            runs=int(daily.get("runs", 0)),
+        ),
+        t(
+            "budget.session",
+            lang,
+            key=summary.get("session_key", "?"),
+            usd=float(session.get("usd", 0.0)),
+            tokens=int(session.get("tokens", 0)),
+            runs=int(session.get("runs", 0)),
+        ),
+        t(
+            "budget.limits",
+            lang,
+            limits=", ".join(
+                f"{k}={limits[k]}" if limits.get(k) is not None else f"{k}=none"
+                for k in ("daily_usd", "session_usd", "daily_tokens", "session_tokens", "warn_ratio")
+            ),
         ),
     ]
     by_backend = daily.get("by_backend") or {}
     if by_backend:
-        lines.append("  today by backend:")
+        lines.append(t("budget.by_backend", lang))
         for name in sorted(by_backend):
             sub = by_backend[name]
             lines.append(
-                f"    {name}: usd=${float(sub.get('usd', 0.0)):.4f}  tokens={int(sub.get('tokens', 0))}  runs={int(sub.get('runs', 0))}"
+                t(
+                    "budget.entry",
+                    lang,
+                    name=name,
+                    usd=float(sub.get("usd", 0.0)),
+                    tokens=int(sub.get("tokens", 0)),
+                    runs=int(sub.get("runs", 0)),
+                )
             )
     recent = summary.get("recent_days") or {}
     if recent:
-        lines.append("  recent days:")
+        lines.append(t("budget.recent", lang))
         for d in sorted(recent):
             sub = recent[d]
-            lines.append(f"    {d}: usd=${float(sub.get('usd', 0.0)):.4f}  tokens={int(sub.get('tokens', 0))}  runs={int(sub.get('runs', 0))}")
+            lines.append(
+                t(
+                    "budget.entry",
+                    lang,
+                    name=d,
+                    usd=float(sub.get("usd", 0.0)),
+                    tokens=int(sub.get("tokens", 0)),
+                    runs=int(sub.get("runs", 0)),
+                )
+            )
     return "\n".join(lines)
 
 

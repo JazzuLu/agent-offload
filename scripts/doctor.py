@@ -20,6 +20,7 @@ from typing import Any
 
 import backends
 import role_pool
+from i18n import CATALOG, t
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -464,28 +465,45 @@ def run_doctor(
     }
 
 
-def format_doctor_report(report: dict[str, Any]) -> str:
+def format_doctor_report(report: dict[str, Any], *, lang: str = "en") -> str:
     counts = report.get("counts") or {}
     if counts.get("fail", 0) > 0:
-        verdict = "ISSUES FOUND"
+        verdict = t("doctor.verdict_issues", lang)
     elif counts.get("warn", 0) > 0:
-        verdict = "WARNINGS"
+        verdict = t("doctor.verdict_warnings", lang)
     else:
-        verdict = "HEALTHY"
+        verdict = t("doctor.verdict_healthy", lang)
 
     lines = [
-        f"# agent-offload Doctor — {verdict}",
-        (
-            f"- Summary: **{counts.get('pass', 0)} PASS** · "
-            f"**{counts.get('warn', 0)} WARN** · **{counts.get('fail', 0)} FAIL** "
-            f"(Python {report.get('python')}, {report.get('platform')})"
+        t("doctor.title", lang, verdict=verdict),
+        t(
+            "doctor.summary",
+            lang,
+            pass_n=counts.get("pass", 0),
+            warn_n=counts.get("warn", 0),
+            fail_n=counts.get("fail", 0),
+            python=report.get("python"),
+            platform=report.get("platform"),
         ),
         "",
     ]
     icons = {"PASS": "✅", "WARN": "⚠️", "FAIL": "❌"}
     for c in report.get("checks") or []:
-        icon = icons.get(c.get("status", ""), "•")
-        lines.append(f"- {icon} **{c.get('name')}** [{c.get('status')}]: {c.get('detail')}")
+        status = c.get("status", "")
+        icon = icons.get(status, "•")
+        name_key = f"doctor.check.{c.get('id')}"
+        name = t(name_key, lang) if name_key in CATALOG[lang] else c.get("name")
+        status_label = t(f"doctor.status.{status}", lang) if status in ("PASS", "WARN", "FAIL") else status
+        lines.append(
+            t(
+                "doctor.check_line",
+                lang,
+                icon=icon,
+                name=name,
+                status=status_label,
+                detail=c.get("detail"),
+            )
+        )
         if c.get("fix"):
-            lines.append(f"  - Fix: {c['fix']}")
+            lines.append(t("doctor.fix", lang, fix=c["fix"]))
     return "\n".join(lines)
