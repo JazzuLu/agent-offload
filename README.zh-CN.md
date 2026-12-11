@@ -19,6 +19,38 @@
 
 与其在对话中途换模型（前缀 KV Cache 直接作废），或为一次 30–90 秒的搜索 / diff 审查拉起沉重的 `git worktree` 工厂，`agent-offload` 把高 token 的阅读、独立方案、对抗式 diff 审查和限定范围的改测循环，派给**你机器上已经装好的廉价 agent CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP `api`，或任意 `custom` / ACP 命令），跑在隔离的子进程里。
 
+## 60 秒快速安装（给 AI · 给人）
+
+### 方式 A — 🤖 直接交给你的 AI 自动安装（推荐）
+
+复制下面这一句话，发给 **Antigravity / Claude Code / Codex / Cursor** 即可：
+
+```text
+请严格按照 https://raw.githubusercontent.com/JazzuLu/agent-offload/main/AGENT-INSTALL-PROMPT.md 帮我安装并配置 agent-offload：扫描便宜模型后只问我一次确认绑定与宿主 MCP/Hook 写入，最后运行 `offload.py doctor --lang zh` 验证并汇总结果。
+```
+
+> 完整机读安装手册（含零第三方依赖、旗舰模型保护、改配置前备份约束）：**[AGENT-INSTALL-PROMPT.md](AGENT-INSTALL-PROMPT.md)**。
+
+### 方式 B — 👤 手动安装（一行脚本或 3 步命令）
+
+**零依赖一键脚本**（macOS / Linux / WSL，中文引导）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --lang zh
+```
+
+或者直接跑 **3 步命令**：
+
+```bash
+git clone https://github.com/JazzuLu/agent-offload.git ~/.local/share/agent-offload
+python3 ~/.local/share/agent-offload/scripts/offload.py setup -i --write --smoke --lang zh
+python3 ~/.local/share/agent-offload/scripts/offload.py doctor --lang zh
+```
+
+随后把输出的 MCP Server / Hook 配置片段贴进宿主、重启会话即可；需要看板时运行 `python3 ~/.local/share/agent-offload/scripts/offload.py ui`。进阶用法（`--bind`、Ollama/`custom`、手动 JSON 配置）见下方 **[快速开始](#快速开始)**。
+
+---
+
 ![agent-offload 架构图](docs/assets/architecture.png)
 
 ## 本地审计与省钱看板（`offload.py ui`）
