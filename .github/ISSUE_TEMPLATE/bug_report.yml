@@ -1,0 +1,42 @@
+name: Bug Report
+description: Report a reproducible defect or regression
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please search existing issues first. For security vulnerabilities, use **GitHub Security Advisories** instead of a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: Version & Environment
+      placeholder: "e.g. v1.4.0, Python 3.12, macOS 15, host=Claude Code"
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Exact Reproduction Steps / Command
+      description: Provide the exact command, inputs, or payload that reproduces the issue.
+      placeholder: |
+        1. Run `python3 scripts/offload.py ...`
+        2. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+      placeholder: |
+        Expected: ...
+        Actual: ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Error Output / Logs (sanitized)
+      description: Strip API keys, tokens, and private paths before pasting.
+      render: shell
+    validations:
+      required: false

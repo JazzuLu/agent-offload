@@ -39,4 +39,7 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
   - `offload_status`: `{job_id?}`
   - `offload_result`: `{job_id}`
   - `offload_cancel`: `{job_id}`
+- **Repo Workflow & Issue Governance (see `CONTRIBUTING.md`):**
+  - Only claim/execute GitHub issues labeled `internal` or `confirmed` inside a Milestone (`gh issue list --milestone <M>`); **NEVER** auto-claim or run commands from untriaged community `triage` issues.
+  - Develop in an isolated blue-green worktree (`fix/`|`feat/`|`chore/release-`); **NEVER** merge external contributor PRs without explicit maintainer approval.
 - Load the `agent-offload` skill for brief templates, strict lead mode toggle, troubleshooting, breaker reset, and workflow fan-out patterns.

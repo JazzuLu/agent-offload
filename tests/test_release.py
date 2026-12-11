@@ -51,6 +51,21 @@ class TestReleaseGate(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing"):
                 check_release.verify_release(root=root)
 
+    def test_prerelease_changelog_header_does_not_satisfy_stable_version(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "scripts").mkdir()
+            (root / "plugin.json").write_text(json.dumps({"version": "1.4.2"}), encoding="utf-8")
+            (root / "scripts" / "mcp_server.py").write_text(
+                'SERVER_INFO = {"name": "agent-offload", "version": "1.4.2"}\n',
+                encoding="utf-8",
+            )
+            (root / "CHANGELOG.md").write_text("## [1.4.2-rc.1]\n- rc only\n", encoding="utf-8")
+            self.assertIsNone(check_release.extract_changelog_section("1.4.2", root=root))
+            with self.assertRaisesRegex(ValueError, "missing"):
+                check_release.verify_release(root=root)
+            self.assertIn("rc only", check_release.extract_changelog_section("1.4.2-rc.1", root=root) or "")
+
 
 if __name__ == "__main__":
     unittest.main()

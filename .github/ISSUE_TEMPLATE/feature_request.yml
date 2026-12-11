@@ -1,0 +1,29 @@
+name: Feature Request
+description: Propose a new capability or improvement
+labels: ["feature", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Check `ROADMAP.md` (including the **Anti-Roadmap** non-goals: zero third-party deps, no resident daemons, no IM bridges/Docker/vector DBs) before submitting.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What real workflow pain or gap does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Solution & Acceptance Criteria
+      description: Describe the expected CLI/MCP/UI interface and how success should be verified.
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Design Fit
+      options:
+        - label: Fits zero-dependency Python stdlib & non-daemon design (checked Anti-Roadmap)
+          required: true

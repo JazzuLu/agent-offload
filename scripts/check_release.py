@@ -45,7 +45,7 @@ def extract_changelog_section(version: str, root: pathlib.Path = REPO_ROOT) -> s
     if not changelog.is_file():
         return None
     lines = changelog.read_text(encoding="utf-8").splitlines()
-    header_re = re.compile(rf"^##\s+\[?v?{re.escape(version)}\]?(?:\s|$|—|-)")
+    header_re = re.compile(rf"^##\s+\[?v?{re.escape(version)}(?:\]|(?![0-9A-Za-z.-]))(?:\s|$|—|-)")
     start: int | None = None
     for idx, line in enumerate(lines):
         if header_re.match(line.strip()):
