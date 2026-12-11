@@ -234,6 +234,26 @@ class OffloadResult:
             parts.append(f"[HANDOFF_FROM: {self.handoff_from}]")
         if self.fallback_from and self.fallback_to:
             parts.append(f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}]")
+        target_model = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
+        target = f"{self.backend}/{target_model}"
+        status_note = ""
+        if self.needs_brain_decision:
+            status_note = "escalated"
+        elif self.partial:
+            status_note = "partial"
+        elif not self.ok:
+            status_note = "failed"
+        parts.append(
+            format_ao_receipt(
+                1,
+                [target],
+                duration_ms=self.duration_ms,
+                shielded_tokens=self.shielded_tokens or 0,
+                cost_usd=self.cost_usd,
+                label="worker",
+                status_note=status_note,
+            )
+        )
         return "\n".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -2517,7 +2537,47 @@ def run_batch(
     return [r for r in results if r is not None]
 
 
-def format_batch_for_brain(items: list[tuple[str, OffloadResult]]) -> str:
+def format_ao_receipt(
+    workers: int,
+    targets: list[str],
+    *,
+    duration_ms: int = 0,
+    shielded_tokens: int = 0,
+    cost_usd: float = 0.0,
+    label: str = "worker",
+    status_note: str = "",
+) -> str:
+    """Format a copy-ready 1-line user-facing ⚡ AO receipt."""
+    unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
+    seen: list[str] = []
+    for raw in targets:
+        item = (raw or "").strip()
+        if item and item not in seen:
+            seen.append(item)
+    if not seen:
+        target_str = "auto"
+    elif len(seen) <= 2:
+        target_str = ", ".join(seen)
+    else:
+        target_str = f"{seen[0]}, {seen[1]} +{len(seen) - 2}"
+
+    segments = [f"⚡ AO: {workers} {unit} ({target_str})"]
+    if duration_ms > 0:
+        segments.append(f"{duration_ms / 1000.0:.1f}s")
+    if shielded_tokens > 0:
+        segments.append(f"shielded≈{_fmt_k(shielded_tokens)} tok")
+    if cost_usd > 0:
+        segments.append(f"${cost_usd:.2f}" if cost_usd >= 0.01 else f"${cost_usd:.4f}")
+    if status_note:
+        segments.append(status_note)
+    return " · ".join(segments)
+
+
+def format_batch_for_brain(
+    items: list[tuple[str, OffloadResult]],
+    *,
+    wall_ms: int | None = None,
+) -> str:
     esc_count = sum(1 for _, r in items if r.ok and r.needs_brain_decision)
     ok_count = sum(1 for _, r in items if r.ok and not r.needs_brain_decision)
     partial_count = sum(1 for _, r in items if not r.ok and r.partial)
@@ -2526,6 +2586,27 @@ def format_batch_for_brain(items: list[tuple[str, OffloadResult]]) -> str:
     sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{partial_part}{esc_part} ==="]
     for label, res in items:
         sections.append(f"\n## [{label}]\n{res.format_for_brain()}")
+    if items:
+        targets = [
+            f"{r.backend}/{f'{r.model}:{r.thinking}' if r.model else f'default:{r.thinking}'}"
+            for _, r in items
+        ]
+        total_shielded = sum(r.shielded_tokens or 0 for _, r in items)
+        total_cost = sum(r.cost_usd for _, r in items if r.cost_usd > 0)
+        elapsed_ms = wall_ms if wall_ms is not None else max((r.duration_ms for _, r in items), default=0)
+        status_note = f"{ok_count}/{len(items)} ok" if ok_count < len(items) else ""
+        sections.append(
+            "\n"
+            + format_ao_receipt(
+                len(items),
+                targets,
+                duration_ms=elapsed_ms,
+                shielded_tokens=total_shielded,
+                cost_usd=total_cost,
+                label="worker",
+                status_note=status_note,
+            )
+        )
     return "\n".join(sections)
 
 

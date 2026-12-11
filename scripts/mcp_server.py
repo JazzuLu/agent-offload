@@ -330,15 +330,17 @@ class ProgressEmitter:
                 self._last_label = info["last_label"]
 
     def _format_message(self, elapsed: float) -> str:
+        prefix = "⚡ [agent-offload] "
         with self._state_lock:
             if self._total_tasks is not None:
                 msg = f"{self._label} {int(elapsed)}s/{self._total}s · {self._done}/{self._total_tasks} tasks"
                 if self._last_label:
                     msg += f" (last: {self._last_label})"
-                return msg
-            if self._turns or self._tool_calls:
-                return f"{self._label} {int(elapsed)}s/{self._total}s · {self._turns} turns · {self._tool_calls} tools"
-            return f"{self._label} {int(elapsed)}s/{self._total}s"
+            elif self._turns or self._tool_calls:
+                msg = f"{self._label} {int(elapsed)}s/{self._total}s · {self._turns} turns · {self._tool_calls} tools"
+            else:
+                msg = f"{self._label} {int(elapsed)}s/{self._total}s"
+        return msg if msg.startswith(prefix) else f"{prefix}{msg}"
 
     def _emit_tick(self) -> None:
         elapsed = max(0.01, time.monotonic() - self._t0)
@@ -562,9 +564,11 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                 }
                 if progress_token is not None:
                     batch_kwargs["on_progress"] = emitter.update
+                t0 = time.monotonic()
                 items = run_batch(**batch_kwargs)
+                wall_ms = int(round((time.monotonic() - t0) * 1000))
                 return {
-                    "content": [{"type": "text", "text": format_batch_for_brain(items)}],
+                    "content": [{"type": "text", "text": format_batch_for_brain(items, wall_ms=wall_ms)}],
                     "isError": all(not (r.ok or r.partial) for _, r in items),
                 }
             finally:

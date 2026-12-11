@@ -22,6 +22,7 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
 
 ## Orchestration, Verification & Anti-Loop Discipline
 
+- **Default-first AO & mandatory user-facing receipt:** Default to `agent-offload` first for any task matching the offload boundary. Whenever any `offload_*` tool is called, surface the returned 1-line `⚡ AO: ...` receipt verbatim in your user-facing reply (and state explicitly whenever Brain takes over on escalation or handles a task directly).
 - **Plan first on multi-step work:** State a brief split (what workers run, what Brain owns, how it's verified) before dispatching batches.
 - **Research → Exec handoff (do NOT re-read raw files):** Pass `handoff_from=<job_id>` (auto-injects Stage 1's distilled capsule directly into Stage 2 with cross-repo & truncation guards) or pass the research brief / trace path + target `files=[...]` to `offload_run(scene="exec")` instead of reading raw files in Brain; review the final git diff instead.
 - **Default to `agent-offload` over `invoke_subagent`:** Never call `invoke_subagent` with omitted/`inherit` model for routine work. Use `Model="flash"` only for host-exclusive tools (transcripts, host-only MCPs), or `[ALLOW_FRONTIER_SUBAGENT]` / `Model="pro"` for rare frontier second opinions.
