@@ -33,10 +33,14 @@
 
 ### 方式 B — 👤 手动安装（一行脚本或 3 步命令）
 
-**零依赖一键脚本**（macOS / Linux / WSL，中文引导）：
+**零依赖一键脚本**（macOS / Linux / WSL — 默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp`）：
 
 ```bash
+# CLI-First（默认 · 0 MCP Schema 税）：
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --lang zh
+
+# 可选 MCP 模式（桌面端 / 严格 Bash 审批宿主）：
+curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --lang zh --mode mcp
 ```
 
 或者直接跑 **3 步命令**：
@@ -44,10 +48,14 @@ curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/
 ```bash
 git clone https://github.com/JazzuLu/agent-offload.git ~/.local/share/agent-offload
 python3 ~/.local/share/agent-offload/scripts/offload.py setup -i --write --smoke --lang zh
-python3 ~/.local/share/agent-offload/scripts/offload.py doctor --lang zh
+python3 ~/.local/share/agent-offload/scripts/offload.py show --lang zh
 ```
 
-随后把输出的 MCP Server / Hook 配置片段贴进宿主、重启会话即可；需要看板时运行 `python3 ~/.local/share/agent-offload/scripts/offload.py ui`。进阶用法（`--bind`、Ollama/`custom`、手动 JSON 配置）见下方 **[快速开始](#快速开始)**。
+> **上下文税透明口径：**
+> - **CLI-First（`Skill + offload.py show`，默认）：** 常驻 **< 800 tokens**（`rules/AGENTS.md <= 2,200 字符` / ~550 tok，0 MCP schema 税）；`skills/agent-offload/SKILL.md`（~1.5k–2k tok）仅在需要模板或排障时按需触发。建议在宿主 Shell 权限里放行 `python3 ~/.local/share/agent-offload/scripts/offload.py *` 避免逐次弹窗，超长任务走 `start`/`status`/`result`。
+> - **可选 MCP 模式（`--mode mcp`）：** 换取桌面/沙箱宿主免终端审批弹窗（`#27` 将把 MCP 从 9 工具断代精简到 3 工具，常驻总计 ~1,450 tok）。
+
+随后可运行 `python3 ~/.local/share/agent-offload/scripts/offload.py doctor --lang zh` 做环境自检，或运行 `python3 ~/.local/share/agent-offload/scripts/offload.py ui` 打开看板。进阶用法（`--bind`、Ollama/`custom`、手动 JSON 配置）见下方 **[快速开始](#快速开始)**。
 
 ---
 

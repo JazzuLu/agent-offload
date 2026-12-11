@@ -52,7 +52,9 @@ Parse the JSON output:
 ### Step 4 — Ask the User ONE Concise Confirmation Question
 Before writing config or wiring host files, present the scanned findings in a short summary and ask the user to confirm:
 1. **Model bindings:** Confirm the recommended cheap `worker` and `fast` models (or offer `--bind claude=haiku` / `--bind codex=gpt-5-mini` if they only have non-listable CLIs, or `OFFLOAD_CUSTOM_CMD="ollama run ..."` if they only have local Ollama).
-2. **Host registration:** Confirm which host(s) to wire right now (`Antigravity`, `Claude Code`, `Codex`, `Cursor`) for MCP Server + optional `PreToolUse` guardrails.
+2. **Surface mode (`CLI-First` vs `Optional MCP`) & host wiring:**
+   - **CLI-First (Recommended for Claude Code / Codex / Cursor / terminal hosts):** **0 MCP schema tokens** (`<800 tok` standing with slim `rules/AGENTS.md` + on-demand `SKILL.md` + `offload.py show`). Recommend allowlisting `python3 "$AO_DIR/scripts/offload.py" *` in host shell permissions to avoid per-call Bash prompts, and using `start`/`status`/`result` for long tasks.
+   - **Optional MCP:** Recommended only for desktop / sandboxed / strict-Bash-approval hosts (`Antigravity`, `Claude Desktop`, etc.), plus optional `PreToolUse` guardrails.
 
 ### Step 5 — Write Config, Smoke-Test & Wire Host
 1. Apply the confirmed cheap bindings and run a live smoke test:
@@ -64,10 +66,12 @@ Before writing config or wiring host files, present the scanned findings in a sh
    python3 "$AO_DIR/scripts/offload.py" setup --bind claude=haiku --write --smoke
    ```
    *(If the user prefers a custom `role_pool` from Step 4, pass the matching `--worker-pool` / `--fast-pool` / `--review-pool` / `--brain` CLI flags, or call MCP `offload_setup`.)*
-2. Wire the confirmed host(s) using the exact absolute-path snippets from `mcp_snippets` (making a `.bak` backup before editing any existing JSON/TOML config):
-   - **Antigravity:** Add `mcp_snippets.antigravity` to MCP config; optionally install `hooks/antigravity.json` and link `rules/AGENTS.md`.
-   - **Claude Code:** Run `mcp_snippets.claude_code` (or register stdio MCP), and merge `mcp_snippets.claude_code_hook` into `~/.claude/settings.json` if the user opted into `PreToolUse` guardrails.
-   - **Codex / Cursor:** Apply `mcp_snippets.codex` or standard stdio MCP entry pointing to `"$AO_DIR/scripts/mcp_server.py"`.
+2. Wire the confirmed host(s) based on the chosen mode (making a `.bak` backup before editing any existing JSON/TOML config):
+   - **CLI-First mode (zero MCP):** Link/install `rules/AGENTS.md` (`<=2,200 chars`) and `skills/agent-offload/SKILL.md`, run `python3 "$AO_DIR/scripts/offload.py" show` to confirm live scenes/workers, and optionally add a host shell allowlist rule for `python3 "$AO_DIR/scripts/offload.py"` + optional `PreToolUse` hook.
+   - **Optional MCP mode:** Apply the exact absolute-path snippets from `mcp_snippets`:
+     - **Antigravity:** Add `mcp_snippets.antigravity` to MCP config; optionally install `hooks/antigravity.json` and link `rules/AGENTS.md`.
+     - **Claude Code:** Run `mcp_snippets.claude_code` (or register stdio MCP), and merge `mcp_snippets.claude_code_hook` into `~/.claude/settings.json` if the user opted into `PreToolUse` guardrails.
+     - **Codex / Cursor:** Apply `mcp_snippets.codex` or standard stdio MCP entry pointing to `"$AO_DIR/scripts/mcp_server.py"`.
 
 ### Step 6 — Verify with `doctor` & Hand Off
 Run:

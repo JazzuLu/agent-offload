@@ -33,10 +33,14 @@ Install and configure agent-offload by following https://raw.githubusercontent.c
 
 ### Option B — 👤 Install Manually (1 Command or 3 Steps)
 
-**One-command zero-dep installer** (macOS / Linux / WSL):
+**One-command zero-dep installer** (macOS / Linux / WSL — defaults to **CLI-First**, zero MCP schema tax; pass `--mode mcp` for optional MCP hosts):
 
 ```bash
+# CLI-First (default · 0 MCP schema tokens):
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash
+
+# Optional MCP mode (desktop / strict-Bash hosts):
+curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --mode mcp
 ```
 
 Or run the **3 steps directly**:
@@ -44,10 +48,14 @@ Or run the **3 steps directly**:
 ```bash
 git clone https://github.com/JazzuLu/agent-offload.git ~/.local/share/agent-offload
 python3 ~/.local/share/agent-offload/scripts/offload.py setup -i --write --smoke
-python3 ~/.local/share/agent-offload/scripts/offload.py doctor
+python3 ~/.local/share/agent-offload/scripts/offload.py show
 ```
 
-Then paste the printed MCP Server / Hook snippet into your host, restart your session, and optionally open the dashboard with `python3 ~/.local/share/agent-offload/scripts/offload.py ui`. See **[Quick Start](#quick-start)** below for `--bind`, Ollama/`custom`, and manual JSON config.
+> **Transparent Context-Tax Accounting:**
+> - **CLI-First (`Skill + offload.py show`, default):** **< 800 tokens standing** (`rules/AGENTS.md <= 2,200 chars` / ~550 tok, 0 MCP schema tokens). `skills/agent-offload/SKILL.md` (~1.5k–2k tok) loads **only on demand** when needed. Allowlist `python3 ~/.local/share/agent-offload/scripts/offload.py *` in your host shell to avoid per-call prompts, and use `start`/`status`/`result` for tasks exceeding host shell timeouts.
+> - **Optional MCP mode (`--mode mcp`):** Adds MCP tool schema tokens in exchange for zero Bash-approval prompts on desktop/sandboxed hosts (being slimmed from 9→3 tools in `#27` for ~1,450 tokens total standing).
+
+Then run `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` to verify health, and optionally open the dashboard with `python3 ~/.local/share/agent-offload/scripts/offload.py ui`. See **[Quick Start](#quick-start)** below for `--bind`, Ollama/`custom`, and manual JSON config.
 
 ---
 

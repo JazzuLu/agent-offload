@@ -1,87 +1,80 @@
 ---
 name: agent-offload
 description: >-
-  Multi-backend Brain-Hands task offloading playbook (v1.3): keep your flagship
-  model focused on decisions with an unbroken KV cache while dispatching heavy
-  reads, independent plans, adversarial diff reviews, fact-checks, and scoped
-  edits to cheap local agent CLIs (pi, opencode, kimi, claude, codex, custom)
-  driven by Markdown scenes and code-enforced guardrails. Use offload_start
-  when the Brain must stay conversational. Load for brief
-  templates, strict lead mode toggle, subagent vs offload decisions, trace
-  auditing, breaker/round resets, or troubleshooting.
+  CLI-First & optional-MCP Brain-Hands task offloading playbook (v1.6): keep
+  your flagship Brain pinned with an unbroken KV cache while offloading heavy
+  reads, blind plans, plan audits, adversarial diff reviews, fact-checks, and
+  scoped edits to cheap local CLIs or <1s HTTP APIs under code-enforced
+  guardrails. Load on demand for CLI/MCP syntax, brief templates, SHA-256
+  project scene trust, long-task async jobs, breaker/round resets, and
+  troubleshooting.
 ---
 
-# `agent-offload` v1.3 — Multi-Backend Brain-Hands Playbook
+# `agent-offload` — Brain-Hands Playbook (CLI-First + Optional MCP)
 
-## 1. Core Model & Tool Selection
+> **Context-tax transparency:** Always-on `rules/AGENTS.md` is kept under ~550 tokens (`<=2,200 chars`). In **CLI-First mode** (zero MCP tools), standing context stays `<800 tokens` and this `SKILL.md` (~1.5k–2k tokens) loads **only on demand** when you need templates or troubleshooting.
 
-Keep **one flagship model** pinned as Brain in your main conversation (zero mid-thread model switching → unbroken KV prefix cache), and offload high-token work to isolated cheap child CLIs.
+## 1. Self-Describing Entrypoint (Run First)
 
-| Need | Use | Why |
+Run `show` once in a repo to inspect live bound cheap workers, available scenes, active guardrails, and exact command syntax:
+
+```bash
+python3 <ao>/scripts/offload.py show --cwd <repo>
+# JSON output or Chinese summary:
+python3 <ao>/scripts/offload.py show --cwd <repo> --json
+python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
+```
+
+## 2. Scene Selection Matrix
+
+| Need | Scene & Mode | Key Guardrails |
 | :--- | :--- | :--- |
-| Explore >2 files / >200 lines / web intel | `offload_run(scene="research", thinking="medium")` | Keeps raw file/web bloat out of Brain context |
-| Scoped multi-file edits + targeted tests | `offload_run(scene="exec", files=[...])` | Isolated edit loop; Brain reviews final git diff |
-| Second opinion before coding | `offload_run(scene="independent-plan")` | Independent path without anchoring on Brain's draft |
-| Adversarial PR / diff review | `offload_run(scene="review-diff")` | Code-enforced `max_rounds=2` cap |
-| Per-claim web verification | `offload_run(scene="fact-check", web=true)` | Fresh verification table (✅/❌/❓ + URL) |
-| Summaries, extraction, formatting | `offload_fast` | Ultra-fast, low-cost tier |
-| 2–6 independent reads/audits/disjoint writes | `offload_batch` | Parallel execution with write-overlap hard-block |
-| Long research/exec that must not block the Brain | `offload_start`, then `offload_status` / `offload_result` | Returns in <50ms; 6 states; `offload_cancel` keeps any partial summary |
-| 10+ dynamic fan-out or staged code pipelines | `run_workflow` calling `scripts/offload.py` | Orchestration logic belongs in Python, not chat turns |
-| Host-exclusive tools (transcripts, host MCPs) | `invoke_subagent(Model="flash")` | Only when worker CLI cannot access host tools |
-| Rare frontier second opinion | `invoke_subagent(Model="pro")` or `[ALLOW_FRONTIER_SUBAGENT]` | Explicit opt-in only |
+| Explore >2 files / >200 lines / call-graph / logs | `run -s research` (`thinking=medium`) | Read-only; tags `[VERIFIED]`/`[INFERRED]`; flags `[UNVERIFIED_PATH]` |
+| Scoped multi-file edits + targeted tests | `run -s exec --files <list>` | Scoped-write confinement; Brain reviews final `git diff` |
+| Blind parallel architecture proposal | `run -s independent-plan` | Read-only; **never pass Brain's draft** |
+| Fact-check Brain's draft plan before coding | `run -s check-plan` | Read-only; `max_rounds=2` + `=== ROUND 2 ===` re-check |
+| Adversarial PR / diff review | `run -s review-diff` (add `--council` for 2 families) | De-empowered reviewer (no veto); `max_rounds=2` + Round-2 re-check |
+| Per-claim web verification | `run -s fact-check --web` | `trust: external`; requires `--web` or `--allow-external` |
+| Pure extraction, summaries, formatting | `run -s fast` (`-b api` for `<1s`) | Tool-less fast tier (`requires_tools: false`) |
+| 2–6 independent tasks in parallel | `batch --tasks-json <file\|->` | Hard-blocks overlapping files on parallel writes |
+| Long task exceeding host shell timeout | `start -s <scene> -p "..."` -> `status <id>` -> `result <id>` | Detached worker (`<50ms` return); `cancel <id>` keeps partial brief |
+| Stage 1 -> Stage 2 without inflating Brain | `--handoff-from <job_id>` | Nonce-framed capsule; cross-repo blocked by default |
 
-## 2. Pluggable Backends & Setup
+## 3. CLI-First Workflow Tips (Shell Allowlist & Long Tasks)
 
-Run `offload_setup` (MCP defaults to dry-run `write: false, smoke: false`) or `python3 scripts/offload.py setup --write --smoke` (for non-listable CLIs like `claude`/`codex`, pass `--bind claude=haiku --write`):
+- **Avoid per-call Bash prompts:** In Claude Code / Codex / Cursor, allowlist read-only/offload invocations of `python3 <ao>/scripts/offload.py` (for example, `Bash(python3 ~/.local/share/agent-offload/scripts/offload.py:*)` in Claude Code settings) so routine offloads run seamlessly.
+- **Avoid host shell timeouts:** If a task may run longer than your host's synchronous Bash timeout, dispatch via `offload.py start ...` and collect via `offload.py status <job_id>` / `offload.py result <job_id>` (zero resident daemon; state lives in `~/.local/state/agent-offload/jobs/`).
+- **Optional MCP Mode:** For desktop or strict-Bash-approval hosts (Antigravity IDE, Claude Desktop), register `scripts/mcp_server.py` (see `offload.py setup`). MCP wraps the exact same runtime engine and guardrails.
 
-- **Choice-first `--interactive` setup:** `python3 scripts/offload.py setup --interactive` (MCP `offload_setup` with `include_choices`) shows a numbered wizard / structured `choices` — no free-text model typing. `role_pool` binds `worker`, `fast`, and optional `review_pool`. Pool order is outage-only fallback (`429`/5xx/quota/CLI missing), tagged `[FALLBACK: A -> B]` in the footer and `audit.jsonl` — never on timeout, task failure, or flagship escalation.
+## 4. Setup, Cheap Model Pools & Zero-Trust Project Scenes
 
-| Backend | How It Runs | Guardrails | Native Resume |
-| :--- | :--- | :--- | :--- |
-| `pi` | `pi -p --mode json` + `pi_guard_ext.ts` | Path sandbox, read-only bash, wrap-up gate + git RO check | Yes (1h TTL `resume_id`) |
-| `opencode` | `opencode run --format json --archived` | Git porcelain + SHA-256 RO check | Yes (`--session`) |
-| `kimi` | `kimi -p --output-format stream-json` | Omits `--auto` on read + git RO check | Yes (`--session`) |
-| `claude` | `claude -p --output-format json` (`--permission-mode plan`) | Plan mode + git RO check | Yes (`--resume`) |
-| `codex` | `codex exec --json` (`--sandbox read-only/workspace-write`) | OS sandbox + git RO check | No (rejected if `session_id` passed) |
-| `custom` | Any CLI/ACP via `OFFLOAD_CUSTOM_CMD` | Git RO check (exempt from bare-default block) | No |
+- **Choice-first setup:** `python3 <ao>/scripts/offload.py setup -i --write --smoke` (for non-listable CLIs: `--bind claude=haiku --write`). Bare CLI defaults and frontier models are blocked in code.
+- **Outage-only fallback:** `role_pool` (`worker`, `fast`, `review_pool`) falls back strictly on external outage (`429`/5xx/quota/CLI missing) for read scenes, tagged `[FALLBACK: A -> B]` — never on write scenes, timeouts, task failures, or flagship escalation.
+- **Zero-trust project scenes (SHA-256 pinned):** `<cwd>/.agent-offload/scenes/*.md` is **never loaded** by default. To opt in for a trusted repo, pin per-file SHA-256 hashes:
+  ```bash
+  python3 <ao>/scripts/offload.py trust-repo <repo>          # pin hashes
+  python3 <ao>/scripts/offload.py trust-repo <repo> --status # inspect modified/unpinned files
+  python3 <ao>/scripts/offload.py trust-repo <repo> --revoke # revoke trust
+  ```
+  Modifying any pinned scene file (e.g., via `git pull`) immediately invalidates trust until re-pinned.
 
-## 3. Markdown Scenes (`scenes/*.md`)
+## 5. Reusable Brief Templates
 
-Priority order (highest wins):
-1. `<cwd>/.agent-offload/scenes/*.md` (project-specific scenes, e.g. `writing-intel`, `writing-ops`)
-2. `~/.config/agent-offload/scenes/*.md` (user-wide scenes)
-3. `<plugin>/scenes/*.md` (built-in: `research`, `exec`, `fast`, `independent-plan`, `review-diff`, `fact-check`)
-
-Frontmatter fields: `name`, `access` (`read|write`), `tier` (`worker|fast`), `default_thinking` (`low|medium|high`), `max_turns`, `max_chars`, `max_rounds`, `prefer`, `after`.
-
-## 4. Reusable Brief Templates
-
-- **Code Research:** `Goal: <1 line>. Scope: <dirs/files>. Answer: (1) exact path:line symbols, (2) call flow, (3) edge cases/gaps. Stay concise.`
+- **Code Research:** `Goal: <1 line>. Scope: <dirs/files>. Answer: (1) exact path:line symbols, (2) call flow, (3) edge cases/gaps. Tag every claim [VERIFIED] or [INFERRED].`
 - **Scoped Exec:** `Goal: <1 line>. Owned files: <exact list>. Constraints: <invariants, zero extra deps>. Verify: <fast targeted test command>. Stop & output [NEEDS_BRAIN_DECISION] if assumptions conflict or check fails twice.`
-- **Independent Plan / Review:** Never paste Brain's draft into `independent-plan`. For `review-diff`, pass exact commit range or `git diff` scope and require `HIGH/MEDIUM/LOW` findings with trigger paths.
-- **Fact-Check:** List numbered claims to verify against primary sources; require `✅/❌/❓ + URL + date`.
+- **Independent Plan / Plan Audit:** Never paste Brain's draft into `independent-plan`. Pass your finished draft into `check-plan` before coding to catch repo mismatches early.
+- **Review-Diff:** Pass exact commit range / `git diff` scope; verify every reported `[HIGH]`/`[MEDIUM]` lead in code before fixing; on Round 2 list what was fixed and what was explicitly waived with rationale.
 
-## 5. Guardrails, Strict Lead Mode & Troubleshooting
+## 6. Guardrails, Diagnostics & Troubleshooting
 
-- **Balanced PreToolUse guard thresholds (default):**
-  - Blocks `invoke_subagent` with omitted/`inherit` model.
-  - 1-time soft nudge on unsliced `read_file`: single file `>=40KB` (`>=60KB` for `.md`/`.txt`), or `>=4` files / `>=25KB` within `90s`.
-  - 1-time soft nudge on editing `>=3` distinct files within `120s`.
-  - Auto-relaxes for **10 minutes** after recent read/write offload failures so Brain can take over cleanly.
-- **Strict Lead Mode (opt-in — hard-blocks direct edits & mutating shell commands; Antigravity PreToolUse hook):**
-  - Default private state root: `${XDG_STATE_HOME:-~/.local/state}/agent-offload` (override via `AGENT_OFFLOAD_STATE_ROOT` or `AGENT_OFFLOAD_STATE_DIR`).
-  - Per-session enable: `touch ~/.local/state/agent-offload/state/strict_<conversationId>.flag`
-  - Global enable: `export AGENT_OFFLOAD_STRICT=1` or `touch ~/.local/state/agent-offload/state/strict_global.flag`
-  - Disable: `rm -f ~/.local/state/agent-offload/state/strict_*.flag`
-- **State & Reset Commands:**
-  - Circuit breaker (2 failures / 30m TTL): reset via `rm -f ~/.local/state/agent-offload/state/breaker.json` (or pass `force=true` after redesigning).
-  - Scene `max_rounds` counter (2h TTL): pass `force=true` to explicitly start a fresh round cycle, or `rm -f ~/.local/state/agent-offload/state/rounds.json`.
-  - Session↔backend index (1h TTL): `~/.local/state/agent-offload/state/session-index.json`.
-- **Trace Auditing & Timeout Cap:**
-  - Read the `trace=~/.local/state/agent-offload/logs/...` card ONLY when a worker brief looks thin, suspicious, or timed out.
-  - Synchronous MCP calls clamp timeout to `<=165s`. `offload_start` is not clamped (detached worker, file state under `jobs/<job_id>.json`). Keep `exec` workers on edits + fast targeted tests; run slow full-repo suites via `run_command` or an async job.
-  - Async states: `working` / `needs_input` (`[NEEDS_BRAIN_DECISION]` in the brief) / `completed` / `failed` / `interrupted` (PID gone while still `working`) / `stopped` (cancel). `offload_result` is non-blocking and reports `ready=false` until a terminal state.
-  - **Handoff Capsules & Doctor:** Pass `handoff_from=<job_id>` to `offload_run` or `offload_start` (`--handoff-from` in CLI) to inject Stage 1's distilled brief directly into Stage 2 without inflating Brain's context (blocks cross-repo by default unless `allow_cross_repo=true`). Run `python3 scripts/offload.py doctor` for a 1-command check of Python, PATH/nvm pitfalls, backends, permissions, and live MCP stdio boot.
-  - If a worker hits `mid-thinking` timeout, split the brief into smaller incremental edits, list exact `files`, or lower `thinking="medium"`.
-  - On `config_error` (401/403/unconfigured), breaker is NOT incremented — run `offload_setup` or switch to a ready `--backend`.
+- **Balanced `PreToolUse` guard (default):** Soft-nudges Brain when reading large/many files or editing `>=3` files directly, and blocks `invoke_subagent` without an explicit cheap model; auto-relaxes for 10m after recent offload failures.
+- **State & Reset Commands** (private XDG root `${XDG_STATE_HOME:-~/.local/state}/agent-offload`):
+  - Health check: `python3 <ao>/scripts/offload.py doctor`
+  - Savings & budget: `python3 <ao>/scripts/offload.py stats` | `budget` | `ui`
+  - Reset breaker (2 failures / 30m TTL): `rm -f ~/.local/state/agent-offload/state/breaker.json` (or `--force` after redesigning)
+  - Reset `max_rounds` (2h TTL): pass `--force` to start a new review cycle, or `rm -f ~/.local/state/agent-offload/state/rounds.json`
+- **Troubleshooting:**
+  - `[API_REQUIRES_TOOLS]`: tool-less `backend=api` was invoked on a tool-dependent scene (`review-diff`, `check-plan`, `fact-check`, `independent-plan`, or `research` without complete inline files) — use a CLI backend or `scene=fast`.
+  - `[UNVERIFIED_PATH]`: a worker's `[VERIFIED]` line cited a nonexistent file or out-of-range line number — re-check directly before trusting that claim.
+  - `mid-thinking` timeout: split into smaller scoped briefs, pass exact `--files`, or lower `--thinking medium`.
+  - `config_error` (401/403/unconfigured): breaker is not incremented — run `setup` or switch `--backend`.
