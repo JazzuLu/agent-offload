@@ -67,6 +67,8 @@ CATALOG: dict[str, dict[str, str]] = {
             "- Cost & savings (est. vs `{refs}`): worker `${worker:.4f}` · "
             "flagship avoided (est.) `${brain:.4f}` · **saved (est.) `${saved:.4f}`**"
         ),
+        "stats.wasted_line": "- Wasted spend (failed/timed-out/violated runs): `${wasted:.4f}`",
+        "stats.unmetered_line": "- Unmetered runs (no token/cost telemetry): **{count}** (not covered by USD/token caps)",
         "stats.guardrails": "- Guardrail catches ({count}): {catches}",
         "stats.guardrails_none": "- Guardrail catches: 0",
         "stats.by_scene": "\n## By Scene",
@@ -90,6 +92,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "budget.by_backend": "  today by backend:",
         "budget.recent": "  recent days:",
         "budget.entry": "    {name}: usd=${usd:.4f}  tokens={tokens}  runs={runs}",
+        "budget.unmetered_tag": "[unmetered={count}]",
+        "budget.unmetered_warn": "  note:     unmetered runs (day={daily}, session={session}) lacked token/cost telemetry and are not bounded by USD/token caps.",
         "budget.reset": "Budget reset ({scope}): {path}",
         # ---- role pool wizard ---------------------------------------------
         "wizard.title": "agent-offload setup — choice-first role pools (no free-text model entry)",
@@ -231,6 +235,8 @@ CATALOG: dict[str, dict[str, str]] = {
             "- 成本与节省 (对比 `{refs}` 估算): Worker `${worker:.4f}` · "
             "已避免旗舰模型成本 (估算) `${brain:.4f}` · **已节省 (估算) `${saved:.4f}`**"
         ),
+        "stats.wasted_line": "- 失败/超时/违规损耗: `${wasted:.4f}`",
+        "stats.unmetered_line": "- 无遥测运行 (unmetered，无 token/成本上报): **{count}** 次（不受美元/token 硬上限约束）",
         "stats.guardrails": "- 护栏拦截 ({count}): {catches}",
         "stats.guardrails_none": "- 护栏拦截: 0",
         "stats.by_scene": "\n## 按场景",
@@ -254,6 +260,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "budget.by_backend": "  今日按后端:",
         "budget.recent": "  最近几天:",
         "budget.entry": "    {name}: usd=${usd:.4f}  tokens={tokens}  runs={runs}",
+        "budget.unmetered_tag": "[unmetered={count}]",
+        "budget.unmetered_warn": "  提示:     无遥测运行 (当日={daily}, 会话={session}) 缺少 token/成本上报，不受美元/token 预算上限约束。",
         "budget.reset": "预算已重置 ({scope}): {path}",
         # ---- role pool wizard ---------------------------------------------
         "wizard.title": "agent-offload setup — 选项式角色池 (无需手动输入模型名)",

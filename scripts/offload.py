@@ -1347,19 +1347,31 @@ def _record_budget_safe(
     cwd: str | None = None,
 ) -> None:
     try:
+        if event.get("event") != "run":
+            return
         import budget as _budget
         tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
         cost_usd = float(event.get("worker_cost_usd") or 0.0)
+        outcome = str(event.get("outcome") or "")
+        # Pre-execution blocks never spawned a billable worker; do not inflate unmetered counts.
+        if (
+            tokens == 0
+            and cost_usd == 0.0
+            and outcome in ("circuit_breaker_tripped", "config_error", "max_rounds_exceeded")
+        ):
+            return
         backend_name = str(event.get("backend") or "unknown")
-        if tokens > 0 or cost_usd > 0:
-            _budget.record_spend(
-                backend=backend_name,
-                cost_usd=cost_usd,
-                tokens=tokens,
-                session_key=_sanitize_session_id(session_key),
-                cwd=os.path.abspath(cwd or os.getcwd()),
-                budget_path=_budget.resolve_budget_path(STATE_DIR),
-            )
+        raw_metered = event.get("metered")
+        metered = bool(tokens > 0 or cost_usd > 0.0) if raw_metered is None else bool(raw_metered)
+        _budget.record_spend(
+            backend=backend_name,
+            cost_usd=cost_usd,
+            tokens=tokens,
+            metered=metered,
+            session_key=_sanitize_session_id(session_key),
+            cwd=os.path.abspath(cwd or os.getcwd()),
+            budget_path=_budget.resolve_budget_path(STATE_DIR),
+        )
     except Exception:
         pass
 
