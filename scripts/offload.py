@@ -2610,10 +2610,12 @@ def format_batch_for_brain(
     return "\n".join(sections)
 
 
-def format_discovery(cwd: str | None = None) -> str:
+def format_discovery(cwd: str | None = None, *, lang: str = "en") -> str:
+    from i18n import t
+
     backends = discover_backends()
     scenes = list_scenes_summary(cwd)
-    lines = ["## Installed Backends"]
+    lines = [t("discovery.backends", lang)]
     unbound_installed: list[str] = []
     for b in backends:
         mark = "✅" if b.available else "—"
@@ -2621,17 +2623,29 @@ def format_discovery(cwd: str | None = None) -> str:
         resume = "resume=yes" if b.supports_resume else "resume=no"
         if b.available and b.name != "custom" and not (b.default_worker_model or b.default_fast_model):
             unbound_installed.append(b.name)
-            models = "UNBOUND (run setup to bind cheap models)"
+            models = t("discovery.unbound", lang)
         else:
-            models = f"worker={b.default_worker_model or 'unbound'}, fast={b.default_fast_model or 'unbound'}"
-        lines.append(f"- {mark} `{b.name}` ({guard}, {resume}, {models}) — {b.binary or 'not found'}")
+            models = t(
+                "discovery.models",
+                lang,
+                worker=b.default_worker_model or "unbound",
+                fast=b.default_fast_model or "unbound",
+            )
+        lines.append(
+            f"- {mark} `{b.name}` ({guard}, {resume}, {models}) — "
+            f"{b.binary or t('discovery.not_found', lang)}"
+        )
     if unbound_installed:
         offload_script = pathlib.Path(__file__).resolve()
         lines.append(
-            f"\n> Note: Unbound backend(s) ({', '.join(unbound_installed)}) are blocked from bare default runs. "
-            f"Run `python3 {offload_script} setup --write` to bind cheap models."
+            t(
+                "discovery.unbound_note",
+                lang,
+                names=", ".join(unbound_installed),
+                script=offload_script,
+            )
         )
-    lines.append("\n## Available Scenes")
+    lines.append(t("discovery.scenes", lang))
     for s in scenes:
         rounds_part = f", max_rounds={s['max_rounds']}" if s.get("max_rounds") else ""
         lines.append(
@@ -2902,36 +2916,51 @@ def run_setup(
     }
 
 
-def format_setup_report(report: dict[str, Any]) -> str:
+def format_setup_report(report: dict[str, Any], *, lang: str = "en") -> str:
+    from i18n import t
+
     offload_script = pathlib.Path(__file__).resolve()
-    lines: list[str] = ["# agent-offload Setup Report", ""]
-    status_badge = "READY" if report.get("ready") else "NOT READY (action required)"
-    lines.append(f"- Status: **{status_badge}**")
+    lines: list[str] = [t("setup.title", lang), ""]
+    status_badge = t("setup.badge_ready", lang) if report.get("ready") else t("setup.badge_not_ready", lang)
+    lines.append(t("setup.status", lang, badge=status_badge))
     if report["written"]:
-        cfg_state = "WRITTEN"
+        cfg_state = t("setup.cfg_written", lang)
     elif report.get("write_skipped_reason"):
-        cfg_state = f"NOT WRITTEN — {report['write_skipped_reason']}"
+        cfg_state = t("setup.cfg_not_written", lang, reason=report["write_skipped_reason"])
     else:
-        cfg_state = "dry-run — pass --write / write=true to save"
-    lines.append(f"- Config path: `{report['config_path']}` ({cfg_state})")
-    lines.append(f"- Recommended default backend: `{report['default_backend'] or 'none'}`")
+        cfg_state = t("setup.cfg_dry_run", lang)
+    lines.append(t("setup.config_path", lang, path=report["config_path"], state=cfg_state))
+    lines.append(
+        t("setup.default_backend", lang, backend=report["default_backend"] or t("setup.none", lang))
+    )
     for w in report.get("warnings") or []:
-        lines.append(f"- ⚠️ {w}")
+        lines.append(t("setup.warning", lang, warning=w))
     lines.append("")
-    lines.append("## Installed Backends & Model Scan")
+    lines.append(t("setup.backends_header", lang))
 
     choices = report.get("choices") or {}
     if choices:
         lines.append("")
-        lines.append("## Role Pool Choices")
+        lines.append(t("setup.choices_header", lang))
         brain_ref = choices.get("brain_reference")
         brain_rec = brain_ref.get("recommended") if isinstance(brain_ref, dict) else brain_ref
-        lines.append(f"- Brain reference: `{brain_rec or 'none'}`")
+        lines.append(t("setup.brain_ref", lang, model=brain_rec or t("setup.none", lang)))
         flagships = choices.get("detected_flagships") or []
         lines.append(
-            "- Detected flagships (never auto-bound): "
-            + (", ".join(f"`{m}`" for m in flagships[:8]) if flagships else "none")
-            + (f" (+{len(flagships) - 8} more)" if len(flagships) > 8 else "")
+            t(
+                "setup.flagships",
+                lang,
+                models=(
+                    ", ".join(f"`{m}`" for m in flagships[:8])
+                    if flagships
+                    else t("setup.none", lang)
+                )
+                + (
+                    t("setup.flagships_more", lang, count=len(flagships) - 8)
+                    if len(flagships) > 8
+                    else ""
+                ),
+            )
         )
         for key, label in (
             ("worker", "worker"),
@@ -2946,7 +2975,7 @@ def format_setup_report(report: dict[str, Any]) -> str:
             else:
                 pool = []
             if not pool:
-                lines.append(f"- Recommended {label} pool: none")
+                lines.append(t("setup.recommended_pool_none", lang, label=label))
                 continue
             rendered = []
             for entry in pool[:6]:
@@ -2956,15 +2985,17 @@ def format_setup_report(report: dict[str, Any]) -> str:
                     rendered.append(f"`{b}:{m}`")
                 else:
                     rendered.append(f"`{entry}`")
-            extra = f" (+{len(pool) - 6} more)" if len(pool) > 6 else ""
-            lines.append(f"- Recommended {label} pool: {', '.join(rendered)}{extra}")
+            extra = t("setup.flagships_more", lang, count=len(pool) - 6) if len(pool) > 6 else ""
+            lines.append(
+                t("setup.recommended_pool", lang, label=label, models=", ".join(rendered) + extra)
+            )
     lines.append("")
 
     ready_set = set(report.get("ready_backends") or [])
     for s in report["scans"]:
         name = s["name"]
         if not s.get("installed"):
-            lines.append(f"- — `{name}`: not installed")
+            lines.append(t("setup.not_installed", lang, name=name))
             continue
         recs = s.get("recommendations") or {}
         cheap_n = len(recs.get("cheap") or []) + len(recs.get("fast") or [])
@@ -2973,83 +3004,114 @@ def format_setup_report(report: dict[str, Any]) -> str:
         status = s.get("auth_status") or "unknown"
         icon = "✅" if name in ready_set else "⚠️"
         lines.append(
-            f"- {icon} `{name}` (`{s.get('binary')}`) — status=`{status}`, "
-            f"models={len(s.get('models') or [])} (cheap/fast={cheap_n}, unclassified={len(uncl_list)}, flagship_blocked={flag_n})"
+            t(
+                "setup.scan_line",
+                lang,
+                icon=icon,
+                name=name,
+                binary=s.get("binary"),
+                status=status,
+                models=len(s.get("models") or []),
+                cheap=cheap_n,
+                unclassified=len(uncl_list),
+                flagship=flag_n,
+            )
         )
         if s.get("cold_start_note"):
-            lines.append(f"  - Cold-start & guardrails: {s['cold_start_note']}")
+            lines.append(t("setup.cold_start", lang, note=s["cold_start_note"]))
         if s.get("scan_error"):
-            lines.append(f"  - Scan issue: `{s['scan_error']}`")
+            lines.append(t("setup.scan_issue", lang, error=s["scan_error"]))
         if s.get("scan_note"):
-            lines.append(f"  - Note: {s['scan_note']}")
+            lines.append(t("setup.scan_note", lang, note=s["scan_note"]))
         if recs.get("worker_model") or recs.get("fast_model"):
             fb_tag = f" ({recs['fallback_reason']})" if recs.get("fallback_reason") else ""
             lines.append(
-                f"  - Recommended{fb_tag}: `worker_model={recs.get('worker_model') or 'none'}`, "
-                f"`fast_model={recs.get('fast_model') or 'none'}`"
+                t(
+                    "setup.recommended_models",
+                    lang,
+                    fb_tag=fb_tag,
+                    worker=recs.get("worker_model") or t("setup.none", lang),
+                    fast=recs.get("fast_model") or t("setup.none", lang),
+                )
             )
         if uncl_list:
             u_prev = ", ".join(f"`{m}`" for m in uncl_list[:6])
-            u_extra = f" (+{len(uncl_list) - 6} more)" if len(uncl_list) > 6 else ""
-            lines.append(f"  - Unclassified models: {u_prev}{u_extra}")
+            u_extra = t("setup.flagships_more", lang, count=len(uncl_list) - 6) if len(uncl_list) > 6 else ""
+            lines.append(t("setup.unclassified", lang, models=u_prev + u_extra))
         if recs.get("flagship"):
             preview = ", ".join(f"`{m}`" for m in recs["flagship"][:6])
-            extra = f" (+{len(recs['flagship']) - 6} more)" if len(recs["flagship"]) > 6 else ""
-            lines.append(f"  - Flagship flagged/blocked: {preview}{extra}")
-        if recs.get("fallback_reason") == "flagship_only":
-            lines.append(
-                "  - Action: Only flagship models were found here (offloading to flagship burns quota twice). "
-                "Add a cheap/local model (e.g. Ollama) or pass `--allow-brain` explicitly if you only want context isolation."
+            extra = (
+                t("setup.flagships_more", lang, count=len(recs["flagship"]) - 6)
+                if len(recs["flagship"]) > 6
+                else ""
             )
+            lines.append(t("setup.flagship_blocked", lang, models=preview + extra))
+        if recs.get("fallback_reason") == "flagship_only":
+            lines.append(t("setup.flagship_only_action", lang))
         hint = s.get("manual_bind_hint")
         if hint and name not in ready_set:
             lines.append(
-                f"  - Quick bind: `python3 {offload_script} setup --bind {hint['bind_example']} --write`"
+                t(
+                    "setup.quick_bind",
+                    lang,
+                    script=offload_script,
+                    example=hint["bind_example"],
+                )
             )
 
     if not report.get("installed_backends"):
-        lines.append("\n## No Supported CLI Found — Quick `custom` / Ollama Example")
-        lines.append(
-            "Install `pi` / `opencode` / `claude` / `codex` / `kimi`, or wire any local runner (e.g. Ollama or aider) via `custom`:"
-        )
+        lines.append(t("setup.no_cli_header", lang))
+        lines.append(t("setup.no_cli_body", lang))
         lines.append("```bash")
         lines.append('export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"')
         lines.append("```")
 
-    lines.append("\n## Proposed Local Config (`~/.config/agent-offload/config.json`)")
+    lines.append(t("setup.proposed_config_header", lang))
     lines.append("```json")
     lines.append(json.dumps(report["proposed_config"], ensure_ascii=False, indent=2))
     lines.append("```")
 
     if report.get("smoke") is not None:
         sm = report["smoke"]
-        lines.append("\n## Smoke Test")
+        lines.append(t("setup.smoke_header", lang))
         if sm.get("ok"):
             lines.append(
-                f"- ✅ `{sm['backend']}` (`{sm.get('model') or 'default'}`) responded `{sm.get('reply')}` "
-                f"in {float(sm.get('duration_ms') or 0) / 1000.0:.1f}s"
+                t(
+                    "setup.smoke_ok",
+                    lang,
+                    backend=sm["backend"],
+                    model=sm.get("model") or t("setup.default_model", lang),
+                    reply=sm.get("reply"),
+                    seconds=float(sm.get("duration_ms") or 0) / 1000.0,
+                )
             )
         else:
             lines.append(
-                f"- ❌ `{sm['backend']}` (`{sm.get('model') or 'default'}`) failed: {sm.get('error')}"
+                t(
+                    "setup.smoke_fail",
+                    lang,
+                    backend=sm["backend"],
+                    model=sm.get("model") or t("setup.default_model", lang),
+                    error=sm.get("error"),
+                )
             )
 
     snips = report["mcp_snippets"]
-    lines.append("\n## Ready-to-Use MCP Registration Snippets (Local Absolute Paths)")
-    lines.append("### Antigravity (`mcp_config.json`)")
+    lines.append(t("setup.mcp_header", lang))
+    lines.append(t("setup.mcp_antigravity", lang))
     lines.append("```json")
     lines.append(snips["antigravity"])
     lines.append("```")
-    lines.append("### Claude Code")
+    lines.append(t("setup.mcp_claude_code", lang))
     lines.append("```bash")
     lines.append(snips["claude_code"])
     lines.append("```")
     if snips.get("claude_code_hook"):
-        lines.append("### Claude Code PreToolUse Hook (`~/.claude/settings.json`)")
+        lines.append(t("setup.mcp_hook", lang))
         lines.append("```json")
         lines.append(snips["claude_code_hook"])
         lines.append("```")
-    lines.append("### Codex (`~/.codex/config.toml`)")
+    lines.append(t("setup.mcp_codex", lang))
     lines.append("```toml")
     lines.append(snips["codex"].rstrip())
     lines.append("```")
@@ -3058,10 +3120,17 @@ def format_setup_report(report: dict[str, Any]) -> str:
 
 def _cli() -> int:
     parser = argparse.ArgumentParser(description="agent-offload: multi-backend Brain-Hands task offloading CLI.")
+    parser.add_argument(
+        "--lang",
+        choices=["en", "zh"],
+        default=None,
+        help="Report language: en (default) or zh (Chinese). Also honours AGENT_OFFLOAD_LANG.",
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     pd = sub.add_parser("discover", help="Scan installed backends and available scenes")
     pd.add_argument("--cwd", default=None)
+    pd.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pd.add_argument("--json", action="store_true")
 
     ps = sub.add_parser("setup", help="Scan models, recommend cheap worker/fast bindings, write config, smoke-test, and print MCP snippets")
@@ -3076,6 +3145,7 @@ def _cli() -> int:
     ps.add_argument("--fast-pool", action="append", default=None, help="Fast pool entries, comma-separated or repeatable")
     ps.add_argument("--review-pool", action="append", default=None, help="Review pool entries, comma-separated or repeatable")
     ps.add_argument("--probe", action="store_true", help="Probe candidate models while building role pool choices (slower)")
+    ps.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     ps.add_argument("--json", action="store_true")
 
     pr = sub.add_parser("run", help="Run a single offloaded task using any scene & backend")
@@ -3152,18 +3222,21 @@ def _cli() -> int:
     win_grp.add_argument("--today", action="store_true", help="Filter events since local midnight today")
     win_grp.add_argument("--7d", dest="last_7d", action="store_true", help="Filter events from the last 7 days")
     win_grp.add_argument("--all", dest="all_time", action="store_true", help="Include all recorded events (default)")
+    pst.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pst.add_argument("--json", action="store_true")
 
     pdoc = sub.add_parser("doctor", help="One-command environment self-check (Python, PATH/nvm, backends, permissions, MCP boot, guardrails)")
     pdoc.add_argument("--cwd", default=None)
     pdoc.add_argument("--no-mcp", action="store_true", help="Skip spawning mcp_server.py stdio handshake self-test")
     pdoc.add_argument("--timeout", type=float, default=5.0, help="MCP boot self-test timeout in seconds (default 5)")
+    pdoc.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pdoc.add_argument("--json", action="store_true")
 
     pbud = sub.add_parser("budget", help="Inspect or reset the cross-CLI USD/token budget ledger (budget.json)")
     pbud.add_argument("--cwd", default=None)
     pbud.add_argument("--session-id", default=None)
     pbud.add_argument("--reset", choices=["today", "daily", "session", "all"], default=None, help="Reset budget counters for the given scope")
+    pbud.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pbud.add_argument("--json", action="store_true")
 
     pui = sub.add_parser("ui", help="Launch zero-dependency local Web Dashboard on 127.0.0.1 (on-demand, Ctrl+C to stop)")
@@ -3173,6 +3246,9 @@ def _cli() -> int:
     pui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
 
     args = parser.parse_args()
+    from i18n import resolve_lang
+
+    lang = resolve_lang(getattr(args, "lang", None))
     import jobs
     try:
         if args.cmd == "discover":
@@ -3182,7 +3258,7 @@ def _cli() -> int:
                     "scenes": list_scenes_summary(args.cwd),
                 }, ensure_ascii=False, indent=2))
             else:
-                print(format_discovery(args.cwd))
+                print(format_discovery(args.cwd, lang=lang))
             return 0
         if args.cmd == "setup":
             def _split_pool(values: list[str] | None) -> list[str] | None:
@@ -3203,9 +3279,9 @@ def _cli() -> int:
                 review_pool=_split_pool(args.review_pool),
                 probe=args.probe,
             )
-            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep))
+            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep, lang=lang))
             if args.interactive:
-                run_interactive_setup_wizard(rep, write=True)
+                run_interactive_setup_wizard(rep, write=True, lang=lang)
             if args.write and not rep.get("ready"):
                 return 2
             if args.smoke and rep.get("smoke") and not rep["smoke"].get("ok"):
@@ -3272,12 +3348,12 @@ def _cli() -> int:
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")
             summary = compute_stats(resolve_audit_path(STATE_DIR), window=win)
-            print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary))
+            print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary, lang=lang))
             return 0
         if args.cmd == "doctor":
             import doctor as _doctor
             rep = _doctor.run_doctor(cwd=args.cwd, mcp_self_test=not args.no_mcp, timeout=args.timeout)
-            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else _doctor.format_doctor_report(rep))
+            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else _doctor.format_doctor_report(rep, lang=lang))
             return 0 if rep.get("ok") else 1
         if args.cmd == "budget":
             import budget as _budget
@@ -3289,12 +3365,14 @@ def _cli() -> int:
                 if args.json:
                     print(json.dumps(res_info, ensure_ascii=False, indent=2))
                 else:
-                    print(f"Budget reset ({res_info['scope']}): {res_info['budget_path']}")
+                    from i18n import t as _t
+
+                    print(_t("budget.reset", lang, scope=res_info["scope"], path=res_info["budget_path"]))
                 return 0
             summary = _budget.get_budget_summary(
                 load_user_config(), session_key=args.session_id, cwd=args.cwd or os.getcwd(), budget_path=bpath
             )
-            print(_budget.format_budget_report(summary, as_json=args.json))
+            print(_budget.format_budget_report(summary, as_json=args.json, lang=lang))
             return 0
         if args.cmd == "ui":
             import ui as _ui

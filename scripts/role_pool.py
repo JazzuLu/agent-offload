@@ -17,6 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import backends  # noqa: E402
 import catalog  # noqa: E402
+from i18n import t  # noqa: E402
 
 ROLE_NAMES = ("worker", "fast", "review_pool")
 
@@ -458,10 +459,17 @@ def apply_role_pool_to_config(
     return cfg
 
 
-def _print_options(output_fn: Callable[[str], None], title: str, options: list[dict], recommended: list[str]) -> None:
+def _print_options(
+    output_fn: Callable[[str], None],
+    title: str,
+    options: list[dict],
+    recommended: list[str],
+    *,
+    lang: str = "en",
+) -> None:
     output_fn(f"\n{title}")
     if recommended:
-        output_fn(f"  recommended: {', '.join(recommended)} (press Enter to accept)")
+        output_fn(t("wizard.recommended", lang, names=", ".join(recommended)))
     for opt in options:
         mark = "*" if opt.get("recommended") else " "
         extra = ""
@@ -484,6 +492,7 @@ def _prompt_indices(
     recommended_ids: list[str],
     *,
     allow_skip: bool = False,
+    lang: str = "en",
 ) -> list[str] | None:
     """Return chosen ids (``None`` means the user skipped the optional pool)."""
     by_index = {int(o["index"]): o for o in options}
@@ -510,47 +519,71 @@ def _prompt_indices(
                 picks.append(ident)
         if bad or not picks:
             output_fn(
-                f"  invalid selection {text!r}; enter numbers like "
-                f"'{','.join(recommended_idx) or '1'}'{', or 0 to skip' if allow_skip else ''}."
+                t(
+                    "wizard.invalid",
+                    lang,
+                    text=text,
+                    example=",".join(recommended_idx) or "1",
+                    skip_hint=t("wizard.hint_skip", lang) if allow_skip else "",
+                )
             )
             continue
         return picks
-    output_fn("  too many invalid attempts; using the recommendation.")
+    output_fn(t("wizard.too_many", lang))
     return list(recommended_ids)
 
 
 def run_interactive_setup_wizard(
-    report: dict, *, write: bool = True, input_fn=input, output_fn=print
+    report: dict,
+    *,
+    write: bool = True,
+    input_fn=input,
+    output_fn=print,
+    lang: str = "en",
 ) -> dict:
     """Numbered, zero-free-text wizard over ``report['choices']``. Mutates and returns ``report``."""
     choices = report.get("choices") or {}
     cfg = dict(report.get("proposed_config") or {})
 
     brain = choices.get("brain_reference") or {}
-    output_fn("agent-offload setup — choice-first role pools (no free-text model entry)")
+    output_fn(t("wizard.title", lang))
     flags = choices.get("detected_flagships") or []
     if flags:
-        output_fn("Auto-protected flagships (added to forbidden_models): " + ", ".join(flags))
+        output_fn(t("wizard.flagships", lang, models=", ".join(flags)))
 
-    _print_options(output_fn, "(1) Brain reference model", brain.get("options") or [], [brain.get("recommended")] if brain.get("recommended") else [])
+    _print_options(
+        output_fn,
+        t("wizard.section_brain", lang),
+        brain.get("options") or [],
+        [brain.get("recommended")] if brain.get("recommended") else [],
+        lang=lang,
+    )
     brain_pick = _prompt_indices(
-        input_fn, output_fn, "Select brain reference [Enter=recommended]: ",
+        input_fn, output_fn, t("wizard.prompt_brain", lang),
         brain.get("options") or [], [brain["recommended"]] if brain.get("recommended") else [],
+        lang=lang,
     )
     brain_model = brain_pick[0] if brain_pick else None
 
-    def _role_section(n: int, role: str, title: str, allow_skip: bool) -> list[str] | None:
+    def _role_section(role: str, heading: str, allow_skip: bool) -> list[str] | None:
         block = choices.get(role) or {}
-        _print_options(output_fn, f"({n}) {title}", block.get("options") or [], block.get("recommended") or [])
-        hint = "comma-separated numbers, Enter=recommended" + (", 0=skip" if allow_skip else "")
+        _print_options(
+            output_fn,
+            heading,
+            block.get("options") or [],
+            block.get("recommended") or [],
+            lang=lang,
+        )
+        hint = t("wizard.hint_pool", lang) + (t("wizard.hint_skip", lang) if allow_skip else "")
         return _prompt_indices(
-            input_fn, output_fn, f"Select {role} pool [{hint}]: ",
-            block.get("options") or [], block.get("recommended") or [], allow_skip=allow_skip,
+            input_fn, output_fn, t("wizard.prompt_pool", lang, role=role, hint=hint),
+            block.get("options") or [], block.get("recommended") or [],
+            allow_skip=allow_skip, lang=lang,
         )
 
-    worker_ids = _role_section(2, "worker", "Worker role pool", False) or []
-    fast_ids = _role_section(3, "fast", "Fast role pool", False) or []
-    review_ids = _role_section(4, "review_pool", "Optional heterogeneous Review pool", True)
+    worker_ids = _role_section("worker", t("wizard.section_worker", lang), False) or []
+    fast_ids = _role_section("fast", t("wizard.section_fast", lang), False) or []
+    review_ids = _role_section("review_pool", t("wizard.section_review", lang), True)
 
     apply_role_pool_to_config(
         cfg,
@@ -565,5 +598,5 @@ def run_interactive_setup_wizard(
     if write:
         report["written_path"] = str(backends.save_user_config(cfg))
         report["written"] = True
-    output_fn("Saved." if write else "Dry-run only (not written).")
+    output_fn(t("wizard.saved", lang) if write else t("wizard.dry_run", lang))
     return report
