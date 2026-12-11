@@ -20,6 +20,7 @@ import json
 import os
 import pathlib
 import re
+import shlex
 import sys
 import time
 from typing import Any
@@ -56,10 +57,10 @@ MEDIA_SUFFIXES = {
 STRICT_SAFE_CMD_RE = re.compile(
     r"^\s*(?:"
     r"git\s+(?:status|diff|log|branch|show)\b|"
-    r"ls\b|pwd\b|wc\b|head\b|tail\b|cat\b|rg\b|grep\b|find\b|"
-    r"(?:touch|rm\s+-f)\s+\S*strict_\S*\.flag\b"
+    r"ls\b|pwd\b|wc\b|head\b|tail\b|cat\b|rg\b|grep\b|find\b"
     r")"
 )
+_STRICT_FLAG_NAME_RE = re.compile(r"^strict_[A-Za-z0-9_-]+\.flag$")
 STRICT_FORBIDDEN_CMD_RE = re.compile(r"[\n\r|&;><`]|\$\(")
 STRICT_FORBIDDEN_FIND_RE = re.compile(r"\bfind\b.*\s(?:-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls))\b")
 STRICT_FORBIDDEN_ARG_RE = re.compile(
@@ -70,7 +71,7 @@ _OFFLOAD_CMD_RE = re.compile(r"^\s*python3\s+(\S*offload\.py)(?:\s|$)")
 PATCH_FILE_RE = re.compile(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+?)\s*$", re.MULTILINE)
 CLAUDE_CODE_TOOLS = {"Read", "Edit", "MultiEdit", "Write", "Bash", "Agent", "Task"}
 CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command"}
-ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "pro", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
+ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
 
 
 def _extract_patch_paths(patch_text: str) -> list[str]:
@@ -208,18 +209,40 @@ def _is_safe_offload_invocation(cmd: str) -> bool:
     if not m:
         return False
     target = m.group(1).strip().strip('"').strip("'")
-    if target in ("scripts/offload.py", "./scripts/offload.py"):
-        return True
     try:
         return pathlib.Path(target).expanduser().resolve() == _REAL_OFFLOAD_SCRIPT
     except OSError:
         return False
 
 
+def _is_safe_strict_flag_cmd(cmd: str) -> bool:
+    """Allow ONLY `touch <STATE_DIR>/strict_*.flag` or `rm -f <STATE_DIR>/strict_*.flag`."""
+    try:
+        tokens = shlex.split(cmd)
+    except ValueError:
+        return False
+    if len(tokens) == 2 and tokens[0] == "touch":
+        raw_target = tokens[1]
+    elif len(tokens) == 3 and tokens[0] == "rm" and tokens[1] == "-f":
+        raw_target = tokens[2]
+    else:
+        return False
+    if any(ch in raw_target for ch in ("*", "?", "[")):
+        return False
+    try:
+        state_root = STATE_DIR.expanduser().resolve()
+        target = pathlib.Path(raw_target).expanduser().resolve()
+    except OSError:
+        return False
+    return target.parent == state_root and bool(_STRICT_FLAG_NAME_RE.match(target.name))
+
+
 def _is_strict_safe_command(cmd: str) -> bool:
     if not cmd or STRICT_FORBIDDEN_CMD_RE.search(cmd) or STRICT_FORBIDDEN_FIND_RE.search(cmd):
         return False
     if _is_safe_offload_invocation(cmd):
+        return True
+    if _is_safe_strict_flag_cmd(cmd):
         return True
     if STRICT_FORBIDDEN_ARG_RE.search(cmd):
         return False

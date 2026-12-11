@@ -274,6 +274,59 @@ class LocalWebDashboardTests(unittest.TestCase):
         self.assertIn("http://127.0.0.1:8765/?token=deadbeef1234", buf.getvalue())
         self.assertEqual(opened, ["http://127.0.0.1:8765/?token=deadbeef1234"])
 
+    def test_failed_runs_zero_savings_and_snapshot_reads_audit_once(self) -> None:
+        # Failed / timed-out runs must credit 0.0 savings while still tracking worker_cost_usd
+        for kwargs in (
+            {"ok": False, "timed_out": False, "error": "boom"},
+            {"ok": False, "timed_out": True, "error": "timeout"},
+            {"ok": True, "read_only_violation": True, "error": "ro"},
+        ):
+            ev = audit.build_run_event(
+                scene="research",
+                access="read",
+                backend="pi",
+                model="deepseek-v3",
+                thinking="medium",
+                ok=kwargs["ok"],
+                partial=False,
+                timed_out=kwargs.get("timed_out", False),
+                needs_brain_decision=False,
+                config_error=False,
+                read_only_violation=kwargs.get("read_only_violation", False),
+                circuit_breaker_tripped=False,
+                error=kwargs["error"],
+                duration_ms=1000,
+                turns=2,
+                tool_calls=1,
+                input_tokens=50_000,
+                output_tokens=2_000,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                worker_cost_usd=0.05,
+                returned_text="failed output",
+                cwd=str(self.tmp),
+            )
+            self.assertEqual(ev["est_saved_usd"], 0.0)
+            self.assertEqual(ev["est_brain_cost_usd"], 0.0)
+            self.assertEqual(ev["shielded_tokens"], 0)
+            self.assertAlmostEqual(ev["worker_cost_usd"], 0.05, places=6)
+
+        # Single-pass audit.jsonl read in collect_dashboard_snapshot
+        read_calls = 0
+        orig_read = audit.read_audit_events
+
+        def counting_read(p):
+            nonlocal read_calls
+            read_calls += 1
+            return orig_read(p)
+
+        with mock.patch.object(audit, "read_audit_events", side_effect=counting_read):
+            snap = ui.collect_dashboard_snapshot(
+                window="all", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+            )
+        self.assertEqual(read_calls, 1)
+        self.assertEqual(snap["stats"]["runs_total"], 1)
+
     def _event(self, **kw: object) -> dict:
         ev = audit.build_run_event(
             scene=str(kw.get("scene", "research")),

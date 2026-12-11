@@ -1372,6 +1372,11 @@ def run_offload(
 
     role = "fast" if scene == "fast" else "worker"
     user_cfg = load_user_config()
+    try:
+        resolved_scene_access = get_scene(scene, cwd=cwd).access
+    except Exception:
+        resolved_scene_access = "write" if (scene or "").strip().lower() == "exec" else "read"
+
     candidates: list[dict[str, str]] = []
     if not (model or "").strip():
         pool = get_role_pool(role, user_cfg)
@@ -1390,6 +1395,9 @@ def run_offload(
             if len(filtered) >= min_needed:
                 # Never escalate to a flagship model as a "cheap" fallback.
                 candidates = [e for e in filtered if not is_forbidden_model(e["model"])[0]]
+                # Never auto-fallback on non-idempotent write scenes (keep primary pool model only).
+                if resolved_scene_access == "write" and candidates:
+                    candidates = candidates[:1]
 
     call_kwargs: dict[str, Any] = {
         "scene": scene,
@@ -1432,13 +1440,22 @@ def run_offload(
             res: OffloadResult | None = None
             primary_label = ""
             first_outage_reason: str | None = None
+            prior_cost_usd = 0.0
+            prior_input_tokens = 0
+            prior_output_tokens = 0
+            prior_cache_read = 0
+            prior_cache_write = 0
             for idx, cand in enumerate(candidates):
+                attempt_kwargs = dict(call_kwargs)
+                if idx > 0:
+                    # Do not double-count max_rounds when retrying an external outage on a backup model.
+                    attempt_kwargs["_skip_round_check"] = True
                 try:
                     res = _run_offload_impl(
                         effective_prompt,
                         backend=cand["backend"],
                         model=cand["model"],
-                        **call_kwargs,
+                        **attempt_kwargs,
                     )
                 except OffloadPolicyError:
                     raise
@@ -1457,10 +1474,17 @@ def run_offload(
                     res.fallback_from = primary_label
                     res.fallback_to = f"{cand['backend']}:{cand['model']}"
                     res.fallback_reason = first_outage_reason
+                    # Preserve cumulative cost & token spend from failed primary outage attempts.
+                    res.cost_usd = round((res.cost_usd or 0.0) + prior_cost_usd, 6)
+                    res.input_tokens = (res.input_tokens or 0) + prior_input_tokens
+                    res.output_tokens = (res.output_tokens or 0) + prior_output_tokens
+                    res.cache_read_tokens = (res.cache_read_tokens or 0) + prior_cache_read
+                    res.cache_write_tokens = (res.cache_write_tokens or 0) + prior_cache_write
                 if res.ok or idx == len(candidates) - 1:
                     break
+                # Never classify outage from arbitrary worker prose (`res.text`); inspect `res.error` only.
                 outage = classify_outage_error(
-                    res.error or res.text,
+                    res.error,
                     timed_out=res.timed_out,
                     config_error=res.config_error,
                     read_only_violation=res.read_only_violation,
@@ -1469,6 +1493,11 @@ def run_offload(
                 if outage is None:
                     # Not an outage: do not fall back, return this result as-is.
                     break
+                prior_cost_usd += float(res.cost_usd or 0.0)
+                prior_input_tokens += int(res.input_tokens or 0)
+                prior_output_tokens += int(res.output_tokens or 0)
+                prior_cache_read += int(res.cache_read_tokens or 0)
+                prior_cache_write += int(res.cache_write_tokens or 0)
                 if idx == 0:
                     primary_label = f"{cand['backend']}:{cand['model']}"
                 first_outage_reason = first_outage_reason or outage
@@ -1490,33 +1519,33 @@ def run_offload(
         raise
     except BaseException as exc:
         if isinstance(exc, (KeyboardInterrupt, SystemExit)):
-            _record_audit_safe(
-                build_run_event(
-                    scene=scene,
-                    access="",
-                    backend=str(backend or ""),
-                    model=str(model or ""),
-                    thinking=str(thinking or ""),
-                    ok=False,
-                    partial=False,
-                    timed_out=False,
-                    needs_brain_decision=False,
-                    config_error=False,
-                    read_only_violation=False,
-                    circuit_breaker_tripped=False,
-                    error="stopped",
-                    duration_ms=0,
-                    turns=0,
-                    tool_calls=0,
-                    input_tokens=0,
-                    output_tokens=0,
-                    cache_read_tokens=0,
-                    cache_write_tokens=0,
-                    worker_cost_usd=0.0,
-                    returned_text="",
-                    cwd=cwd,
-                )
+            cancel_evt = build_run_event(
+                scene=scene,
+                access=resolved_scene_access,
+                backend=str(backend or ""),
+                model=str(model or ""),
+                thinking=str(thinking or ""),
+                ok=False,
+                partial=False,
+                timed_out=False,
+                needs_brain_decision=False,
+                config_error=False,
+                read_only_violation=False,
+                circuit_breaker_tripped=False,
+                error="stopped",
+                duration_ms=0,
+                turns=0,
+                tool_calls=0,
+                input_tokens=0,
+                output_tokens=0,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                worker_cost_usd=0.0,
+                returned_text="",
+                cwd=cwd,
             )
+            _record_audit_safe(cancel_evt)
+            _record_budget_safe(cancel_evt, session_key=session_id, cwd=cwd)
         raise
     if resolved_handoff_id:
         res.handoff_from = resolved_handoff_id
@@ -2496,7 +2525,36 @@ def run_batch(
         except ValueError:
             continue
 
-    workers = max(1, min(int(max_concurrency), len(tasks), 6))
+    # Pre-check budget before launching parallel batch; if a hard budget cap is active,
+    # serialize execution so concurrent tasks cannot overshoot the cap up to 6x.
+    import budget as _budget
+
+    batch_cfg = load_user_config()
+    batch_limits = _budget.load_budget_limits(batch_cfg)
+    has_hard_budget_cap = any(
+        batch_limits.get(k) is not None and float(batch_limits.get(k) or 0) > 0
+        for k in ("daily_usd", "session_usd", "daily_tokens", "session_tokens")
+    )
+    if has_hard_budget_cap:
+        bpath = _budget.resolve_budget_path(STATE_DIR)
+        checked_scopes: set[tuple[str, str]] = set()
+        for spec in tasks:
+            t_cwd = str(spec.get("cwd") or default_cwd or os.getcwd())
+            t_sess = str(spec.get("session_id") or "")
+            scope_key = (t_sess, t_cwd)
+            if scope_key in checked_scopes:
+                continue
+            checked_scopes.add(scope_key)
+            bcheck = _budget.check_budget(
+                batch_cfg,
+                session_key=spec.get("session_id"),
+                cwd=t_cwd,
+                budget_path=bpath,
+            )
+            if not bcheck["allowed"]:
+                raise OffloadPolicyError(bcheck["hard_block_reason"])
+
+    workers = 1 if (has_hard_budget_cap and len(tasks) > 1) else max(1, min(int(max_concurrency), len(tasks), 6))
     results: list[tuple[str, OffloadResult] | None] = [None] * len(tasks)
 
     def _one(idx: int, spec: dict[str, Any]) -> tuple[int, str, OffloadResult]:

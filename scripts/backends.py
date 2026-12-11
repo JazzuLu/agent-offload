@@ -67,12 +67,15 @@ def default_state_root() -> pathlib.Path:
 DEFAULT_FORBIDDEN_MODELS = (
     "claude-opus",
     "opus",
+    "claude-sonnet-4-5",
     "gpt-5-pro",
+    "gpt-5",
     "o1-pro",
     "o3-pro",
     "gemini-2.5-pro",
     "gemini-3-pro",
 )
+_CHEAP_VARIANT_TOKENS = frozenset({"mini", "nano", "flash", "lite", "micro", "haiku", "small"})
 
 NON_LISTABLE_HINTS: dict[str, dict[str, str]] = {
     "claude": {
@@ -206,6 +209,14 @@ def get_forbidden_models() -> tuple[str, ...]:
     cfg = load_user_config()
     extra_env = os.environ.get("OFFLOAD_FORBIDDEN_MODELS", "").strip()
     items: list[str] = list(DEFAULT_FORBIDDEN_MODELS)
+    try:
+        import catalog
+
+        for model_key, meta in catalog.MODEL_CATALOG.items():
+            if isinstance(meta, dict) and meta.get("tier") == "brain":
+                items.append(str(model_key).strip().lower())
+    except Exception:
+        pass
     if isinstance(cfg.get("forbidden_models"), list):
         items.extend(str(x).strip().lower() for x in cfg["forbidden_models"] if str(x).strip())
     if extra_env:
@@ -217,8 +228,31 @@ def _tokenize_segment(seg: str) -> list[str]:
     return [t for t in _TOKEN_SPLIT_RE.split(seg.strip().lower()) if t]
 
 
+def _matches_rule_tokens(cand_toks: list[str], r_toks: list[str], *, check_prefix: bool) -> bool:
+    m = len(r_toks)
+    if m == 0 or len(cand_toks) < m:
+        return False
+    rule_has_cheap = bool(set(r_toks) & _CHEAP_VARIANT_TOKENS)
+    if not check_prefix:
+        if cand_toks[:m] != r_toks:
+            return False
+        suffix = cand_toks[m:]
+        if not rule_has_cheap and (set(suffix) & _CHEAP_VARIANT_TOKENS):
+            return False
+        return True
+    for i in range(len(cand_toks) - m + 1):
+        if cand_toks[i : i + m] == r_toks:
+            prefix = cand_toks[:i]
+            suffix = cand_toks[i + m :]
+            if not rule_has_cheap and (set(suffix) & _CHEAP_VARIANT_TOKENS):
+                continue
+            if i == 0 or all(tok in _VENDOR_PREFIX_TOKENS or tok.isdigit() for tok in prefix):
+                return True
+    return False
+
+
 def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None = None) -> tuple[bool, str]:
-    """Segment/word-boundary forbidden model matcher (avoids naive substring false hits)."""
+    """Segment/word-boundary forbidden model matcher (avoids naive substring & cheap-variant false hits)."""
     raw = (model or "").strip().lower()
     if not raw:
         return False, ""
@@ -241,18 +275,12 @@ def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None
             for i in range(len(parts) - n + 1):
                 if parts[i : i + n - 1] == r_parts[:-1]:
                     cand_last_toks = _tokenize_segment(parts[i + n - 1])
-                    if r_last_toks and cand_last_toks[: len(r_last_toks)] == r_last_toks:
+                    if _matches_rule_tokens(cand_last_toks, r_last_toks, check_prefix=False):
                         return True, rule
         else:
             r_toks = _tokenize_segment(r)
-            m = len(r_toks)
-            if m == 0 or len(leaf_tokens) < m:
-                continue
-            for i in range(len(leaf_tokens) - m + 1):
-                if leaf_tokens[i : i + m] == r_toks:
-                    prefix = leaf_tokens[:i]
-                    if i == 0 or all(tok in _VENDOR_PREFIX_TOKENS or tok.isdigit() for tok in prefix):
-                        return True, rule
+            if _matches_rule_tokens(leaf_tokens, r_toks, check_prefix=True):
+                return True, rule
     return False, ""
 
 
@@ -1042,7 +1070,7 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
         elif etype == "error":
             error_msg = str(ev.get("error") or ev.get("message") or ev)
 
-        # Kimi stream-json & Codex generic assistant content blocks
+        # Kimi stream-json & Codex generic assistant content blocks + token/cost metadata
         if ev.get("role") == "assistant" and ev.get("content") is not None:
             turns += 1
             content = ev["content"]
@@ -1060,6 +1088,37 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             if item.get("type") == "agent_message" and isinstance(item.get("text"), str):
                 last_text = item["text"]
                 turns = max(turns, 1)
+
+        # Codex (`turn.completed`), Kimi (`usage` / `token_usage`), and custom JSON usage blocks
+        usage_obj = ev.get("usage") or ev.get("token_usage")
+        if isinstance(usage_obj, dict) and etype not in ("result", "step_finish"):
+            def _to_int(v: Any) -> int:
+                try:
+                    return max(0, int(v or 0))
+                except (TypeError, ValueError):
+                    return 0
+
+            def _to_float(v: Any) -> float:
+                try:
+                    return max(0.0, float(v or 0.0))
+                except (TypeError, ValueError):
+                    return 0.0
+
+            if etype == "turn.completed":
+                turns = max(turns, 1)
+            input_tokens += _to_int(usage_obj.get("input_tokens") or usage_obj.get("prompt_tokens"))
+            output_tokens += _to_int(usage_obj.get("output_tokens") or usage_obj.get("completion_tokens"))
+            cache_read_tokens += _to_int(
+                usage_obj.get("cached_input_tokens")
+                or usage_obj.get("cache_read_input_tokens")
+                or usage_obj.get("cached_tokens")
+            )
+            cache_write_tokens += _to_int(
+                usage_obj.get("cache_creation_input_tokens") or usage_obj.get("cache_write_tokens")
+            )
+            ev_cost = ev.get("cost_usd") or ev.get("total_cost_usd") or usage_obj.get("cost_usd")
+            if ev_cost is not None:
+                cost_usd += _to_float(ev_cost)
 
     if not last_text and text_chunks:
         last_text = "".join(text_chunks).strip()

@@ -189,8 +189,13 @@ def collect_dashboard_snapshot(
     win = window if window in ("today", "7d", "all") else "all"
 
     audit_path = audit.resolve_audit_path(sdir)
-    stats = audit.compute_stats(audit_path, window=win)
-    raw_events = _read_audit_events(audit_path)
+    raw_events, skipped_lines = audit.read_audit_events(audit_path)
+    stats = audit.compute_stats_from_events(
+        raw_events,
+        audit_path=audit_path,
+        window=win,
+        skipped_lines=skipped_lines,
+    )
     cutoff = audit._window_cutoff(win, time.time())
     if cutoff is None:
         windowed_events = raw_events

@@ -135,6 +135,46 @@ class BudgetLedgerTests(unittest.TestCase):
         finally:
             offload.STATE_DIR = old_s
 
+    def test_session_key_uses_full_path_hash_and_codex_kimi_tokens_parsed(self) -> None:
+        import backends
+
+        repo1 = self.tmp / "org_a" / "app"
+        repo2 = self.tmp / "org_b" / "app"
+        repo1.mkdir(parents=True)
+        repo2.mkdir(parents=True)
+        with mock.patch.dict(os.environ, {}, clear=False):
+            for k in ("AGENT_OFFLOAD_SESSION_ID", "CLAUDE_SESSION_ID", "CONVERSATION_ID"):
+                os.environ.pop(k, None)
+            k1 = budget.derive_session_key(cwd=str(repo1), now=self.t0)
+            k2 = budget.derive_session_key(cwd=str(repo2), now=self.t0)
+        self.assertNotEqual(k1, k2)
+        self.assertNotIn(":app", k1)
+
+        # Codex turn.completed usage parsing
+        codex_stream = "\n".join([
+            json.dumps({"item": {"type": "agent_message", "text": "codex ok"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1200, "cached_input_tokens": 400, "output_tokens": 150}}),
+        ])
+        parsed_codex = backends.parse_generic_output("codex", codex_stream)
+        self.assertEqual(parsed_codex["text"], "codex ok")
+        self.assertEqual(parsed_codex["input_tokens"], 1200)
+        self.assertEqual(parsed_codex["cache_read_tokens"], 400)
+        self.assertEqual(parsed_codex["output_tokens"], 150)
+
+        # Kimi usage parsing
+        kimi_stream = json.dumps({
+            "role": "assistant",
+            "content": "kimi ok",
+            "usage": {"prompt_tokens": 800, "completion_tokens": 90, "cached_tokens": 200},
+            "cost_usd": 0.0012,
+        })
+        parsed_kimi = backends.parse_generic_output("kimi", kimi_stream)
+        self.assertEqual(parsed_kimi["text"], "kimi ok")
+        self.assertEqual(parsed_kimi["input_tokens"], 800)
+        self.assertEqual(parsed_kimi["output_tokens"], 90)
+        self.assertEqual(parsed_kimi["cache_read_tokens"], 200)
+        self.assertAlmostEqual(parsed_kimi["cost_usd"], 0.0012, places=6)
+
 
 if __name__ == "__main__":
     unittest.main()
