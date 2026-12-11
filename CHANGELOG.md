@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.2] — 2026-12-11
+
+**Patch Release — Security & Reliability Hardening**
+
+### Security
+- **Scene isolation & trust/access invariants (`scripts/scenes.py`, `scripts/trust.py`, `scripts/offload.py`, `#32`, PR #39)**: enforced `trust == "read"` => `access == "read"` in `evaluate_pre_run_trust()` (rejecting mismatched `access: write` + `trust: read` with `[TRUST_VIOLATION]`), blocked untrusted project `.agent-offload/scenes/*.md` from shadowing built-in or user scenes (opt-in via `trusted_project_scenes` allowlist in user config), stripped Brain-facing `after` directives from untrusted project scenes, and gated `after_note` on `scene_spec.trusted`.
+- **Local Web Dashboard DNS Rebinding & GET API auth (`scripts/ui.py`, `#33`, PR #40)**: enforced strict loopback `Host:port` validation on both `do_GET` and `do_POST`, required session authentication (`?token=` entry URL minting `HttpOnly; SameSite=Strict` cookie, `X-Offload-Token` header, or cookie) on `/` and all `GET /api/*` routes while keeping `X-Offload-Token` mandatory on `POST`, hardened byte-based constant-time token matching and `Origin` parsing, and printed/opened the tokenized URL on startup.
+- **Handoff boundaries, log isolation/redaction & `@file` containment (`scripts/handoff.py`, `scripts/api_client.py`, `scripts/offload.py`, `#34`, PR #41)**: added random-nonce `<handoff_capsule_<nonce>>` framing with HTML attribute and closing-tag escaping, removed global `LOG_DIR` from `PI_GUARD_ALLOWED_PATHS`, centralized secret redaction inside `_save_log()`, and enforced workspace containment + sensitive-file blocking (`.env`, keys, `.ssh`, `.aws`, etc.) for `pi` fast `@files`, file pointers, and `PI_GUARD_ALLOWED_PATHS`.
+
+### Fixed
+- **Async job locking, startup/PID-reuse races & Pi NDJSON cancel harvest (`scripts/jobs.py`, `#35`, PR #42)**: routed `_self_heal` and all terminal writes through locked atomic `_update_job` with async-signal-safe `_JobCancelled(SystemExit)` cancel unwinding, added `starting` state + `STARTUP_GRACE_SEC` grace window with early-exit/late-PID cancel protection, added POSIX process identity checks (`/proc` + single `ps`) to prevent PID-reuse kills, parsed backend-specific NDJSON in `harvest_stream_text()` with size cap, and persisted throttled progress heartbeats (`tests/test_jobs.py`).
+- **Role-pool write safety, honest savings, budget & guard alignment (`scripts/role_pool.py`, `scripts/offload.py`, `scripts/audit.py`, `scripts/ui.py`, `scripts/budget.py`, `scripts/backends.py`, `scripts/pre_tool_guard.py`, `#36`, PR #43)**: kept primary configured pool model for write scenes (`candidates[:1]`) while disabling backup writer fallback, restricted outage classification to `res.error` with structured HTTP/quota phrases, preserved cumulative fallback cost and skipped duplicate `rounds.json` increments, zeroed `est_saved_usd`/`shielded_tokens` on failed/timed-out/violated runs with locked `audit.jsonl` rotation and single-pass `ui.py` reads, switched fallback session keys to `sha256(resolved_cwd)[:10]`, serialized hard-capped batches, recorded cancelled runs in budget, parsed Codex/Kimi token usage defensively, synced `catalog.py` `tier: brain` models (`claude-sonnet-4-5`, `gpt-5`) into forbidden checks while preserving cheap variants (`gpt-5-mini`/`nano`), removed bare `"pro"` from `ALLOWED_SUBAGENT_MODELS`, and hardened strict flag & `offload.py` path checks.
+
+---
+
 ## [1.5.1] — 2026-12-11
 
 **Patch Release — Two-Track AI/Human Onboarding & Explicit Thinking Override Fix**
