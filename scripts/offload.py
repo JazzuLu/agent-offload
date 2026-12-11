@@ -1857,7 +1857,7 @@ def _run_offload_impl(
             truncated=char_truncated or stop_truncated,
             log_path=log_path,
             needs_brain_decision=needs_decision,
-            after_note=scene_spec.after,
+            after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
             warnings=warnings,
         )
 
@@ -2366,7 +2366,7 @@ def _run_offload_impl(
         needs_brain_decision=needs_decision,
         read_only_violation=ro_violated,
         error="read_only_violation" if ro_violated else ("trust_violation" if scope_violations else None),
-        after_note=scene_spec.after,
+        after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
         warnings=warnings,
     )
 

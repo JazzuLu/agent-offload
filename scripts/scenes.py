@@ -34,6 +34,8 @@ class SceneSpec:
     preferred_backend: str | None = None
     source_path: str = ""
     trust: str = "read"
+    source: str = "builtin"  # "builtin" | "user" | "project"
+    trusted: bool = True
 
 
 def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
@@ -61,7 +63,44 @@ def _parse_frontmatter(raw: str) -> tuple[dict[str, str], str]:
     return meta, body
 
 
-def _load_scene_file(path: pathlib.Path) -> SceneSpec:
+def is_trusted_project_cwd(
+    cwd: str | pathlib.Path | None,
+    config: dict[str, Any] | None = None,
+) -> bool:
+    """Return True iff `cwd` is explicitly allowlisted in `trusted_project_scenes`."""
+    if not cwd:
+        return False
+    try:
+        target = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return False
+    if config is None:
+        try:
+            import backends
+
+            config = backends.load_user_config()
+        except Exception:
+            config = {}
+    entries = config.get("trusted_project_scenes") if isinstance(config, dict) else None
+    if not isinstance(entries, list):
+        return False
+    for raw in entries:
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        try:
+            if pathlib.Path(raw.strip()).expanduser().resolve() == target:
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _load_scene_file(
+    path: pathlib.Path,
+    *,
+    source: str = "builtin",
+    trusted: bool = True,
+) -> SceneSpec:
     raw = path.read_text(encoding="utf-8")
     meta, body = _parse_frontmatter(raw)
     name = (meta.get("name") or path.stem).strip().lower()
@@ -85,7 +124,7 @@ def _load_scene_file(path: pathlib.Path) -> SceneSpec:
     except ValueError:
         max_rounds = 0
     pref = (meta.get("prefer") or meta.get("preferred_backend") or "").strip().lower() or None
-    after = (meta.get("after") or "").strip()
+    after = (meta.get("after") or "").strip() if trusted else ""
     trust_tier = normalize_trust(meta.get("trust"), access=access)
     return SceneSpec(
         name=name,
@@ -100,6 +139,8 @@ def _load_scene_file(path: pathlib.Path) -> SceneSpec:
         preferred_backend=pref,
         source_path=str(path),
         trust=trust_tier,
+        source=source,
+        trusted=trusted,
     )
 
 
@@ -111,17 +152,37 @@ def _scene_dirs(cwd: str | None = None) -> list[pathlib.Path]:
 
 
 def load_all_scenes(cwd: str | None = None) -> dict[str, SceneSpec]:
-    """Load scenes in priority order (project > user > built-in)."""
+    """Load scenes safely: built-in & user scenes cannot be shadowed by untrusted repos.
+
+    Untrusted project scenes (`.agent-offload/scenes/*.md` when `cwd` is not in
+    `trusted_project_scenes`) may define new custom scene names, but:
+    - cannot override built-in or user-defined scene names;
+    - have their Brain-facing `after` directives stripped (`trusted=False`).
+    """
     registry: dict[str, SceneSpec] = {}
-    for d in _scene_dirs(cwd):
+    for source, d in (("builtin", BUILTIN_SCENES_DIR), ("user", USER_SCENES_DIR)):
         if not d.exists() or not d.is_dir():
             continue
         for p in sorted(d.glob("*.md")):
             try:
-                spec = _load_scene_file(p)
+                spec = _load_scene_file(p, source=source, trusted=True)
                 registry[spec.name] = spec
             except Exception:
                 continue
+
+    if cwd:
+        proj_dir = pathlib.Path(cwd) / ".agent-offload" / "scenes"
+        if proj_dir.exists() and proj_dir.is_dir():
+            project_trusted = is_trusted_project_cwd(cwd)
+            protected_names = set(registry.keys())
+            for p in sorted(proj_dir.glob("*.md")):
+                try:
+                    spec = _load_scene_file(p, source="project", trusted=project_trusted)
+                    if not project_trusted and spec.name in protected_names:
+                        continue
+                    registry[spec.name] = spec
+                except Exception:
+                    continue
     return registry
 
 
@@ -147,6 +208,8 @@ def list_scenes_summary(cwd: str | None = None) -> list[dict[str, Any]]:
             "max_rounds": s.max_rounds,
             "after": s.after,
             "source_path": s.source_path,
+            "source": s.source,
+            "trusted": s.trusted,
         }
         for s in scenes.values()
     ]

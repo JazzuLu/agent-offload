@@ -111,6 +111,18 @@ def evaluate_pre_run_trust(
     warnings: list[str] = []
 
     if tier == "read":
+        if acc != "read":
+            return {
+                "allowed": False,
+                "trust": tier,
+                "effective_web": False,
+                "declared_files": declared,
+                "warnings": warnings,
+                "error": (
+                    f"[TRUST_VIOLATION] Scene '{scene_name}' declares trust=read with access={acc!r}. "
+                    "Scenes with trust=read must strictly use access=read."
+                ),
+            }
         return {
             "allowed": True,
             "trust": tier,
