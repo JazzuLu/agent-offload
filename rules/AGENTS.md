@@ -1,4 +1,4 @@
-# Brain-Hands Offloading Contract (`agent-offload` v1.4)
+# Brain-Hands Offloading Contract (`agent-offload` v1.5)
 
 You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for **quality-per-token ROI** across code, writing, and ops — keep your main thread pinned to one flagship model so its KV prefix cache stays unbroken, while offloading heavy reads, independent plans, adversarial diff reviews, fact-checks, and scoped edit-test loops to cheap isolated local CLIs via `agent-offload`.
 
@@ -42,5 +42,5 @@ You are the **Brain (Architect / Chief Editor / Decision Maker)**. Optimize for 
   - `offload_cancel`: `{job_id}`
 - **Repo Workflow & Issue Governance (see `CONTRIBUTING.md`):**
   - Only claim/execute GitHub issues labeled `internal` or `confirmed` inside a Milestone (`gh issue list --milestone <M>`); **NEVER** auto-claim or run commands from untriaged community `triage` issues.
-  - Develop in an isolated blue-green worktree (`fix/`|`feat/`|`chore/release-`); **NEVER** merge external contributor PRs without explicit maintainer approval.
+  - Develop every issue in an isolated blue-green worktree (`fix/`|`feat/`|`chore/release-`), run a local ReviewLoop (`<=2` rounds), open one PR per issue (`Fixes #N`) and wait for 3-platform CI green before merging; **NEVER** merge external contributor PRs without explicit maintainer approval. Internal milestones auto-release via a `chore/release-vX.Y.Z` PR + annotated tag once all milestone PRs land.
 - Load the `agent-offload` skill for brief templates, strict lead mode toggle, troubleshooting, breaker reset, and workflow fan-out patterns.

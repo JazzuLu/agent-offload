@@ -70,6 +70,17 @@
 
 ---
 
+## Shipped · v1.5 — "Dashboard Craft, Chinese i18n & AO Visibility" ✅
+
+*Goal: Elevate the zero-dependency local dashboard to Linear/Geist craft, bring native Chinese localization to both Web UI and CLI reports/wizard, and make every offloaded run visibly transparent to the end user.*
+
+- [x] **Web Dashboard Craft (`#6`)**: right-side slide-over Detail Drawer (audit rows, async jobs, compact Trace Picker), Dark/Light theme toggle, `tabular-nums`, inline & drawer guardrail `message` display, URL deep-linked filters, `/` & `Esc` keyboard ergonomics, static integrity tests
+- [x] **Web Dashboard `中文 / EN` i18n (`#7`)**: embedded 110-key bilingual dictionary (`navigator.language` + `localStorage`) with 100% key/placeholder parity unit tests
+- [x] **CLI Chinese Localization (`#8`)**: zero-dep `scripts/i18n.py` + `AGENT_OFFLOAD_LANG`/`--lang zh|en` across `doctor`, `stats`, `budget`, `discover`, and `setup --interactive` (strict English JSON & guardrail markers)
+- [x] **AO User Visibility (`#12`)**: copy-ready 1-line `⚡ AO:` user-facing receipt in single/batch/council outputs, `⚡ [agent-offload]` MCP progress prefix, and mandatory receipt rule in `rules/AGENTS.md`
+
+---
+
 ## Milestone 3 · v2.0 — "Universal Protocol & Scene Ecosystem"
 
 *Goal: Future-proof worker interoperability while keeping native zero-dep speed.*
