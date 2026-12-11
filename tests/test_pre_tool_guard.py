@@ -126,6 +126,62 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         )
         self.assertEqual(allow["hookSpecificOutput"]["permissionDecision"], "allow")
 
+        # Bare "pro" subagent must be denied unless [ALLOW_FRONTIER_SUBAGENT] is explicit
+        deny_pro = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-ag",
+                "tool_name": "Agent",
+                "tool_input": {"model": "pro", "prompt": "Search the repo"},
+            },
+            self.state,
+        )
+        self.assertEqual(deny_pro["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        allow_pro_explicit = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-ag",
+                "tool_name": "Agent",
+                "tool_input": {"model": "pro", "prompt": "[ALLOW_FRONTIER_SUBAGENT] second opinion"},
+            },
+            self.state,
+        )
+        self.assertEqual(allow_pro_explicit["hookSpecificOutput"]["permissionDecision"], "allow")
+
+    def test_strict_flag_and_relative_offload_path_hardening(self) -> None:
+        from unittest import mock
+
+        # Strict mode must reject deleting strict_*.flag outside STATE_DIR
+        bad_rm = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-strict",
+                "tool_name": "Bash",
+                "tool_input": {"command": f"rm -f {self.tmp}/strict_other.flag"},
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(bad_rm["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        # Deleting a valid strict flag inside STATE_DIR is allowed
+        good_rm = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-strict",
+                "tool_name": "Bash",
+                "tool_input": {"command": f"rm -f {self.state}/strict_s1.flag"},
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(good_rm["hookSpecificOutput"]["permissionDecision"], "allow")
+
+        # Relative scripts/offload.py from another directory must not bypass real offload path check
+        with mock.patch("os.getcwd", return_value=str(self.tmp)):
+            self.assertFalse(pre_tool_guard._is_safe_offload_invocation("python3 scripts/offload.py run -p hi"))
+
     def test_claude_code_bash_and_edit_strict_mode(self) -> None:
         safe = _run_guard(
             {

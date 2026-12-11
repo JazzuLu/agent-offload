@@ -308,6 +308,115 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
         self.assertIsNone(res.fallback_from)
         self.assertNotIn("[FALLBACK:", res.format_for_brain())
 
+    def test_write_scene_never_falls_back_and_text_429_ignored(self) -> None:
+        cfg = {
+            "default_backend": "pi",
+            "backends": {
+                "pi": {"worker_model": "cheap-a"},
+                "gemini": {"worker_model": "cheap-b"},
+            },
+            "role_pool": {
+                "worker": [
+                    {"backend": "pi", "model": "cheap-a"},
+                    {"backend": "gemini", "model": "cheap-b"},
+                ]
+            },
+        }
+        backends.save_user_config(cfg)
+
+        # 1. Write scene (`exec`) with "429" in test output or even outage error must NEVER re-run backup writer
+        write_calls = []
+
+        def fake_write_impl(prompt, **kwargs):
+            write_calls.append((kwargs.get("backend"), kwargs.get("model")))
+            return offload.OffloadResult(
+                ok=False,
+                scene="exec",
+                access="write",
+                backend="pi",
+                model="cheap-a",
+                thinking="high",
+                text="FAILED test_rate_limit: expected 429 got 200",
+                error="HTTP 429 rate limit exceeded",
+            )
+
+        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_write_impl):
+            res_w = offload.run_offload("fix bug", scene="exec", cwd=str(self.tmp_path))
+        self.assertFalse(res_w.ok)
+        self.assertEqual(len(write_calls), 1)
+        self.assertIsNone(res_w.fallback_from)
+
+        # 2. Read scene with bare "429" / "quota" in worker text (not res.error) must NOT trigger fallback
+        read_calls = []
+
+        def fake_read_text_429(prompt, **kwargs):
+            read_calls.append((kwargs.get("backend"), kwargs.get("model")))
+            return offload.OffloadResult(
+                ok=False,
+                scene="research",
+                access="read",
+                backend="pi",
+                model="cheap-a",
+                thinking="medium",
+                text="Found 429 lines referencing quota and billing in tests",
+                error="task_failed",
+            )
+
+        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_read_text_429):
+            res_r = offload.run_offload("inspect", scene="research", cwd=str(self.tmp_path))
+        self.assertEqual(len(read_calls), 1)
+        self.assertIsNone(res_r.fallback_from)
+
+        # 3. Read scene outage fallback preserves cumulative cost and skips duplicate round check
+        skip_round_flags: list[bool] = []
+
+        def fake_outage_then_ok(prompt, **kwargs):
+            skip_round_flags.append(bool(kwargs.get("_skip_round_check")))
+            if len(skip_round_flags) == 1:
+                return offload.OffloadResult(
+                    ok=False,
+                    scene="review-diff",
+                    access="read",
+                    backend="pi",
+                    model="cheap-a",
+                    thinking="medium",
+                    text="",
+                    error="503 service unavailable",
+                    cost_usd=0.002,
+                    input_tokens=500,
+                    output_tokens=50,
+                )
+            return offload.OffloadResult(
+                ok=True,
+                scene="review-diff",
+                access="read",
+                backend="gemini",
+                model="cheap-b",
+                thinking="medium",
+                text="PASS",
+                cost_usd=0.005,
+                input_tokens=1000,
+                output_tokens=100,
+            )
+
+        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_outage_then_ok):
+            res_fb = offload.run_offload("review", scene="review-diff", cwd=str(self.tmp_path))
+        self.assertTrue(res_fb.ok)
+        self.assertEqual(skip_round_flags, [False, True])
+        self.assertAlmostEqual(res_fb.cost_usd, 0.007, places=6)
+        self.assertEqual(res_fb.input_tokens, 1500)
+
+    def test_catalog_brain_models_synchronized_with_forbidden_matcher(self) -> None:
+        self.assertTrue(backends.is_forbidden_model("claude-sonnet-4-5")[0])
+        self.assertTrue(backends.is_forbidden_model("anthropic/claude-sonnet-4-5")[0])
+        self.assertTrue(backends.is_forbidden_model("gpt-5")[0])
+        self.assertTrue(backends.is_forbidden_model("openai/gpt-5")[0])
+        self.assertTrue(backends.is_forbidden_model("gpt-5-2026-01-01")[0])
+        # Cheap variants must remain allowed!
+        self.assertFalse(backends.is_forbidden_model("gpt-5-mini")[0])
+        self.assertFalse(backends.is_forbidden_model("openai/gpt-5-nano")[0])
+        self.assertFalse(backends.is_forbidden_model("gemini-2.5-flash")[0])
+
 
 if __name__ == "__main__":
     unittest.main()

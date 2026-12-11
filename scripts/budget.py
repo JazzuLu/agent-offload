@@ -9,6 +9,7 @@ warnings and hard caps enforced by the dispatcher.
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -129,7 +130,7 @@ def load_budget_limits(config: dict[str, Any] | None = None) -> dict[str, Any]:
 def derive_session_key(
     cwd: str = "", explicit_session: str | None = None, now: float | None = None
 ) -> str:
-    """Derive a stable session key: explicit id > env ids > daily fallback per cwd."""
+    """Derive a stable session key: explicit id > env ids > daily fallback keyed by canonical repo path hash."""
     for candidate in (
         explicit_session,
         os.environ.get("AGENT_OFFLOAD_SESSION_ID", ""),
@@ -139,8 +140,14 @@ def derive_session_key(
         candidate = (candidate or "").strip()
         if candidate:
             return candidate
-    cwd_name = pathlib.Path(cwd).name if cwd else ""
-    return f"day:{_day_key(now)}:{cwd_name or 'global'}"
+    if cwd and str(cwd).strip():
+        try:
+            canon = str(pathlib.Path(cwd).expanduser().resolve())
+        except OSError:
+            canon = str(cwd).strip()
+        cwd_hash = hashlib.sha256(canon.encode("utf-8")).hexdigest()[:10]
+        return f"day:{_day_key(now)}:{cwd_hash}"
+    return f"day:{_day_key(now)}:global"
 
 
 def _new_backend_entry() -> dict[str, Any]:
@@ -364,6 +371,8 @@ def check_budget(
     cwd: str = "",
     budget_path: pathlib.Path | None = None,
     now: float | None = None,
+    extra_usd: float = 0.0,
+    extra_tokens: int = 0,
 ) -> dict[str, Any]:
     """Evaluate daily/session spend against configured caps; returns allow/block decision."""
     path = budget_path if budget_path is not None else resolve_budget_path()
@@ -374,9 +383,13 @@ def check_budget(
     ledger = load_ledger(path)
     daily_view = _bucket_view(ledger["days"].get(day))
     session_view = _bucket_view(ledger["sessions"].get(key))
-    daily_ok, daily_warn, daily_block = _cap_check(daily_view["usd"], daily_view["tokens"], limits, "daily")
+    pad_usd = max(0.0, float(extra_usd or 0.0))
+    pad_tok = max(0, int(extra_tokens or 0))
+    daily_ok, daily_warn, daily_block = _cap_check(
+        daily_view["usd"] + pad_usd, daily_view["tokens"] + pad_tok, limits, "daily"
+    )
     session_ok, session_warn, session_block = _cap_check(
-        session_view["usd"], session_view["tokens"], limits, "session"
+        session_view["usd"] + pad_usd, session_view["tokens"] + pad_tok, limits, "session"
     )
     warnings = daily_warn + session_warn
     block = daily_block or session_block

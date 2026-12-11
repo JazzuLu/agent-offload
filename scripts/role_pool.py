@@ -26,12 +26,21 @@ _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("rate_limit", "http_429"),
     ("rate limit", "http_429"),
     ("too many requests", "http_429"),
-    ("429", "http_429"),
+    ("http 429", "http_429"),
+    ("status 429", "http_429"),
+    ("error 429", "http_429"),
+    ("error code: 429", "http_429"),
+    ("429 too many", "http_429"),
+    ("429 rate", "http_429"),
     ("service unavailable", "http_5xx"),
     ("bad gateway", "http_5xx"),
     ("upstream unavailable", "http_5xx"),
     ("overloaded", "http_5xx"),
     ("server_error", "http_5xx"),
+    ("error code: 504", "http_5xx"),
+    ("error code: 503", "http_5xx"),
+    ("error code: 502", "http_5xx"),
+    ("error code: 500", "http_5xx"),
     ("http 504", "http_5xx"),
     ("http 503", "http_5xx"),
     ("http 502", "http_5xx"),
@@ -42,11 +51,16 @@ _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = (
     ("status 500", "http_5xx"),
     ("500 internal", "http_5xx"),
     ("insufficient_quota", "quota_exhausted"),
+    ("exceeded your current quota", "quota_exhausted"),
+    ("quota_exceeded", "quota_exhausted"),
+    ("quota exceeded", "quota_exhausted"),
+    ("quota_exhausted", "quota_exhausted"),
+    ("resource_exhausted", "quota_exhausted"),
+    ("resource exhausted", "quota_exhausted"),
     ("credit balance", "quota_exhausted"),
+    ("billing error", "quota_exhausted"),
+    ("billing_hard_limit", "quota_exhausted"),
     ("capacity exceeded", "quota_exhausted"),
-    ("quota", "quota_exhausted"),
-    ("billing", "quota_exhausted"),
-    ("exhausted", "quota_exhausted"),
     ("not found on path", "cli_missing"),
     ("command not found", "cli_missing"),
     ("no such file or directory", "cli_missing"),
@@ -160,17 +174,13 @@ def classify_outage_error(
         return None
     if cli_missing:
         return "cli_missing"
+    if config_error:
+        return None
     haystack = (error_text or "").lower()
-    matched: str | None = None
     if haystack.strip():
         for needle, label in _OUTAGE_PATTERNS:
             if needle in haystack:
-                matched = label
-                break
-    if matched is not None:
-        return matched
-    if config_error:
-        return None
+                return label
     return None
 
 
