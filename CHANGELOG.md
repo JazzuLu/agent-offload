@@ -3,6 +3,20 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.1] — 2026-12-11
+
+**Patch Release — Local Dashboard Telemetry, Filter & Test Isolation Fixes**
+
+### Fixed
+- **Audit Timeline cache hit rate (`#1`)**: fixed denominator in `scripts/ui.py` to `input + cache_read + cache_write` (clamped `[0%, 100%]`), eliminating >100% display anomalies.
+- **Dashboard time-window & filter labels (`#2`)**: `GET /api/overview?window=today|7d|all` now filters `events` consistently with KPI stats, and filter dropdowns preserve distinct `All repos / All scenes / All backends / All outcomes` placeholders across refreshes.
+- **Test state isolation (`#3`)**: isolated `STATE_DIR`, `LOG_DIR`, `SESSION_DIR`, and ledger env vars across the full `tests/test_trust.py` end-to-end test so unit tests never leak `tmp*` rows into live `~/.local/state/agent-offload/audit.jsonl`.
+- **Backend 3-state status (`#4`)**: `scripts/ui.py` now distinguishes `ready`, `unbound` (installed without bound cheap model, e.g. `kimi`), and `missing`, matching `doctor.py`.
+- **Trace turn-bar dedup & local timezone alignment (`#5`)**: deduplicated `turn_bars` per unique turn (`T1..Tn`), rendered UI timestamps in browser local time with UTC tooltip, and aligned `budget.py` `_day_key` rollover to local timezone.
+- **CI & Release gate hardening**: scoped `test.yml` & `release.yml` to least-privilege permissions, isolated `main` CI concurrency by SHA, and fixed `check_release.py` pre-release header matching (`1.4.2-rc.1` vs `1.4.2`).
+
+---
+
 ## [1.4.0] — 2026-12-10
 
 **Milestone 2 · "Cross-Host Guardrails, Cost Governance & Local Audit Web UI"**
