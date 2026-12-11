@@ -62,13 +62,32 @@ _SENSITIVE_FILENAME_PATTERNS = (
     re.compile(r"(?:^|/)\.env(?:\.|$)", re.IGNORECASE),
     re.compile(r"\.(?:pem|key|p12|pfx|kdbx)$", re.IGNORECASE),
     re.compile(r"(?:^|/)(?:id_rsa|id_ed25519|id_ecdsa|credentials\.json|secrets?\.(?:json|ya?ml|toml))$", re.IGNORECASE),
+    re.compile(r"(?:^|/)\.(?:ssh|aws|gnupg)(?:/|$)", re.IGNORECASE),
+    re.compile(r"(?:^|/)(?:\.npmrc|\.netrc|\.pypirc|\.git-credentials|\.kube/config)$", re.IGNORECASE),
 )
 _SECRET_TOKEN_RES = (
     re.compile(r"(Bearer\s+)[A-Za-z0-9._\-]{8,}", re.IGNORECASE),
     re.compile(r"\bsk-[A-Za-z0-9_\-]{12,}"),
     re.compile(r"\bAIza[0-9A-Za-z_\-]{20,}"),
     re.compile(r"([?&]key=)[^&\s]+", re.IGNORECASE),
+    re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b"),
+    re.compile(r"\bgithub_pat_[A-Za-z0-9_]{20,}\b"),
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9\-]{10,}\b"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(
+        r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"
+    ),
+    re.compile(
+        r"""\b((?:api[_-]?key|secret[_-]?key|access[_-]?token|auth[_-]?token|password|passwd|anthropic_api_key|openai_api_key|gemini_api_key|offload_api_key)\s*[=:]\s*["']?)(?!os\.environ|process\.env|getenv)([^\s"'`,;\[\]\(\)\{\}<>]{10,})""",
+        re.IGNORECASE,
+    ),
 )
+
+
+def is_sensitive_path(path: pathlib.Path | str) -> bool:
+    """Return True when a path matches sensitive credential/key/secret patterns."""
+    norm = str(path or "").replace("\\", "/")
+    return any(pat.search(norm) for pat in _SENSITIVE_FILENAME_PATTERNS)
 
 
 class ApiPolicyError(ValueError):
@@ -89,6 +108,12 @@ def redact_secrets(text: str, secret: str | None = None) -> str:
     out = _SECRET_TOKEN_RES[1].sub("[REDACTED_KEY]", out)
     out = _SECRET_TOKEN_RES[2].sub("[REDACTED_KEY]", out)
     out = _SECRET_TOKEN_RES[3].sub(r"\1[REDACTED]", out)
+    out = _SECRET_TOKEN_RES[4].sub("[REDACTED_TOKEN]", out)
+    out = _SECRET_TOKEN_RES[5].sub("[REDACTED_TOKEN]", out)
+    out = _SECRET_TOKEN_RES[6].sub("[REDACTED_TOKEN]", out)
+    out = _SECRET_TOKEN_RES[7].sub("[REDACTED_KEY]", out)
+    out = _SECRET_TOKEN_RES[8].sub("[REDACTED_PRIVATE_KEY]", out)
+    out = _SECRET_TOKEN_RES[9].sub(r"\1[REDACTED]", out)
     return out
 
 

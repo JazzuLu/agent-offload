@@ -66,7 +66,9 @@ from api_client import (  # noqa: E402
     ApiPolicyError,
     call_api_backend,
     is_refusal_stop_reason,
+    is_sensitive_path,
     is_truncation_stop_reason,
+    redact_secrets,
 )
 from audit import (  # noqa: E402
     append_audit_event,
@@ -813,7 +815,7 @@ def _save_log(prefix: str, content: str) -> str:
     _ensure_private_dir(LOG_DIR)
     ts = time.strftime("%Y%m%d-%H%M%S")
     path = LOG_DIR / f"{ts}-{prefix}-{uuid.uuid4().hex[:6]}.md"
-    path.write_text(content, encoding="utf-8")
+    path.write_text(redact_secrets(content), encoding="utf-8")
     try:
         os.chmod(path, 0o600)
     except OSError:
@@ -1861,19 +1863,45 @@ def _run_offload_impl(
             warnings=warnings,
         )
 
+    work_root = pathlib.Path(work_dir).resolve()
+
+    def _resolve_safe_workspace_file(raw_file: str) -> tuple[pathlib.Path | None, str | None]:
+        raw_p = pathlib.Path(raw_file)
+        candidate = raw_p if raw_p.is_absolute() else (work_root / raw_p)
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return None, "unresolvable path"
+        try:
+            resolved.relative_to(work_root)
+        except ValueError:
+            return None, "outside workspace"
+        if is_sensitive_path(raw_file) or is_sensitive_path(resolved):
+            return None, "sensitive file blocked"
+        return resolved, None
+
     if files:
         if scene_spec.tier == "fast" and not allow_read and backend_info.name == "pi":
             for f in files:
-                p = pathlib.Path(f)
-                if not p.is_absolute():
-                    p = pathlib.Path(work_dir) / p
-                if p.exists() and p.is_file() and p.stat().st_size <= 120_000:
-                    at_files.append(f"@{p}")
+                resolved_p, reject_reason = _resolve_safe_workspace_file(str(f))
+                if reject_reason is not None or resolved_p is None:
+                    warnings.append(f"Skipped @{f} ({reject_reason}); only non-sensitive workspace files may be attached.")
+                    continue
+                if resolved_p.exists() and resolved_p.is_file() and resolved_p.stat().st_size <= 120_000:
+                    at_files.append(f"@{resolved_p}")
                 else:
                     warnings.append(f"Skipped @{f} (>120KB or missing); use allow_read=true for large files.")
         else:
-            pointer_list = "\n".join(f"- {f}" for f in files)
-            final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
+            safe_pointers: list[str] = []
+            for f in files:
+                resolved_p, reject_reason = _resolve_safe_workspace_file(str(f))
+                if reject_reason is not None or resolved_p is None:
+                    warnings.append(f"Skipped file pointer {f} ({reject_reason}); only non-sensitive workspace files may be passed.")
+                    continue
+                safe_pointers.append(str(f))
+            if safe_pointers:
+                pointer_list = "\n".join(f"- {f}" for f in safe_pointers)
+                final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
 
     use_fff = (scene_spec.access == "read" and scene_spec.tier != "fast") if fff is None else bool(fff)
     cmd, use_guard_ext, build_warns = build_backend_command(
@@ -1898,13 +1926,13 @@ def _run_offload_impl(
     env["AGENT_OFFLOAD_DEPTH"] = "1"
     env.setdefault("NO_COLOR", "1")
     if use_guard_ext:
-        allowed_paths: list[str] = [str(LOG_DIR)]
+        # Never expose global LOG_DIR to repo workers (prevents cross-repo log leakage).
+        allowed_paths: list[str] = []
         if files:
             for f in files:
-                fp_obj = pathlib.Path(f)
-                if not fp_obj.is_absolute():
-                    fp_obj = pathlib.Path(work_dir) / fp_obj
-                allowed_paths.append(str(fp_obj))
+                resolved_p, reject_reason = _resolve_safe_workspace_file(str(f))
+                if reject_reason is None and resolved_p is not None:
+                    allowed_paths.append(str(resolved_p))
         budget = _compute_wrapup_budget(effective_timeout, effective_max_chars)
         env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
         env["PI_GUARD_CWD"] = work_dir
