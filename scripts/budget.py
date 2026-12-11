@@ -55,7 +55,7 @@ def resolve_budget_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
 
 def _day_key(now: float | None = None) -> str:
     ts = time.time() if now is None else now
-    return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d")
+    return datetime.fromtimestamp(ts).astimezone().strftime("%Y-%m-%d")
 
 
 def _utc_iso(ts: float) -> str:

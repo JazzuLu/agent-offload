@@ -16,6 +16,7 @@ import pathlib
 import re
 import secrets
 import sys
+import time
 import urllib.parse
 import webbrowser
 from typing import Any
@@ -95,13 +96,17 @@ def _read_trace_safe(log_dir: pathlib.Path, name: str) -> dict[str, Any] | None:
     if not target.is_file():
         return None
     content = target.read_text(encoding="utf-8", errors="replace")
-    turns: list[dict[str, Any]] = []
+    # Collapse repeated tool lines for the same turn; keep max duration, sort by index.
+    best_ms: dict[int, int] = {}
     for m in _TURN_LINE_RE.finditer(content):
         t_idx = int(m.group(1))
         val = float(m.group(2))
         unit = m.group(3).lower()
         ms = int(val if unit == "ms" else val * 1000)
-        turns.append({"turn": f"T{t_idx}", "ms": ms})
+        prev = best_ms.get(t_idx)
+        if prev is None or ms > prev:
+            best_ms[t_idx] = ms
+    turns = [{"turn": f"T{idx}", "ms": best_ms[idx]} for idx in sorted(best_ms)]
     return {
         "name": target.name,
         "size": target.stat().st_size,
@@ -145,6 +150,27 @@ def _mcp_snippets() -> dict[str, str]:
     }
 
 
+def _cache_hit_pct(event: dict[str, Any]) -> float:
+    """KV cache hit %: cache_read / (input + cache_read + cache_write), clamped to [0, 100]."""
+    wt = event.get("worker_tokens")
+    if not isinstance(wt, dict):
+        wt = {}
+
+    def _num(key: str) -> float:
+        try:
+            return float(wt.get(key) or 0)
+        except (TypeError, ValueError):
+            return 0.0
+
+    denom = _num("input") + _num("cache_read") + _num("cache_write")
+    pct = round(_num("cache_read") / denom * 100.0, 1) if denom > 0 else 0.0
+    if pct < 0.0:
+        return 0.0
+    if pct > 100.0:
+        return 100.0
+    return pct
+
+
 def collect_dashboard_snapshot(
     *,
     window: str = "all",
@@ -163,7 +189,21 @@ def collect_dashboard_snapshot(
     audit_path = audit.resolve_audit_path(sdir)
     stats = audit.compute_stats(audit_path, window=win)
     raw_events = _read_audit_events(audit_path)
-    recent_events = list(reversed(raw_events[-limit_events:]))
+    cutoff = audit._window_cutoff(win, time.time())
+    if cutoff is None:
+        windowed_events = raw_events
+    else:
+        windowed_events = []
+        for ev in raw_events:
+            try:
+                ev_ts = float(ev.get("ts") or 0)
+            except (TypeError, ValueError):
+                ev_ts = 0.0
+            if ev_ts >= cutoff:
+                windowed_events.append(ev)
+    recent_events = list(reversed(windowed_events[-limit_events:]))
+    for ev in recent_events:
+        ev["cache_hit_pct"] = _cache_hit_pct(ev)
 
     cfg = backends.load_user_config()
     b_summary = budget.get_budget_summary(
@@ -185,6 +225,11 @@ def collect_dashboard_snapshot(
     discovered = [b.to_dict() for b in backends.discover_backends()]
     for b in discovered:
         b["cold_start_note"] = backends.COLD_START_NOTES.get(b["name"], "")
+        b["status"] = (
+            "ready"
+            if b["available"] and b.get("default_worker_model")
+            else ("unbound" if b["available"] else "missing")
+        )
 
     pools = {
         "worker": role_pool.get_role_pool("worker", cfg),
@@ -454,17 +499,17 @@ async function cancelJob(id) {{
 }}
 function populateFilters() {{
   const evs = snap.events || [];
-  const fill = (id, vals) => {{
+  const fill = (id, placeholder, vals) => {{
     const el = document.getElementById(id);
     const cur = el.value;
     const uniq = [...new Set(vals.filter(Boolean))].sort();
-    el.innerHTML = `<option value="">All</option>` + uniq.map(v => `<option value="${{esc(v)}}">${{esc(v)}}</option>`).join("");
+    el.innerHTML = `<option value="">${{placeholder}}</option>` + uniq.map(v => `<option value="${{esc(v)}}">${{esc(v)}}</option>`).join("");
     el.value = cur;
   }};
-  fill("fRepo", evs.map(e => e.cwd_name));
-  fill("fScene", evs.map(e => e.scene));
-  fill("fBackend", evs.map(e => e.backend));
-  fill("fOutcome", evs.map(e => e.outcome));
+  fill("fRepo", "All repos", evs.map(e => e.cwd_name));
+  fill("fScene", "All scenes", evs.map(e => e.scene));
+  fill("fBackend", "All backends", evs.map(e => e.backend));
+  fill("fOutcome", "All outcomes", evs.map(e => e.outcome));
 }}
 function renderEvents() {{
   const evs = (snap.events || []).filter(e =>
@@ -480,9 +525,15 @@ function renderEvents() {{
   const traces = (snap.traces || []).slice(0, 12);
   const rows = evs.slice(0, 60).map(e => {{
     const tok = (e.worker_tokens || {{}});
-    const cachePct = tok.input ? Math.round(((tok.cache_read || 0) / tok.input) * 100) : 0;
+    const denom = (tok.input || 0) + (tok.cache_read || 0) + (tok.cache_write || 0);
+    const cachePct = (e.cache_hit_pct != null)
+      ? e.cache_hit_pct
+      : (denom ? Math.min(100, Math.round(((tok.cache_read || 0) / denom) * 100)) : 0);
+    const dt = new Date(e.ts_iso || (e.ts * 1000));
+    const p2 = (n) => String(n).padStart(2, "0");
+    const localTs = Number.isNaN(dt.getTime()) ? "" : `${{p2(dt.getMonth()+1)}}-${{p2(dt.getDate())}} ${{p2(dt.getHours())}}:${{p2(dt.getMinutes())}}:${{p2(dt.getSeconds())}}`;
     return `<tr>
-      <td class="mono muted">${{esc((e.ts_iso || "").slice(5, 19).replace("T"," "))}}</td>
+      <td class="mono muted" title="${{esc(e.ts_iso || '')}}">${{esc(localTs)}}</td>
       <td>${{esc(e.cwd_name || "-")}}</td>
       <td><span class="pill">${{esc(e.scene || "-")}}</span></td>
       <td class="mono">${{esc(e.backend || "-")}} / ${{esc(e.model || "-")}}</td>
@@ -496,7 +547,7 @@ function renderEvents() {{
     ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span class="muted">Recent traces:</span>` +
       traces.map(t => `<button class="mono" data-trace="${{esc(t.name)}}" onclick="openTrace(this.dataset.trace)">${{esc(t.name)}}</button>`).join("") + `</div>`
     : "";
-  document.getElementById("eventsBody").innerHTML = `<table><thead><tr><th>Time (UTC)</th><th>Repo</th><th>Scene</th><th>Backend / Model</th><th>Outcome</th><th>Dur / Turns</th><th>Cache / Shielded</th><th>Cost</th></tr></thead><tbody>${{rows}}</tbody></table>` + traceBtns;
+  document.getElementById("eventsBody").innerHTML = `<table><thead><tr><th>Time (Local)</th><th>Repo</th><th>Scene</th><th>Backend / Model</th><th>Outcome</th><th>Dur / Turns</th><th>Cache / Shielded</th><th>Cost</th></tr></thead><tbody>${{rows}}</tbody></table>` + traceBtns;
 }}
 async function openTrace(name) {{
   const data = await api("/api/trace?name=" + encodeURIComponent(name));
@@ -511,12 +562,16 @@ async function openTrace(name) {{
 }}
 function renderBackends() {{
   const list = snap.backends || [];
-  const rows = list.map(b => `<tr>
+  const rows = list.map(b => {{
+    const st = b.status || (b.available ? "ready" : "missing");
+    const stCls = st === "ready" ? "st-ok" : (st === "unbound" ? "st-needs_input" : "st-failed");
+    return `<tr>
     <td class="mono">${{esc(b.name)}}</td>
-    <td><span class="pill ${{b.available ? 'st-ok' : 'st-failed'}}">${{b.available ? 'ready' : 'missing'}}</span></td>
+    <td><span class="pill ${{stCls}}">${{esc(st)}}</span></td>
     <td class="mono">${{esc(b.default_worker_model || '-')}}</td>
     <td class="muted">${{esc(b.cold_start_note || '')}}</td>
-  </tr>`).join("");
+  </tr>`;
+  }}).join("");
   const pools = snap.role_pool || {{}};
   const poolHtml = `<div style="margin-top:10px;" class="muted mono">worker_pool: ${{esc(JSON.stringify(pools.worker || []))}}<br/>review_pool: ${{esc(JSON.stringify(pools.review_pool || []))}}</div>`;
   document.getElementById("backendsBody").innerHTML = `<table><thead><tr><th>Backend</th><th>Status</th><th>Bound Worker</th><th>Cold-Start &amp; Guard Notes</th></tr></thead><tbody>${{rows}}</tbody></table>` + poolHtml;

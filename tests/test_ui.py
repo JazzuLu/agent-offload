@@ -8,9 +8,11 @@ import pathlib
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
@@ -148,6 +150,104 @@ class LocalWebDashboardTests(unittest.TestCase):
             server.server_close()
             thread.join(timeout=3)
             offload.STATE_DIR, offload.LOG_DIR = old_s, old_l
+
+    def _event(self, **kw: object) -> dict:
+        ev = audit.build_run_event(
+            scene=str(kw.get("scene", "research")),
+            access="read",
+            backend="pi",
+            model="deepseek-v3",
+            thinking="medium",
+            ok=True,
+            partial=False,
+            timed_out=False,
+            needs_brain_decision=False,
+            config_error=False,
+            read_only_violation=False,
+            circuit_breaker_tripped=False,
+            error=None,
+            duration_ms=1000,
+            turns=1,
+            tool_calls=1,
+            input_tokens=int(kw.get("input_tokens", 100)),
+            output_tokens=10,
+            cache_read_tokens=int(kw.get("cache_read_tokens", 0)),
+            cache_write_tokens=int(kw.get("cache_write_tokens", 0)),
+            worker_cost_usd=0.01,
+            returned_text="x",
+            cwd=str(self.tmp),
+        )
+        if "ts" in kw:
+            ev["ts"] = kw["ts"]
+        return ev
+
+    def test_issue1_cache_hit_pct_uses_full_denom(self) -> None:
+        audit_path = audit.resolve_audit_path(self.state_dir)
+        audit.append_audit_event(
+            self._event(input_tokens=29081, cache_read_tokens=243968),
+            audit_path=audit_path,
+        )
+        snap = ui.collect_dashboard_snapshot(
+            window="all", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+        )
+        hit = [e for e in snap["events"] if (e.get("worker_tokens") or {}).get("input") == 29081]
+        self.assertEqual(len(hit), 1)
+        self.assertAlmostEqual(hit[0]["cache_hit_pct"], 89.3, places=1)
+        self.assertGreaterEqual(hit[0]["cache_hit_pct"], 0.0)
+        self.assertLessEqual(hit[0]["cache_hit_pct"], 100.0)
+
+    def test_issue2_window_filter_and_filter_placeholders(self) -> None:
+        audit_path = audit.resolve_audit_path(self.state_dir)
+        old = self._event(scene="oldscene")
+        old["ts"] = time.time() - 3 * 86400
+        audit.append_audit_event(old, audit_path=audit_path)
+        audit.append_audit_event(self._event(scene="freshscene"), audit_path=audit_path)
+
+        today = ui.collect_dashboard_snapshot(
+            window="today", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+        )
+        scenes_today = {e.get("scene") for e in today["events"]}
+        self.assertNotIn("oldscene", scenes_today)
+        self.assertIn("freshscene", scenes_today)
+
+        week = ui.collect_dashboard_snapshot(
+            window="7d", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+        )
+        scenes_week = {e.get("scene") for e in week["events"]}
+        self.assertIn("oldscene", scenes_week)
+        self.assertIn("freshscene", scenes_week)
+
+        allw = ui.collect_dashboard_snapshot(
+            window="all", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+        )
+        self.assertIn("oldscene", {e.get("scene") for e in allw["events"]})
+
+        html_text = ui.render_dashboard_html("tok")
+        self.assertIn("All repos", html_text)
+        self.assertIn("All scenes", html_text)
+        self.assertIn("All backends", html_text)
+        self.assertIn("All outcomes", html_text)
+
+    def test_issue4_unbound_backend_status(self) -> None:
+        class _B:
+            def to_dict(self) -> dict:
+                return {"name": "pi", "available": True, "default_worker_model": None}
+
+        with mock.patch.object(ui.backends, "discover_backends", return_value=[_B()]):
+            snap = ui.collect_dashboard_snapshot(
+                window="all", state_dir=self.state_dir, log_dir=self.log_dir, cwd=str(self.tmp)
+            )
+        self.assertEqual(snap["backends"][0]["status"], "unbound")
+
+    def test_issue5_turn_bars_deduped_by_turn(self) -> None:
+        name = "20261211-trace-dup.md"
+        (self.log_dir / name).write_text("\n".join(["T1 4.7s"] * 7), encoding="utf-8")
+        data = ui._read_trace_safe(self.log_dir, name)
+        self.assertIsNotNone(data)
+        assert data is not None
+        t1 = [b for b in data["turn_bars"] if b["turn"] == "T1"]
+        self.assertEqual(len(t1), 1)
+        self.assertEqual(len(data["turn_bars"]), 1)
 
 
 if __name__ == "__main__":
