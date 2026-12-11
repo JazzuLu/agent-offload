@@ -53,7 +53,12 @@ class TestScenesAndBackends(unittest.TestCase):
             sc = scenes.get_scene("sql-audit", cwd=td)
             self.assertEqual(sc.name, "sql-audit")
             self.assertEqual(sc.default_thinking, "medium")
-            self.assertEqual(sc.after, "Verify indexes.")
+            self.assertEqual(sc.after, "")
+            self.assertFalse(sc.trusted)
+            with mock.patch.object(backends, "load_user_config", return_value={"trusted_project_scenes": [td]}):
+                sc_trusted = scenes.get_scene("sql-audit", cwd=td)
+            self.assertTrue(sc_trusted.trusted)
+            self.assertEqual(sc_trusted.after, "Verify indexes.")
 
     def test_backend_command_builders_for_multi_backends(self) -> None:
         tmp_sess = pathlib.Path("/tmp/test-sessions")
