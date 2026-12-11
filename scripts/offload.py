@@ -333,7 +333,8 @@ def resolve_model_and_thinking(
         else backend.default_worker_model
     )
     model = (model_override or default_model or "").strip() or None
-    thinking = (thinking_override or scene.default_thinking or ("low" if scene.tier == "fast" else "high")).strip().lower()
+    explicit_thinking = (thinking_override or "").strip()
+    thinking = (explicit_thinking or scene.default_thinking or ("low" if scene.tier == "fast" else "high")).strip().lower()
 
     if not model and backend.name != "custom" and not allow_default_model:
         offload_script = pathlib.Path(__file__).resolve()
@@ -367,11 +368,17 @@ def resolve_model_and_thinking(
                 "Use a cheap worker/fast model (or pass allow_brain=True explicitly)."
             )
 
-    if scene.tier == "worker" and thinking in ("off", "minimal", "low"):
-        thinking = "high"
-
     if thinking not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
         raise OffloadPolicyError(f"Unsupported thinking level: {thinking!r}")
+
+    # Thinking-cliff protection: never allow disabling reasoning (off/minimal) on worker scenes,
+    # and guard low default_thinking when not explicitly overridden — clamp to "medium" (never silently
+    # escalate explicit thinking="low" back up to "high").
+    if scene.tier == "worker":
+        if thinking in ("off", "minimal"):
+            thinking = "medium"
+        elif thinking == "low" and not explicit_thinking:
+            thinking = "medium"
 
     return model, thinking
 

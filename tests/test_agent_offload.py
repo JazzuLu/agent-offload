@@ -128,8 +128,25 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
         bi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
         with self.assertRaises(offload.OffloadPolicyError):
             offload.resolve_model_and_thinking(sc, bi, model_override="anthropic/claude-opus-4")
-        _, thinking = offload.resolve_model_and_thinking(sc, bi, thinking_override="low")
-        self.assertEqual(thinking, "high")
+        # Explicit thinking="low" is honored (not silently escalated to "high")
+        _, thinking_low = offload.resolve_model_and_thinking(sc, bi, thinking_override="low")
+        self.assertEqual(thinking_low, "low")
+        # off / minimal still clamped up to "medium" (thinking-cliff guard)
+        _, thinking_off = offload.resolve_model_and_thinking(sc, bi, thinking_override="off")
+        self.assertEqual(thinking_off, "medium")
+        _, thinking_min = offload.resolve_model_and_thinking(sc, bi, thinking_override="minimal")
+        self.assertEqual(thinking_min, "medium")
+        # Scene default_thinking="low" on a worker scene (without explicit override) clamps to "medium"
+        from dataclasses import replace as _dc_replace
+        low_default_scene = _dc_replace(sc, name="custom-worker", default_thinking="low")
+        _, thinking_def = offload.resolve_model_and_thinking(low_default_scene, bi)
+        self.assertEqual(thinking_def, "medium")
+        # review-diff defaults to medium and honors explicit low/high overrides
+        rd = scenes.get_scene("review-diff")
+        self.assertEqual(rd.default_thinking, "medium")
+        self.assertEqual(offload.resolve_model_and_thinking(rd, bi)[1], "medium")
+        self.assertEqual(offload.resolve_model_and_thinking(rd, bi, thinking_override="low")[1], "low")
+        self.assertEqual(offload.resolve_model_and_thinking(rd, bi, thinking_override="high")[1], "high")
         _, thinking_m = offload.resolve_model_and_thinking(scenes.get_scene("research"), bi, thinking_override="medium")
         self.assertEqual(thinking_m, "medium")
 

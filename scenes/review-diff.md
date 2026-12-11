@@ -3,7 +3,7 @@ name: review-diff
 access: read
 trust: read
 tier: worker
-default_thinking: high
+default_thinking: medium
 max_turns: 10
 max_rounds: 2
 max_chars: 5000
