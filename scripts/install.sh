@@ -9,6 +9,7 @@ set -euo pipefail
 REPO_URL="${AGENT_OFFLOAD_REPO_URL:-https://github.com/JazzuLu/agent-offload.git}"
 INSTALL_DIR="${AGENT_OFFLOAD_HOME:-$HOME/.local/share/agent-offload}"
 AO_LANG=""
+AO_MODE="cli"
 NON_INTERACTIVE=0
 SKIP_DOCTOR=0
 DRY_RUN=0
@@ -19,6 +20,7 @@ agent-offload zero-dependency installer
 
 Options:
   --dir <path>         Install directory (default: ~/.local/share/agent-offload)
+  --mode <cli|mcp>     Install mode: 'cli' (CLI-First, 0 MCP schema tokens, default) or 'mcp' (optional MCP server)
   --lang <en|zh>       Output language for setup & doctor (default: auto from env, fallback en)
   --non-interactive    Run non-interactive `setup --write --smoke` instead of wizard
   --skip-doctor        Skip the final `offload.py doctor` check
@@ -35,6 +37,20 @@ while [ "$#" -gt 0 ]; do
         exit 2
       fi
       INSTALL_DIR="$2"
+      shift 2
+      ;;
+    --mode)
+      if [ "$#" -lt 2 ]; then
+        echo "Error: --mode requires 'cli' or 'mcp'" >&2
+        exit 2
+      fi
+      case "$2" in
+        cli|mcp) AO_MODE="$2" ;;
+        *)
+          echo "Error: --mode must be 'cli' or 'mcp' (got: $2)" >&2
+          exit 2
+          ;;
+      esac
       shift 2
       ;;
     --lang)
@@ -149,22 +165,52 @@ if [ "$SKIP_DOCTOR" -eq 0 ]; then
   run_cmd python3 "$OFFLOAD_PY" doctor --lang "$AO_LANG" || true
 fi
 
-if [ "$AO_LANG" = "zh" ]; then
-  cat <<EOF
+if [ "$AO_MODE" = "cli" ]; then
+  if [ "$AO_LANG" = "zh" ]; then
+    cat <<EOF
 
-✅ agent-offload 已就绪: $INSTALL_DIR
+✅ agent-offload 已就绪 (CLI-First 模式 · 0 MCP Schema 税): $INSTALL_DIR
+下一步：
+  1. 随时运行自描述入口查看已绑定便宜模型与场景:
+     python3 "$OFFLOAD_PY" show --lang zh
+  2. 将精简规则 ($INSTALL_DIR/rules/AGENTS.md，<=2,200 字符) 与按需 Skill ($INSTALL_DIR/skills/agent-offload/SKILL.md) 接入宿主；
+     为免每次终端审批，可在宿主权限里放行前缀: python3 "$OFFLOAD_PY" *
+  3. 长任务（可能超宿主 Shell 超时）请用异步模式:
+     python3 "$OFFLOAD_PY" start -s research -p "..." -> status <id> -> result <id>
+  4. 如需在桌面端/严审 Bash 宿主使用可选 MCP，重跑安装加 --mode mcp；可视化看板: python3 "$OFFLOAD_PY" ui
+EOF
+  else
+    cat <<EOF
+
+✅ agent-offload is ready (CLI-First mode · 0 MCP schema tokens): $INSTALL_DIR
+Next steps:
+  1. Inspect bound cheap workers, scenes, and exact CLI syntax anytime:
+     python3 "$OFFLOAD_PY" show
+  2. Link slim rules ($INSTALL_DIR/rules/AGENTS.md, <=2,200 chars) and on-demand Skill ($INSTALL_DIR/skills/agent-offload/SKILL.md) in your host;
+     to avoid per-call Bash prompts, allowlist: python3 "$OFFLOAD_PY" *
+  3. For long tasks exceeding host shell timeouts, use async dispatch:
+     python3 "$OFFLOAD_PY" start -s research -p "..." -> status <id> -> result <id>
+  4. Need optional MCP for desktop / strict-Bash hosts? Re-run with --mode mcp. Dashboard: python3 "$OFFLOAD_PY" ui
+EOF
+  fi
+else
+  if [ "$AO_LANG" = "zh" ]; then
+    cat <<EOF
+
+✅ agent-offload 已就绪 (Optional MCP 模式): $INSTALL_DIR
 下一步：
   1. 复制上方输出的 MCP Server / Hook 配置片段到你的宿主（Antigravity / Claude Code / Codex / Cursor）
   2. 重启宿主会话使 MCP 与护栏生效
-  3. 需要可视化看省 Token、任务与审计时运行: python3 "$OFFLOAD_PY" ui
+  3. 随时运行 python3 "$OFFLOAD_PY" show --lang zh 查看概览，或运行 python3 "$OFFLOAD_PY" ui 打开看板
 EOF
-else
-  cat <<EOF
+  else
+    cat <<EOF
 
-✅ agent-offload is ready at: $INSTALL_DIR
+✅ agent-offload is ready (Optional MCP mode): $INSTALL_DIR
 Next steps:
   1. Paste the printed MCP Server / Hook snippet into your host (Antigravity / Claude Code / Codex / Cursor)
   2. Restart/reload your host session so MCP tools and guardrails take effect
-  3. Launch the local dashboard anytime with: python3 "$OFFLOAD_PY" ui
+  3. Inspect runtime summary anytime with: python3 "$OFFLOAD_PY" show (dashboard: python3 "$OFFLOAD_PY" ui)
 EOF
+  fi
 fi

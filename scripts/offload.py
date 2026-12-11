@@ -3392,6 +3392,150 @@ def format_setup_report(report: dict[str, Any], *, lang: str = "en") -> str:
     return "\n".join(lines)
 
 
+_SCENE_WHEN_HINTS: dict[str, dict[str, str]] = {
+    "research": {
+        "en": "Read-only exploration (>2 files / >200 lines / call-graph / logs); tags [VERIFIED]/[INFERRED]",
+        "zh": "只读调研（>2 文件 / >200 行 / 调用链 / 日志）；强制 [VERIFIED]/[INFERRED]",
+    },
+    "exec": {
+        "en": "Scoped multi-file edits + fast targeted tests (declare exact files)",
+        "zh": "限定范围的多文件修改 + 快速定向单测（需声明精确 files）",
+    },
+    "fast": {
+        "en": "Pure extraction, summaries, formatting cleanup (tool-less, <1s via api)",
+        "zh": "纯文本提取、摘要、格式整理（无需工具，api 后端 <1s）",
+    },
+    "independent-plan": {
+        "en": "Blind parallel architecture proposal (NEVER pass Brain's draft)",
+        "zh": "盲出独立架构方案（绝不喂 Brain 草稿）",
+    },
+    "check-plan": {
+        "en": "Fact-check Brain's finished plan against repo files before coding (max 2 rounds)",
+        "zh": "编码前对照真实仓库核验方案事实与风险（上限 2 轮）",
+    },
+    "review-diff": {
+        "en": "De-empowered adversarial diff audit (HIGH/MEDIUM/LOW + Round-2 re-check, --council)",
+        "zh": "去权对抗式 diff 审查（HIGH/MEDIUM/LOW + 二轮轻量复核，支持 --council）",
+    },
+    "fact-check": {
+        "en": "External web verification table (requires --web or --allow-external)",
+        "zh": "外部网页逐条事实核查表（需 --web 或 --allow-external）",
+    },
+}
+
+
+def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
+    """Build structured self-describing runtime summary for `offload.py show --json`."""
+    work_dir = os.path.abspath(cwd or os.getcwd())
+    cfg = load_user_config()
+    script_path = str(pathlib.Path(__file__).resolve())
+    discovered = discover_backends()
+    ready = [
+        {
+            "name": b.name,
+            "worker_model": b.default_worker_model,
+            "fast_model": b.default_fast_model,
+            "supports_resume": b.supports_resume,
+        }
+        for b in discovered
+        if b.available and (b.default_worker_model or b.default_fast_model or b.name == "custom")
+    ]
+    pools = {
+        role: [f"{e['backend']}:{e['model']}" for e in get_role_pool(role, cfg)]
+        for role in ("worker", "fast", "review_pool")
+    }
+    scenes_list = list_scenes_summary(work_dir)
+    for sc in scenes_list:
+        hints = _SCENE_WHEN_HINTS.get(sc["name"], {})
+        sc["when"] = hints.get("en", "")
+    trust_status = list_project_scene_trust_status(work_dir, config=cfg)
+    bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
+    return {
+        "script": script_path,
+        "cwd": work_dir,
+        "ready_backends": ready,
+        "pools": pools,
+        "scenes": scenes_list,
+        "guardrails": {
+            "flagship_blocked": True,
+            "project_scene_zero_trust": True,
+            "trusted_project_scenes_in_cwd": trust_status["trusted_files"],
+            "untrusted_project_scenes_in_cwd": trust_status["untrusted_or_modified"],
+            "budget_daily_hard_usd": bud_cfg.get("daily_hard_usd"),
+            "budget_session_hard_usd": bud_cfg.get("session_hard_usd"),
+        },
+        "commands": {
+            "run": f'python3 "{script_path}" run -s <scene> -p "<brief>" --cwd "{work_dir}"',
+            "start": f'python3 "{script_path}" start -s <scene> -p "<brief>" --cwd "{work_dir}"',
+            "status": f'python3 "{script_path}" status <job_id>',
+            "result": f'python3 "{script_path}" result <job_id>',
+            "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
+            "setup": f'python3 "{script_path}" setup -i --write --smoke',
+            "ui": f'python3 "{script_path}" ui',
+        },
+    }
+
+
+def format_show_report(cwd: str | None = None, *, lang: str = "en") -> str:
+    """Render compact self-describing `offload.py show` summary (en|zh)."""
+    from i18n import resolve_lang, t
+
+    loc = resolve_lang(lang)
+    data = build_show_payload(cwd)
+    script = data["script"]
+    none_lbl = t("show.none", loc)
+    lines: list[str] = [t("show.title", loc), ""]
+
+    lines.append(t("show.workers_header", loc))
+    for role in ("worker", "fast", "review_pool"):
+        entries = data["pools"].get(role) or []
+        val = ", ".join(f"`{e}`" for e in entries) if entries else none_lbl
+        lines.append(t("show.pool_line", loc, role=role, entries=val))
+    ready_str = (
+        ", ".join(
+            f"`{b['name']}` ({b['worker_model'] or b['fast_model'] or 'custom'})"
+            for b in data["ready_backends"]
+        )
+        if data["ready_backends"]
+        else none_lbl
+    )
+    lines.append(t("show.ready_backends", loc, backends=ready_str))
+    if not data["ready_backends"]:
+        lines.append(t("show.unbound_hint", loc, script=script))
+
+    lines.append("")
+    lines.append(t("show.scenes_header", loc))
+    for sc in data["scenes"]:
+        rounds = f", max_rounds={sc['max_rounds']}" if sc.get("max_rounds") else ""
+        meta = t(
+            "show.scene_meta",
+            loc,
+            access=sc["access"],
+            trust=sc["trust"],
+            tools="yes" if sc.get("requires_tools") else "no",
+            rounds=rounds,
+        )
+        hint = (_SCENE_WHEN_HINTS.get(sc["name"]) or {}).get(loc) or ""
+        suffix = f" — {hint}" if hint else ""
+        lines.append(f"- `{sc['name']}` ({meta}){suffix}")
+
+    lines.append("")
+    lines.append(t("show.guardrails_header", loc))
+    lines.append(t("show.guardrail_flagship", loc))
+    g = data["guardrails"]
+    lines.append(t("show.guardrail_trust", loc, trusted_count=len(g["trusted_project_scenes_in_cwd"])))
+    daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
+    sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
+    lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
+
+    lines.append("")
+    lines.append(t("show.commands_header", loc))
+    lines.append(t("show.cmd_run", loc, script=script))
+    lines.append(t("show.cmd_long", loc, script=script))
+    lines.append(t("show.cmd_trust", loc, script=script))
+    return "\n".join(lines)
+
+
 def _cli() -> int:
     parser = argparse.ArgumentParser(description="agent-offload: multi-backend Brain-Hands task offloading CLI.")
     parser.add_argument(
@@ -3406,6 +3550,11 @@ def _cli() -> int:
     pd.add_argument("--cwd", default=None)
     pd.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pd.add_argument("--json", action="store_true")
+
+    pshow = sub.add_parser("show", help="Print compact self-describing summary of scenes, bound workers, guardrails, and CLI syntax")
+    pshow.add_argument("--cwd", default=None)
+    pshow.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
+    pshow.add_argument("--json", action="store_true")
 
     ps = sub.add_parser("setup", help="Scan models, recommend cheap worker/fast bindings, write config, smoke-test, and print MCP snippets")
     ps.add_argument("--write", action="store_true", help="Atomically write recommended bindings to ~/.config/agent-offload/config.json")
@@ -3542,6 +3691,12 @@ def _cli() -> int:
                 }, ensure_ascii=False, indent=2))
             else:
                 print(format_discovery(args.cwd, lang=lang))
+            return 0
+        if args.cmd == "show":
+            if args.json:
+                print(json.dumps(build_show_payload(args.cwd), ensure_ascii=False, indent=2))
+            else:
+                print(format_show_report(args.cwd, lang=lang))
             return 0
         if args.cmd == "trust-repo":
             target_repo = args.path or os.getcwd()
