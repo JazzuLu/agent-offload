@@ -684,7 +684,9 @@ class TestV11Upgrades(unittest.TestCase):
         fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/flash", "ds/flash")
         oc_ok = json.dumps({"type": "text", "sessionID": "ses_mix", "part": {"text": "ok"}})
         with tempfile.TemporaryDirectory() as td:
-            subprocess.run(["git", "init", "-q"], cwd=td, check=True)
+            repo = pathlib.Path(td) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
             old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
             try:
                 offload.STATE_DIR = pathlib.Path(td) / "state"
@@ -701,7 +703,7 @@ class TestV11Upgrades(unittest.TestCase):
                     items = offload.run_batch([
                         {"label": "r", "scene": "research", "prompt": "read repo"},
                         {"label": "w", "scene": "exec", "prompt": "write file", "files": ["written.txt"]},
-                    ], default_cwd=td, max_concurrency=2)
+                    ], default_cwd=str(repo), max_concurrency=2)
                 by_lbl = dict(items)
                 self.assertTrue(by_lbl["r"].ok)
                 self.assertTrue(by_lbl["w"].ok)
