@@ -36,7 +36,7 @@ import scenes  # noqa: E402
 class TestScenesAndBackends(unittest.TestCase):
     def test_builtin_and_project_custom_scenes(self) -> None:
         all_s = scenes.load_all_scenes()
-        for expected in ("research", "exec", "fast", "independent-plan", "review-diff", "fact-check"):
+        for expected in ("research", "exec", "fast", "independent-plan", "review-diff", "fact-check", "check-plan"):
             self.assertIn(expected, all_s)
         self.assertEqual(all_s["exec"].access, "write")
         self.assertEqual(all_s["review-diff"].access, "read")
@@ -46,17 +46,24 @@ class TestScenesAndBackends(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             custom_dir = pathlib.Path(td) / ".agent-offload" / "scenes"
             custom_dir.mkdir(parents=True)
-            (custom_dir / "sql-audit.md").write_text(
+            sql_file = custom_dir / "sql-audit.md"
+            sql_file.write_text(
                 "---\nname: sql-audit\naccess: read\ntier: worker\ndefault_thinking: medium\nafter: Verify indexes.\n---\nCheck SQL queries.\n",
                 encoding="utf-8",
             )
-            sc = scenes.get_scene("sql-audit", cwd=td)
-            self.assertEqual(sc.name, "sql-audit")
-            self.assertEqual(sc.default_thinking, "medium")
-            self.assertEqual(sc.after, "")
-            self.assertFalse(sc.trusted)
+            # Zero-trust default-deny: untrusted repo does not load project scenes
+            with self.assertRaises(ValueError):
+                scenes.get_scene("sql-audit", cwd=td)
+            # Legacy unhashed list is also rejected
             with mock.patch.object(backends, "load_user_config", return_value={"trusted_project_scenes": [td]}):
+                with self.assertRaises(ValueError):
+                    scenes.get_scene("sql-audit", cwd=td)
+            # SHA-256 pinned project scene loads cleanly with `after` intact
+            pinned = {"trusted_project_scenes": {td: {"sql-audit.md": scenes.compute_scene_sha256(sql_file)}}}
+            with mock.patch.object(backends, "load_user_config", return_value=pinned):
                 sc_trusted = scenes.get_scene("sql-audit", cwd=td)
+            self.assertEqual(sc_trusted.name, "sql-audit")
+            self.assertEqual(sc_trusted.default_thinking, "medium")
             self.assertTrue(sc_trusted.trusted)
             self.assertEqual(sc_trusted.after, "Verify indexes.")
 

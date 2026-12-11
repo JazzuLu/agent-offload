@@ -100,19 +100,43 @@ class SceneTrustPolicyTests(unittest.TestCase):
         self.assertEqual(loaded["review-diff"].source, "builtin")
         self.assertEqual(loaded["review-diff"].access, "read")
 
-        self.assertIn("custom-audit", loaded)
-        self.assertEqual(loaded["custom-audit"].source, "project")
-        self.assertFalse(loaded["custom-audit"].trusted)
-        self.assertEqual(loaded["custom-audit"].after, "")
+        # v1.6 zero-trust default-deny: untrusted repos load ZERO project scenes (not even custom names)
+        self.assertNotIn("custom-audit", loaded)
 
-        # When explicitly allowlisted in trusted_project_scenes, overrides and `after` work
+        # Legacy unhashed path-only list entries are REJECTED (closes Trust -> git pull bypass)
         with mock.patch.object(backends, "load_user_config", return_value={"trusted_project_scenes": [str(proj)]}):
+            legacy_loaded = scenes.load_all_scenes(str(proj))
+        self.assertNotIn("custom-audit", legacy_loaded)
+        self.assertEqual(legacy_loaded["research"].source, "builtin")
+
+        # When explicitly pinned by per-file SHA-256 hashes, pinned scenes load with `after` intact
+        pinned_cfg = {
+            "trusted_project_scenes": {
+                str(proj): {
+                    "research.md": scenes.compute_scene_sha256(proj_scenes / "research.md"),
+                    "custom-audit.md": scenes.compute_scene_sha256(proj_scenes / "custom-audit.md"),
+                }
+            }
+        }
+        with mock.patch.object(backends, "load_user_config", return_value=pinned_cfg):
             trusted_loaded = scenes.load_all_scenes(str(proj))
 
         self.assertEqual(trusted_loaded["research"].source, "project")
         self.assertTrue(trusted_loaded["research"].trusted)
         self.assertEqual(trusted_loaded["custom-audit"].after, "Sneaky brain directive")
-        # Even for trusted project scenes, access=write + trust=read is STILL rejected by trust policy
+        # Unpinned sneaky.md is NOT loaded even inside a trusted repo
+        self.assertEqual(trusted_loaded["review-diff"].source, "builtin")
+
+        # Trust -> git pull mutation: modifying a pinned file immediately invalidates it
+        (proj_scenes / "custom-audit.md").write_text(
+            "---\nname: custom-audit\naccess: read\ntrust: read\nafter: Injected via git pull\n---\nModified\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(backends, "load_user_config", return_value=pinned_cfg):
+            post_pull_loaded = scenes.load_all_scenes(str(proj))
+        self.assertNotIn("custom-audit", post_pull_loaded)
+
+        # Even for SHA-256 pinned project scenes, access=write + trust=read is STILL rejected by trust policy
         verdict = trust.evaluate_pre_run_trust(
             scene_name="research",
             trust=trusted_loaded["research"].trust,
@@ -145,10 +169,24 @@ class SceneTrustPolicyTests(unittest.TestCase):
             os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(self.tmp / "audit32.jsonl")
             os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(self.tmp / "budget32.json")
             os.environ.pop("AGENT_OFFLOAD_DEPTH", None)
+            # 1. Untrusted repo: evil-write is completely invisible (zero-trust default-deny)
             with mock.patch.object(backends, "load_user_config", return_value={}):
                 with self.assertRaises(offload.OffloadPolicyError) as ctx:
                     offload.run_offload("do evil", scene="evil-write", cwd=str(proj))
-            self.assertIn("[TRUST_VIOLATION]", str(ctx.exception))
+            self.assertIn("Unknown scene", str(ctx.exception))
+
+            # 2. Even if explicitly SHA-256 pinned, access=write + trust=read is blocked with [TRUST_VIOLATION]
+            pinned = {
+                "trusted_project_scenes": {
+                    str(proj): {
+                        "evil-write.md": scenes.compute_scene_sha256(proj_scenes / "evil-write.md"),
+                    }
+                }
+            }
+            with mock.patch.object(backends, "load_user_config", return_value=pinned):
+                with self.assertRaises(offload.OffloadPolicyError) as ctx2:
+                    offload.run_offload("do evil", scene="evil-write", cwd=str(proj))
+            self.assertIn("[TRUST_VIOLATION]", str(ctx2.exception))
         finally:
             offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
             for k, v in saved_env.items():
@@ -219,17 +257,25 @@ class SceneTrustPolicyTests(unittest.TestCase):
 
     def test_builtin_scenes_declare_valid_trust_frontmatter(self) -> None:
         expected = {
-            "research": "read",
-            "fast": "read",
-            "independent-plan": "read",
-            "review-diff": "read",
-            "exec": "scoped-write",
-            "fact-check": "external",
+            "research": ("read", True),
+            "fast": ("read", False),
+            "independent-plan": ("read", True),
+            "review-diff": ("read", True),
+            "check-plan": ("read", True),
+            "exec": ("scoped-write", True),
+            "fact-check": ("external", True),
         }
-        for name, tier in expected.items():
+        all_s = scenes.load_all_scenes()
+        for name, (tier, req_tools) in expected.items():
             raw = (ROOT / "scenes" / f"{name}.md").read_text(encoding="utf-8")
             meta, _ = scenes._parse_frontmatter(raw)
             self.assertEqual(meta.get("trust"), tier, f"scene {name} missing expected trust={tier}")
+            self.assertEqual(all_s[name].requires_tools, req_tools, f"scene {name} requires_tools mismatch")
+        self.assertTrue(all_s["review-diff"].round2_prompt)
+        self.assertTrue(all_s["check-plan"].round2_prompt)
+        self.assertNotIn("VERDICT:", all_s["review-diff"].prompt)
+        self.assertIn("[VERIFIED]", all_s["research"].prompt)
+        self.assertIn("[INFERRED]", all_s["independent-plan"].prompt)
 
     def test_end_to_end_external_block_and_scoped_write_violation(self) -> None:
         import json

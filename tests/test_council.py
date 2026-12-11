@@ -110,7 +110,7 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                 self.assertIn("Reviewer B [qwen]", formatted)
                 self.assertIn("divergent", formatted)
 
-                # Round 2 -> still allowed
+                # Round 2 -> still allowed and forwards _round_num=2
                 r2 = council.run_council_review(
                     "Review git diff round 2",
                     cwd=str(self.tmp),
@@ -118,6 +118,7 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                 )
                 self.assertTrue(r2.ok)
                 self.assertEqual(r2.round_num, 2)
+                self.assertTrue(all(c.get("_round_num") == 2 for c in calls[2:4]))
 
                 # Round 3 -> hard blocked by max_rounds=2
                 r3 = council.run_council_review(
@@ -131,6 +132,78 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                 self.assertEqual(len(calls), 4)  # round 3 spawned 0 workers
         finally:
             offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_parse_review_signals_deempowered_legacy_and_prose_safe(self) -> None:
+        # 1. De-empowered review without VERDICT: line-anchored findings drive signal
+        findings_only = (
+            "Summary: inspected diff; note we ignore minor [HIGH] mentions inside prose.\n"
+            "- [HIGH] scripts/offload.py:42 — SQL/path bypass when cwd is relative\n"
+            "2. **[MEDIUM]** scripts/scenes.py:88 — missing symlink containment check\n"
+            "- [LOW] tests/test_trust.py:10 — weak edge coverage\n"
+        )
+        sig = council.parse_review_signals(findings_only)
+        self.assertEqual(sig["verdict"], "NEEDS_FIX")
+        self.assertEqual(sig["high"], 1)
+        self.assertEqual(sig["medium"], 1)
+        self.assertEqual(sig["low"], 1)
+
+        # 2. De-empowered clean output with NO_ISSUES_FOUND and inline prose mention of [HIGH]
+        clean_out = (
+            "Checked all callers; there are no [HIGH] or [MEDIUM] regressions here.\n"
+            "NO_ISSUES_FOUND\n"
+        )
+        sig_clean = council.parse_review_signals(clean_out)
+        self.assertEqual(sig_clean["verdict"], "PASS")
+        self.assertEqual(sig_clean["high"], 0)
+        self.assertEqual(sig_clean["medium"], 0)
+
+        # 3. Low-only findings -> PASS (informational)
+        low_only = "- [LOW] scripts/foo.py:5 — consider adding docstring\n"
+        sig_low = council.parse_review_signals(low_only)
+        self.assertEqual(sig_low["verdict"], "PASS")
+        self.assertEqual(sig_low["low"], 1)
+
+        # 4. Tolerant legacy Markdown VERDICT variants
+        self.assertEqual(council.parse_review_signals("**VERDICT**: **PASS**")["verdict"], "PASS")
+        self.assertEqual(council.parse_review_signals("VERDICT: REQUEST_CHANGES")["verdict"], "NEEDS_FIX")
+        self.assertEqual(council.parse_review_signals("random unformatted prose")["verdict"], "UNKNOWN")
+
+    def test_council_format_for_brain_caps_payload_with_trace_pointer(self) -> None:
+        huge_body = "\n".join(f"- [LOW] file.py:{i} — repetitive detail line {i} " + ("x" * 60) for i in range(1, 90))
+        cres = council.CouncilResult(
+            ok=True,
+            scene="review-diff",
+            round_num=1,
+            max_rounds=2,
+            agreement="unanimous_pass",
+            reviewers=[
+                {
+                    "backend": "pi",
+                    "model": "deepseek-v3",
+                    "family": "deepseek",
+                    "ok": True,
+                    "signals": {"verdict": "PASS", "high": 0, "medium": 0, "low": 2},
+                    "text": huge_body,
+                    "brain_text": huge_body,
+                    "trace_path": "/tmp/trace-a.md",
+                },
+                {
+                    "backend": "opencode",
+                    "model": "qwen3-coder",
+                    "family": "qwen",
+                    "ok": True,
+                    "signals": {"verdict": "PASS", "high": 0, "medium": 0, "low": 0},
+                    "text": "NO_ISSUES_FOUND",
+                    "brain_text": "NO_ISSUES_FOUND",
+                    "trace_path": "/tmp/trace-b.md",
+                },
+            ],
+        )
+        out = cres.format_for_brain(max_per_reviewer_chars=400)
+        self.assertLess(len(out), 2000)
+        self.assertIn("truncated; full brief: /tmp/trace-a.md", out)
+        self.assertIn("trace=/tmp/trace-a.md", out)
+        self.assertIn("NO_ISSUES_FOUND", out)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 name: fast
 access: read
 trust: read
+requires_tools: false
 tier: fast
 default_thinking: low
 max_turns: 6

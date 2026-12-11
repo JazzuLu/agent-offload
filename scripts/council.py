@@ -47,10 +47,16 @@ _FAMILY_PATTERNS: tuple[tuple[str, str], ...] = (
     ("grok", "xai"),
 )
 
-_VERDICT_RE = re.compile(r"\bVERDICT\s*:\s*(PASS|NEEDS_FIX)\b", re.IGNORECASE)
-_SEV_HIGH_RE = re.compile(r"\[HIGH\]", re.IGNORECASE)
-_SEV_MED_RE = re.compile(r"\[MEDIUM\]", re.IGNORECASE)
-_SEV_LOW_RE = re.compile(r"\[LOW\]", re.IGNORECASE)
+_VERDICT_RE = re.compile(
+    r"(?im)^\s*(?:[-*+]|#+)?\s*\*{0,2}VERDICT\*{0,2}\s*:\s*\*{0,2}(PASS|NEEDS_FIX|REQUEST_CHANGES)\*{0,2}(?=$|\s|[.,;:!?—–\-])"
+)
+_NO_ISSUES_RE = re.compile(
+    r"(?im)^\s*(?:[-*+]|#+)?\s*\*{0,2}NO_ISSUES_FOUND\*{0,2}(?=$|\s|[.,;:!?—–\-])"
+)
+_SEV_LINE_RE = re.compile(
+    r"(?im)^\s*(?:[-*+]|\d+[.)]|#+)?\s*\*{0,2}\[(HIGH|MEDIUM|LOW)\]\*{0,2}(?=$|\s|[:—–\-.,;)])"
+)
+DEFAULT_MAX_PER_REVIEWER_CHARS = 2500
 
 
 def infer_model_family(model: str, backend: str = "") -> str:
@@ -156,16 +162,58 @@ def select_council_reviewers(
 
 
 def parse_review_signals(text: str) -> dict[str, Any]:
-    """Extract VERDICT and severity counts from a reviewer's brief."""
+    """Extract line-anchored severity counts and finding/verdict signal from a brief.
+
+    Supports both de-empowered `review-diff` outputs (no `VERDICT:` header,
+    using line-anchored `[HIGH]/[MEDIUM]/[LOW]` findings and `NO_ISSUES_FOUND`)
+    and optional legacy Markdown `VERDICT: PASS|NEEDS_FIX|REQUEST_CHANGES` headers.
+    Inline prose mentions of `[HIGH]`/`[MEDIUM]`/`[LOW]` are ignored.
+    """
     body = text or ""
-    matches = _VERDICT_RE.findall(body)
-    verdict = matches[-1].upper() if matches else "UNKNOWN"
+    high = 0
+    medium = 0
+    low = 0
+    for sev in _SEV_LINE_RE.findall(body):
+        tag = sev.upper()
+        if tag == "HIGH":
+            high += 1
+        elif tag == "MEDIUM":
+            medium += 1
+        elif tag == "LOW":
+            low += 1
+
+    explicit_verdicts = _VERDICT_RE.findall(body)
+    if explicit_verdicts:
+        raw_v = explicit_verdicts[-1].upper()
+        verdict = "NEEDS_FIX" if raw_v == "REQUEST_CHANGES" else raw_v
+    elif high > 0 or medium > 0:
+        verdict = "NEEDS_FIX"
+    elif _NO_ISSUES_RE.search(body) or low > 0:
+        verdict = "PASS"
+    else:
+        verdict = "UNKNOWN"
+
     return {
         "verdict": verdict,
-        "high": len(_SEV_HIGH_RE.findall(body)),
-        "medium": len(_SEV_MED_RE.findall(body)),
-        "low": len(_SEV_LOW_RE.findall(body)),
+        "high": high,
+        "medium": medium,
+        "low": low,
     }
+
+
+def _truncate_reviewer_brief(text: str, max_chars: int, trace_path: str | None = None) -> str:
+    """Truncate a reviewer brief cleanly on a line boundary with a trace pointer."""
+    raw = (text or "").strip()
+    if max_chars <= 0 or len(raw) <= max_chars:
+        return raw
+    cut = raw[:max_chars]
+    nl = cut.rfind("\n")
+    if nl > max_chars // 2:
+        cut = cut[:nl]
+    cut = cut.rstrip()
+    if trace_path:
+        return f"{cut}\n... [truncated; full brief: {trace_path}]"
+    return f"{cut}\n... [truncated]"
 
 
 def compute_council_agreement(reviewer_summaries: list[dict[str, Any]]) -> str:
@@ -215,7 +263,7 @@ class CouncilResult:
             "reviewers": self.reviewers,
         }
 
-    def format_for_brain(self) -> str:
+    def format_for_brain(self, *, max_per_reviewer_chars: int = DEFAULT_MAX_PER_REVIEWER_CHARS) -> str:
         if self.error == "max_rounds_exceeded":
             return (
                 f"[MAX_ROUNDS_EXCEEDED] Scene '{self.scene}' (--council) reached its hard round limit "
@@ -233,9 +281,10 @@ class CouncilResult:
             sig = rev.get("signals") or {}
             status = sig.get("verdict", "UNKNOWN") if rev.get("ok") else f"ERROR({rev.get('error') or 'failed'})"
             counts = f"HIGH={sig.get('high', 0)}, MEDIUM={sig.get('medium', 0)}, LOW={sig.get('low', 0)}"
+            trace_note = f" | trace={rev['trace_path']}" if rev.get("trace_path") else ""
             lines.append(
                 f"- {tag} [{rev['family']}] (`{rev['backend']}:{rev['model']}`) — "
-                f"VERDICT: {status} ({counts})"
+                f"SIGNAL: {status} ({counts}){trace_note}"
             )
         lines.append(f"- Consensus: **{self.agreement}**")
 
@@ -243,7 +292,19 @@ class CouncilResult:
             tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
             lines.append("")
             lines.append(f"## {tag} — {rev['family']} (`{rev['backend']}:{rev['model']}`)")
-            lines.append(rev.get("brain_text") or rev.get("text") or "(no output)")
+            raw_brief = rev.get("text") or rev.get("brain_text") or "(no output)"
+            lines.append(
+                _truncate_reviewer_brief(
+                    raw_brief,
+                    max_per_reviewer_chars,
+                    trace_path=rev.get("trace_path"),
+                )
+            )
+            unverified = rev.get("unverified_paths") or []
+            if unverified:
+                shown = "; ".join(unverified[:5])
+                more = f" (+{len(unverified) - 5} more)" if len(unverified) > 5 else ""
+                lines.append(f"[UNVERIFIED_PATH] Cited [VERIFIED] path(s) failed local check: {shown}{more}")
 
         if self.after_note:
             lines.append("")
@@ -349,6 +410,7 @@ def run_council_review(
                 allow_cross_repo=allow_cross_repo,
                 on_progress=on_progress,
                 _skip_round_check=True,
+                _round_num=cur_round,
             )
             signals = parse_review_signals(res.text)
             return {
@@ -365,6 +427,7 @@ def run_council_review(
                 "text": res.text,
                 "brain_text": res.format_for_brain(),
                 "trace_path": res.trace_path,
+                "unverified_paths": list(res.unverified_paths or []),
             }
         except Exception as exc:
             return {
