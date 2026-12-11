@@ -254,6 +254,22 @@ class CouncilResult:
             f"[offload:{self.scene} --council | round={self.round_num}/{self.max_rounds} | "
             f"reviewers={rev_spec} | shielded≈{shield_k} tok | ${self.total_cost_usd:.4f}]"
         )
+        if self.reviewers:
+            from offload import format_ao_receipt  # type: ignore
+
+            targets = [f"{r['backend']}/{r['model']}" for r in self.reviewers]
+            ok_revs = sum(1 for r in self.reviewers if r.get("ok"))
+            status_note = f"{ok_revs}/{len(self.reviewers)} ok" if ok_revs < len(self.reviewers) else ""
+            lines.append(
+                format_ao_receipt(
+                    len(self.reviewers),
+                    targets,
+                    shielded_tokens=self.total_shielded_tokens,
+                    cost_usd=self.total_cost_usd,
+                    label="council",
+                    status_note=status_note,
+                )
+            )
         return "\n".join(lines)
 
 
