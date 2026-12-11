@@ -379,6 +379,34 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
             "Fix JSON syntax in hooks.json.",
         )
 
+    valid_host_manifests: list[str] = []
+    for manifest, expected_key in (
+        (root / "hooks" / "antigravity.json", "agent-offload-guards"),
+        (root / "hooks" / "claude-code.json", "hooks"),
+    ):
+        if not manifest.is_file():
+            continue
+        rel = str(manifest.relative_to(root))
+        try:
+            manifest_data = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            return _check(
+                "guardrails_and_hooks",
+                "Guardrails & hooks",
+                "FAIL",
+                f"Invalid {rel}: {exc}",
+                f"Fix JSON syntax in {rel}.",
+            )
+        if not isinstance(manifest_data, dict) or expected_key not in manifest_data:
+            return _check(
+                "guardrails_and_hooks",
+                "Guardrails & hooks",
+                "FAIL",
+                f"{rel} is missing the expected top-level '{expected_key}' key.",
+                f"Restore the '{expected_key}' top-level key in {rel}.",
+            )
+        valid_host_manifests.append(rel)
+
     try:
         py_compile.compile(str(guard_py), doraise=True)
     except py_compile.PyCompileError as exc:
@@ -390,11 +418,14 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
             "Fix Python syntax errors in scripts/pre_tool_guard.py.",
         )
 
+    host_summary = (
+        f"host manifests valid ({', '.join(valid_host_manifests)}); " if valid_host_manifests else ""
+    )
     return _check(
         "guardrails_and_hooks",
         "Guardrails & hooks",
         "PASS",
-        "hooks.json valid; pre_tool_guard.py compiles; pi_guard_ext.ts present.",
+        f"hooks.json valid; {host_summary}pre_tool_guard.py compiles; pi_guard_ext.ts present.",
     )
 
 

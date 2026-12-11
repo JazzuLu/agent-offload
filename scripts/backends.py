@@ -509,6 +509,7 @@ def scan_all_backends(timeout: int = 8) -> list[dict[str, Any]]:
 def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
     root = pathlib.Path(plugin_dir).resolve()
     server_script = str(root / "scripts" / "mcp_server.py")
+    guard_path = str(root / "scripts" / "pre_tool_guard.py")
     ag_json = json.dumps(
         {
             "mcpServers": {
@@ -522,6 +523,26 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
         indent=2,
     )
     cc_cmd = f"claude mcp add agent-offload -- python3 {shlex.quote(server_script)}"
+    cc_hook_json = json.dumps(
+        {
+            "hooks": {
+                "PreToolUse": [
+                    {
+                        "matcher": "Read|Edit|MultiEdit|Write|Bash|Agent|Task",
+                        "hooks": [
+                            {
+                                "type": "command",
+                                "command": f"python3 {guard_path}",
+                                "timeout": 5,
+                            }
+                        ],
+                    }
+                ]
+            }
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
     codex_toml = (
         "[mcp_servers.agent-offload]\n"
         'command = "python3"\n'
@@ -531,6 +552,7 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
         "server_script": server_script,
         "antigravity": ag_json,
         "claude_code": cc_cmd,
+        "claude_code_hook": cc_hook_json,
         "codex": codex_toml,
     }
 

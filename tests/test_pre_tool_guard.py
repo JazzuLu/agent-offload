@@ -16,6 +16,8 @@ SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 import pre_tool_guard  # noqa: E402
+import backends  # noqa: E402
+import doctor  # noqa: E402
 
 
 def _run_guard(payload: dict | str, state_dir: pathlib.Path, extra_env: dict[str, str] | None = None) -> dict:
@@ -45,6 +47,16 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
+
+    def test_claude_code_hook_snippet_uses_absolute_path(self) -> None:
+        snippet = backends.generate_mcp_snippets(ROOT)["claude_code_hook"]
+        parsed = json.loads(snippet)
+        command = parsed["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        self.assertNotIn("./scripts/", command)
+        guard_path = command.split("python3 ", 1)[1]
+        self.assertTrue(os.path.isabs(guard_path), guard_path)
+        self.assertTrue(guard_path.endswith("scripts/pre_tool_guard.py"), guard_path)
+        self.assertEqual(doctor.check_guardrails_and_hooks(ROOT)["status"], "PASS")
 
     def test_hook_manifests_valid_json(self) -> None:
         ag = json.loads((ROOT / "hooks" / "antigravity.json").read_text(encoding="utf-8"))

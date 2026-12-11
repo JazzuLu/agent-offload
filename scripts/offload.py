@@ -2963,6 +2963,11 @@ def format_setup_report(report: dict[str, Any]) -> str:
     lines.append("```bash")
     lines.append(snips["claude_code"])
     lines.append("```")
+    if snips.get("claude_code_hook"):
+        lines.append("### Claude Code PreToolUse Hook (`~/.claude/settings.json`)")
+        lines.append("```json")
+        lines.append(snips["claude_code_hook"])
+        lines.append("```")
     lines.append("### Codex (`~/.codex/config.toml`)")
     lines.append("```toml")
     lines.append(snips["codex"].rstrip())

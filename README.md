@@ -18,7 +18,7 @@
 
 Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
 
-![agent-offload v1.2 architecture](docs/assets/architecture.png)
+![agent-offload v1.4 architecture](docs/assets/architecture.png)
 
 ## Local Audit & Savings Dashboard (`offload.py ui`)
 
@@ -116,7 +116,7 @@ Real measurements from dogfooding `agent-offload` v1.1 on itself:
 
 ## Mechanical Guardrails & Cost Governance (v1.4)
 
-![agent-offload v1.2 guardrails in action](docs/assets/guardrails-demo.png)
+![agent-offload v1.4 guardrails in action](docs/assets/guardrails-demo.png)
 
 1. **First-run `setup` model scanner (handles single-CLI, single-model & Ollama setups)**: Scans listable CLIs in parallel (`pi --list-models`, `opencode models`), separates cheap/fast candidates from flagship models, falls back cleanly when a user only has 1 non-flagship local model (e.g. `ollama/llama3.1:8b`), flags flagship-only setups instead of writing a dead-end config, supports `--bind <backend>=<model>` for non-listable CLIs (`claude`, `codex`, `kimi`), optionally runs an isolated smoke test, and prints ready-to-paste MCP snippets with resolved local absolute paths.
 2. **Bare-default flagship block + segment-boundary forbidden matcher**: Refuses to run an unbound CLI default model (`pi`/`opencode`/`kimi`/`claude`/`codex`) unless bound via `setup`/env or explicitly overridden with `--allow-default-model`. Built-in forbidden defaults target universal flagship tiers (`claude-opus`, `opus`, `gpt-5-pro`, `o1-pro`, `o3-pro`, `gemini-2.5-pro`, `gemini-3-pro`), and users can append custom router names in `~/.config/agent-offload/config.json` (`forbidden_models`). Matching uses path/token boundaries so `claude-opus-4` is blocked while `octopus-flash` passes cleanly.
@@ -239,7 +239,7 @@ python3 scripts/offload.py cancel <job_id> --json
 
 `python3 scripts/offload.py setup` prints copy-paste snippets with your exact local absolute path (works from any clone location) for:
 - **Antigravity**: paste the printed `mcpServers` block into `~/.gemini/config/mcp_config.json`, or symlink this directory into `~/.gemini/config/plugins/agent-offload` to also enable the `PreToolUse` guard hook and rules.
-- **Claude Code**: `claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py`. Drop `hooks/claude-code.json` into Claude Code settings to enable the native `PreToolUse` guard.
+- **Claude Code**: `claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py`. For the native `PreToolUse` guard, paste the resolved absolute-path `Claude Code PreToolUse Hook` JSON printed by `python3 scripts/offload.py setup` into `~/.claude/settings.json` (the bundled `hooks/claude-code.json` is only a reference template — its `./scripts/pre_tool_guard.py` command must be an absolute path for global settings).
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
 - **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
 

@@ -253,7 +253,7 @@ python3 scripts/offload.py cancel <job_id> --json
 claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py
 ```
 
-把 `hooks/claude-code.json` 放进 Claude Code 的 hooks 设置，即可启用原生 `PreToolUse` 护栏（v1.4 已上线）。
+把 `python3 scripts/offload.py setup` 打印的、已解析为**绝对路径**的 `Claude Code PreToolUse Hook` JSON 粘贴进 `~/.claude/settings.json`，即可启用原生 `PreToolUse` 护栏（v1.4 已上线）。仓库自带的 `hooks/claude-code.json` 只是参考模板，其中的 `./scripts/pre_tool_guard.py` 在全局设置里必须改成绝对路径。
 
 - **Codex：** 把打印出的 `[mcp_servers.agent-offload]` 块加进 `~/.codex/config.toml`。Codex 的 `Bash` / `shell` / `apply_patch` 由 `scripts/pre_tool_guard.py` 归一化（v1.4 已上线）。
 - **Cursor / 其他 MCP 客户端：** 粘贴打印出的 stdio `command` / `args` JSON。
