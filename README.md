@@ -19,6 +19,38 @@
 
 Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
 
+## Install in 60 Seconds (For AI Agents · For Humans)
+
+### Option A — 🤖 Let Your AI Install It (Recommended)
+
+Copy and paste this single prompt into **Antigravity, Claude Code, Codex, or Cursor**:
+
+```text
+Install and configure agent-offload by following https://raw.githubusercontent.com/JazzuLu/agent-offload/main/AGENT-INSTALL-PROMPT.md — ask me once to confirm cheap worker/fast model bindings and host MCP/hook setup, verify with `offload.py doctor`, and summarize the result.
+```
+
+> Full machine-readable runbook (safety rules, flagship protection, backup-before-edit): **[AGENT-INSTALL-PROMPT.md](AGENT-INSTALL-PROMPT.md)**.
+
+### Option B — 👤 Install Manually (1 Command or 3 Steps)
+
+**One-command zero-dep installer** (macOS / Linux / WSL):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash
+```
+
+Or run the **3 steps directly**:
+
+```bash
+git clone https://github.com/JazzuLu/agent-offload.git ~/.local/share/agent-offload
+python3 ~/.local/share/agent-offload/scripts/offload.py setup -i --write --smoke
+python3 ~/.local/share/agent-offload/scripts/offload.py doctor
+```
+
+Then paste the printed MCP Server / Hook snippet into your host, restart your session, and optionally open the dashboard with `python3 ~/.local/share/agent-offload/scripts/offload.py ui`. See **[Quick Start](#quick-start)** below for `--bind`, Ollama/`custom`, and manual JSON config.
+
+---
+
 ![agent-offload v1.4 architecture](docs/assets/architecture.png)
 
 ## Local Audit & Savings Dashboard (`offload.py ui`)
