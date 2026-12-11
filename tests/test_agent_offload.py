@@ -917,7 +917,9 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
         )
         emitter.start()
         emitter.update({"turns": 3, "tool_calls": 7})
-        time.sleep(0.18)
+        deadline = time.monotonic() + 2.0
+        while len(captured) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
         emitter.stop()
         count_after_stop = len(captured)
         time.sleep(0.08)
