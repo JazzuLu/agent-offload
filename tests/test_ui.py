@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import threading
@@ -248,6 +249,149 @@ class LocalWebDashboardTests(unittest.TestCase):
         t1 = [b for b in data["turn_bars"] if b["turn"] == "T1"]
         self.assertEqual(len(t1), 1)
         self.assertEqual(len(data["turn_bars"]), 1)
+
+
+class StaticUiIntegrityTests(unittest.TestCase):
+    """Issue #6: dark/light craft, slide-over drawer, URL deep-links, keyboard ergonomics."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = ui.render_dashboard_html("csrf-test-token")
+
+    def test_tabular_numerals_everywhere(self) -> None:
+        self.assertIn("tabular-nums", self.html)
+        self.assertIn("font-variant-numeric", self.html)
+        # KPI values, table numeric cells and mono values all opt in.
+        self.assertIn(".kpi .val", self.html)
+        self.assertIn("td.num", self.html)
+
+    def test_theme_toggle_and_persistence(self) -> None:
+        self.assertIn('id="theme-toggle"', self.html)
+        self.assertIn('data-theme="dark"', self.html)
+        self.assertIn('[data-theme="light"]', self.html)
+        self.assertIn("ao_theme", self.html)
+        self.assertIn("localStorage", self.html)
+        self.assertIn("toggleTheme", self.html)
+
+    def test_detail_drawer_markup(self) -> None:
+        self.assertIn('id="detail-drawer"', self.html)
+        self.assertIn('id="drawer-backdrop"', self.html)
+        self.assertIn("closeDrawer", self.html)
+        self.assertIn("openEventRow", self.html)
+        self.assertIn("openJobDetail", self.html)
+        self.assertIn("/api/jobs/", self.html)
+        self.assertIn("/api/trace?name=", self.html)
+        self.assertIn("turn_durations_ms", self.html)
+        self.assertIn("trace_path", self.html)
+        # The flat pile of trace buttons below the table is gone.
+        self.assertNotIn("traces.slice(0, 12)", self.html)
+
+    def test_trace_picker_present(self) -> None:
+        self.assertIn('id="trace-picker"', self.html)
+        self.assertIn("onTracePick", self.html)
+
+    def test_url_deep_linking(self) -> None:
+        self.assertIn("URLSearchParams", self.html)
+        self.assertIn("history.replaceState", self.html)
+        for key in ("window", "repo", "scene", "backend", "outcome", "q"):
+            self.assertIn(key, self.html)
+        self.assertIn("restoreFromUrl", self.html)
+
+    def test_keyboard_ergonomics(self) -> None:
+        self.assertIn('id="filter-search"', self.html)
+        self.assertIn("keydown", self.html)
+        self.assertIn("Escape", self.html)
+        self.assertIn("ev.key === '/'", self.html)
+
+    def test_guardrail_message_surfaced(self) -> None:
+        self.assertIn("e.message", self.html)
+        self.assertIn("guardrail", self.html)
+        self.assertIn("msg-cell", self.html)
+
+    def test_no_nan_and_balanced_tags(self) -> None:
+        self.assertNotIn("NaN", self.html)
+        self.assertEqual(self.html.count("<script"), self.html.count("</script>"))
+        self.assertEqual(self.html.count("<style"), self.html.count("</style>"))
+
+    def test_percentages_bounded(self) -> None:
+        self.assertIn("clampPct", self.html)
+        self.assertIn("Math.min(100, Math.max(0", self.html)
+
+    def test_cache_pct_bounds_on_snapshot(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = pathlib.Path(tmp) / "state"
+            log_dir = pathlib.Path(tmp) / "logs"
+            state_dir.mkdir(parents=True)
+            log_dir.mkdir(parents=True)
+            with mock.patch.object(ui.jobs, "job_status", return_value=[]):
+                snap = ui.collect_dashboard_snapshot(
+                    window="all", state_dir=state_dir, log_dir=log_dir, cwd=tmp
+                )
+            for ev in snap.get("events") or []:
+                pct = ev.get("cache_hit_pct", 0.0)
+                self.assertGreaterEqual(pct, 0.0)
+                self.assertLessEqual(pct, 100.0)
+            encoded = json.dumps(snap, allow_nan=False)
+            self.assertNotIn("NaN", encoded)
+
+
+class I18nParityTests(unittest.TestCase):
+    """Issue #7: 中文 / EN toggle with 100% key parity."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.html = ui.render_dashboard_html("csrf-test-token")
+        m = re.search(
+            r'<script type="application/json" id="ao-i18n">(.*?)</script>',
+            cls.html,
+            re.S,
+        )
+        cls.embedded = json.loads(m.group(1)) if m else None
+
+    def test_key_parity(self) -> None:
+        self.assertEqual(set(ui.I18N["en"]), set(ui.I18N["zh"]))
+        self.assertGreater(len(ui.I18N["en"]), 40)
+
+    def test_all_values_non_empty_strings(self) -> None:
+        for loc in ("en", "zh"):
+            for key, val in ui.I18N[loc].items():
+                self.assertIsInstance(val, str, f"{loc}.{key}")
+                self.assertTrue(val.strip(), f"empty value for {loc}.{key}")
+
+    def test_embedded_i18n_json_is_valid_and_complete(self) -> None:
+        self.assertIsNotNone(self.embedded)
+        assert self.embedded is not None
+        self.assertEqual(set(self.embedded), {"en", "zh"})
+        self.assertEqual(set(self.embedded["en"]), set(ui.I18N["en"]))
+        self.assertEqual(set(self.embedded["zh"]), set(ui.I18N["zh"]))
+        self.assertNotIn("</script", json.dumps(self.embedded))
+
+    def test_every_referenced_key_exists(self) -> None:
+        en = set(ui.I18N["en"])
+        for attr in ("data-i18n", "data-i18n-placeholder", "data-i18n-title"):
+            keys = set(re.findall(attr + r'="([^"]+)"', self.html))
+            self.assertTrue(keys, attr)
+            self.assertEqual(set(), keys - en, attr)
+        tkeys = set(re.findall(r"t\('([^']+)'\)", self.html))
+        self.assertTrue(tkeys)
+        self.assertEqual(set(), tkeys - en)
+
+    def test_language_toggle_and_persistence(self) -> None:
+        self.assertIn('id="lang-toggle"', self.html)
+        self.assertIn("ao_lang", self.html)
+        self.assertIn("navigator.language", self.html)
+        self.assertIn("toggleLang", self.html)
+        self.assertIn("applyI18n", self.html)
+        self.assertIn("中文 / EN", self.html)
+
+    def test_programmatic_tokens_untranslated(self) -> None:
+        # Guardrail error codes and slugs stay identical across locales.
+        for code in ("[TRUST_VIOLATION]", "[BUDGET_EXCEEDED]"):
+            self.assertNotIn(code, json.dumps(ui.I18N["en"]))
+            self.assertNotIn(code, json.dumps(ui.I18N["zh"]))
+        for slug in ("agent-offload", "worker_pool", "review_pool"):
+            self.assertIn(slug, ui.I18N["en"].values())
+            self.assertIn(slug, ui.I18N["zh"].values())
 
 
 if __name__ == "__main__":

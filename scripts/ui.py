@@ -283,331 +283,826 @@ def reset_guardrail_state(
     raise ValueError(f"Unknown reset target: {target!r}")
 
 
-def render_dashboard_html(csrf_token: str) -> str:
-    """Return the self-contained single-file HTML/CSS/JS dashboard."""
-    tok = html.escape(csrf_token, quote=True)
-    return f"""<!DOCTYPE html>
-<html lang="en">
+I18N: dict[str, dict[str, str]] = {
+    "en": {
+        "app.title": "agent-offload",
+        "app.badge": "v1.4 · local-only",
+        "header.today": "Today",
+        "header.7d": "7d",
+        "header.all": "All",
+        "header.auto": "Auto 3s",
+        "header.refresh": "Refresh",
+        "header.theme": "Toggle theme",
+        "header.lang": "中文 / EN",
+        "kpi.shielded": "Brain Tokens Shielded",
+        "kpi.saved": "Est. USD Saved",
+        "kpi.cache": "Avg KV Cache Hit",
+        "kpi.guardrails": "Guardrail Catches",
+        "kpi.spend": "Cross-CLI Today Spend",
+        "kpi.runs": "runs",
+        "kpi.workerSpent": "Worker spent",
+        "kpi.fallbacks": "Fallbacks",
+        "kpi.clean": "clean",
+        "kpi.tokens": "tok",
+        "kpi.cap": "cap",
+        "kpi.unlimited": "unlimited",
+        "jobs.title": "2. Live Async Job Board (6-State)",
+        "jobs.jobId": "Job ID",
+        "jobs.status": "Status",
+        "jobs.scene": "Scene",
+        "jobs.pid": "PID",
+        "jobs.note": "Note",
+        "jobs.actions": "Actions",
+        "jobs.count": "jobs",
+        "jobs.empty": "No async jobs yet. Dispatch one via offload_start.",
+        "jobs.brief": "Brief",
+        "jobs.cancel": "Cancel",
+        "jobs.partial": "partial harvested",
+        "jobs.detail": "Job detail",
+        "audit.title": "3. Audit Timeline & Trace Inspector",
+        "audit.time": "Time (Local)",
+        "audit.repo": "Repo",
+        "audit.scene": "Scene",
+        "audit.backendModel": "Backend / Model",
+        "audit.outcome": "Outcome",
+        "audit.durTurns": "Dur / Turns",
+        "audit.cacheShielded": "Cache / Shielded",
+        "audit.cost": "Cost",
+        "audit.message": "Message",
+        "audit.empty": "No matching audit events.",
+        "audit.tracePicker": "Recent traces",
+        "audit.pickTrace": "Select a trace…",
+        "filters.allRepos": "All repos",
+        "filters.allScenes": "All scenes",
+        "filters.allBackends": "All backends",
+        "filters.allOutcomes": "All outcomes",
+        "filters.search": "Search",
+        "filters.searchPlaceholder": "Search events…",
+        "filters.reset": "Reset filters",
+        "backends.title": "4a. Backends, Role Pools & Cold-Start",
+        "backends.backend": "Backend",
+        "backends.status": "Status",
+        "backends.boundWorker": "Bound Worker",
+        "backends.notes": "Cold-Start & Guard Notes",
+        "backends.workerPool": "worker_pool",
+        "backends.reviewPool": "review_pool",
+        "guard.title": "4b. Guardrails, Budget & MCP Snippets",
+        "guard.resetBreaker": "Reset Breaker",
+        "guard.resetRounds": "Reset Rounds",
+        "guard.resetBudget": "Reset Today Budget",
+        "guard.stateDir": "state_dir",
+        "guard.snippets": "MCP snippets",
+        "guard.antigravity": "Antigravity MCP",
+        "guard.claudeCode": "Claude Code MCP",
+        "guard.codex": "Codex MCP",
+        "guard.claudeHook": "Claude Code Hook",
+        "drawer.title": "Details",
+        "drawer.close": "Close (Esc)",
+        "drawer.eventDetail": "Audit event",
+        "drawer.jobDetail": "Job detail",
+        "drawer.timestamp": "Timestamp",
+        "drawer.repo": "Repo",
+        "drawer.scene": "Scene",
+        "drawer.backend": "Backend",
+        "drawer.model": "Model",
+        "drawer.duration": "Duration",
+        "drawer.turns": "Turns",
+        "drawer.shielded": "Shielded tokens",
+        "drawer.cost": "Cost",
+        "drawer.cacheHit": "Cache hit",
+        "drawer.status": "Status",
+        "drawer.guardrail": "Guardrail message",
+        "drawer.rawJson": "Raw JSON",
+        "drawer.brief": "Brief",
+        "drawer.turnDurations": "Turn durations",
+        "drawer.loadTrace": "Load trace",
+        "drawer.noTrace": "No trace attached to this job.",
+        "drawer.traceCard": "Trace card",
+        "drawer.empty": "Nothing selected.",
+        "hint.slash": "Press / to search",
+        "hint.esc": "Press Esc to close",
+        "status.working": "working",
+        "status.completed": "completed",
+        "status.needs_input": "needs input",
+        "status.escalated": "escalated",
+        "status.partial_timeout": "partial timeout",
+        "status.failed": "failed",
+        "status.blocked": "blocked",
+        "status.interrupted": "interrupted",
+        "status.stopped": "stopped",
+        "status.timeout": "timeout",
+        "status.ready": "ready",
+        "status.unbound": "unbound",
+        "status.missing": "missing",
+        "status.ok": "ok",
+        "status.guardrail": "guardrail",
+    },
+    "zh": {
+        "app.title": "agent-offload",
+        "app.badge": "v1.4 · 仅本机",
+        "header.today": "今天",
+        "header.7d": "7 天",
+        "header.all": "全部",
+        "header.auto": "自动 3 秒",
+        "header.refresh": "刷新",
+        "header.theme": "切换主题",
+        "header.lang": "中文 / EN",
+        "kpi.shielded": "节省的 Brain Token",
+        "kpi.saved": "预估节省 (USD)",
+        "kpi.cache": "平均 KV 缓存命中",
+        "kpi.guardrails": "护栏拦截",
+        "kpi.spend": "今日跨 CLI 花费",
+        "kpi.runs": "次运行",
+        "kpi.workerSpent": "Worker 花费",
+        "kpi.fallbacks": "回退次数",
+        "kpi.clean": "无",
+        "kpi.tokens": "token",
+        "kpi.cap": "上限",
+        "kpi.unlimited": "不限",
+        "jobs.title": "2. 实时异步任务面板（6 状态）",
+        "jobs.jobId": "任务 ID",
+        "jobs.status": "状态",
+        "jobs.scene": "场景",
+        "jobs.pid": "进程号",
+        "jobs.note": "备注",
+        "jobs.actions": "操作",
+        "jobs.count": "个任务",
+        "jobs.empty": "暂无异步任务。可通过 offload_start 派发。",
+        "jobs.brief": "简报",
+        "jobs.cancel": "取消",
+        "jobs.partial": "已收集部分结果",
+        "jobs.detail": "任务详情",
+        "audit.title": "3. 审计时间线与 Trace 检查器",
+        "audit.time": "时间（本地）",
+        "audit.repo": "仓库",
+        "audit.scene": "场景",
+        "audit.backendModel": "后端 / 模型",
+        "audit.outcome": "结果",
+        "audit.durTurns": "耗时 / 轮次",
+        "audit.cacheShielded": "缓存 / 节省",
+        "audit.cost": "成本",
+        "audit.message": "消息",
+        "audit.empty": "没有匹配的审计事件。",
+        "audit.tracePicker": "最近 Trace",
+        "audit.pickTrace": "选择 Trace…",
+        "filters.allRepos": "全部仓库",
+        "filters.allScenes": "全部场景",
+        "filters.allBackends": "全部后端",
+        "filters.allOutcomes": "全部结果",
+        "filters.search": "搜索",
+        "filters.searchPlaceholder": "搜索事件…",
+        "filters.reset": "重置筛选",
+        "backends.title": "4a. 后端、角色池与冷启动",
+        "backends.backend": "后端",
+        "backends.status": "状态",
+        "backends.boundWorker": "绑定 Worker",
+        "backends.notes": "冷启动与护栏说明",
+        "backends.workerPool": "worker_pool",
+        "backends.reviewPool": "review_pool",
+        "guard.title": "4b. 护栏、预算与 MCP 片段",
+        "guard.resetBreaker": "重置熔断器",
+        "guard.resetRounds": "重置轮次",
+        "guard.resetBudget": "重置今日预算",
+        "guard.stateDir": "状态目录",
+        "guard.snippets": "MCP 片段",
+        "guard.antigravity": "Antigravity MCP",
+        "guard.claudeCode": "Claude Code MCP",
+        "guard.codex": "Codex MCP",
+        "guard.claudeHook": "Claude Code Hook",
+        "drawer.title": "详情",
+        "drawer.close": "关闭 (Esc)",
+        "drawer.eventDetail": "审计事件",
+        "drawer.jobDetail": "任务详情",
+        "drawer.timestamp": "时间戳",
+        "drawer.repo": "仓库",
+        "drawer.scene": "场景",
+        "drawer.backend": "后端",
+        "drawer.model": "模型",
+        "drawer.duration": "耗时",
+        "drawer.turns": "轮次",
+        "drawer.shielded": "节省 Token",
+        "drawer.cost": "成本",
+        "drawer.cacheHit": "缓存命中",
+        "drawer.status": "状态",
+        "drawer.guardrail": "护栏消息",
+        "drawer.rawJson": "原始 JSON",
+        "drawer.brief": "简报",
+        "drawer.turnDurations": "各轮耗时",
+        "drawer.loadTrace": "加载 Trace",
+        "drawer.noTrace": "该任务没有关联 Trace。",
+        "drawer.traceCard": "Trace 卡片",
+        "drawer.empty": "尚未选择任何内容。",
+        "hint.slash": "按 / 搜索",
+        "hint.esc": "按 Esc 关闭",
+        "status.working": "运行中",
+        "status.completed": "已完成",
+        "status.needs_input": "需要输入",
+        "status.escalated": "已升级",
+        "status.partial_timeout": "部分超时",
+        "status.failed": "失败",
+        "status.blocked": "已阻止",
+        "status.interrupted": "已中断",
+        "status.stopped": "已停止",
+        "status.timeout": "超时",
+        "status.ready": "就绪",
+        "status.unbound": "未绑定",
+        "status.missing": "缺失",
+        "status.ok": "正常",
+        "status.guardrail": "护栏",
+    },
+}
+
+
+_DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
+<html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
 <title>agent-offload · Local Audit Dashboard</title>
 <style>
-  :root {{
-    --bg: #0b0f17; --panel: #121826; --panel2: #182032; --border: #253048;
-    --text: #e6edf7; --muted: #8ea0bd; --accent: #60a5fa; --ok: #34d399;
-    --warn: #fbbf24; --err: #f87171; --purple: #a78bfa; --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
-  }}
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.45; }}
-  header {{ display: flex; justify-content: space-between; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 10; }}
-  .brand {{ display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 15px; }}
-  .badge {{ font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); }}
-  .controls {{ display: flex; gap: 8px; align-items: center; }}
-  button, select, input {{ background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; }}
-  button:hover {{ border-color: var(--accent); }}
-  button.active {{ background: var(--accent); color: #08101c; border-color: var(--accent); font-weight: 600; }}
-  button.danger {{ border-color: #7f1d1d; color: #fca5a5; }}
-  button.danger:hover {{ background: #7f1d1d; color: #fff; }}
-  main {{ max-width: 1320px; margin: 0 auto; padding: 18px 22px 48px; display: flex; flex-direction: column; gap: 18px; }}
-  .strip {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }}
-  .kpi {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }}
-  .kpi .lbl {{ color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .04em; }}
-  .kpi .val {{ font-size: 22px; font-weight: 700; margin-top: 4px; font-family: var(--mono); }}
-  .kpi .sub {{ color: var(--muted); font-size: 11px; margin-top: 4px; }}
-  .ok {{ color: var(--ok); }} .warn {{ color: var(--warn); }} .err {{ color: var(--err); }} .acc {{ color: var(--accent); }}
-  .card {{ background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 16px; }}
-  .card-head {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-wrap: wrap; gap: 8px; }}
-  .card h2 {{ margin: 0; font-size: 14px; font-weight: 600; }}
-  .tabs {{ display: flex; gap: 6px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }}
-  .grid-2 {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 14px; }}
-  table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
-  th, td {{ text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }}
-  th {{ color: var(--muted); font-weight: 500; font-size: 11px; text-transform: uppercase; }}
-  tr:hover {{ background: rgba(96,165,250,0.05); }}
-  .pill {{ display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-family: var(--mono); border: 1px solid var(--border); }}
-  .st-working {{ background: rgba(96,165,250,0.16); color: var(--accent); border-color: var(--accent); }}
-  .st-completed, .st-ok {{ background: rgba(52,211,153,0.15); color: var(--ok); border-color: var(--ok); }}
-  .st-needs_input, .st-escalated, .st-partial_timeout {{ background: rgba(251,191,36,0.15); color: var(--warn); border-color: var(--warn); }}
-  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout {{ background: rgba(248,113,113,0.15); color: var(--err); border-color: var(--err); }}
-  .bar-wrap {{ background: var(--panel2); border-radius: 6px; height: 8px; overflow: hidden; margin-top: 6px; }}
-  .bar-fill {{ height: 100%; background: var(--accent); transition: width .25s ease; }}
-  .bar-fill.warn {{ background: var(--warn); }}
-  .bar-fill.err {{ background: var(--err); }}
-  pre {{ background: #070b12; border: 1px solid var(--border); border-radius: 8px; padding: 10px; overflow: auto; max-height: 360px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; margin: 8px 0 0; }}
-  .filters {{ display: flex; gap: 8px; flex-wrap: wrap; }}
-  .turn-bars {{ display: flex; gap: 4px; align-items: flex-end; height: 42px; margin: 8px 0; }}
-  .tbar {{ background: var(--accent); min-width: 14px; border-radius: 3px 3px 0 0; position: relative; }}
-  .mono {{ font-family: var(--mono); }}
-  .muted {{ color: var(--muted); }}
-  .empty {{ color: var(--muted); padding: 16px 0; text-align: center; }}
+  :root, [data-theme="dark"] {
+    --bg: #0a0d13; --panel: #10151f; --panel2: #161c28; --border: #232b3a;
+    --text: #e7ecf5; --muted: #8b98ad; --accent: #6ea8fe;
+    --ok: #3ddc97; --warn: #f5c451; --err: #ff6b6b;
+    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --shadow: 0 18px 48px rgba(0,0,0,.55);
+    --hover: rgba(110,168,254,.06);
+  }
+  [data-theme="light"] {
+    --bg: #fafafa; --panel: #ffffff; --panel2: #f4f4f5; --border: #e4e4e7;
+    --text: #18181b; --muted: #71717a; --accent: #2563eb;
+    --ok: #0f9d58; --warn: #b45309; --err: #dc2626;
+    --shadow: 0 18px 48px rgba(15,23,42,.14);
+    --hover: rgba(37,99,235,.05);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 20; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  button, select, input[type="search"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
+  button:hover, select:hover, input[type="search"]:focus { border-color: var(--accent); outline: none; }
+  button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.danger { color: var(--err); border-color: var(--border); }
+  button.danger:hover { border-color: var(--err); }
+  .auto { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+  .auto input { cursor: pointer; }
+  main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 10px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 13px 14px; }
+  .kpi .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .kpi .val { font-size: 21px; font-weight: 650; margin-top: 5px; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent); }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 15px; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
+  .card h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; }
+  .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
+  tbody tr:hover { background: var(--hover); }
+  tr.row-click { cursor: pointer; }
+  td.num, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .msg-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); }
+  .st-working { color: var(--accent); border-color: var(--accent); }
+  .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
+  .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound { color: var(--warn); border-color: var(--warn); }
+  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail { color: var(--err); border-color: var(--err); }
+  .bar-wrap { background: var(--panel2); border-radius: 6px; height: 6px; overflow: hidden; margin-top: 6px; }
+  .bar-fill { height: 100%; background: var(--accent); transition: width .25s ease; }
+  .bar-fill.warn { background: var(--warn); }
+  .bar-fill.err { background: var(--err); }
+  pre { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-height: 360px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+  .turn-bars { display: flex; gap: 3px; align-items: flex-end; height: 48px; margin: 10px 0; }
+  .tbar { background: var(--accent); min-width: 12px; border-radius: 2px 2px 0 0; }
+  .muted { color: var(--muted); }
+  .empty { color: var(--muted); padding: 16px 0; text-align: center; }
+  .hints { display: flex; gap: 16px; color: var(--muted); font-size: 11px; }
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 40; }
+  .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
+  .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(600px, 94vw); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(102%); transition: transform .22s cubic-bezier(.2,.8,.2,1); z-index: 50; display: flex; flex-direction: column; }
+  .drawer.open { transform: translateX(0); }
+  .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
+  .drawer-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
+  .drawer-body { padding: 14px 18px 40px; overflow: auto; }
+  .drawer-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
+  .kv-list { display: flex; flex-direction: column; }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .kv .k { color: var(--muted); font-size: 11px; }
+  .kv .v { font-family: var(--mono); font-variant-numeric: tabular-nums; word-break: break-word; }
+  .guard-block { border: 1px solid var(--err); border-radius: 6px; padding: 10px 12px; margin: 4px 0 14px; }
+  .guard-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--err); margin-bottom: 4px; }
+  .guard-msg { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
 </style>
 </head>
 <body>
+<div id="drawer-backdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
+<aside id="detail-drawer" class="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <h2 id="drawer-title" data-i18n="drawer.title">Details</h2>
+    <button id="drawer-close" data-i18n-title="drawer.close" onclick="closeDrawer()">✕</button>
+  </div>
+  <div class="drawer-body" id="drawer-body"></div>
+</aside>
 <header>
   <div class="brand">
-    <span>⚡ agent-offload</span>
-    <span class="badge">v1.4 · 127.0.0.1 local-only</span>
+    <span>⚡ <span data-i18n="app.title">agent-offload</span></span>
+    <span class="badge" data-i18n="app.badge">v1.4 · local-only</span>
   </div>
   <div class="controls">
-    <button data-win="today" onclick="setWin('today')">Today</button>
-    <button data-win="7d" onclick="setWin('7d')">7d</button>
-    <button data-win="all" class="active" onclick="setWin('all')">All</button>
-    <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted);">
-      <input type="checkbox" id="autoPoll" checked /> Auto 3s
-    </label>
-    <button onclick="refresh()">Refresh</button>
+    <button data-win="today" data-i18n="header.today" onclick="setWin('today')">Today</button>
+    <button data-win="7d" data-i18n="header.7d" onclick="setWin('7d')">7d</button>
+    <button data-win="all" class="active" data-i18n="header.all" onclick="setWin('all')">All</button>
+    <label class="auto"><input type="checkbox" id="autoPoll" checked /><span data-i18n="header.auto">Auto 3s</span></label>
+    <button data-i18n="header.refresh" onclick="refresh()">Refresh</button>
+    <button id="theme-toggle" data-i18n-title="header.theme" onclick="toggleTheme()">☾</button>
+    <button id="lang-toggle" data-i18n-title="header.lang" onclick="toggleLang()">中文 / EN</button>
   </div>
 </header>
 <main>
-  <!-- 1. Savings & ROI Strip -->
   <section class="strip" id="kpiStrip"></section>
 
-  <!-- 2. Live Async Job Board -->
   <section class="card">
     <div class="card-head">
-      <h2>2. Live Async Job Board (6-State)</h2>
-      <span class="muted mono" id="jobCount"></span>
+      <h2 data-i18n="jobs.title">2. Live Async Job Board (6-State)</h2>
+      <span class="muted mono num" id="jobCount"></span>
     </div>
     <div id="jobsBody"></div>
-    <div id="jobPreview" style="display:none;margin-top:10px;"></div>
   </section>
 
-  <!-- 3. Audit Timeline & Trace Inspector -->
   <section class="card">
     <div class="card-head">
-      <h2>3. Audit Timeline &amp; Trace Inspector</h2>
+      <h2 data-i18n="audit.title">3. Audit Timeline &amp; Trace Inspector</h2>
       <div class="filters">
-        <select id="fRepo" onchange="renderEvents()"><option value="">All repos</option></select>
-        <select id="fScene" onchange="renderEvents()"><option value="">All scenes</option></select>
-        <select id="fBackend" onchange="renderEvents()"><option value="">All backends</option></select>
-        <select id="fOutcome" onchange="renderEvents()"><option value="">All outcomes</option></select>
+        <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" oninput="onSearch()" />
+        <select id="fRepo" onchange="onFilterChange()"><option value="" data-i18n="filters.allRepos">All repos</option></select>
+        <select id="fScene" onchange="onFilterChange()"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
+        <select id="fBackend" onchange="onFilterChange()"><option value="" data-i18n="filters.allBackends">All backends</option></select>
+        <select id="fOutcome" onchange="onFilterChange()"><option value="" data-i18n="filters.allOutcomes">All outcomes</option></select>
+        <button data-i18n="filters.reset" onclick="resetFilters()">Reset filters</button>
+        <select id="trace-picker" data-i18n-title="audit.tracePicker" onchange="onTracePick(this.value)"></select>
       </div>
     </div>
     <div id="eventsBody"></div>
-    <div id="traceViewer" style="display:none;margin-top:12px;"></div>
   </section>
 
-  <!-- 4. Backends & Guardrails Panel -->
   <section class="grid-2">
     <div class="card">
       <div class="card-head">
-        <h2>4a. Backends, Role Pools &amp; Cold-Start</h2>
+        <h2 data-i18n="backends.title">4a. Backends, Role Pools &amp; Cold-Start</h2>
       </div>
       <div id="backendsBody"></div>
     </div>
     <div class="card">
       <div class="card-head">
-        <h2>4b. Guardrails, Budget &amp; MCP Snippets</h2>
+        <h2 data-i18n="guard.title">4b. Guardrails, Budget &amp; MCP Snippets</h2>
         <div class="controls">
-          <button class="danger" onclick="doReset('breaker')">Reset Breaker</button>
-          <button class="danger" onclick="doReset('rounds')">Reset Rounds</button>
-          <button class="danger" onclick="doReset('budget')">Reset Today Budget</button>
+          <button class="danger" data-i18n="guard.resetBreaker" onclick="resetGuardrail('breaker')">Reset Breaker</button>
+          <button class="danger" data-i18n="guard.resetRounds" onclick="resetGuardrail('rounds')">Reset Rounds</button>
+          <button class="danger" data-i18n="guard.resetBudget" onclick="resetGuardrail('budget')">Reset Today Budget</button>
         </div>
       </div>
       <div id="guardrailsBody"></div>
       <div id="snippetsBody" style="margin-top:12px;"></div>
     </div>
   </section>
-</main>
-<script>
-const CSRF_TOKEN = "{tok}";
-let curWin = "all";
-let snap = null;
 
-function esc(s) {{
-  return String(s ?? "").replace(/[&<>"']/g, c => ({{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}}[c]));
-}}
-function fmtTok(n) {{
+  <footer class="hints">
+    <span data-i18n="hint.slash">Press / to search</span>
+    <span data-i18n="hint.esc">Press Esc to close</span>
+  </footer>
+</main>
+<script type="application/json" id="ao-i18n">__I18N_JSON__</script>
+<script>
+const I18N = JSON.parse(document.getElementById('ao-i18n').textContent);
+const CSRF_TOKEN = __CSRF_JSON__;
+const state = { repo: '', scene: '', backend: '', outcome: '', q: '' };
+let curWin = 'all';
+let snap = null;
+let filteredEvents = [];
+let drawerState = null;
+let lang = 'en';
+let theme = 'dark';
+
+function readLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+function t(key) {
+  const d = I18N[lang] || I18N.en || {};
+  if (d[key] != null) return d[key];
+  const en = I18N.en || {};
+  return en[key] != null ? en[key] : key;
+}
+function statusLabel(s) {
+  const d = I18N[lang] || I18N.en || {};
+  const k = 'status.' + String(s || '');
+  return d[k] != null ? d[k] : String(s || '-');
+}
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+    return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+  });
+}
+function clampPct(n) { n = Number(n); if (!isFinite(n)) return 0; return Math.min(100, Math.max(0, n)); }
+function fmtTok(n) {
   n = Number(n || 0);
-  if (n >= 1e6) return (n / 1e6).toFixed(2) + "M";
-  if (n >= 1e3) return (n / 1e3).toFixed(1) + "k";
+  if (!isFinite(n)) n = 0;
+  if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+  if (n >= 1e3) return (n / 1e3).toFixed(1) + 'k';
   return String(n);
-}}
-function setWin(w) {{
-  curWin = w;
-  document.querySelectorAll("button[data-win]").forEach(b => b.classList.toggle("active", b.dataset.win === w));
-  refresh();
-}}
-async function api(path, opts = {{}}) {{
-  const headers = Object.assign({{"X-Offload-Token": CSRF_TOKEN}}, opts.headers || {{}});
-  const res = await fetch(path, Object.assign({{}}, opts, {{headers}}));
+}
+function fmtMs(ms) { ms = Number(ms || 0); if (!isFinite(ms) || ms <= 0) return '-'; return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'; }
+function fmtUsd(v) { return '$' + Number(v || 0).toFixed(4); }
+function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
+
+function applyTheme(th) {
+  theme = th === 'light' ? 'light' : 'dark';
+  document.documentElement.setAttribute('data-theme', theme);
+  lsSet('ao_theme', theme);
+  const btn = document.getElementById('theme-toggle');
+  if (btn) btn.textContent = theme === 'dark' ? '☾' : '☀';
+}
+function toggleTheme() { applyTheme(theme === 'dark' ? 'light' : 'dark'); }
+function applyI18n() {
+  document.documentElement.setAttribute('lang', lang === 'zh' ? 'zh-CN' : 'en');
+  document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.dataset.i18n); });
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) { el.placeholder = t(el.dataset.i18nPlaceholder); });
+  document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
+  const lb = document.getElementById('lang-toggle');
+  if (lb) lb.title = t('header.lang');
+  if (snap) { renderKPIs(); renderJobs(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); }
+  if (drawerState) renderDrawer();
+}
+function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
+
+async function api(path, opts) {
+  opts = opts || {};
+  const headers = Object.assign({ 'X-Offload-Token': CSRF_TOKEN }, opts.headers || {});
+  const res = await fetch(path, Object.assign({}, opts, { headers: headers }));
   return res.json();
-}}
-async function refresh() {{
-  try {{
-    snap = await api("/api/overview?window=" + encodeURIComponent(curWin));
+}
+async function refresh() {
+  try {
+    snap = await api('/api/overview?window=' + encodeURIComponent(curWin));
     renderKPIs();
     renderJobs();
     populateFilters();
     renderEvents();
     renderBackends();
     renderGuardrails();
-  }} catch (err) {{
-    console.error(err);
-  }}
-}}
-function renderKPIs() {{
-  const st = snap.stats || {{}};
-  const bud = snap.budget || {{}};
-  const daily = bud.daily || {{}};
-  const limits = bud.limits || {{}};
-  const gMap = st.guardrail_catches || {{}};
-  const gCount = Object.values(gMap).reduce((a, b) => a + Number(b || 0), 0);
-  const dailyCap = limits.daily_usd;
-  const pct = dailyCap ? Math.min(100, Math.round((Number(daily.usd || 0) / dailyCap) * 100)) : 0;
-  const barCls = pct >= 100 ? "err" : (pct >= 80 ? "warn" : "");
-  document.getElementById("kpiStrip").innerHTML = `
-    <div class="kpi"><div class="lbl">Brain Tokens Shielded</div><div class="val ok">${{fmtTok(st.total_shielded_tokens)}}</div><div class="sub">${{st.runs_total || 0}} runs (${{curWin}})</div></div>
-    <div class="kpi"><div class="lbl">Est. USD Saved</div><div class="val ok">$${{Number(st.total_est_saved_usd || 0).toFixed(4)}}</div><div class="sub">Worker spent: $${{Number(st.total_worker_cost_usd || 0).toFixed(4)}}</div></div>
-    <div class="kpi"><div class="lbl">Avg KV Cache Hit</div><div class="val acc">${{Number(st.kv_cache_hit_rate_pct || 0).toFixed(1)}}%</div><div class="sub">Fallbacks: ${{st.fallback_runs || 0}}</div></div>
-    <div class="kpi"><div class="lbl">Guardrail Catches</div><div class="val warn">${{gCount}}</div><div class="sub">${{Object.entries(gMap).map(([k,v]) => k+":"+v).join(", ") || "clean"}}</div></div>
-    <div class="kpi"><div class="lbl">Cross-CLI Today Spend</div><div class="val">$${{Number(daily.usd || 0).toFixed(4)}}</div><div class="sub">${{fmtTok(daily.tokens)}} tok · cap: ${{dailyCap ? "$"+dailyCap : "unlimited"}}</div>${{dailyCap ? `<div class="bar-wrap"><div class="bar-fill ${{barCls}}" style="width:${{pct}}%"></div></div>` : ""}}</div>
-  `;
-}}
-function renderJobs() {{
-  const list = snap.jobs || [];
-  document.getElementById("jobCount").textContent = `${{list.length}} jobs`;
-  if (!list.length) {{
-    document.getElementById("jobsBody").innerHTML = `<div class="empty">No async jobs yet. Dispatch one via <code>offload_start</code>.</div>`;
-    return;
-  }}
-  const rows = list.slice(0, 30).map(j => `
-    <tr>
-      <td class="mono">${{esc(j.job_id)}}</td>
-      <td><span class="pill st-${{esc(j.status)}}">${{esc(j.status)}}</span></td>
-      <td>${{esc(j.scene || "-")}}</td>
-      <td class="mono">${{esc(j.pid || "-")}}</td>
-      <td class="muted">${{esc(j.error || (j.partial ? "partial harvested" : ""))}}</td>
-      <td>
-        <button data-job-id="${{esc(j.job_id)}}" onclick="viewJob(this.dataset.jobId)">Brief</button>
-        ${{j.status === "working" ? `<button class="danger" data-job-id="${{esc(j.job_id)}}" onclick="cancelJob(this.dataset.jobId)">Cancel</button>` : ""}}
-      </td>
-    </tr>`).join("");
-  document.getElementById("jobsBody").innerHTML = `<table><thead><tr><th>Job ID</th><th>Status</th><th>Scene</th><th>PID</th><th>Note</th><th>Actions</th></tr></thead><tbody>${{rows}}</tbody></table>`;
-}}
-async function viewJob(id) {{
-  const data = await api("/api/jobs/" + encodeURIComponent(id));
-  const box = document.getElementById("jobPreview");
-  box.style.display = "block";
-  const text = (data.result && data.result.brain_text) || data.partial_text || data.error || JSON.stringify(data, null, 2);
-  box.innerHTML = `<div class="card-head"><strong>Job ${{esc(id)}} (${{esc(data.status)}})</strong><button onclick="document.getElementById('jobPreview').style.display='none'">Close</button></div><pre>${{esc(text)}}</pre>`;
-}}
-async function cancelJob(id) {{
-  await api("/api/jobs/" + encodeURIComponent(id) + "/cancel", {{method: "POST"}});
+    syncUrl();
+  } catch (err) { console.error(err); }
+}
+function setWin(w) {
+  curWin = w;
+  document.querySelectorAll('button[data-win]').forEach(function (b) { b.classList.toggle('active', b.dataset.win === w); });
+  syncUrl();
   refresh();
-}}
-function populateFilters() {{
-  const evs = snap.events || [];
-  const fill = (id, placeholder, vals) => {{
-    const el = document.getElementById(id);
-    const cur = el.value;
-    const uniq = [...new Set(vals.filter(Boolean))].sort();
-    el.innerHTML = `<option value="">${{placeholder}}</option>` + uniq.map(v => `<option value="${{esc(v)}}">${{esc(v)}}</option>`).join("");
-    el.value = cur;
-  }};
-  fill("fRepo", "All repos", evs.map(e => e.cwd_name));
-  fill("fScene", "All scenes", evs.map(e => e.scene));
-  fill("fBackend", "All backends", evs.map(e => e.backend));
-  fill("fOutcome", "All outcomes", evs.map(e => e.outcome));
-}}
-function renderEvents() {{
-  const evs = (snap.events || []).filter(e =>
-    (!document.getElementById("fRepo").value || e.cwd_name === document.getElementById("fRepo").value) &&
-    (!document.getElementById("fScene").value || e.scene === document.getElementById("fScene").value) &&
-    (!document.getElementById("fBackend").value || e.backend === document.getElementById("fBackend").value) &&
-    (!document.getElementById("fOutcome").value || e.outcome === document.getElementById("fOutcome").value)
-  );
-  if (!evs.length) {{
-    document.getElementById("eventsBody").innerHTML = `<div class="empty">No matching audit events.</div>`;
-    return;
-  }}
-  const traces = (snap.traces || []).slice(0, 12);
-  const rows = evs.slice(0, 60).map(e => {{
-    const tok = (e.worker_tokens || {{}});
-    const denom = (tok.input || 0) + (tok.cache_read || 0) + (tok.cache_write || 0);
-    const cachePct = (e.cache_hit_pct != null)
-      ? e.cache_hit_pct
-      : (denom ? Math.min(100, Math.round(((tok.cache_read || 0) / denom) * 100)) : 0);
-    const dt = new Date(e.ts_iso || (e.ts * 1000));
-    const p2 = (n) => String(n).padStart(2, "0");
-    const localTs = Number.isNaN(dt.getTime()) ? "" : `${{p2(dt.getMonth()+1)}}-${{p2(dt.getDate())}} ${{p2(dt.getHours())}}:${{p2(dt.getMinutes())}}:${{p2(dt.getSeconds())}}`;
-    return `<tr>
-      <td class="mono muted" title="${{esc(e.ts_iso || '')}}">${{esc(localTs)}}</td>
-      <td>${{esc(e.cwd_name || "-")}}</td>
-      <td><span class="pill">${{esc(e.scene || "-")}}</span></td>
-      <td class="mono">${{esc(e.backend || "-")}} / ${{esc(e.model || "-")}}</td>
-      <td><span class="pill st-${{esc(e.outcome)}}">${{esc(e.outcome || "-")}}</span></td>
-      <td class="mono">${{e.duration_ms ? (e.duration_ms/1000).toFixed(1)+"s" : "-"}} · T${{e.turns || 0}}</td>
-      <td class="mono">${{cachePct}}% · ${{fmtTok(e.shielded_tokens)}}</td>
-      <td class="mono">$${{Number(e.worker_cost_usd || 0).toFixed(4)}}</td>
-    </tr>`;
-  }}).join("");
-  const traceBtns = traces.length
-    ? `<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;"><span class="muted">Recent traces:</span>` +
-      traces.map(t => `<button class="mono" data-trace="${{esc(t.name)}}" onclick="openTrace(this.dataset.trace)">${{esc(t.name)}}</button>`).join("") + `</div>`
-    : "";
-  document.getElementById("eventsBody").innerHTML = `<table><thead><tr><th>Time (Local)</th><th>Repo</th><th>Scene</th><th>Backend / Model</th><th>Outcome</th><th>Dur / Turns</th><th>Cache / Shielded</th><th>Cost</th></tr></thead><tbody>${{rows}}</tbody></table>` + traceBtns;
-}}
-async function openTrace(name) {{
-  const data = await api("/api/trace?name=" + encodeURIComponent(name));
-  const el = document.getElementById("traceViewer");
-  el.style.display = "block";
-  const bars = data.turn_bars || [];
-  const maxMs = Math.max(1, ...bars.map(b => b.ms));
-  const barHtml = bars.length
-    ? `<div class="turn-bars">` + bars.map(b => `<div class="tbar" title="${{esc(b.turn)}}: ${{b.ms}}ms" style="height:${{Math.max(12, Math.round(b.ms/maxMs*100))}}%"></div>`).join("") + `</div>`
-    : "";
-  el.innerHTML = `<div class="card-head"><strong class="mono">${{esc(data.name)}}</strong><button onclick="document.getElementById('traceViewer').style.display='none'">Close</button></div>${{barHtml}}<pre>${{esc(data.content || data.error || "")}}</pre>`;
-}}
-function renderBackends() {{
-  const list = snap.backends || [];
-  const rows = list.map(b => {{
-    const st = b.status || (b.available ? "ready" : "missing");
-    const stCls = st === "ready" ? "st-ok" : (st === "unbound" ? "st-needs_input" : "st-failed");
-    return `<tr>
-    <td class="mono">${{esc(b.name)}}</td>
-    <td><span class="pill ${{stCls}}">${{esc(st)}}</span></td>
-    <td class="mono">${{esc(b.default_worker_model || '-')}}</td>
-    <td class="muted">${{esc(b.cold_start_note || '')}}</td>
-  </tr>`;
-  }}).join("");
-  const pools = snap.role_pool || {{}};
-  const poolHtml = `<div style="margin-top:10px;" class="muted mono">worker_pool: ${{esc(JSON.stringify(pools.worker || []))}}<br/>review_pool: ${{esc(JSON.stringify(pools.review_pool || []))}}</div>`;
-  document.getElementById("backendsBody").innerHTML = `<table><thead><tr><th>Backend</th><th>Status</th><th>Bound Worker</th><th>Cold-Start &amp; Guard Notes</th></tr></thead><tbody>${{rows}}</tbody></table>` + poolHtml;
-}}
-function renderGuardrails() {{
-  const g = snap.guardrails || {{}};
-  const sn = snap.snippets || {{}};
-  document.getElementById("guardrailsBody").innerHTML = `
-    <div class="muted mono">state_dir: ${{esc(g.state_dir)}}</div>
-    <pre>breaker.json: ${{esc(JSON.stringify(g.breaker || {{}}, null, 2))}}
+}
 
-rounds.json: ${{esc(JSON.stringify(g.rounds || {{}}, null, 2))}}</pre>
-  `;
-  document.getElementById("snippetsBody").innerHTML = `
-    <div style="display:flex;gap:6px;margin-bottom:6px;">
-      <button onclick="showSnip('antigravity')">Antigravity MCP</button>
-      <button onclick="showSnip('claude_code')">Claude Code MCP</button>
-      <button onclick="showSnip('codex')">Codex MCP</button>
-      <button onclick="showSnip('claude_code_hook')">Claude Code Hook</button>
-    </div>
-    <pre id="snipCode">${{esc(sn.antigravity || "")}}</pre>
-  `;
-}}
-function showSnip(k) {{
-  document.getElementById("snipCode").textContent = (snap.snippets || {{}})[k] || "";
-}}
-async function doReset(target) {{
-  await api("/api/reset/" + encodeURIComponent(target), {{method: "POST"}});
+function renderKPIs() {
+  const st = (snap && snap.stats) || {};
+  const bud = (snap && snap.budget) || {};
+  const daily = bud.daily || {};
+  const limits = bud.limits || {};
+  const gMap = st.guardrail_catches || {};
+  const gCount = Object.values(gMap).reduce(function (a, b) { return a + Number(b || 0); }, 0);
+  const dailyCap = limits.daily_usd;
+  const pct = dailyCap ? clampPct((Number(daily.usd || 0) / Number(dailyCap)) * 100) : 0;
+  const barCls = pct >= 100 ? 'err' : (pct >= 80 ? 'warn' : '');
+  const gSub = Object.entries(gMap).map(function (kv) { return kv[0] + ':' + kv[1]; }).join(', ') || t('kpi.clean');
+  const capTxt = dailyCap ? ('$' + dailyCap) : t('kpi.unlimited');
+  document.getElementById('kpiStrip').innerHTML =
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub">' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + esc(gSub) + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
+}
+
+function renderJobs() {
+  const list = (snap && snap.jobs) || [];
+  document.getElementById('jobCount').textContent = list.length + ' ' + t('jobs.count');
+  if (!list.length) {
+    document.getElementById('jobsBody').innerHTML = '<div class="empty">' + esc(t('jobs.empty')) + '</div>';
+    return;
+  }
+  const rows = list.slice(0, 30).map(function (j) {
+    const note = j.error || (j.partial ? t('jobs.partial') : '');
+    const cancelBtn = j.status === 'working'
+      ? '<button class="danger" data-job-id="' + esc(j.job_id) + '" onclick="event.stopPropagation();cancelJob(this.dataset.jobId)">' + esc(t('jobs.cancel')) + '</button>'
+      : '';
+    return '<tr class="row-click" data-job-id="' + esc(j.job_id) + '" onclick="openJobDetail(this.dataset.jobId)">' +
+      '<td class="mono">' + esc(j.job_id) + '</td>' +
+      '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span></td>' +
+      '<td>' + esc(j.scene || '-') + '</td>' +
+      '<td class="mono num">' + esc(j.pid || '-') + '</td>' +
+      '<td class="muted">' + esc(note) + '</td>' +
+      '<td><button data-job-id="' + esc(j.job_id) + '" onclick="event.stopPropagation();openJobDetail(this.dataset.jobId)">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</td>' +
+      '</tr>';
+  }).join('');
+  document.getElementById('jobsBody').innerHTML = '<table><thead><tr><th>' + esc(t('jobs.jobId')) + '</th><th>' + esc(t('jobs.status')) + '</th><th>' + esc(t('jobs.scene')) + '</th><th>' + esc(t('jobs.pid')) + '</th><th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+async function cancelJob(id) {
+  await api('/api/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
   refresh();
-}}
+}
+
+function populateFilters() {
+  const evs = (snap && snap.events) || [];
+  const spec = [
+    ['fRepo', 'filters.allRepos', 'repo', function (e) { return e.cwd_name; }],
+    ['fScene', 'filters.allScenes', 'scene', function (e) { return e.scene; }],
+    ['fBackend', 'filters.allBackends', 'backend', function (e) { return e.backend; }],
+    ['fOutcome', 'filters.allOutcomes', 'outcome', function (e) { return e.outcome; }]
+  ];
+  spec.forEach(function (row) {
+    const el = document.getElementById(row[0]);
+    if (!el) return;
+    const uniq = Array.from(new Set(evs.map(row[3]).filter(Boolean))).sort();
+    el.innerHTML = '<option value="">' + esc(t(row[1])) + '</option>' + uniq.map(function (v) {
+      return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
+    }).join('');
+    el.value = state[row[2]] || '';
+  });
+  const tp = document.getElementById('trace-picker');
+  if (tp) {
+    const traces = (snap && snap.traces) || [];
+    tp.innerHTML = '<option value="">' + esc(t('audit.pickTrace')) + '</option>' + traces.map(function (tr) {
+      return '<option value="' + esc(tr.name) + '">' + esc(tr.name) + '</option>';
+    }).join('');
+  }
+}
+
+function renderEvents() {
+  const q = (state.q || '').toLowerCase();
+  const evs = ((snap && snap.events) || []).filter(function (e) {
+    if (state.repo && e.cwd_name !== state.repo) return false;
+    if (state.scene && e.scene !== state.scene) return false;
+    if (state.backend && e.backend !== state.backend) return false;
+    if (state.outcome && e.outcome !== state.outcome) return false;
+    if (q) {
+      const hay = [e.cwd_name, e.scene, e.backend, e.model, e.outcome, e.event, e.message, e.error].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  filteredEvents = evs.slice(0, 80);
+  const body = document.getElementById('eventsBody');
+  if (!filteredEvents.length) {
+    body.innerHTML = '<div class="empty">' + esc(t('audit.empty')) + '</div>';
+    return;
+  }
+  const rows = filteredEvents.map(function (e, i) {
+    const tok = e.worker_tokens || {};
+    const denom = (tok.input || 0) + (tok.cache_read || 0) + (tok.cache_write || 0);
+    const cachePct = clampPct(e.cache_hit_pct != null ? e.cache_hit_pct : (denom ? ((tok.cache_read || 0) / denom) * 100 : 0));
+    const dt = new Date(e.ts_iso || (e.ts ? e.ts * 1000 : 0));
+    const p2 = function (n) { return String(n).padStart(2, '0'); };
+    const okDate = !isFinite(dt.getTime()) ? false : true;
+    const localTs = okDate ? (p2(dt.getMonth() + 1) + '-' + p2(dt.getDate()) + ' ' + p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ':' + p2(dt.getSeconds())) : '-';
+    const msg = e.message || '';
+    const isGuard = e.event === 'guardrail' || !!msg;
+    const msgCell = msg
+      ? '<td class="msg-cell ' + (isGuard ? 'err' : 'muted') + '" title="' + esc(msg) + '">' + esc(trunc(msg, 60)) + '</td>'
+      : '<td class="muted">-</td>';
+    return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +
+      '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
+      '<td>' + esc(e.cwd_name || '-') + '</td>' +
+      '<td><span class="pill">' + esc(e.scene || '-') + '</span></td>' +
+      '<td class="mono">' + esc(e.backend || '-') + ' / ' + esc(e.model || '-') + '</td>' +
+      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
+      '<td class="mono num">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
+      '<td class="mono num">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
+      '<td class="mono num">' + fmtUsd(e.worker_cost_usd) + '</td>' +
+      msgCell +
+      '</tr>';
+  }).join('');
+  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th><th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function openEventRow(el) {
+  const i = Number(el.dataset.idx);
+  const e = filteredEvents[i];
+  if (!e) return;
+  drawerState = { kind: 'event', data: e };
+  showDrawer();
+}
+
+async function openJobDetail(id) {
+  let data = null;
+  try { data = await api('/api/jobs/' + encodeURIComponent(id)); } catch (err) { data = { error: String(err) }; }
+  drawerState = { kind: 'job', data: data || {} };
+  showDrawer();
+}
+
+async function openTrace(name) {
+  if (!name) return;
+  let data = null;
+  try { data = await api('/api/trace?name=' + encodeURIComponent(name)); } catch (err) { data = { name: name, error: String(err) }; }
+  drawerState = { kind: 'trace', data: data || {} };
+  showDrawer();
+}
+function onTracePick(name) { if (name) openTrace(name); }
+
+function showDrawer() {
+  document.getElementById('detail-drawer').classList.add('open');
+  document.getElementById('detail-drawer').setAttribute('aria-hidden', 'false');
+  document.getElementById('drawer-backdrop').classList.add('open');
+  renderDrawer();
+}
+function closeDrawer() {
+  document.getElementById('detail-drawer').classList.remove('open');
+  document.getElementById('detail-drawer').setAttribute('aria-hidden', 'true');
+  document.getElementById('drawer-backdrop').classList.remove('open');
+}
+
+function kv(k, v) {
+  return '<div class="kv"><span class="k">' + esc(k) + '</span><span class="v">' + esc(v) + '</span></div>';
+}
+function turnBars(items) {
+  if (!items || !items.length) return '';
+  const max = Math.max.apply(null, [1].concat(items.map(function (b) { return Number(b.ms) || 0; })));
+  return '<div class="turn-bars">' + items.map(function (b) {
+    const h = Math.max(8, Math.round(((Number(b.ms) || 0) / max) * 100));
+    return '<div class="tbar" style="height:' + h + '%" title="' + esc(b.turn) + ': ' + esc(fmtMs(b.ms)) + '"></div>';
+  }).join('') + '</div>';
+}
+function eventDetailHtml(e) {
+  const wt = e.worker_tokens || {};
+  const denom = (wt.input || 0) + (wt.cache_read || 0) + (wt.cache_write || 0);
+  const cache = clampPct(e.cache_hit_pct != null ? e.cache_hit_pct : (denom ? ((wt.cache_read || 0) / denom) * 100 : 0));
+  const ts = e.ts_iso || (e.ts ? new Date(e.ts * 1000).toLocaleString() : '-');
+  const msg = e.message || '';
+  const guard = (e.event === 'guardrail' || !!msg)
+    ? '<div class="guard-block"><div class="guard-title">' + esc(t('drawer.guardrail')) + '</div><div class="guard-msg">' + esc(msg || e.event || '') + '</div></div>'
+    : '';
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.eventDetail')) + '</div>' + guard +
+    '<div class="kv-list">' +
+    kv(t('drawer.timestamp'), ts) +
+    kv(t('drawer.repo'), e.cwd_name || '-') +
+    kv(t('drawer.scene'), e.scene || '-') +
+    kv(t('drawer.backend'), e.backend || '-') +
+    kv(t('drawer.model'), e.model || '-') +
+    kv(t('drawer.duration'), fmtMs(e.duration_ms)) +
+    kv(t('drawer.turns'), String(e.turns || 0)) +
+    kv(t('drawer.shielded'), fmtTok(e.shielded_tokens)) +
+    kv(t('drawer.cost'), fmtUsd(e.worker_cost_usd)) +
+    kv(t('drawer.cacheHit'), cache.toFixed(1) + '%') +
+    kv(t('drawer.status'), statusLabel(e.outcome || '-')) +
+    '</div><h3>' + esc(t('drawer.rawJson')) + '</h3><pre class="mono">' + esc(JSON.stringify(e, null, 2)) + '</pre>';
+}
+function jobDetailHtml(d) {
+  const res = d.result || {};
+  const text = res.brain_text || d.partial_text || d.error || '';
+  const durs = Array.isArray(res.turn_durations_ms) ? res.turn_durations_ms : [];
+  const bars = turnBars(durs.map(function (ms, i) { return { turn: 'T' + (i + 1), ms: ms }; }));
+  const traceName = d.trace_path ? String(d.trace_path).split(/[\\/]/).pop() : '';
+  const traceBtn = traceName
+    ? '<button data-trace="' + esc(traceName) + '" onclick="openTrace(this.dataset.trace)">' + esc(t('drawer.loadTrace')) + '</button>'
+    : '<div class="muted">' + esc(t('drawer.noTrace')) + '</div>';
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.jobDetail')) + ' · ' + esc(d.status || '-') + '</div>' +
+    '<h3>' + esc(t('drawer.brief')) + '</h3><pre class="mono">' + esc(text || '-') + '</pre>' +
+    '<h3>' + esc(t('drawer.turnDurations')) + '</h3>' + (bars || '<div class="muted">-</div>') + traceBtn;
+}
+function traceDetailHtml(d) {
+  const bars = turnBars(d.turn_bars || []);
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.traceCard')) + ' · ' + esc(d.name || '') + '</div>' + bars +
+    '<pre class="mono">' + esc(d.content || d.error || '') + '</pre>';
+}
+function renderDrawer() {
+  const box = document.getElementById('drawer-body');
+  if (!drawerState) { box.innerHTML = '<div class="empty">' + esc(t('drawer.empty')) + '</div>'; return; }
+  if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(drawerState.data || {});
+  else if (drawerState.kind === 'job') box.innerHTML = jobDetailHtml(drawerState.data || {});
+  else box.innerHTML = traceDetailHtml(drawerState.data || {});
+}
+
+function renderBackends() {
+  const list = (snap && snap.backends) || [];
+  const rows = list.map(function (b) {
+    const st = b.status || (b.available ? 'ready' : 'missing');
+    return '<tr><td class="mono">' + esc(b.name) + '</td>' +
+      '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
+      '<td class="mono">' + esc(b.default_worker_model || '-') + '</td>' +
+      '<td class="muted">' + esc(b.cold_start_note || '') + '</td></tr>';
+  }).join('');
+  const pools = (snap && snap.role_pool) || {};
+  const poolHtml = '<div class="muted mono" style="margin-top:10px;">' + esc(t('backends.workerPool')) + ': ' + esc(JSON.stringify(pools.worker || [])) + '<br/>' + esc(t('backends.reviewPool')) + ': ' + esc(JSON.stringify(pools.review_pool || [])) + '</div>';
+  document.getElementById('backendsBody').innerHTML = '<table><thead><tr><th>' + esc(t('backends.backend')) + '</th><th>' + esc(t('backends.status')) + '</th><th>' + esc(t('backends.boundWorker')) + '</th><th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' + poolHtml;
+}
+
+function renderGuardrails() {
+  const g = (snap && snap.guardrails) || {};
+  const sn = (snap && snap.snippets) || {};
+  document.getElementById('guardrailsBody').innerHTML =
+    '<div class="muted mono">' + esc(t('guard.stateDir')) + ': ' + esc(g.state_dir) + '</div>' +
+    '<pre>breaker.json: ' + esc(JSON.stringify(g.breaker || {}, null, 2)) + '\n\nrounds.json: ' + esc(JSON.stringify(g.rounds || {}, null, 2)) + '</pre>';
+  document.getElementById('snippetsBody').innerHTML =
+    '<div class="controls" style="margin-bottom:6px;">' +
+    '<button data-snip="antigravity" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.antigravity')) + '</button>' +
+    '<button data-snip="claude_code" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeCode')) + '</button>' +
+    '<button data-snip="codex" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.codex')) + '</button>' +
+    '<button data-snip="claude_code_hook" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeHook')) + '</button>' +
+    '</div><pre id="snipCode" class="mono">' + esc(sn.antigravity || '') + '</pre>';
+}
+function showSnip(k) {
+  document.getElementById('snipCode').textContent = ((snap && snap.snippets) || {})[k] || '';
+}
+async function resetGuardrail(target) {
+  await api('/api/reset/' + encodeURIComponent(target), { method: 'POST' });
+  refresh();
+}
+
+function onFilterChange() {
+  state.repo = document.getElementById('fRepo').value;
+  state.scene = document.getElementById('fScene').value;
+  state.backend = document.getElementById('fBackend').value;
+  state.outcome = document.getElementById('fOutcome').value;
+  syncUrl();
+  renderEvents();
+}
+function onSearch() {
+  state.q = document.getElementById('filter-search').value;
+  syncUrl();
+  renderEvents();
+}
+function resetFilters() {
+  state.repo = ''; state.scene = ''; state.backend = ''; state.outcome = ''; state.q = '';
+  const s = document.getElementById('filter-search');
+  if (s) s.value = '';
+  populateFilters();
+  syncUrl();
+  renderEvents();
+}
+function syncUrl() {
+  const p = new URLSearchParams();
+  p.append('window', curWin);
+  if (state.repo) p.append('repo', state.repo);
+  if (state.scene) p.append('scene', state.scene);
+  if (state.backend) p.append('backend', state.backend);
+  if (state.outcome) p.append('outcome', state.outcome);
+  if (state.q) p.append('q', state.q);
+  const qs = p.toString();
+  try { history.replaceState(null, '', qs ? ('?' + qs) : location.pathname); } catch (e) {}
+}
+function restoreFromUrl() {
+  const p = new URLSearchParams(location.search);
+  const w = p.getAll('window')[0];
+  curWin = (w === 'today' || w === '7d' || w === 'all') ? w : 'all';
+  state.repo = p.getAll('repo')[0] || '';
+  state.scene = p.getAll('scene')[0] || '';
+  state.backend = p.getAll('backend')[0] || '';
+  state.outcome = p.getAll('outcome')[0] || '';
+  state.q = p.getAll('q')[0] || '';
+  const s = document.getElementById('filter-search');
+  if (s) s.value = state.q;
+  document.querySelectorAll('button[data-win]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.win === curWin);
+  });
+}
+
+document.addEventListener('keydown', function (ev) {
+  const el = ev.target || {};
+  const tag = String(el.tagName || '').toLowerCase();
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
+  if (ev.key === 'Escape') { closeDrawer(); return; }
+  if (ev.key === '/' && !typing) {
+    ev.preventDefault();
+    const s = document.getElementById('filter-search');
+    if (s) s.focus();
+  }
+});
+
+lang = readLs('ao_lang') || (((navigator.language || '').toLowerCase().indexOf('zh') === 0) ? 'zh' : 'en');
+if (lang !== 'zh' && lang !== 'en') lang = 'en';
+applyTheme(readLs('ao_theme') || 'dark');
+restoreFromUrl();
+applyI18n();
 refresh();
-setInterval(() => {{ if (document.getElementById("autoPoll").checked) refresh(); }}, 3000);
+setInterval(function () {
+  const box = document.getElementById('autoPoll');
+  if (box && box.checked) refresh();
+}, 3000);
 </script>
 </body>
 </html>
 """
+
+
+def render_dashboard_html(csrf_token: str) -> str:
+    """Return the self-contained single-file HTML/CSS/JS dashboard."""
+    i18n_json = json.dumps(I18N, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    page = _DASHBOARD_TEMPLATE
+    page = page.replace("__CSRF_JSON__", json.dumps(str(csrf_token)))
+    page = page.replace("__I18N_JSON__", i18n_json)
+    return page
 
 
 def create_dashboard_server(
