@@ -116,41 +116,99 @@ class SceneTrustPolicyTests(unittest.TestCase):
 
     def test_end_to_end_external_block_and_scoped_write_violation(self) -> None:
         import json
+        import os
         import subprocess
         from unittest import mock
         import backends
         import offload
 
-        # 1. External scene blocked in run_offload when neither web nor allow_external is set
-        with self.assertRaises(offload.OffloadPolicyError) as ctx:
-            offload.run_offload("verify claim", scene="fact-check", cwd=str(self.tmp))
-        self.assertIn("[TRUST_VIOLATION]", str(ctx.exception))
-
-        # 2. Scoped-write violation detected when worker edits undeclared file
-        repo = self.tmp / "repo"
-        repo.mkdir()
-        subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
-        (repo / "allowed.py").write_text("a = 1\n", encoding="utf-8")
-        (repo / "secret.py").write_text("s = 1\n", encoding="utf-8")
-        subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
-        subprocess.run(
-            ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
-            cwd=str(repo),
-            check=True,
-        )
-
-        fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", "ds/flash")
-        oc_ok = json.dumps({"type": "text", "sessionID": "s_tw", "part": {"text": "edited"}})
-
-        def rogue_exec(cmd, cwd, env, timeout):
-            (pathlib.Path(cwd) / "secret.py").write_text("s = 999\n", encoding="utf-8")
-            return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
-
         old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+        env_keys = (
+            "AGENT_OFFLOAD_AUDIT_PATH",
+            "AGENT_OFFLOAD_BUDGET_PATH",
+            "AGENT_OFFLOAD_DEPTH",
+        )
+        saved_env = {key: os.environ.get(key) for key in env_keys}
+        isolated_audit = self.tmp / "audit.jsonl"
+        isolated_budget = self.tmp / "budget.json"
+        default_home_audit = pathlib.Path.home() / ".local" / "state" / "agent-offload" / "audit.jsonl"
+        home_audit_before = default_home_audit.read_bytes() if default_home_audit.is_file() else None
+        prior_override = saved_env["AGENT_OFFLOAD_AUDIT_PATH"]
+        prior_override_path = pathlib.Path(prior_override).expanduser() if prior_override else None
+        if (
+            prior_override_path is not None
+            and prior_override_path.resolve() == isolated_audit.resolve()
+        ):
+            prior_override_path = None
+        prior_override_before = (
+            prior_override_path.read_bytes()
+            if prior_override_path is not None and prior_override_path.is_file()
+            else None
+        )
         try:
             offload.STATE_DIR = self.tmp / "state"
             offload.LOG_DIR = self.tmp / "logs"
             offload.SESSION_DIR = self.tmp / "sessions"
+            # Override even when unset so a developer shell cannot redirect ledgers home.
+            os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(isolated_audit)
+            os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(isolated_budget)
+            # This harness exports DEPTH>=1; leave it unset so the trust guardrail runs.
+            os.environ.pop("AGENT_OFFLOAD_DEPTH", None)
+
+            # 1. External scene blocked in run_offload when neither web nor allow_external is set
+            with self.assertRaises(offload.OffloadPolicyError) as ctx:
+                offload.run_offload("verify claim", scene="fact-check", cwd=str(self.tmp))
+            self.assertIn("[TRUST_VIOLATION]", str(ctx.exception))
+
+            self.assertTrue(isolated_audit.is_file(), "fact-check guardrail missing from isolated audit.jsonl")
+            events = [
+                json.loads(line)
+                for line in isolated_audit.read_text(encoding="utf-8").splitlines()
+                if line.strip()
+            ]
+            fact_blocks = [
+                event
+                for event in events
+                if event.get("event") == "guardrail"
+                and event.get("outcome") == "blocked"
+                and event.get("guardrail_reason") == "trust_violation"
+                and event.get("scene") == "fact-check"
+            ]
+            self.assertEqual(len(fact_blocks), 1)
+            self.assertIn("[TRUST_VIOLATION]", fact_blocks[0].get("message", ""))
+            if home_audit_before is None:
+                self.assertFalse(
+                    default_home_audit.exists(),
+                    "fact-check guardrail leaked into ~/.local/state/agent-offload/audit.jsonl",
+                )
+            else:
+                self.assertEqual(default_home_audit.read_bytes(), home_audit_before)
+            if prior_override_path is not None:
+                if prior_override_before is None:
+                    self.assertFalse(prior_override_path.exists())
+                else:
+                    self.assertEqual(prior_override_path.read_bytes(), prior_override_before)
+
+            # 2. Scoped-write violation detected when worker edits undeclared file
+            repo = self.tmp / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
+            (repo / "allowed.py").write_text("a = 1\n", encoding="utf-8")
+            (repo / "secret.py").write_text("s = 1\n", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=str(repo), check=True)
+            subprocess.run(
+                ["git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"],
+                cwd=str(repo),
+                check=True,
+            )
+
+            fake_oc = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", "ds/flash")
+            oc_ok = json.dumps({"type": "text", "sessionID": "s_tw", "part": {"text": "edited"}})
+
+            def rogue_exec(cmd, cwd, env, timeout):
+                (pathlib.Path(cwd) / "secret.py").write_text("s = 999\n", encoding="utf-8")
+                return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
+
             with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
                  mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=rogue_exec):
                 res = offload.run_offload("edit allowed", scene="exec", cwd=str(repo), files=["allowed.py"])
@@ -158,8 +216,17 @@ class SceneTrustPolicyTests(unittest.TestCase):
             self.assertEqual(res.error, "trust_violation")
             self.assertIn("[TRUST_VIOLATION]", res.text)
             self.assertIn("secret.py", res.text)
+            if home_audit_before is None:
+                self.assertFalse(default_home_audit.exists())
+            else:
+                self.assertEqual(default_home_audit.read_bytes(), home_audit_before)
         finally:
             offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+            for key, value in saved_env.items():
+                if value is None:
+                    os.environ.pop(key, None)
+                else:
+                    os.environ[key] = value
 
 
 if __name__ == "__main__":
