@@ -3,18 +3,30 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+[![Release](https://img.shields.io/badge/release-v1.4.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+
+**English** | [简体中文](README.zh-CN.md)
 
 > **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews & scoped edits to any cheap local agent CLI with mechanical guardrails.**
 
-`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with an optional Antigravity `PreToolUse` hook bundle.
+`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks and a local audit dashboard.
 
-- **MCP Server + CLI:** Works across Antigravity, Claude Code, Codex, Cursor, and any stdio MCP client on **macOS & Linux** (Windows via WSL).
-- **PreToolUse Guard Hook (`hooks.json`):** Currently targets Antigravity tool names (`read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`).
-- **Private State Storage:** Logs, trace cards, circuit breaker, round counters, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
+- **MCP Server + CLI:** Works across Antigravity, Claude Code, Codex, Cursor, and any stdio MCP client on **macOS & Linux** (Windows via WSL). Workers include the **`gemini` CLI** and a zero-cold-start HTTP **`api`** backend.
+- **Unified multi-host `PreToolUse` hooks:** `hooks/antigravity.json`, `hooks/claude-code.json`, and Codex `apply_patch` / `Bash` normalization in `scripts/pre_tool_guard.py` (root `hooks.json` stays backwards-compatible for Antigravity tool names `read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`).
+- **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer for savings, the async job board, audit traces, and guardrails.
+- **Private State Storage:** Logs, trace cards, circuit breaker, round counters, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
 
-Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, or any custom/ACP command) in an isolated child process.
+Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
 
 ![agent-offload v1.2 architecture](docs/assets/architecture.png)
+
+## Local Audit & Savings Dashboard (`offload.py ui`)
+
+![agent-offload v1.4 local web dashboard](docs/assets/dashboard-v14.png)
+
+- **Zero-dep `127.0.0.1` viewer:** on-demand stdlib HTTP server, loopback-only, no extra packages.
+- **Savings/Budget + 6-State Async Job Board:** ROI and budget strip next to a live board (`working`, `needs_input`, `completed`, `failed`, `interrupted`, `stopped`) with cancel and brief preview.
+- **Audit Timeline/Trace Inspector + Backends/Guardrails:** filterable audit timeline and turn-bar trace inspector, plus a backends/guardrails panel (breaker, rounds, and budget reset; copy-paste MCP/hook snippets).
 
 ---
 
@@ -39,9 +51,9 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 
 | Brain / Host | MCP + CLI | PreToolUse Guard Hook | Status |
 | --- | :---: | :---: | --- |
-| **Antigravity** | ✅ | ✅ Native (`hooks.json`) | Live (v1.2) |
-| **Claude Code** | ✅ | 🔜 Planned (v1.4) | Live (v1.2) |
-| **Codex CLI** | ✅ | 🔜 Planned (v1.4) | Live (v1.2) |
+| **Antigravity** | ✅ | ✅ Native (`hooks/antigravity.json` / `hooks.json`) | Live (v1.4) |
+| **Claude Code** | ✅ | ✅ Native (`hooks/claude-code.json`) | Live (v1.4) |
+| **Codex CLI** | ✅ | ✅ Normalized (`scripts/pre_tool_guard.py`) | Live (v1.4) |
 | **Cursor / Windsurf / Cline / Roo Code / OpenCode** | ✅ | — (MCP + CLI) | Live (v1.2) |
 | **Any custom script / CI / workflow** | ✅ CLI (`--json`) | — | Live (v1.2) |
 
@@ -55,11 +67,11 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`codex`** | ✅ Live | Manual (`--bind codex=<model>`) | OS `--sandbox read-only` / `workspace-write` + git RO check |
 | **`kimi`** | ✅ Live | Manual (`--bind kimi=<model>`) | Headless `stream-json` + `config_error` fast-fail + git RO check |
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
-| **`gemini` CLI** | 🔜 v1.3 | Planned | Call Gemini CLI cheap models (`gemini-2.5-flash`) directly |
-| **`api`** (Direct HTTP cheap models) | 🔜 v1.3 | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
+| **`gemini` CLI** | ✅ Live (v1.3) | Manual | Call Gemini CLI cheap models (`gemini-2.5-flash`) directly |
+| **`api`** (Direct HTTP cheap models) | ✅ Live (v1.3) | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
 | **`acp`** (Universal Agent Client Protocol) | 🔜 v2.0 | Protocol discovery | Stdlib JSON-RPC adapter for `agent acp`, `agy acp`, `codex-acp`, `claude-agent-acp`, `pi-acp` |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (`v1.3` Muse-style async dispatch, direct `api` cheap models & per-run token-savings audit → `v1.4` cross-host hooks, cost budget & zero-dep local web dashboard `offload.py ui` → `v2.0` ACP & scene packs) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3` Muse-style async dispatch, `gemini` CLI & direct `api` cheap models, per-run token-savings audit; shipped: `v1.4` cross-host hooks, cost budget & zero-dep local web dashboard `offload.py ui`; next: `v2.0` ACP & scene packs) and explicit non-goals.
 
 ---
 
@@ -69,7 +81,7 @@ A candid comparison against real-world multi-agent tools (verified against repo 
 
 | Project | Brain / Host | Worker / Backend | Mechanical Read-Only Guard | Blocks Unbound Flagship Defaults & Caps Rounds | Runtime Deps |
 | --- | --- | --- | --- | --- | --- |
-| **`agent-offload`** | **Any MCP / CLI host** (Antigravity, Claude Code, Codex, Cursor, etc.) | **Any local CLI** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `custom`/Ollama) | **Yes** — Pi runtime guard + universal `git porcelain` & dirty-file SHA-256 across all backends | **Yes** — refuses unbound CLI defaults + persisted `rounds.json` (`max_rounds`) + `config_error` fast-fail | **Zero** (Python stdlib + optional Node TS guard) |
+| **`agent-offload`** | **Any MCP / CLI host** (Antigravity, Claude Code, Codex, Cursor, etc.) | **Any local CLI** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, `api`, `custom`/Ollama) | **Yes** — Pi runtime guard + universal `git porcelain` & dirty-file SHA-256 across all backends | **Yes** — refuses unbound CLI defaults + persisted `rounds.json` (`max_rounds`) + `config_error` fast-fail | **Zero** (Python stdlib + optional Node TS guard) |
 | [`pal-mcp-server`](https://github.com/BeehiveInnovations/pal-mcp-server) *(ex `zen-mcp-server`)* | Multi-host MCP (Claude Code, Gemini CLI, Codex, Cursor, etc.) | Provider APIs (50+ models) + `clink` CLI bridge (`gemini`/`codex`/`claude`) | **No** — `clink` runs external CLIs with permissive write flags ([issue #389](https://github.com/BeehiveInnovations/pal-mcp-server/issues/389)) | **No** — step counts are Brain-self-reported, no hard round cap or unbound-default gate | Python 3.10+, `uvx`, pydantic |
 | [`oh-my-openagent`](https://github.com/code-yeongyu/oh-my-openagent) *(pkg `oh-my-opencode`)* | Multi-harness (OpenCode, Codex, standalone `omo`) | Host-managed agent roles & cheap-model routing | Host-scoped lifecycle hooks (not across arbitrary external CLIs) | No cross-CLI bare-default block or persisted round counter | Node/Bun + bundled MCPs |
 | [`oh-my-claudecode`](https://github.com/Yeachan-Heo/oh-my-claudecode) | Claude Code plugin | Claude models & tmux worker pipelines | Partial — opt-in PreToolUse hooks (session / 5h limit guards) | No persisted `max_rounds` counter across prompts | Node/npm plugin |
@@ -102,7 +114,7 @@ Real measurements from dogfooding `agent-offload` v1.1 on itself:
 
 ---
 
-## Mechanical Guardrails (v1.2)
+## Mechanical Guardrails & Cost Governance (v1.4)
 
 ![agent-offload v1.2 guardrails in action](docs/assets/guardrails-demo.png)
 
@@ -112,6 +124,10 @@ Real measurements from dogfooding `agent-offload` v1.1 on itself:
 4. **Session-to-backend binding**: Persists `resume_id → backend` in `session-index.json` (1h TTL) so cross-backend session reuse and unsupported resume attempts (`codex`, `custom`) fail cleanly before spawning.
 5. **Code-enforced `max_rounds` counter**: Scenes declaring `max_rounds` (such as `review-diff: 2`) are tracked atomically in `rounds.json` keyed by `session_id` or `(scene, cwd)` — immune to prompt rewording — and escalate to Brain once reached (`force=true` resets).
 6. **Non-retryable `config_error` fast-fail**: Auth/login/model errors (`401`/`403`, `No model configured`, `not logged in`) are classified strictly from failure `stderr`/exit codes (never normal assistant text), fail immediately without poisoning the 30-minute circuit breaker, and suggest ready fallback backends.
+7. **Unified multi-host `pre_tool_guard.py`**: One zero-dependency normalizer plus `hooks/antigravity.json` and `hooks/claude-code.json` (Codex `apply_patch` / `Bash` included); root `hooks.json` stays backwards-compatible.
+8. **Cross-CLI Budget Ledger**: Cumulative USD and token spend per day and per session in locked `budget.json` (`0600`), with a soft warning and a hard cap (`[BUDGET_EXCEEDED]`) via `offload.py budget`.
+9. **3-Tier Scene Trust Policy**: Frontmatter `trust: read | scoped-write | external` — `read` is auto-allowed, `scoped-write` confines edits to declared files (`[TRUST_VIOLATION]` on escape), and `external` blocks network/publish unless explicitly granted.
+10. **Heterogeneous Diff Review**: `review-diff --council` runs 2 cheap models from different families in parallel on the same diff under one shared `max_rounds=2` cap, returning consensus and divergence for Brain adjudication.
 
 ---
 
@@ -190,6 +206,18 @@ python3 scripts/offload.py run --scene research --thinking medium --cwd /path/to
 # Adversarial diff review (enforces max_rounds=2 automatically)
 python3 scripts/offload.py run --scene review-diff --cwd /path/to/repo -p "Review git diff HEAD~1"
 
+# Heterogeneous diff review (2 different cheap model families, shared max_rounds=2)
+python3 scripts/offload.py run --scene review-diff --council -p "Review git diff"
+
+# Local audit & savings dashboard (zero-dep, 127.0.0.1 only)
+python3 scripts/offload.py ui
+
+# Token-savings audit for the last 7 days
+python3 scripts/offload.py stats --7d
+
+# Cross-CLI budget ledger (soft warning + hard cap)
+python3 scripts/offload.py budget
+
 # Parallel read/research batch from stdin
 python3 scripts/offload.py batch --cwd /path/to/repo --tasks-json - <<'EOF'
 [
@@ -211,7 +239,7 @@ python3 scripts/offload.py cancel <job_id> --json
 
 `python3 scripts/offload.py setup` prints copy-paste snippets with your exact local absolute path (works from any clone location) for:
 - **Antigravity**: paste the printed `mcpServers` block into `~/.gemini/config/mcp_config.json`, or symlink this directory into `~/.gemini/config/plugins/agent-offload` to also enable the `PreToolUse` guard hook and rules.
-- **Claude Code**: `claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py`
+- **Claude Code**: `claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py`. Drop `hooks/claude-code.json` into Claude Code settings to enable the native `PreToolUse` guard.
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
 - **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
 
@@ -223,14 +251,14 @@ Exposed MCP tools (9): `offload_discover`, `offload_setup` (defaults to `write: 
 
 Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or `<repo>/.agent-offload/scenes/` (project-specific) to add or override scenes:
 
-| Scene | Access | Tier | Default Thinking | Hard Limits | Best For |
-| --- | --- | --- | --- | --- | --- |
-| `research` | `read` | `worker` | `medium` | `max_turns=10` | Multi-file exploration, codebase mapping, web research |
-| `exec` | `write` | `worker` | `high` | `max_turns=16` | Scoped edits, refactors, targeted test-fix loops |
-| `fast` | `read` | `fast` | `low` | `max_turns=6` | Summaries, extraction, log filtering, formatting |
-| `independent-plan` | `read` | `worker` | `high` | `max_turns=10` | Architecture / PM second opinions before coding |
-| `review-diff` | `read` | `worker` | `high` | `max_turns=10`, **`max_rounds=2`** | Adversarial diff & PR review |
-| `fact-check` | `read` | `worker` | `medium` | `max_turns=10` | Per-claim verification with source citations |
+| Scene | Access | Trust | Tier | Default Thinking | Hard Limits | Best For |
+| --- | --- | --- | --- | --- | --- | --- |
+| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | Multi-file exploration, codebase mapping, web research |
+| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | Scoped edits, refactors, targeted test-fix loops |
+| `fast` | `read` | `read` | `fast` | `low` | `max_turns=6` | Summaries, extraction, log filtering, formatting |
+| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | Architecture / PM second opinions before coding |
+| `review-diff` | `read` | `read` | `worker` | `high` | `max_turns=10`, **`max_rounds=2`** | Adversarial diff & PR review |
+| `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | Per-claim verification with source citations |
 
 ---
 

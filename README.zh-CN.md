@@ -1,0 +1,299 @@
+# agent-offload
+
+[![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
+![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+[![Release](https://img.shields.io/badge/release-v1.4.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+
+[English](README.md) | **简体中文**
+
+> **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
+
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏和本地审计看板。当前版本 **v1.4.2**。
+
+- **MCP Server + CLI：** 覆盖 Antigravity、Claude Code、Codex、Cursor，以及任意 stdio MCP 客户端；**macOS 与 Linux** 原生支持，Windows 走 WSL。Worker 含 **`gemini` CLI**，以及零冷启动的 HTTP **`api`** 后端。
+- **统一多宿主 `PreToolUse` 护栏：** `hooks/antigravity.json`、`hooks/claude-code.json`，以及 Codex 的 `apply_patch` / `Bash` 归一化，都收进 `scripts/pre_tool_guard.py`（根目录 `hooks.json` 保持向后兼容，仍认 Antigravity 工具名 `read_file`、`edit_file`、`write_file`、`run_command`、`invoke_subagent`）。
+- **本地 Web 看板（`offload.py ui`）：** 零依赖、仅本机回环，看省钱、异步任务、审计 Trace 和护栏。
+- **私有 XDG 状态目录：** 日志、trace 卡片、熔断器、轮次计数、预算账本和会话索引默认落在 `$XDG_STATE_HOME/agent-offload`（`~/.local/state/agent-offload/`，权限 `0700`/`0600`），不进共享 `/tmp`。
+
+与其在对话中途换模型（前缀 KV Cache 直接作废），或为一次 30–90 秒的搜索 / diff 审查拉起沉重的 `git worktree` 工厂，`agent-offload` 把高 token 的阅读、独立方案、对抗式 diff 审查和限定范围的改测循环，派给**你机器上已经装好的廉价 agent CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP `api`，或任意 `custom` / ACP 命令），跑在隔离的子进程里。
+
+![agent-offload 架构图](docs/assets/architecture.png)
+
+## 本地审计与省钱看板（`offload.py ui`）
+
+```bash
+python3 scripts/offload.py ui
+```
+
+![agent-offload v1.4 本地 Web 看板](docs/assets/dashboard-v14.png)
+
+按需拉起的 stdlib HTTP 服务，只绑 `127.0.0.1`，无额外包，动作带 CSRF 防护。四块视图：
+
+- **省钱与预算条：** ROI、相对旗舰模型的估算节省，以及跨 CLI 预算条。
+- **6 态异步任务板：** `working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`，支持一键取消和 brief 预览。
+- **审计时间线与 Trace 检查器：** 可筛选的审计时间线，加上 turn-bar Trace 检查器。
+- **Backend 与护栏重置面板：** 熔断器、`rounds`、预算一键重置，并提供可复制的 MCP / Hook 片段。
+
+---
+
+## `agent-offload` 从哪来
+
+起点是两件反复碰到的事：
+
+1. **Token 与 KV Cache 账：** 用旗舰模型直接扫 10 万 token 的文件、跑网页清扫或反复改测，额度烧得很快；线程中途换模型，前缀 KV Cache 也会断。
+2. **Personal Agent 体验，但不要再装一个「X-Bot」：** Meta Muse 这类 Personal Agent 之所以省心，是因为主线程只当 **Brain**：你给目标，它把执行派到后台 Worker，主对话保持干净。每当新模型或新 harness 起来，就会冒出一波笨重的独立「X-Bot」壳——各自一套 App、daemon、配置格式和锁定。
+
+**`agent-offload` 的判断：** 你不需要又一个单体 Personal Agent。把一层零依赖的 Brain-Hands 卸载层放进**你已经在用的编程 harness**（Claude Code、Codex、Antigravity、Cursor、OpenCode），这个 harness 自己就成为有纪律的 Brain-Hands Personal Agent——编辑器、仓库、MCP 和模型选择都留着，再补上确定性的代码级护栏。
+
+*（边界说清楚：`agent-offload` 通过 MCP / CLI 给当前会话补上 Brain-Hands 委派、上下文隔离和安全护栏。真正 7×24 的 Personal Agent 平台，仍然自己管常驻 daemon、cron 心跳，以及手机 / IM 桥。）*
+
+---
+
+## Any Brain × Any Worker（支持矩阵）
+
+MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用，Brain 始终钉在一个模型上，KV Cache 保持热的。
+
+### 支持的 Brain（宿主）
+
+| Brain / Host | MCP + CLI | PreToolUse 护栏 | 状态 |
+| --- | :---: | :---: | --- |
+| **Antigravity** | ✅ | ✅ 原生（`hooks/antigravity.json` / `hooks.json`） | 已上线 (v1.4) |
+| **Claude Code** | ✅ | ✅ **原生（`hooks/claude-code.json`）已上线 (v1.4)** | 已上线 (v1.4) |
+| **Codex CLI** | ✅ | ✅ **Hook 归一化已上线 (v1.4)**（`scripts/pre_tool_guard.py`） | 已上线 (v1.4) |
+| **Cursor / Windsurf / Cline / Roo Code / OpenCode** | ✅ | —（MCP + CLI） | 已上线 (v1.2) |
+| **任意自定义脚本 / CI / workflow** | ✅ CLI（`--json`） | — | 已上线 (v1.2) |
+
+### 支持的 Worker（Backend）
+
+| Worker Backend | 状态 | 模型自动扫描 | 护栏与说明 |
+| --- | :---: | :---: | --- |
+| **`pi`** | ✅ 已上线 | ✅ `pi --list-models` | 推荐：冷启动最低（约 7k tok）+ `pi_guard_ext.ts` 运行时护栏 + git 只读校验 |
+| **`opencode`** | ✅ 已上线 | ✅ `opencode models` | 多供应商 JSON + git porcelain 与 SHA-256 只读校验（冷启动约 50k tok） |
+| **`claude`** | ✅ 已上线 | 手动（`--bind claude=haiku`） | 支持 `--permission-mode plan` + git 只读校验 + 原生 `--resume` |
+| **`codex`** | ✅ 已上线 | 手动（`--bind codex=<model>`） | OS `--sandbox read-only` / `workspace-write` + git 只读校验 |
+| **`kimi`** | ✅ 已上线 | 手动（`--bind kimi=<model>`） | 无头 `stream-json` + `config_error` 快失败 + git 只读校验 |
+| **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
+| **`gemini` CLI** | ✅ **已上线 (v1.3)** | 手动 | 直接调 Gemini CLI 廉价模型（`gemini-2.5-flash`） |
+| **`api`**（直连 HTTP 廉价模型） | ✅ **已上线 (v1.3)** | 供应商模型列表 | 零依赖 `urllib` 打到自有供应商廉价档（`haiku` / `flash` / `mini` / Ollama），**0 CLI 冷启动税** |
+| **`acp`**（Universal Agent Client Protocol） | 🔜 v2.0 | 协议发现 | 标准库 JSON-RPC 适配 `agent acp`、`agy acp`、`codex-acp`、`claude-agent-acp`、`pi-acp` |
+
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**。已交付：`v1.3` Muse 式异步派发、`gemini` CLI 与直连 `api` 廉价模型、单次 token 省钱审计；已交付：`v1.4` 跨宿主 Hook、成本预算，以及零依赖本地 Web 看板 `offload.py ui`。下一步：`v2.0` ACP 与 scene packs。非目标也写在同一份路线图里。
+
+---
+
+## 和谁比、什么时候选它
+
+对照真实在用的多 Agent 工具（按各仓库文档与 issue 核对，不吹）：
+
+| 项目 | Brain / 宿主 | Worker / Backend | 机械只读护栏 | 拦截未绑定旗舰默认值并封顶轮次 | 运行时依赖 |
+| --- | --- | --- | --- | --- | --- |
+| **`agent-offload`** | **任意 MCP / CLI 宿主**（Antigravity、Claude Code、Codex、Cursor 等） | **任意本地 CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、`api`、`custom` / Ollama） | **有** — Pi 运行时护栏 + 全后端通用 `git porcelain` 与脏文件 SHA-256 | **有** — 拒绝未绑定的 CLI 默认模型 + 持久化 `rounds.json`（`max_rounds`）+ `config_error` 快失败 | **零**（Python stdlib + 可选 Node TS guard） |
+| [`pal-mcp-server`](https://github.com/BeehiveInnovations/pal-mcp-server) *（原 `zen-mcp-server`）* | 多宿主 MCP（Claude Code、Gemini CLI、Codex、Cursor 等） | 供应商 API（50+ 模型）+ `clink` CLI 桥（`gemini` / `codex` / `claude`） | **无** — `clink` 用偏宽松的写权限跑外部 CLI（[issue #389](https://github.com/BeehiveInnovations/pal-mcp-server/issues/389)） | **无** — 步数由 Brain 自报，没有硬轮次上限，也没有未绑定默认值闸门 | Python 3.10+、`uvx`、pydantic |
+| [`oh-my-openagent`](https://github.com/code-yeongyu/oh-my-openagent) *（包名 `oh-my-opencode`）* | 多 harness（OpenCode、Codex、独立 `omo`） | 宿主管理的 agent 角色与廉价模型路由 | 仅宿主生命周期 Hook（盖不到任意外部 CLI） | 没有跨 CLI 的裸默认拦截，也没有持久化轮次计数 | Node/Bun + 捆绑 MCP |
+| [`oh-my-claudecode`](https://github.com/Yeachan-Heo/oh-my-claudecode) | Claude Code 插件 | Claude 模型与 tmux Worker 流水线 | 部分 — 可选 PreToolUse Hook（会话 / 5 小时限额） | 没有跨 prompt 持久化的 `max_rounds` | Node/npm 插件 |
+| [`claude-code-router`](https://github.com/musistudio/claude-code-router) | 多客户端 API 代理（Claude Code、Codex、OpenCode、Pi、Kimi、Grok CLI） | 本地 Anthropic 规范网关 → 外部 API | 无（纯 HTTP 转发，不是隔离 runner） | 按规则路由；没有沙箱或循环上限 | Node、PM2/Docker |
+| [`vibe-kanban`](https://github.com/BloopAI/vibe-kanban) \* / [`claude-squad`](https://github.com/smtg-ai/claude-squad) / [`agent-deck`](https://github.com/asheshgoplani/agent-deck) | 独立 UI / tmux TUI，管理多个会话 | `git worktree` / tmux 窗格里的并行 CLI（分钟到小时级任务） | worktree 隔离（冷启动重；`vibe-kanban` 不能关掉 worktree） | 没有未绑定旗舰拦截，也没有审查轮次上限 | Rust/TS（`npx`）或 Go + tmux |
+| **内置 Subagent** *（Claude Code `Agent`、OpenCode subagent）* | 宿主原生 | 同一宿主 / 同一账单池（只是模型别名） | OpenCode：有（`permissions: deny`）；Claude Code：权限规则 | 没有跨 CLI 异构，也没有持久化 `max_rounds` | 随宿主自带 |
+
+<sub>\* 注：Vibe Kanban 所属公司于 2026-04-10 宣布停运，仓库以社区维护的开源项目继续。</sub>
+
+### 什么时候用它，什么时候换工具
+
+- **选 `agent-offload`：** 你要的是 **30–90 秒、零依赖、跨 CLI 卸载**（Claude / Codex / Pi / OpenCode / Ollama 混用不同账单池），并且护栏由代码执行——拦住未绑定的旗舰默认值，在*每个* backend 上抓住只读突变，用 `rounds.json` 封顶审查循环，认证 / 配置错误 **<1s** 快失败。v1.4 再加跨 CLI `budget.json` 硬上限、三级 Scene `trust`，以及 `review-diff --council`。
+- **选 `pal-mcp-server`：** 你要的是直接打 LLM API 的 **N 模型盲评共识**，不想拉起本地编程 CLI。
+- **选 `vibe-kanban` / `claude-squad` / `agent-deck`：** 你要的是 **数小时并行功能分支**、隔离 `git worktree`，外加给人看的审查 UI（冷启动开销无所谓）。
+- **留在内置 subagent：** 你始终待在**同一厂商、同一账单池**，并且不想多装任何东西。
+
+---
+
+## 实测冷启动与自举基准
+
+以下为用 `agent-offload` v1.1 在自身仓库上自举测得的真实数据：
+
+| 负载 | Backend / 设置 | 结果 |
+| --- | --- | --- |
+| 最小文件读取（`plugin.json`，6 行） | `pi` vs `opencode` | **`pi`：4.4s / 6.9k tok**；`opencode`：14.0s / 51.1k tok（**冷启动上下文税低 7.4×**） |
+| 三路并行市场调研 + 代码审计 | `offload.py batch`（`pi`，`medium`） | **墙钟 1m42s**（3/3 成功，相对串行约 2.2×，代码审计 **KV Cache 命中 73%**） |
+| 对抗式自审（`review-diff`） | `offload.py run -s review-diff`（`pi`，`medium`） | **66.6s**，**KV Cache 命中 88%**（缓存读 237.6k），在我们自己的 v1.1 diff 里抓到 **3 个真 bug** |
+| 未配置 CLI 快失败 | 未 `/login` 的 `kimi` | **0.7s** `[CONFIG_ERROR]` 快失败（不计入熔断器，并建议 `--backend pi`） |
+| 连通性冒烟 | `setup --write --smoke`（`pi`，`fast`） | **1.1s–2.9s** `OK` |
+
+---
+
+## 机械护栏与成本治理（v1.4）
+
+![agent-offload 护栏实况](docs/assets/guardrails-demo.png)
+
+1. **首次 `setup` 模型扫描（单 CLI、单模型、Ollama 都能处理）：** 并行扫描可列举的 CLI（`pi --list-models`、`opencode models`），把廉价 / 快速候选和旗舰模型分开。用户只有 1 个非旗舰本地模型（例如 `ollama/llama3.1:8b`）时干净回退；只有旗舰时直接标出，不写成死胡同配置。不可列举的 CLI（`claude`、`codex`、`kimi`）用 `--bind <backend>=<model>`。可选隔离冒烟，并打印已解析成本地绝对路径、可直接粘贴的 MCP 片段。
+2. **裸默认旗舰拦截 + 分段边界禁跑匹配：** 未绑定的 CLI 默认模型（`pi` / `opencode` / `kimi` / `claude` / `codex`）拒绝运行，除非经 `setup` / 环境变量绑定，或显式 `--allow-default-model`。内置禁跑档对准通用旗舰层（`claude-opus`、`opus`、`gpt-5-pro`、`o1-pro`、`o3-pro`、`gemini-2.5-pro`、`gemini-3-pro`）；也可在 `~/.config/agent-offload/config.json` 的 `forbidden_models` 里追加自定义路由名。匹配按路径 / token 边界：`claude-opus-4` 拦截，`octopus-flash` 放行。
+3. **通用只读 git 校验：** Pi 运行时护栏扩展（`scripts/pi_guard_ext.ts` — 路径沙箱、只读 bash、收尾闸门）加上**全后端**跑前 / 跑后的 `git status --porcelain` 与脏文件 SHA-256（`[READ_ONLY_VIOLATION]`）。同一仓库的 batch 里若有并发写任务，只读任务自动推迟。非 git 目录且没有运行时护栏时，输出 `[READ_ONLY_UNVERIFIED: not a git repo]`。
+4. **Session 与 backend 绑定：** `session-index.json`（1 小时 TTL）持久化 `resume_id → backend`。跨 backend 复用会话，或不支持 resume 的尝试（`codex`、`custom`），在拉起进程前干净失败。
+5. **代码强制的 `max_rounds` 硬计数：** 声明了 `max_rounds` 的 Scene（如 `review-diff: 2`）按 `session_id` 或 `(scene, cwd)` 原子写入 `rounds.json`。改 prompt 绕不过，到顶即升级回 Brain（`force=true` 重置）。
+6. **不可重试的 `config_error` 秒级快失败：** 认证 / 登录 / 模型错误（`401` / `403`、`No model configured`、`not logged in`）只从失败 `stderr` / 退出码判定，不看正常助手正文。立即失败，不污染 30 分钟熔断器，并给出可用的后备 backend。
+7. **统一多宿主 `pre_tool_guard.py`：** 一个零依赖归一化脚本，加上 `hooks/antigravity.json` 与 `hooks/claude-code.json`（含 Codex `apply_patch` / `Bash`）。根目录 `hooks.json` 保持向后兼容。Antigravity 走 `toolCall` camelCase，Claude Code 走 `tool_name` / `tool_input` snake_case 与 `hookSpecificOutput`，Codex 解析多文件补丁。
+8. **跨 CLI 预算账本：** 按日、按会话累计 USD 与 token，锁写入 `budget.json`（`0600`）。`offload.py budget` 提供软警告与硬上限（`[BUDGET_EXCEEDED]`），支持 `budget --reset today|session|all`。
+9. **三级 Scene `trust` 策略：** frontmatter `trust: read | scoped-write | external`。`read` 自动放行；`scoped-write` 把修改限制在声明的文件内，越界即 `[TRUST_VIOLATION]`；`external` 默认拦截网络 / 发布，除非显式授权（只读外部用 `web=true`，可写外部用 `allow_external=true`）。
+10. **异构双模型 diff 审查：** `review-diff --council` 在同一份 diff 上并行跑 2 个廉价、且模型家族不同的 worker，共享一个 `max_rounds=2`。返回共识与分歧，交给 Brain 裁决。CLI：`--council` / `--council-models`；MCP：`council` / `council_models`。
+
+---
+
+## 快速上手
+
+### 1. 任意位置克隆，然后 `setup`
+
+```bash
+git clone https://github.com/JazzuLu/agent-offload.git
+cd agent-offload
+
+# Dry-run scan: inspect installed CLIs, cheap vs flagship models, and local-path MCP snippets
+python3 scripts/offload.py setup
+
+# Atomically write ~/.config/agent-offload/config.json and run a live smoke test
+python3 scripts/offload.py setup --write --smoke
+
+# Only have Claude Code or Codex installed? Bind a cheap alias in one command:
+python3 scripts/offload.py setup --bind claude=haiku --write --smoke
+# Or for Codex:
+python3 scripts/offload.py setup --bind codex=gpt-5-mini --write
+
+# Choice-first numbered wizard (no free-text model typing)
+python3 scripts/offload.py setup --interactive
+
+# One-command environment self-check (Python, PATH/nvm, backends, perms, MCP boot)
+python3 scripts/offload.py doctor
+
+# Stage 1 -> Stage 2 handoff capsule (pass distilled job output without inflating Brain context)
+python3 scripts/offload.py run --scene exec --handoff-from <job_id> --cwd /path/to/repo --prompt "Implement the fix"
+
+# Only have local Ollama / aider (no supported CLI)? Use `custom`:
+export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"
+
+# Quick status check of backends and scenes
+python3 scripts/offload.py discover
+```
+
+`setup --interactive` 是纯数字选项的向导，不用手打模型名。MCP `offload_setup` 用结构化 `choices` 返回同一组选项，宿主 Brain 可以渲染成原生多选。它会为 `worker`、`fast` 以及可选的 `review_pool` 绑定廉价模型 `role_pool`。池内顺序只是故障转移 `primary -> backup`，**严格**只在 `429` / 5xx / 额度耗尽 / CLI 缺失时切换——超时、任务失败或旗舰升级都不换——并在页脚和 `audit.jsonl` 里打上 `[FALLBACK: A -> B]`。
+
+![agent-offload setup 与冒烟测试](docs/assets/setup-smoke.png)
+
+### 2. 手写配置（`~/.config/agent-offload/config.json`）
+
+严格放在 git 之外（也可用 `AGENT_OFFLOAD_CONFIG` 改路径）：
+
+```json
+{
+  "default_backend": "pi",
+  "forbidden_models": ["my-proxy/flagship-tier"],
+  "backends": {
+    "pi": {
+      "worker_model": "deepseek/deepseek-chat",
+      "fast_model": "google/gemini-2.5-flash"
+    },
+    "opencode": {
+      "worker_model": "deepseek/deepseek-chat",
+      "fast_model": "deepseek/deepseek-chat"
+    },
+    "claude": {
+      "worker_model": "haiku",
+      "fast_model": "haiku"
+    }
+  }
+}
+```
+
+支持的环境变量覆盖：`OFFLOAD_BACKEND`、`OFFLOAD_WORKER_MODEL`、`OFFLOAD_FAST_MODEL`、`OFFLOAD_PI_WORKER_MODEL`、`OFFLOAD_OPENCODE_MODEL`、`OFFLOAD_KIMI_MODEL`、`OFFLOAD_CUSTOM_CMD`、`OFFLOAD_FORBIDDEN_MODELS`、`OFFLOAD_PI_FFF_EXT`、`OFFLOAD_PI_WEB_EXT`、`AGENT_OFFLOAD_STATE_ROOT`。
+
+### 3. 用 CLI 跑 Scene
+
+```bash
+# Fast read-only codebase research
+python3 scripts/offload.py run --scene research --thinking medium --cwd /path/to/repo -p "Map where auth tokens are validated"
+
+# Adversarial diff review (enforces max_rounds=2 automatically)
+python3 scripts/offload.py run --scene review-diff --cwd /path/to/repo -p "Review git diff HEAD~1"
+
+# Heterogeneous diff review (2 different cheap model families, shared max_rounds=2)
+python3 scripts/offload.py run --scene review-diff --council -p "Review git diff"
+
+# Local audit & savings dashboard (zero-dep, 127.0.0.1 only)
+python3 scripts/offload.py ui
+
+# Token-savings audit for the last 7 days
+python3 scripts/offload.py stats --7d
+
+# Cross-CLI budget ledger (soft warning + hard cap)
+python3 scripts/offload.py budget
+
+# Parallel read/research batch from stdin
+python3 scripts/offload.py batch --cwd /path/to/repo --tasks-json - <<'EOF'
+[
+  {"label": "auth", "scene": "research", "thinking": "medium", "prompt": "Trace token verification"},
+  {"label": "tests", "scene": "research", "thinking": "medium", "prompt": "Find missing edge-case tests"}
+]
+EOF
+
+# Non-blocking dispatch (returns a job_id in <50ms; no resident daemon)
+python3 scripts/offload.py start --scene research --cwd /path/to/repo -p "Map where auth tokens are validated" --json
+python3 scripts/offload.py status <job_id> --json
+python3 scripts/offload.py result <job_id> --json
+python3 scripts/offload.py cancel <job_id> --json
+```
+
+> **zsh / bash 提示：** prompt 里若有反引号或 `$`，先放进单引号 heredoc（`PROMPT=$(cat <<'EOF' ... EOF)`），再 `-p "$PROMPT"`，避免 shell 展开。
+
+### 4. 注册为 MCP Server 或插件
+
+`python3 scripts/offload.py setup` 会按你的克隆位置打印可粘贴片段（本地绝对路径，换目录也能用）：
+
+- **Antigravity：** 把打印出的 `mcpServers` 块贴进 `~/.gemini/config/mcp_config.json`；或把本目录软链到 `~/.gemini/config/plugins/agent-offload`，一并启用 `PreToolUse` 护栏和规则。
+- **Claude Code MCP 与 Hook：**
+
+```bash
+claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py
+```
+
+把 `hooks/claude-code.json` 放进 Claude Code 的 hooks 设置，即可启用原生 `PreToolUse` 护栏（v1.4 已上线）。
+
+- **Codex：** 把打印出的 `[mcp_servers.agent-offload]` 块加进 `~/.codex/config.toml`。Codex 的 `Bash` / `shell` / `apply_patch` 由 `scripts/pre_tool_guard.py` 归一化（v1.4 已上线）。
+- **Cursor / 其他 MCP 客户端：** 粘贴打印出的 stdio `command` / `args` JSON。
+
+对外 MCP 工具（9 个）：`offload_discover`、`offload_setup`（默认 `write: false, smoke: false`；`include_choices` 返回结构化 `choices`）、`offload_run`、`offload_fast`、`offload_batch`、`offload_start`、`offload_status`、`offload_result`、`offload_cancel`。异步 `offload_start` 参数与 `offload_run` 相同，不受 165 秒同步 MCP 预算限制；状态在 `jobs/<job_id>.json`（`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`）。
+
+---
+
+## 内置 Markdown Scene
+
+把 `.md` 丢进 `~/.config/agent-offload/scenes/`（用户级）或 `<repo>/.agent-offload/scenes/`（仓库级）即可新增或覆盖 Scene：
+
+| Scene | Access | Trust | Tier | 默认 Thinking | 硬限制 | 适合 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | 多文件摸底、代码地图、网页调研 |
+| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | 限定范围修改、重构、针对性的改测循环 |
+| `fast` | `read` | `read` | `fast` | `low` | `max_turns=6` | 摘要、抽取、日志过滤、格式化 |
+| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | 动手前的架构 / PM 第二意见 |
+| `review-diff` | `read` | `read` | `worker` | `high` | `max_turns=10`，**`max_rounds=2`** | 对抗式 diff 与 PR 审查 |
+| `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | 逐条事实核对，并给出出处 |
+
+`trust: read | scoped-write | external`：`read` 自动放行；`scoped-write` 把改动限制在声明的 `files`；`external`（如 `fact-check`）默认拦住网络 / 发布，须显式授权。
+
+---
+
+## 常见问题（Linux / `nvm` / Windows / 非 git）
+
+- **基于 Node 的 CLI（`pi`、`claude`、`codex`）在非交互 SSH / MCP 里报 `env: 'node': No such file or directory`：** Linux 上用 `nvm` 时，非交互 shell 不会 source `~/.bashrc`。把 nvm 的 bin 目录（例如 `$HOME/.nvm/versions/node/<ver>/bin`）放进 `PATH`，或把 `node` 和这些 CLI 软链到 `/usr/local/bin` / `~/.local/bin`。
+- **Worker 在超大修改 brief 上 `mid-thinking` 超时：** 拆成更小的单文件或增量 brief，写明 `--files`，或把 `--thinking` 降到 `medium`。
+- **非 git 工作区：** 非 Pi backend 上的只读 Scene 无法 diff `git status`，会输出 `[READ_ONLY_UNVERIFIED: not a git repo]`。改用 `pi`（强制走运行时护栏扩展），或在 git 仓库里跑，才能做完整只读校验。
+- **Windows：** 通过 **WSL** 支持（macOS 与 Linux 原生支持 POSIX `flock` 和进程组 kill）。
+
+---
+
+## 测试
+
+```bash
+python3 -m unittest discover -s tests -v
+```
+
+## 许可证
+
+MIT
