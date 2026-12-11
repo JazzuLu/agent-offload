@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.4.3] — 2026-12-11
+
+**Patch Release — Claude Code Hook Absolute Path, Host Manifest Check & Bilingual README**
+
+### Fixed
+- **Claude Code global hook path (`scripts/backends.py`, `scripts/offload.py`)**: `offload.py setup` now emits a ready-to-paste `Claude Code PreToolUse Hook (~/.claude/settings.json)` JSON snippet with a `shlex.quote`-safe resolved absolute path to `scripts/pre_tool_guard.py`, preventing `./scripts/` path failures when used across repositories.
+- **Host hook manifest check (`scripts/doctor.py`)**: `offload.py doctor` now validates `hooks/antigravity.json` and `hooks/claude-code.json` in addition to root `hooks.json`.
+
+### Changed
+- **Bilingual README & Dashboard preview (`README.md`, `README.zh-CN.md`, `docs/assets/dashboard-v14.png`)**: refreshed `README.md` to v1.4.3 (removing stale `Planned` markers for Claude Code / Codex hooks, `gemini` CLI, and HTTP `api`), added Simplified Chinese `README.zh-CN.md`, and embedded the local Web Dashboard preview screenshot.
+
 ## [1.4.2] — 2026-12-11
 
 **Patch Release — Pure-Patch Changelog Gate Fix (carries all v1.4.1 fixes)**

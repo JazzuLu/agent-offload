@@ -532,7 +532,7 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f"python3 {guard_path}",
+                                "command": f"python3 {shlex.quote(guard_path)}",
                                 "timeout": 5,
                             }
                         ],
