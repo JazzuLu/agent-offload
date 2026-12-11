@@ -3,13 +3,13 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.5.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.5.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 [English](README.md) | **简体中文**
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.5.0**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.5.1**。
 
 - **MCP Server + CLI：** 覆盖 Antigravity、Claude Code、Codex、Cursor，以及任意 stdio MCP 客户端；**macOS 与 Linux** 原生支持，Windows 走 WSL。Worker 含 **`gemini` CLI**，以及零冷启动的 HTTP **`api`** 后端。
 - **统一多宿主 `PreToolUse` 护栏：** `hooks/antigravity.json`、`hooks/claude-code.json`，以及 Codex 的 `apply_patch` / `Bash` 归一化，都收进 `scripts/pre_tool_guard.py`（根目录 `hooks.json` 保持向后兼容，仍认 Antigravity 工具名 `read_file`、`edit_file`、`write_file`、`run_command`、`invoke_subagent`）。

@@ -3,6 +3,18 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.5.1] — 2026-12-11
+
+**Patch Release — Two-Track AI/Human Onboarding & Explicit Thinking Override Fix**
+
+### Added
+- **Two-track 60-second onboarding (`AGENT-INSTALL-PROMPT.md`, `scripts/install.sh`, `README.md`, `README.zh-CN.md`, `#23`)**: added a machine-executable AI install runbook (copy-paste 1-line prompt for Antigravity / Claude Code / Codex / Cursor with zero third-party deps, flagship protection, single choice-first confirmation, and backup-before-edit host wiring), a zero-dependency `scripts/install.sh` one-command installer (`--dir`, `--lang en|zh`, `--non-interactive`, `--dry-run`), and prominent side-by-side AI/Human quick-install sections near the top of both READMEs (`tests/test_install.py`).
+
+### Fixed
+- **Explicit `thinking` override & `review-diff` responsiveness (`scripts/offload.py`, `scenes/review-diff.md`, `#24`)**: fixed `resolve_model_and_thinking()` so explicit `thinking="low"` overrides are honored instead of silently escalated back to `"high"` (while keeping thinking-cliff protection by clamping `off`/`minimal` and un-overridden worker `low` defaults to `"medium"`), and lowered `review-diff` `default_thinking` to `"medium"` so adversarial review loops finish cleanly within budget.
+
+---
+
 ## [1.5.0] — 2026-12-11
 
 **Minor Release — Dashboard Craft, Chinese i18n & AO User Visibility**
