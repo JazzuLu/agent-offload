@@ -151,7 +151,7 @@ def derive_session_key(
 
 
 def _new_backend_entry() -> dict[str, Any]:
-    return {"usd": 0.0, "tokens": 0, "runs": 0}
+    return {"usd": 0.0, "tokens": 0, "runs": 0, "unmetered_runs": 0}
 
 
 def _empty_ledger(now: float | None = None) -> dict[str, Any]:
@@ -266,12 +266,16 @@ def load_ledger(budget_path: pathlib.Path) -> dict[str, Any]:
     return ledger
 
 
-def _apply_backend_delta(entry: dict[str, Any], backend: str, cost_usd: float, tokens: int) -> None:
+def _apply_backend_delta(
+    entry: dict[str, Any], backend: str, cost_usd: float, tokens: int, *, metered: bool = True
+) -> None:
     by_backend = entry.setdefault("by_backend", {})
     sub = by_backend.setdefault(backend, _new_backend_entry())
     sub["usd"] = round(float(sub.get("usd", 0.0)) + cost_usd, 6)
     sub["tokens"] = int(sub.get("tokens", 0)) + max(0, int(tokens))
     sub["runs"] = int(sub.get("runs", 0)) + 1
+    if not metered:
+        sub["unmetered_runs"] = int(sub.get("unmetered_runs", 0)) + 1
 
 
 def record_spend(
@@ -279,37 +283,41 @@ def record_spend(
     backend: str,
     cost_usd: float,
     tokens: int,
+    metered: bool | None = None,
     session_key: str | None = None,
     cwd: str = "",
     budget_path: pathlib.Path | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Record one successful run's cost/tokens for a backend into day + session buckets."""
+    """Record one run's cost/tokens (or unmetered run) for a backend into day + session buckets."""
     path = budget_path if budget_path is not None else resolve_budget_path()
     ts = time.time() if now is None else now
     key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
     backend = backend or "unknown"
     cost = max(0.0, float(cost_usd))
     tokens = max(0, int(tokens))
+    is_metered = bool(tokens > 0 or cost > 0.0) if metered is None else bool(metered)
     day = _day_key(ts)
     with BUDGET_THREAD_LOCK, _budget_lock(path):
         ledger = load_ledger(path)
-        day_entry = ledger["days"].setdefault(day, {"usd": 0.0, "tokens": 0, "runs": 0})
+        day_entry = ledger["days"].setdefault(day, {"usd": 0.0, "tokens": 0, "runs": 0, "unmetered_runs": 0})
         session_entry = ledger["sessions"].setdefault(
             key,
-            {"usd": 0.0, "tokens": 0, "runs": 0, "updated_at": ts},
+            {"usd": 0.0, "tokens": 0, "runs": 0, "unmetered_runs": 0, "updated_at": ts},
         )
         for entry in (day_entry, session_entry):
             entry["usd"] = round(float(entry.get("usd", 0.0)) + cost, 6)
             entry["tokens"] = int(entry.get("tokens", 0)) + tokens
             entry["runs"] = int(entry.get("runs", 0)) + 1
+            if not is_metered:
+                entry["unmetered_runs"] = int(entry.get("unmetered_runs", 0)) + 1
             entry["updated_at"] = ts
-            _apply_backend_delta(entry, backend, cost, tokens)
+            _apply_backend_delta(entry, backend, cost, tokens, metered=is_metered)
         ledger["updated_at"] = ts
         ledger["updated_iso"] = _utc_iso(ts)
         _prune(ledger)
         _write_ledger(path, ledger)
-    return {"ok": True, "day_key": day, "session_key": key, "budget_path": str(path)}
+    return {"ok": True, "day_key": day, "session_key": key, "metered": is_metered, "budget_path": str(path)}
 
 
 def _bucket_view(entry: dict[str, Any] | None) -> dict[str, Any]:
@@ -318,11 +326,13 @@ def _bucket_view(entry: dict[str, Any] | None) -> dict[str, Any]:
         "usd": float(entry.get("usd", 0.0)),
         "tokens": int(entry.get("tokens", 0)),
         "runs": int(entry.get("runs", 0)),
+        "unmetered_runs": int(entry.get("unmetered_runs", 0)),
         "by_backend": {
             str(b): {
                 "usd": float(v.get("usd", 0.0)),
                 "tokens": int(v.get("tokens", 0)),
                 "runs": int(v.get("runs", 0)),
+                "unmetered_runs": int(v.get("unmetered_runs", 0)),
             }
             for b, v in (entry.get("by_backend") or {}).items()
             if isinstance(v, dict)
@@ -432,6 +442,7 @@ def get_budget_summary(
                 "usd": float(ledger["days"][d].get("usd", 0.0)),
                 "tokens": int(ledger["days"][d].get("tokens", 0)),
                 "runs": int(ledger["days"][d].get("runs", 0)),
+                "unmetered_runs": int(ledger["days"][d].get("unmetered_runs", 0)),
             }
             for d in recent_days
         },
@@ -482,31 +493,39 @@ def format_budget_report(
         lines.append(t("budget.by_backend", lang))
         for name in sorted(by_backend):
             sub = by_backend[name]
-            lines.append(
-                t(
-                    "budget.entry",
-                    lang,
-                    name=name,
-                    usd=float(sub.get("usd", 0.0)),
-                    tokens=int(sub.get("tokens", 0)),
-                    runs=int(sub.get("runs", 0)),
-                )
+            line = t(
+                "budget.entry",
+                lang,
+                name=name,
+                usd=float(sub.get("usd", 0.0)),
+                tokens=int(sub.get("tokens", 0)),
+                runs=int(sub.get("runs", 0)),
             )
+            unm_b = int(sub.get("unmetered_runs", 0))
+            if unm_b > 0:
+                line += "  " + t("budget.unmetered_tag", lang, count=unm_b)
+            lines.append(line)
+    daily_unm = int(daily.get("unmetered_runs", 0))
+    session_unm = int(session.get("unmetered_runs", 0))
+    if daily_unm > 0 or session_unm > 0:
+        lines.append(t("budget.unmetered_warn", lang, daily=daily_unm, session=session_unm))
     recent = summary.get("recent_days") or {}
     if recent:
         lines.append(t("budget.recent", lang))
         for d in sorted(recent):
             sub = recent[d]
-            lines.append(
-                t(
-                    "budget.entry",
-                    lang,
-                    name=d,
-                    usd=float(sub.get("usd", 0.0)),
-                    tokens=int(sub.get("tokens", 0)),
-                    runs=int(sub.get("runs", 0)),
-                )
+            line = t(
+                "budget.entry",
+                lang,
+                name=d,
+                usd=float(sub.get("usd", 0.0)),
+                tokens=int(sub.get("tokens", 0)),
+                runs=int(sub.get("runs", 0)),
             )
+            unm_d = int(sub.get("unmetered_runs", 0))
+            if unm_d > 0:
+                line += "  " + t("budget.unmetered_tag", lang, count=unm_d)
+            lines.append(line)
     return "\n".join(lines)
 
 

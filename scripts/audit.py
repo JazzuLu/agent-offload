@@ -105,6 +105,13 @@ def _utc_iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+_PRE_EXEC_BLOCK_OUTCOMES: frozenset[str] = frozenset({
+    "circuit_breaker_tripped",
+    "config_error",
+    "max_rounds_exceeded",
+})
+
+
 def build_run_event(
     *,
     scene: str,
@@ -196,11 +203,16 @@ def build_run_event(
 
     credit_savings = bool(
         ok
+        and not partial
         and not timed_out
         and not read_only_violation
         and not circuit_breaker_tripped
         and not config_error
     )
+    if outcome in _PRE_EXEC_BLOCK_OUTCOMES and worker_total == 0 and raw_worker_cost == 0.0:
+        metered: bool | None = None
+    else:
+        metered = bool(worker_total > 0 or raw_worker_cost > 0.0)
     if worker_total > 0 and credit_savings:
         shielded_tokens: int | None = max(0, worker_total - brief_tokens_est)
         raw_brain_cost = estimate_cost_usd(
@@ -217,10 +229,12 @@ def build_run_event(
         )
         est_brain_cost = round(max(0.0, raw_brain_cost - brief_ingest_cost), 6)
         est_saved = round(max(0.0, est_brain_cost - effective_worker_cost), 6)
+        wasted_usd = 0.0
     else:
         shielded_tokens = 0 if worker_total > 0 else None
         est_brain_cost = 0.0
         est_saved = 0.0
+        wasted_usd = round(effective_worker_cost, 6) if not credit_savings else 0.0
 
     ts = time.time()
     evt: dict[str, Any] = {
@@ -252,6 +266,8 @@ def build_run_event(
         "ref_brain_model": ref_brain["canonical"],
         "est_brain_cost_usd": est_brain_cost,
         "est_saved_usd": est_saved,
+        "wasted_usd": wasted_usd,
+        "metered": metered,
         "guardrail_reason": guardrail_reason,
         "catalog_version": CATALOG_VERSION,
         "cwd_name": pathlib.Path(cwd).name if cwd else "",
@@ -405,6 +421,8 @@ def compute_stats_from_events(
     total_worker_cost_usd = 0.0
     total_est_brain_cost_usd = 0.0
     total_est_saved_usd = 0.0
+    total_wasted_usd = 0.0
+    unmetered_runs = 0
     ref_brains: set[str] = set()
     guardrail_catches: dict[str, int] = {}
     by_scene: dict[str, dict[str, Any]] = {}
@@ -446,8 +464,25 @@ def compute_stats_from_events(
             w_cost = max(0.0, float(ev.get("worker_cost_usd") or 0.0))
             b_cost = max(0.0, float(ev.get("est_brain_cost_usd") or 0.0))
             saved = max(0.0, float(ev.get("est_saved_usd") or 0.0))
-            if not (math.isfinite(w_cost) and math.isfinite(b_cost) and math.isfinite(saved)):
+            raw_outcome = str(ev.get("outcome") or "error")
+            if "wasted_usd" in ev and ev.get("wasted_usd") is not None:
+                wasted = max(0.0, float(ev.get("wasted_usd") or 0.0))
+            else:
+                wasted = w_cost if raw_outcome not in ("ok", "escalated") else 0.0
+            if not (
+                math.isfinite(w_cost)
+                and math.isfinite(b_cost)
+                and math.isfinite(saved)
+                and math.isfinite(wasted)
+            ):
                 raise ValueError("non-finite cost")
+            if "metered" in ev:
+                raw_metered = ev.get("metered")
+                ev_metered: bool | None = None if raw_metered is None else bool(raw_metered)
+            elif raw_outcome in _PRE_EXEC_BLOCK_OUTCOMES and (in_t + cr_t + cw_t + out_t) == 0 and w_cost == 0.0:
+                ev_metered = None
+            else:
+                ev_metered = bool((in_t + cr_t + cw_t + out_t) > 0 or w_cost > 0.0)
         except (TypeError, ValueError):
             skipped_lines += 1
             continue
@@ -489,12 +524,24 @@ def compute_stats_from_events(
         total_worker_cost_usd += w_cost
         total_est_brain_cost_usd += b_cost
         total_est_saved_usd += saved
+        total_wasted_usd += wasted
+        if ev_metered is False:
+            unmetered_runs += 1
         if ev.get("ref_brain_model"):
             ref_brains.add(str(ev["ref_brain_model"]))
 
         sc_name = str(ev.get("scene") or "unknown")
         sc_b = by_scene.setdefault(
-            sc_name, {"runs": 0, "ok": 0, "shielded_tokens": 0, "worker_cost_usd": 0.0, "est_saved_usd": 0.0}
+            sc_name,
+            {
+                "runs": 0,
+                "ok": 0,
+                "shielded_tokens": 0,
+                "worker_cost_usd": 0.0,
+                "est_saved_usd": 0.0,
+                "wasted_usd": 0.0,
+                "unmetered_runs": 0,
+            },
         )
         sc_b["runs"] += 1
         if outcome in ("ok", "escalated"):
@@ -502,10 +549,22 @@ def compute_stats_from_events(
         sc_b["shielded_tokens"] += sh_int
         sc_b["worker_cost_usd"] = round(sc_b["worker_cost_usd"] + w_cost, 6)
         sc_b["est_saved_usd"] = round(sc_b["est_saved_usd"] + saved, 6)
+        sc_b["wasted_usd"] = round(sc_b["wasted_usd"] + wasted, 6)
+        if ev_metered is False:
+            sc_b["unmetered_runs"] += 1
 
         bk_name = str(ev.get("backend") or "unknown")
         bk_b = by_backend.setdefault(
-            bk_name, {"runs": 0, "ok": 0, "shielded_tokens": 0, "worker_cost_usd": 0.0, "est_saved_usd": 0.0}
+            bk_name,
+            {
+                "runs": 0,
+                "ok": 0,
+                "shielded_tokens": 0,
+                "worker_cost_usd": 0.0,
+                "est_saved_usd": 0.0,
+                "wasted_usd": 0.0,
+                "unmetered_runs": 0,
+            },
         )
         bk_b["runs"] += 1
         if outcome in ("ok", "escalated"):
@@ -513,6 +572,9 @@ def compute_stats_from_events(
         bk_b["shielded_tokens"] += sh_int
         bk_b["worker_cost_usd"] = round(bk_b["worker_cost_usd"] + w_cost, 6)
         bk_b["est_saved_usd"] = round(bk_b["est_saved_usd"] + saved, 6)
+        bk_b["wasted_usd"] = round(bk_b["wasted_usd"] + wasted, 6)
+        if ev_metered is False:
+            bk_b["unmetered_runs"] += 1
 
     total_in_all = total_worker_input + total_worker_cache_read + total_worker_cache_write
     kv_hit_pct = round(100.0 * total_worker_cache_read / total_in_all, 1) if total_in_all > 0 else 0.0
@@ -542,6 +604,8 @@ def compute_stats_from_events(
         "total_worker_cost_usd": round(total_worker_cost_usd, 6),
         "total_est_brain_cost_usd": round(total_est_brain_cost_usd, 6),
         "total_est_saved_usd": round(total_est_saved_usd, 6),
+        "total_wasted_usd": round(total_wasted_usd, 6),
+        "unmetered_runs": unmetered_runs,
         "ref_brain_models": sorted(ref_brains),
         "guardrail_catches": dict(sorted(guardrail_catches.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_scene": dict(sorted(by_scene.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
@@ -611,6 +675,10 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
             saved=summary["total_est_saved_usd"],
         )
     )
+    if summary.get("total_wasted_usd", 0.0) > 0:
+        lines.append(t("stats.wasted_line", lang, wasted=summary["total_wasted_usd"]))
+    if summary.get("unmetered_runs", 0) > 0:
+        lines.append(t("stats.unmetered_line", lang, count=summary["unmetered_runs"]))
 
     if summary["guardrail_catches"]:
         catches = ", ".join(f"{k}={v}" for k, v in summary["guardrail_catches"].items())

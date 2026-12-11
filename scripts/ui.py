@@ -308,6 +308,8 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.spend": "Cross-CLI Today Spend",
         "kpi.runs": "runs",
         "kpi.workerSpent": "Worker spent",
+        "kpi.wasted": "Wasted",
+        "kpi.unmetered": "unmetered",
         "kpi.fallbacks": "Fallbacks",
         "kpi.clean": "clean",
         "kpi.tokens": "tok",
@@ -376,6 +378,10 @@ I18N: dict[str, dict[str, str]] = {
         "drawer.turns": "Turns",
         "drawer.shielded": "Shielded tokens",
         "drawer.cost": "Cost",
+        "drawer.wasted": "Wasted (USD)",
+        "drawer.telemetry": "Telemetry",
+        "drawer.metered": "metered",
+        "drawer.unmetered": "unmetered",
         "drawer.cacheHit": "Cache hit",
         "drawer.status": "Status",
         "drawer.guardrail": "Guardrail message",
@@ -421,6 +427,8 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.spend": "今日跨 CLI 花费",
         "kpi.runs": "次运行",
         "kpi.workerSpent": "Worker 花费",
+        "kpi.wasted": "失败损耗",
+        "kpi.unmetered": "无遥测",
         "kpi.fallbacks": "回退次数",
         "kpi.clean": "无",
         "kpi.tokens": "token",
@@ -489,6 +497,10 @@ I18N: dict[str, dict[str, str]] = {
         "drawer.turns": "轮次",
         "drawer.shielded": "节省 Token",
         "drawer.cost": "成本",
+        "drawer.wasted": "失败损耗 (USD)",
+        "drawer.telemetry": "遥测状态",
+        "drawer.metered": "已计量",
+        "drawer.unmetered": "无遥测",
         "drawer.cacheHit": "缓存命中",
         "drawer.status": "状态",
         "drawer.guardrail": "护栏消息",
@@ -579,7 +591,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); }
   .st-working { color: var(--accent); border-color: var(--accent); }
   .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
-  .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound { color: var(--warn); border-color: var(--warn); }
+  .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered { color: var(--warn); border-color: var(--warn); }
   .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail { color: var(--err); border-color: var(--err); }
   .bar-wrap { background: var(--panel2); border-radius: 6px; height: 6px; overflow: hidden; margin-top: 6px; }
   .bar-fill { height: 100%; background: var(--accent); transition: width .25s ease; }
@@ -791,12 +803,16 @@ function renderKPIs() {
   const barCls = pct >= 100 ? 'err' : (pct >= 80 ? 'warn' : '');
   const gSub = Object.entries(gMap).map(function (kv) { return kv[0] + ':' + kv[1]; }).join(', ') || t('kpi.clean');
   const capTxt = dailyCap ? ('$' + dailyCap) : t('kpi.unlimited');
+  const wastedUsd = Number(st.total_wasted_usd || 0);
+  const wastedSub = wastedUsd > 0 ? (' · <span class="warn">' + esc(t('kpi.wasted')) + ': ' + fmtUsd(wastedUsd) + '</span>') : '';
+  const unmDaily = Number(daily.unmetered_runs || 0);
+  const unmSub = unmDaily > 0 ? (' · <span class="pill st-unmetered">' + unmDaily + ' ' + esc(t('kpi.unmetered')) + '</span>') : '';
   document.getElementById('kpiStrip').innerHTML =
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')</div></div>' +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub">' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + esc(gSub) + '</div></div>' +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
 }
 
 function renderJobs() {
@@ -886,6 +902,12 @@ function renderEvents() {
     const msgCell = msg
       ? '<td class="msg-cell ' + (isGuard ? 'err' : 'muted') + '" title="' + esc(msg) + '">' + esc(trunc(msg, 60)) + '</td>'
       : '<td class="muted">-</td>';
+    const preExecBlock = e.outcome === 'circuit_breaker_tripped' || e.outcome === 'config_error' || e.outcome === 'max_rounds_exceeded';
+    const isUnmetered = e.event === 'run' && (e.metered === false || (e.metered === undefined && !preExecBlock && !(Number(wt.total) > 0) && !(Number(e.worker_cost_usd) > 0)));
+    const wastedRow = Number(e.wasted_usd || 0);
+    const costCell = isUnmetered
+      ? '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>'
+      : (fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
     return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +
       '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
       '<td>' + esc(e.cwd_name || '-') + '</td>' +
@@ -894,7 +916,7 @@ function renderEvents() {
       '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
       '<td class="mono num">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
       '<td class="mono num">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
-      '<td class="mono num">' + fmtUsd(e.worker_cost_usd) + '</td>' +
+      '<td class="mono num">' + costCell + '</td>' +
       msgCell +
       '</tr>';
   }).join('');
@@ -968,6 +990,8 @@ function eventDetailHtml(e) {
     kv(t('drawer.turns'), String(e.turns || 0)) +
     kv(t('drawer.shielded'), fmtTok(e.shielded_tokens)) +
     kv(t('drawer.cost'), fmtUsd(e.worker_cost_usd)) +
+    (Number(e.wasted_usd || 0) > 0 ? kv(t('drawer.wasted'), fmtUsd(e.wasted_usd)) : '') +
+    kv(t('drawer.telemetry'), (e.metered === false ? t('drawer.unmetered') : t('drawer.metered'))) +
     kv(t('drawer.cacheHit'), cache.toFixed(1) + '%') +
     kv(t('drawer.status'), statusLabel(e.outcome || '-')) +
     '</div><h3>' + esc(t('drawer.rawJson')) + '</h3><pre class="mono">' + esc(JSON.stringify(e, null, 2)) + '</pre>';
