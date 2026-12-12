@@ -18,6 +18,8 @@ import audit  # noqa: E402
 import backends  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 import role_pool  # noqa: E402
 
 
@@ -59,7 +61,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
             clear=False,
         )
         self._env_patch.start()
-        self._state_patch = mock.patch.object(offload, "STATE_DIR", self.state_dir)
+        self._state_patch = mock.patch.object(job_store, "STATE_DIR", self.state_dir)
         self._state_patch.start()
 
     def tearDown(self) -> None:
@@ -204,7 +206,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                         output_tokens=100,
                     )
 
-                with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_impl):
+                with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
                     res = offload.run_offload("ping", scene="research", cwd=str(self.tmp_path))
 
                 self.assertTrue(res.ok)
@@ -273,7 +275,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                     calls.append((kwargs.get("backend"), kwargs.get("model")))
                     return failed_res
 
-                with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_impl):
+                with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
                     res = offload.run_offload("ping", scene="research", cwd=str(self.tmp_path))
 
                 self.assertEqual(len(calls), 1, f"{label} must NOT trigger fallback")
@@ -300,7 +302,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                 text="ok",
             )
 
-        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_impl):
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
             res = offload.run_offload("hello", scene="research", cwd=str(self.tmp_path))
 
         self.assertTrue(res.ok)
@@ -340,7 +342,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                 error="HTTP 429 rate limit exceeded",
             )
 
-        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_write_impl):
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_write_impl):
             res_w = offload.run_offload("fix bug", scene="exec", cwd=str(self.tmp_path))
         self.assertFalse(res_w.ok)
         self.assertEqual(len(write_calls), 1)
@@ -362,7 +364,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                 error="task_failed",
             )
 
-        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_read_text_429):
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_read_text_429):
             res_r = offload.run_offload("inspect", scene="research", cwd=str(self.tmp_path))
         self.assertEqual(len(read_calls), 1)
         self.assertIsNone(res_r.fallback_from)
@@ -399,7 +401,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                 output_tokens=100,
             )
 
-        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_outage_then_ok):
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_outage_then_ok):
             res_fb = offload.run_offload("review", scene="review-diff", cwd=str(self.tmp_path))
         self.assertTrue(res_fb.ok)
         self.assertEqual(skip_round_flags, [False, True])

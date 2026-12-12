@@ -17,6 +17,8 @@ sys.path.insert(0, str(SCRIPTS_DIR))
 
 import backends  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 import snapshot  # noqa: E402
 
 
@@ -139,14 +141,14 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
     def setUp(self) -> None:
         self._td = tempfile.TemporaryDirectory()
         self.td = pathlib.Path(self._td.name)
-        self.old_dirs = (offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR)
-        offload.STATE_DIR = self.td / "state"
-        offload.LOG_DIR = self.td / "logs"
-        offload.SESSION_DIR = self.td / "sessions"
+        self.old_dirs = (job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR)
+        job_store.STATE_DIR = self.td / "state"
+        job_store.LOG_DIR = self.td / "logs"
+        job_store.SESSION_DIR = self.td / "sessions"
         self.fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
 
     def tearDown(self) -> None:
-        offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = self.old_dirs
+        job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = self.old_dirs
         self._td.cleanup()
 
     def test_target_file_dirty_warns_only_when_declared_target_is_dirty(self) -> None:
@@ -154,15 +156,15 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
         _init_git_repo(repo, {"a.py": "1\n", "unrelated.py": "2\n"})
         (repo / "unrelated.py").write_text("wip unrelated\n", encoding="utf-8")
 
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok(), "")):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok(), "")):
             r_clean = offload.run_offload("edit a.py", scene="exec", cwd=str(repo), files=["a.py"])
         self.assertTrue(r_clean.ok)
         self.assertFalse(any("[DIRTY_TARGET_FILES]" in w for w in r_clean.warnings))
 
         (repo / "a.py").write_text("wip a\n", encoding="utf-8")
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok(), "")):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok(), "")):
             r_dirty = offload.run_offload("edit a.py again", scene="exec", cwd=str(repo), files=["a.py"])
         self.assertTrue(r_dirty.ok)
         self.assertTrue(any("[DIRTY_TARGET_FILES]" in w and "a.py" in w for w in r_dirty.warnings))
@@ -184,8 +186,8 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
             {"label": "writer-a", "scene": "exec", "prompt": "TASK_A edit a", "files": ["a.txt"]},
             {"label": "writer-b", "scene": "exec", "prompt": "TASK_B edit b", "files": ["b.txt"]},
         ]
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=good_parallel):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=good_parallel):
             out_ok = dict(offload.run_batch(tasks_ok, default_cwd=str(repo), max_concurrency=2))
         self.assertTrue(out_ok["writer-a"].ok, out_ok["writer-a"].text)
         self.assertTrue(out_ok["writer-b"].ok, out_ok["writer-b"].text)
@@ -204,8 +206,8 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
             {"label": "writer-a", "scene": "exec", "prompt": "TASK_A_ROGUE", "files": ["a.txt"]},
             {"label": "writer-b", "scene": "exec", "prompt": "TASK_B_GOOD", "files": ["b.txt"]},
         ]
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=rogue_parallel):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=rogue_parallel):
             out_rogue = dict(offload.run_batch(tasks_rogue, default_cwd=str(repo), max_concurrency=2))
         self.assertFalse(out_rogue["writer-a"].ok)
         self.assertEqual(out_rogue["writer-a"].error, "trust_violation")
@@ -230,8 +232,8 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
             return subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok("Updated VALUE=42"), "")
 
         verify_ok_cmd = f'{sys.executable} -c "import app; assert app.VALUE == 42"'
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=edit_in_wt):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=edit_in_wt):
             res_ok = offload.run_offload(
                 "set VALUE=42",
                 scene="exec",
@@ -255,8 +257,8 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
 
         # 2) Worker edits inside worktree but verify_cmd fails -> ok=False, error=verify_cmd_failed, main tree untouched
         verify_fail_cmd = f'{sys.executable} -c "import app; assert app.VALUE == 999, \'wrong value\'"'
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=edit_in_wt):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=edit_in_wt):
             res_fail = offload.run_offload(
                 "set VALUE=999",
                 scene="exec",
@@ -284,8 +286,8 @@ class TestSnapshotOffloadIntegration(unittest.TestCase):
             noop_cwds.append(cwd)
             return subprocess.CompletedProcess(["pi"], 0, _fake_pi_ok("No edits needed"), "")
 
-        with mock.patch.object(offload, "resolve_backend", return_value=self.fake_pi), \
-             mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=noop_worker):
+        with mock.patch.object(runner, "resolve_backend", return_value=self.fake_pi), \
+             mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=noop_worker):
             res_noop = offload.run_offload(
                 "check app.py",
                 scene="exec",

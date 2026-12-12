@@ -316,7 +316,7 @@ class CouncilResult:
             f"reviewers={rev_spec} | shielded≈{shield_k} tok | ${self.total_cost_usd:.4f}]"
         )
         if self.reviewers:
-            from offload import format_ao_receipt  # type: ignore
+            from runner import format_ao_receipt
 
             targets = [f"{r['backend']}/{r['model']}" for r in self.reviewers]
             ok_revs = sum(1 for r in self.reviewers if r.get("ok"))
@@ -352,20 +352,21 @@ def run_council_review(
     on_progress: Callable[[dict[str, Any]], None] | None = None,
 ) -> CouncilResult:
     """Run heterogeneous 2-family `review-diff` in parallel under one shared round cap."""
-    import offload
+    import runner
+    import scenes
 
     work_dir = os.path.abspath(cwd or os.getcwd())
     if not os.path.isdir(work_dir):
-        raise offload.OffloadPolicyError(f"Working directory does not exist: {work_dir}")
+        raise runner.OffloadPolicyError(f"Working directory does not exist: {work_dir}")
     if not prompt or not prompt.strip():
-        raise offload.OffloadPolicyError("Prompt must be non-empty.")
+        raise runner.OffloadPolicyError("Prompt must be non-empty.")
 
     try:
-        scene_spec = offload.get_scene("review-diff", cwd=work_dir)
+        scene_spec = scenes.get_scene("review-diff", cwd=work_dir)
     except ValueError as exc:
-        raise offload.OffloadPolicyError(str(exc)) from exc
+        raise runner.OffloadPolicyError(str(exc)) from exc
 
-    user_cfg = offload.load_user_config()
+    user_cfg = backends.load_user_config()
     try:
         picked = select_council_reviewers(
             user_cfg,
@@ -374,12 +375,12 @@ def run_council_review(
             count=2,
         )
     except ValueError as exc:
-        raise offload.OffloadPolicyError(str(exc)) from exc
+        raise runner.OffloadPolicyError(str(exc)) from exc
 
-    clean_session = offload._sanitize_session_id(session_id)
+    clean_session = runner._sanitize_session_id(session_id)
     max_rounds = scene_spec.max_rounds or 2
-    round_key = offload._round_key(scene_spec.name, work_dir, clean_session)
-    allowed_round, cur_round = offload.check_and_increment_round(round_key, max_rounds, force=force)
+    round_key = runner._round_key(scene_spec.name, work_dir, clean_session)
+    allowed_round, cur_round = runner.check_and_increment_round(round_key, max_rounds, force=force)
     if not allowed_round:
         return CouncilResult(
             ok=False,
@@ -393,7 +394,7 @@ def run_council_review(
 
     def _run_one(cand: dict[str, str]) -> dict[str, Any]:
         try:
-            res = offload.run_offload(
+            res = runner.run_offload(
                 prompt=prompt,
                 scene=scene_spec.name,
                 cwd=work_dir,
@@ -455,7 +456,7 @@ def run_council_review(
 
     final_reviewers = [r for r in results if r is not None]
     if final_reviewers and all(r.get("config_error") for r in final_reviewers):
-        offload.decrement_round(round_key)
+        runner.decrement_round(round_key)
 
     agreement = compute_council_agreement(final_reviewers)
     any_ok = any(r.get("ok") for r in final_reviewers)

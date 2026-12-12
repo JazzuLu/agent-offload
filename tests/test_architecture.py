@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""AST-enforced architecture gates for agent-offload (#38).
+
+Prevents circular `import offload` regressions, enforces leaf-module boundaries,
+blocks false-green `patch.object(offload, ...)` test patches, and verifies
+single-source-of-truth MCP snippet generation.
+"""
+
+from __future__ import annotations
+
+import ast
+import pathlib
+import sys
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS_DIR = ROOT / "scripts"
+TESTS_DIR = ROOT / "tests"
+sys.path.insert(0, str(SCRIPTS_DIR))
+
+import backends  # noqa: E402
+import job_store  # noqa: E402
+import ui  # noqa: E402
+
+LEAF_MODULES = frozenset({
+    "api_client.py",
+    "audit.py",
+    "backends.py",
+    "budget.py",
+    "catalog.py",
+    "handoff.py",
+    "i18n.py",
+    "job_store.py",
+    "role_pool.py",
+    "scenes.py",
+    "snapshot.py",
+    "trust.py",
+})
+
+
+def _collect_imported_modules(path: pathlib.Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    imports: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import):
+            for alias in node.names:
+                imports.append((node.lineno, alias.name.split(".", 1)[0]))
+        elif isinstance(node, ast.ImportFrom) and node.module:
+            imports.append((node.lineno, node.module.split(".", 1)[0]))
+    return imports
+
+
+class ArchitectureGateTests(unittest.TestCase):
+    def test_zero_reverse_offload_imports_in_sibling_scripts(self) -> None:
+        violations: list[str] = []
+        for py in sorted(SCRIPTS_DIR.glob("*.py")):
+            if py.name == "offload.py":
+                continue
+            for lineno, mod in _collect_imported_modules(py):
+                if mod == "offload":
+                    violations.append(f"scripts/{py.name}:{lineno} imports 'offload'")
+        self.assertEqual(
+            violations,
+            [],
+            "Reverse `import offload` detected in sibling modules:\n" + "\n".join(violations),
+        )
+
+    def test_leaf_modules_never_import_runner_or_jobs(self) -> None:
+        violations: list[str] = []
+        for fname in sorted(LEAF_MODULES):
+            py = SCRIPTS_DIR / fname
+            if not py.exists():
+                continue
+            for lineno, mod in _collect_imported_modules(py):
+                if mod in ("runner", "jobs", "council", "mcp_server", "ui"):
+                    violations.append(f"scripts/{fname}:{lineno} imports higher-layer '{mod}'")
+        # runner.py itself must also stay free of `jobs` / `offload`
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "runner.py"):
+            if mod in ("jobs", "offload", "mcp_server", "ui"):
+                violations.append(f"scripts/runner.py:{lineno} imports '{mod}'")
+        self.assertEqual(
+            violations,
+            [],
+            "Layer boundary violation detected:\n" + "\n".join(violations),
+        )
+
+    def test_zero_stale_patch_object_offload_in_tests(self) -> None:
+        violations: list[str] = []
+        for py in sorted(TESTS_DIR.glob("*.py")):
+            if py.name == "test_architecture.py":
+                continue
+            tree = ast.parse(py.read_text(encoding="utf-8"), filename=str(py))
+            for node in ast.walk(tree):
+                if (
+                    isinstance(node, ast.Call)
+                    and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "object"
+                    and node.args
+                    and isinstance(node.args[0], ast.Name)
+                    and node.args[0].id == "offload"
+                ):
+                    attr = node.args[1].value if len(node.args) >= 2 and isinstance(node.args[1], ast.Constant) else "?"
+                    violations.append(f"tests/{py.name}:{node.lineno}: patch.object(offload, {attr!r})")
+        self.assertEqual(
+            violations,
+            [],
+            "Stale patch.object(offload, ...) found (patch the owning module instead):\n" + "\n".join(violations),
+        )
+
+    def test_shared_mcp_snippet_generator_single_source_of_truth(self) -> None:
+        canonical = backends.generate_mcp_snippets(job_store.PLUGIN_ROOT)
+        ui_sn = ui._mcp_snippets()
+        for key in ("antigravity", "claude_code", "codex", "claude_code_hook"):
+            self.assertEqual(ui_sn[key], canonical[key], f"Snippet mismatch for {key}")
+        ui_src = (SCRIPTS_DIR / "ui.py").read_text(encoding="utf-8")
+        self.assertNotIn('"mcpServers"', ui_src, "ui.py should delegate MCP snippets to backends.generate_mcp_snippets")
+
+
+if __name__ == "__main__":
+    unittest.main()

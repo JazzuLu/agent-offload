@@ -15,6 +15,8 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import job_store  # noqa: E402
+
 import budget  # noqa: E402
 
 
@@ -123,17 +125,17 @@ class BudgetLedgerTests(unittest.TestCase):
     def test_end_to_end_run_offload_blocks_on_budget_cap(self) -> None:
         import offload
 
-        old_s = offload.STATE_DIR
+        old_s = job_store.STATE_DIR
         try:
-            offload.STATE_DIR = self.tmp / "state"
-            bpath = budget.resolve_budget_path(offload.STATE_DIR)
+            job_store.STATE_DIR = self.tmp / "state"
+            bpath = budget.resolve_budget_path(job_store.STATE_DIR)
             budget.record_spend(backend="pi", cost_usd=2.50, tokens=100_000, cwd=str(self.tmp), budget_path=bpath)
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_DAILY_BUDGET_USD": "1.00"}, clear=False):
                 with self.assertRaises(offload.OffloadPolicyError) as ctx:
                     offload.run_offload("inspect", scene="research", cwd=str(self.tmp))
             self.assertIn("[BUDGET_EXCEEDED]", str(ctx.exception))
         finally:
-            offload.STATE_DIR = old_s
+            job_store.STATE_DIR = old_s
 
     def test_session_key_uses_full_path_hash_and_codex_kimi_tokens_parsed(self) -> None:
         import backends
@@ -272,19 +274,20 @@ class BudgetLedgerTests(unittest.TestCase):
         self.assertIn("无遥测运行", rep_zh)
 
         # 5. Budget ledger tracks unmetered_runs via _record_budget_safe & formats warning
-        old_s = offload.STATE_DIR
+        import runner
+        old_s = job_store.STATE_DIR
         try:
-            offload.STATE_DIR = self.tmp / "state46"
-            bpath = budget.resolve_budget_path(offload.STATE_DIR)
-            offload._record_budget_safe(ev_ok, session_key="s46", cwd=str(self.tmp))
-            offload._record_budget_safe(ev_unm, session_key="s46", cwd=str(self.tmp))
+            job_store.STATE_DIR = self.tmp / "state46"
+            bpath = budget.resolve_budget_path(job_store.STATE_DIR)
+            runner._record_budget_safe(ev_ok, session_key="s46", cwd=str(self.tmp))
+            runner._record_budget_safe(ev_unm, session_key="s46", cwd=str(self.tmp))
             # Pre-run guardrail & pre-exec config_error events must NOT increment budget runs
-            offload._record_budget_safe(
+            runner._record_budget_safe(
                 {"event": "guardrail", "backend": "pi", "worker_tokens": {"total": 0}, "worker_cost_usd": 0.0},
                 session_key="s46",
                 cwd=str(self.tmp),
             )
-            offload._record_budget_safe(ev_cfg, session_key="s46", cwd=str(self.tmp))
+            runner._record_budget_safe(ev_cfg, session_key="s46", cwd=str(self.tmp))
             bsum = budget.get_budget_summary(session_key="s46", cwd=str(self.tmp), budget_path=bpath)
             self.assertEqual(bsum["daily"]["runs"], 2)
             self.assertEqual(bsum["daily"]["unmetered_runs"], 1)
@@ -298,7 +301,7 @@ class BudgetLedgerTests(unittest.TestCase):
             brep_zh = budget.format_budget_report(bsum, lang="zh")
             self.assertIn("无遥测运行", brep_zh)
         finally:
-            offload.STATE_DIR = old_s
+            job_store.STATE_DIR = old_s
 
         # 6. UI HTML surfaces wasted_usd and unmetered indicators
         html = ui.render_dashboard_html("test-csrf-token")

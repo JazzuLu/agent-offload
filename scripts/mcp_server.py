@@ -15,7 +15,7 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import jobs  # noqa: E402
-from offload import (  # noqa: E402
+from runner import (  # noqa: E402
     OffloadPolicyError,
     format_batch_for_brain,
     format_discovery,

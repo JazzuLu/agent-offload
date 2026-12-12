@@ -23,6 +23,7 @@ sys.path.insert(0, str(SCRIPTS))
 import audit  # noqa: E402
 import budget  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
 import ui  # noqa: E402
 
 
@@ -84,9 +85,9 @@ class LocalWebDashboardTests(unittest.TestCase):
             ui.create_dashboard_server(host="0.0.0.0", port=0)
 
     def test_loopback_endpoints_csrf_and_trace_safety(self) -> None:
-        old_s, old_l = offload.STATE_DIR, offload.LOG_DIR
-        offload.STATE_DIR = self.state_dir
-        offload.LOG_DIR = self.log_dir
+        old_s, old_l = job_store.STATE_DIR, job_store.LOG_DIR
+        job_store.STATE_DIR = self.state_dir
+        job_store.LOG_DIR = self.log_dir
         server, token = ui.create_dashboard_server(
             host="127.0.0.1",
             port=0,
@@ -255,7 +256,7 @@ class LocalWebDashboardTests(unittest.TestCase):
             server.shutdown()
             server.server_close()
             thread.join(timeout=3)
-            offload.STATE_DIR, offload.LOG_DIR = old_s, old_l
+            job_store.STATE_DIR, job_store.LOG_DIR = old_s, old_l
 
     def test_serve_dashboard_prints_tokenized_url(self) -> None:
         import io
