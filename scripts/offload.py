@@ -890,6 +890,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     text_deltas: list[str] = []
     current_turn_deltas: list[str] = []
     thinking_chars = 0
+    wrapup_triggered = False
     trace_lines: list[str] = []
     last_tool: str | None = None
     in_flight_tool: str | None = None
@@ -929,6 +930,12 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
             last_tool = sig
         elif etype == "tool_execution_end":
             in_flight_tool = None
+            res_obj = ev.get("result")
+            if isinstance(res_obj, dict):
+                for item in res_obj.get("content") or []:
+                    if isinstance(item, dict) and "WRAP_UP_NOW" in str(item.get("text") or ""):
+                        wrapup_triggered = True
+                        break
         elif etype == "turn_end":
             turns += 1
             pending_assistant_msg = None
@@ -1021,6 +1028,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "last_tool": last_tool,
         "in_flight_tool": in_flight_tool,
         "thinking_chars": thinking_chars,
+        "wrapup_triggered": wrapup_triggered,
         "backend_session_id": None,
     }
 
@@ -1068,17 +1076,22 @@ TOOL_BATCH_BUFFER_SEC = 8
 
 
 def _compute_wrapup_budget(timeout_sec: int, max_chars: int) -> dict[str, int]:
-    """Compute wrap-up gate timings leaving headroom for a slow final tool batch and brief synthesis."""
+    """Compute wrap-up gate timings leaving headroom for reasoning spikes and brief synthesis (#56)."""
     t = max(15, int(timeout_sec))
     buffer_sec = min(TOOL_BATCH_BUFFER_SEC, max(2, t // 5))
-    brief_sec = min(45, max(25, int(t * 0.28))) if t >= 60 else max(10, int(t * 0.35))
+    brief_sec = min(45, max(30, int(t * 0.34))) if t >= 60 else max(10, int(t * 0.35))
     wrapup_sec = max(10, t - buffer_sec - brief_sec)
+    # Keep sum exact (wrapup + buffer + brief == t) even on small timeouts near 60s.
+    if wrapup_sec + buffer_sec + brief_sec > t:
+        brief_sec = max(10, t - buffer_sec - wrapup_sec)
     hard_grace_sec = min(20, max(8, int(brief_sec * 0.4)))
+    warn_before_sec = min(15, max(6, int(wrapup_sec * 0.25)))
     return {
         "buffer_sec": buffer_sec,
         "brief_sec": brief_sec,
         "wrapup_sec": wrapup_sec,
         "hard_grace_ms": hard_grace_sec * 1000,
+        "warn_before_ms": warn_before_sec * 1000,
         "brief_max_chars": max(600, min(int(max_chars), 2400)),
     }
 
@@ -2241,6 +2254,7 @@ def _run_offload_impl_body(
             env["PI_GUARD_WRITE_SCOPE"] = json.dumps(write_scope_paths)
         env["PI_GUARD_WRAPUP_AT_MS"] = str(int((time.time() + budget["wrapup_sec"]) * 1000))
         env["PI_GUARD_HARD_WRAP_MS"] = str(budget["hard_grace_ms"])
+        env["PI_GUARD_WARN_BEFORE_MS"] = str(budget["warn_before_ms"])
         env["PI_GUARD_BRIEF_MAX_CHARS"] = str(budget["brief_max_chars"])
         env["PI_GUARD_MAX_TURNS"] = str(scene_spec.max_turns)
 
@@ -2490,9 +2504,12 @@ def _run_offload_impl_body(
         if parsed.get("in_flight_tool"):
             bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
         elif parsed.get("thinking_chars", 0) >= 1000 and not partial_text:
+            max_turn_ms = max(parsed.get("turn_durations_ms") or [0])
+            turn_note = f"; slowest turn {max_turn_ms / 1000.0:.1f}s" if max_turn_ms >= 15000 else ""
+            wrap_note = " after WRAP_UP_NOW" if parsed.get("wrapup_triggered") else ""
             bits.append(
-                f"Interrupted mid-thinking (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final text yet — "
-                "model over-thought on a single turn; tip: split into smaller scoped edits or lower thinking level)"
+                f"Interrupted mid-thinking{wrap_note} (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final text yet{turn_note} — "
+                "model over-thought on a single turn; tip: split into smaller scoped slices or lower thinking level)"
             )
         elif parsed.get("last_tool"):
             bits.append(f"Last tool: {parsed['last_tool']}")

@@ -281,35 +281,202 @@ export interface GuardConfig {
   maxTurns: number;
   hardWrapMs: number;
   briefMaxChars: number;
+  warnBeforeMs?: number;
 }
 
-export function createGuardHandler(cfg: GuardConfig) {
+export interface GuardRuntimeActions {
+  setActiveTools?: (toolNames: string[]) => void;
+  setThinkingLevel?: (level: string) => void;
+  getActiveTools?: () => string[];
+}
+
+function setThinkingWithFallback(
+  actions: GuardRuntimeActions | undefined,
+  levels: readonly string[],
+): string | null {
+  if (!actions?.setThinkingLevel) {
+    return null;
+  }
+  for (const lvl of levels) {
+    try {
+      actions.setThinkingLevel(lvl);
+      return lvl;
+    } catch {
+      // Try next supported fallback level on older/clamped runtimes.
+    }
+  }
+  return null;
+}
+
+export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActions) {
   let turnCount = 0;
+  let hardWrapActivated = false;
+  let execSoftWrapActivated = false;
+  let preWrapWarned = false;
+  let toolWrapNotified = false;
+  let contextWrapInjected = false;
+  const warnBeforeMs =
+    typeof cfg.warnBeforeMs === "number" && Number.isFinite(cfg.warnBeforeMs) && cfg.warnBeforeMs >= 0
+      ? cfg.warnBeforeMs
+      : 12000;
+
+  function isSoftWrap(nowMs: number): boolean {
+    const timeExpired = cfg.wrapupAtMs > 0 && nowMs >= cfg.wrapupAtMs;
+    const turnsExpired = cfg.maxTurns > 0 && turnCount >= cfg.maxTurns;
+    return timeExpired || turnsExpired;
+  }
+
+  function isHardWrap(nowMs: number): boolean {
+    if (cfg.mode !== "exec") {
+      return isSoftWrap(nowMs);
+    }
+    const timeHard = cfg.wrapupAtMs > 0 && nowMs >= cfg.wrapupAtMs + cfg.hardWrapMs;
+    const turnsHard = cfg.maxTurns > 0 && turnCount > cfg.maxTurns;
+    return timeHard || turnsHard;
+  }
+
+  function isPreWrap(nowMs: number): boolean {
+    if (isSoftWrap(nowMs)) {
+      return false;
+    }
+    const nearTime = cfg.wrapupAtMs > 0 && warnBeforeMs > 0 && nowMs >= cfg.wrapupAtMs - warnBeforeMs;
+    const nearTurns = cfg.maxTurns > 1 && turnCount === cfg.maxTurns - 1;
+    return nearTime || nearTurns;
+  }
+
+  function buildWrapReason(): string {
+    let reason =
+      "WRAP_UP_NOW: Time/turn budget reached. Tools are now disabled — do NOT call any more tools. " +
+      "Immediately write your final concise report now from the evidence already gathered.";
+    if (cfg.briefMaxChars > 0) {
+      reason += ` Target <= ${cfg.briefMaxChars} chars, no preamble.`;
+    }
+    return reason;
+  }
+
+  function activateHardWrap(): void {
+    if (hardWrapActivated) {
+      return;
+    }
+    hardWrapActivated = true;
+    if (actions?.setActiveTools) {
+      try {
+        actions.setActiveTools([]);
+      } catch {
+        // Best-effort on runtimes without setActiveTools support.
+      }
+    }
+    setThinkingWithFallback(actions, ["off", "minimal"]);
+  }
+
+  function activateExecSoftWrap(): void {
+    if (execSoftWrapActivated || hardWrapActivated) {
+      return;
+    }
+    execSoftWrapActivated = true;
+    if (actions?.getActiveTools && actions?.setActiveTools) {
+      try {
+        const remaining = actions.getActiveTools().filter((t) => !EXPLORATION_TOOLS.has(t));
+        actions.setActiveTools(remaining);
+      } catch {
+        // Fall back to onToolCall blocking of exploration tools.
+      }
+    }
+    setThinkingWithFallback(actions, ["low", "minimal"]);
+  }
+
+  function syncPhase(nowMs: number): void {
+    if (isHardWrap(nowMs)) {
+      activateHardWrap();
+    } else if (cfg.mode === "exec" && isSoftWrap(nowMs)) {
+      activateExecSoftWrap();
+    }
+  }
 
   return {
-    onTurnStart() {
+    getState() {
+      return {
+        turnCount,
+        hardWrapActivated,
+        execSoftWrapActivated,
+        preWrapWarned,
+        toolWrapNotified,
+        contextWrapInjected,
+      };
+    },
+    onTurnStart(nowMs: number = Date.now()) {
       turnCount += 1;
+      syncPhase(nowMs);
+    },
+    onTurnEnd(nowMs: number = Date.now()) {
+      syncPhase(nowMs);
+    },
+    onToolResult(event: any, nowMs: number = Date.now()) {
+      syncPhase(nowMs);
+      if (!event || event.structuredContent !== undefined || !Array.isArray(event.content)) {
+        return undefined;
+      }
+      if (isHardWrap(nowMs)) {
+        if (!toolWrapNotified) {
+          toolWrapNotified = true;
+          return {
+            content: [...event.content, { type: "text", text: `\n\n[${buildWrapReason()}]` }],
+          };
+        }
+        return undefined;
+      }
+      if (isPreWrap(nowMs) && !preWrapWarned) {
+        preWrapWarned = true;
+        return {
+          content: [
+            ...event.content,
+            {
+              type: "text",
+              text: "\n\n[WRAP_UP_SOON: Final exploration window — stop broad searching and prepare your concise final report; tools will be disabled on wrap-up.]",
+            },
+          ],
+        };
+      }
+      return undefined;
+    },
+    onContext(event: any, nowMs: number = Date.now()) {
+      syncPhase(nowMs);
+      if (!isHardWrap(nowMs) || contextWrapInjected) {
+        return undefined;
+      }
+      if (!event || !Array.isArray(event.messages)) {
+        return undefined;
+      }
+      const last = event.messages.length > 0 ? event.messages[event.messages.length - 1] : null;
+      if (last && last.role === "user") {
+        return undefined;
+      }
+      contextWrapInjected = true;
+      return {
+        messages: [
+          ...event.messages,
+          {
+            role: "user",
+            content: `[FINAL_REPORT_REQUIRED] ${buildWrapReason()}`,
+            timestamp: nowMs,
+          },
+        ],
+      };
     },
     onToolCall(event: any, nowMs: number = Date.now()): { block: true; reason: string } | undefined {
       const toolName = String(event?.toolName || "");
       const input = (event?.input || {}) as Record<string, unknown>;
 
-      // 1. Wrap-up Gate (deterministic soft deadline / turn cap)
-      const timeExpired = cfg.wrapupAtMs > 0 && nowMs >= cfg.wrapupAtMs;
-      const turnsExpired = cfg.maxTurns > 0 && turnCount >= cfg.maxTurns;
-
-      if (timeExpired || turnsExpired) {
-        const hardExecWrap =
-          (cfg.wrapupAtMs > 0 && nowMs >= cfg.wrapupAtMs + cfg.hardWrapMs) ||
-          (cfg.maxTurns > 0 && turnCount > cfg.maxTurns);
-        if (cfg.mode !== "exec" || EXPLORATION_TOOLS.has(toolName) || hardExecWrap) {
-          let reason =
-            "WRAP_UP_NOW: Time/turn budget nearly exhausted. Do NOT call any more tools. " +
-            "Immediately write your final concise report now from the evidence already gathered.";
-          if (cfg.briefMaxChars > 0) {
-            reason += ` Target <= ${cfg.briefMaxChars} chars, no preamble.`;
-          }
-          return { block: true, reason };
+      // 1. Wrap-up Gate (deterministic hard phase transition: strip tools + drop thinking)
+      if (isHardWrap(nowMs)) {
+        activateHardWrap();
+        toolWrapNotified = true;
+        return { block: true, reason: buildWrapReason() };
+      }
+      if (cfg.mode === "exec" && isSoftWrap(nowMs)) {
+        activateExecSoftWrap();
+        if (EXPLORATION_TOOLS.has(toolName)) {
+          return { block: true, reason: buildWrapReason() };
         }
       }
 
@@ -394,21 +561,40 @@ export default function piDelegateGuard(pi: any) {
   const guardCwd = safeRealpath(process.env.PI_GUARD_CWD || process.cwd());
   const rawHardWrap = Number(process.env.PI_GUARD_HARD_WRAP_MS);
   const rawBriefMax = Number(process.env.PI_GUARD_BRIEF_MAX_CHARS);
+  const rawWarnBefore = Number(process.env.PI_GUARD_WARN_BEFORE_MS);
 
-  const handler = createGuardHandler({
-    mode,
-    cwd: guardCwd,
-    allowedPaths: parsePathList(process.env.PI_GUARD_ALLOWED_PATHS, guardCwd),
-    writeScope: parsePathList(process.env.PI_GUARD_WRITE_SCOPE, guardCwd),
-    wrapupAtMs: Number(process.env.PI_GUARD_WRAPUP_AT_MS || "0"),
-    maxTurns: Number(process.env.PI_GUARD_MAX_TURNS || "0"),
-    hardWrapMs: Number.isFinite(rawHardWrap) && rawHardWrap >= 0 ? rawHardWrap : 12000,
-    briefMaxChars: Number.isFinite(rawBriefMax) && rawBriefMax > 0 ? Math.floor(rawBriefMax) : 0,
-  });
+  const actions: GuardRuntimeActions = {
+    setActiveTools: typeof pi?.setActiveTools === "function" ? (names) => pi.setActiveTools(names) : undefined,
+    setThinkingLevel: typeof pi?.setThinkingLevel === "function" ? (lvl) => pi.setThinkingLevel(lvl) : undefined,
+    getActiveTools: typeof pi?.getActiveTools === "function" ? () => pi.getActiveTools() : undefined,
+  };
+
+  const handler = createGuardHandler(
+    {
+      mode,
+      cwd: guardCwd,
+      allowedPaths: parsePathList(process.env.PI_GUARD_ALLOWED_PATHS, guardCwd),
+      writeScope: parsePathList(process.env.PI_GUARD_WRITE_SCOPE, guardCwd),
+      wrapupAtMs: Number(process.env.PI_GUARD_WRAPUP_AT_MS || "0"),
+      maxTurns: Number(process.env.PI_GUARD_MAX_TURNS || "0"),
+      hardWrapMs: Number.isFinite(rawHardWrap) && rawHardWrap >= 0 ? rawHardWrap : 12000,
+      briefMaxChars: Number.isFinite(rawBriefMax) && rawBriefMax > 0 ? Math.floor(rawBriefMax) : 0,
+      warnBeforeMs: Number.isFinite(rawWarnBefore) && rawWarnBefore >= 0 ? rawWarnBefore : 12000,
+    },
+    actions,
+  );
 
   pi.on("turn_start", () => {
     handler.onTurnStart();
   });
 
+  pi.on("turn_end", () => {
+    handler.onTurnEnd();
+  });
+
   pi.on("tool_call", async (event: any) => handler.onToolCall(event));
+
+  pi.on("tool_result", async (event: any) => handler.onToolResult(event));
+
+  pi.on("context", async (event: any) => handler.onContext(event));
 }

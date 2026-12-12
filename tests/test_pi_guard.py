@@ -216,6 +216,109 @@ const roHandler = createGuardHandler({{
 }});
 assert.ok(roHandler.onToolCall({{ toolName: "edit", input: {{ path: "/repo/src/a.py" }} }})?.reason.includes("READ_ONLY_BLOCKED"));
 
+// 7. Hard wrap-up phase transition (#56): pre-wrap warning -> physical tool strip + thinking drop + idempotency
+const toolCallsLog = [];
+const thinkCallsLog = [];
+const wrapHandler = createGuardHandler(
+  {{
+    mode: "research",
+    cwd: "/repo",
+    allowedPaths: [],
+    writeScope: [],
+    wrapupAtMs: 100000,
+    maxTurns: 4,
+    hardWrapMs: 10000,
+    briefMaxChars: 1200,
+    warnBeforeMs: 10000,
+  }},
+  {{
+    setActiveTools: (names) => toolCallsLog.push(names),
+    setThinkingLevel: (lvl) => thinkCallsLog.push(lvl),
+  }},
+);
+// Turn 1 well before deadline: no warning, no strip
+wrapHandler.onTurnStart(50000);
+assert.equal(wrapHandler.onToolResult({{ content: [{{ type: "text", text: "ok" }}] }}, 51000), undefined);
+assert.equal(toolCallsLog.length, 0);
+// Turn 2 within warnBeforeMs (92000 >= 90000): emits [WRAP_UP_SOON] once, does NOT strip tools yet
+wrapHandler.onTurnStart(91000);
+const preRes1 = wrapHandler.onToolResult({{ content: [{{ type: "text", text: "slice" }}] }}, 92000);
+assert.ok(preRes1?.content.some((c) => c.text.includes("[WRAP_UP_SOON")));
+assert.equal(wrapHandler.onToolResult({{ content: [{{ type: "text", text: "slice2" }}] }}, 93000), undefined);
+assert.equal(toolCallsLog.length, 0);
+// Structured tool results are never mutated
+assert.equal(
+  wrapHandler.onToolResult({{ content: [{{ type: "text", text: "x" }}], structuredContent: {{ a: 1 }} }}, 105000),
+  undefined,
+);
+// Crossing wrapupAtMs on tool_result / turn_end strips tools ONCE and drops thinking to "off" ONCE
+assert.equal(toolCallsLog.length, 1);
+assert.deepEqual(toolCallsLog[0], []);
+assert.deepEqual(thinkCallsLog, ["off"]);
+// onContext injects wrap-up cue once when no prior notice was delivered
+const ctxRes = wrapHandler.onContext({{ messages: [{{ role: "assistant", content: "thinking..." }}] }}, 106000);
+assert.ok(ctxRes?.messages.length === 2 && String(ctxRes.messages[1].content).includes("WRAP_UP_NOW"));
+// Idempotent: second onContext and onTurnEnd do not re-inject or re-strip
+assert.equal(wrapHandler.onContext({{ messages: ctxRes.messages }}, 107000), undefined);
+wrapHandler.onTurnEnd(108000);
+assert.equal(toolCallsLog.length, 1);
+assert.equal(thinkCallsLog.length, 1);
+// Subsequent tool_call still blocked
+assert.ok(wrapHandler.onToolCall({{ toolName: "read", input: {{ path: "/repo/a.py" }} }}, 109000)?.reason.includes("WRAP_UP_NOW"));
+
+// 8. Fallback from "off" to "minimal" when provider rejects "off"
+const fallbackThink = [];
+const fbHandler = createGuardHandler(
+  {{
+    mode: "research",
+    cwd: "/repo",
+    allowedPaths: [],
+    writeScope: [],
+    wrapupAtMs: 5000,
+    maxTurns: 5,
+    hardWrapMs: 5000,
+    briefMaxChars: 0,
+  }},
+  {{
+    setThinkingLevel: (lvl) => {{
+      fallbackThink.push(lvl);
+      if (lvl === "off") throw new Error("off not supported");
+    }},
+  }},
+);
+fbHandler.onTurnEnd(6000);
+assert.deepEqual(fallbackThink, ["off", "minimal"]);
+
+// 9. Exec mode 2-phase wrap-up: soft wrap strips only exploration tools & lowers thinking; hard wrap strips ALL
+const execToolsLog = [];
+const execThinkLog = [];
+const execWrap = createGuardHandler(
+  {{
+    mode: "exec",
+    cwd: "/repo",
+    allowedPaths: [],
+    writeScope: ["/repo/src/a.py"],
+    wrapupAtMs: 10000,
+    maxTurns: 10,
+    hardWrapMs: 5000,
+    briefMaxChars: 0,
+  }},
+  {{
+    getActiveTools: () => ["read", "ffgrep", "edit", "write", "bash"],
+    setActiveTools: (names) => execToolsLog.push(names),
+    setThinkingLevel: (lvl) => execThinkLog.push(lvl),
+  }},
+);
+// Soft wrap at 11000 (10000 <= t < 15000): blocks read, allows edit/bash, strips only exploration tools
+assert.ok(execWrap.onToolCall({{ toolName: "read", input: {{ path: "/repo/src/a.py" }} }}, 11000)?.reason.includes("WRAP_UP_NOW"));
+assert.equal(execWrap.onToolCall({{ toolName: "edit", input: {{ path: "/repo/src/a.py" }} }}, 11500), undefined);
+assert.deepEqual(execToolsLog, [["edit", "write", "bash"]]);
+assert.deepEqual(execThinkLog, ["low"]);
+// Hard wrap at 15000: strips ALL tools, drops thinking to "off", blocks edit too
+assert.ok(execWrap.onToolCall({{ toolName: "edit", input: {{ path: "/repo/src/a.py" }} }}, 15000)?.reason.includes("WRAP_UP_NOW"));
+assert.deepEqual(execToolsLog, [["edit", "write", "bash"], []]);
+assert.deepEqual(execThinkLog, ["low", "off"]);
+
 console.log("PI_GUARD_TS_TESTS_OK");
 """
         res = subprocess.run(
@@ -226,6 +329,60 @@ console.log("PI_GUARD_TS_TESTS_OK");
         )
         self.assertEqual(res.returncode, 0, f"Node TS guard tests failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("PI_GUARD_TS_TESTS_OK", res.stdout)
+
+    def test_wrapup_budget_warn_before_and_timeout_wrapup_diagnostics(self) -> None:
+        b90 = offload._compute_wrapup_budget(90, 3000)
+        self.assertEqual(b90["wrapup_sec"] + b90["buffer_sec"] + b90["brief_sec"], 90)
+        self.assertGreaterEqual(b90["brief_sec"], 30)
+        self.assertGreaterEqual(b90["warn_before_ms"], 6000)
+
+        # parse_pi_ndjson detects WRAP_UP_NOW in tool_execution_end & surfaces in timeout diagnostics
+        raw_ndjson = "\n".join([
+            json.dumps({
+                "type": "tool_execution_end",
+                "toolName": "ffgrep",
+                "isError": True,
+                "result": {"content": [{"type": "text", "text": "WRAP_UP_NOW: Time/turn budget reached."}]},
+            }),
+            json.dumps({
+                "type": "turn_end",
+                "message": {
+                    "role": "assistant",
+                    "content": [],
+                    "usage": {"input": 100, "output": 20},
+                    "durationMs": 33500,
+                    "stopReason": "toolUse",
+                },
+                "toolResults": [],
+            }),
+            json.dumps({
+                "type": "message_update",
+                "assistantMessageEvent": {"type": "thinking_delta", "delta": "x" * 2400},
+            }),
+        ])
+        parsed = offload.parse_pi_ndjson(raw_ndjson)
+        self.assertTrue(parsed["wrapup_triggered"])
+        self.assertEqual(parsed["thinking_chars"], 2400)
+
+        fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            try:
+                offload.STATE_DIR = pathlib.Path(td) / "state"
+                offload.LOG_DIR = pathlib.Path(td) / "logs"
+                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                exc = subprocess.TimeoutExpired(["pi"], 90, output=raw_ndjson, stderr="")
+                with (
+                    mock.patch.object(offload, "resolve_backend", return_value=fake_pi),
+                    mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc),
+                ):
+                    res = offload.run_offload("inspect", scene="research", cwd=td, timeout=90)
+                self.assertFalse(res.ok)
+                self.assertTrue(res.timed_out)
+                self.assertIn("after WRAP_UP_NOW", res.text)
+                self.assertIn("slowest turn 33.5s", res.text)
+            finally:
+                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
 
 
 if __name__ == "__main__":
