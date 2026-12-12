@@ -95,6 +95,19 @@ from role_pool import (  # noqa: E402
     get_role_pool,
     run_interactive_setup_wizard,
 )
+from snapshot import (  # noqa: E402
+    WALK_MAX_FILES,
+    check_target_files_dirty,
+    create_isolated_worktree,
+    diff_workspace_snapshots,
+    git_dirty_summary,
+    git_toplevel,
+    hash_small_file,
+    remove_isolated_worktree,
+    run_verify_cmd,
+    snapshot_git_state,
+    snapshot_workspace,
+)
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 _DEFAULT_STATE_ROOT = default_state_root()
@@ -164,6 +177,7 @@ class OffloadResult:
     handoff_from: str | None = None
     unverified_paths: list[str] = field(default_factory=list)
     round_num: int = 0
+    worktree_path: str | None = None
 
     def format_for_brain(self) -> str:
         parts: list[str] = []
@@ -249,6 +263,11 @@ class OffloadResult:
         parts.append(footer)
         if self.handoff_from:
             parts.append(f"[HANDOFF_FROM: {self.handoff_from}]")
+        if self.worktree_path:
+            parts.append(
+                f"[WORKTREE: {self.worktree_path} | inspect: git -C {self.worktree_path} diff | "
+                f"cleanup: git worktree remove --force {self.worktree_path}]"
+            )
         if self.fallback_from and self.fallback_to:
             parts.append(f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}]")
         target_model = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
@@ -728,113 +747,44 @@ def _gc_old_sessions() -> None:
 
 
 def _hash_small_file(path: pathlib.Path) -> str | None:
-    try:
-        if not path.is_file() or path.is_symlink():
-            return None
-        st = path.stat()
-        if st.st_size > GIT_HASH_MAX_BYTES:
-            return f"stat:{st.st_size}:{st.st_mtime_ns}"
-        h = hashlib.sha256()
-        with path.open("rb") as fh:
-            while True:
-                chunk = fh.read(65536)
-                if not chunk:
-                    break
-                h.update(chunk)
-        return h.hexdigest()
-    except OSError:
-        return None
+    return hash_small_file(path, max_bytes=GIT_HASH_MAX_BYTES)
 
 
 def _snapshot_git_state(work_dir: str) -> dict[str, Any]:
-    """Capture git status --porcelain + SHA-256 hashes of dirty files for read-only verification."""
-    try:
-        top = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            cwd=work_dir,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        if top.returncode != 0 or not top.stdout.strip():
-            return {"is_git": False}
-        repo_root = pathlib.Path(top.stdout.strip())
-        proc = subprocess.run(
-            ["git", "status", "--porcelain=v1", "-uall"],
-            cwd=str(repo_root),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=4,
-        )
-        if proc.returncode != 0:
-            return {"is_git": False}
-        entries: dict[str, str] = {}
-        hashes: dict[str, str | None] = {}
-        hash_capped = False
-        hashed_count = 0
-        for ln in proc.stdout.splitlines():
-            if len(ln) < 4:
-                continue
-            xy = ln[:2]
-            rel = ln[3:]
-            if " -> " in rel:
-                rel = rel.split(" -> ", 1)[1]
-            rel = rel.strip().strip('"')
-            entries[rel] = xy
-            if hashed_count < GIT_HASH_MAX_FILES:
-                hashes[rel] = _hash_small_file(repo_root / rel)
-                hashed_count += 1
-            else:
-                hash_capped = True
-        return {
-            "is_git": True,
-            "repo_root": str(repo_root),
-            "entries": entries,
-            "hashes": hashes,
-            "hash_capped": hash_capped,
-        }
-    except Exception:
-        return {"is_git": False}
+    """Capture `git --no-optional-locks status --porcelain` + SHA-256 hashes of dirty files."""
+    return snapshot_git_state(
+        work_dir,
+        max_files=GIT_HASH_MAX_FILES,
+        max_bytes=GIT_HASH_MAX_BYTES,
+    )
 
 
 def _diff_git_state(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    if not before.get("is_git") or not after.get("is_git"):
-        return []
-    b_entries = before.get("entries") or {}
-    a_entries = after.get("entries") or {}
-    b_hashes = before.get("hashes") or {}
-    a_hashes = after.get("hashes") or {}
-    changed: set[str] = set()
-    for p in set(b_entries.keys()) | set(a_entries.keys()):
-        if b_entries.get(p) != a_entries.get(p):
-            changed.add(p)
-        elif p in b_hashes and p in a_hashes and b_hashes[p] != a_hashes[p]:
-            changed.add(p)
-    return sorted(changed)
+    return diff_workspace_snapshots(before, after)
 
 
 def _git_dirty_summary(work_dir: str, max_lines: int = 12) -> str | None:
-    try:
-        proc = subprocess.run(
-            ["git", "status", "--short"],
-            cwd=work_dir,
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            text=True,
-            timeout=3,
-        )
-        if proc.returncode != 0:
-            return None
-        lines = [ln for ln in proc.stdout.splitlines() if ln.strip()]
-        if not lines:
-            return None
-        if len(lines) > max_lines:
-            lines = lines[:max_lines] + [f"... (+{len(lines) - max_lines} more)"]
-        return "\n".join(lines)
-    except Exception:
-        return None
+    return git_dirty_summary(work_dir, max_lines=max_lines)
+
+
+def _internal_offload_paths() -> list[pathlib.Path]:
+    """Return resolved internal state/log/session/audit/budget paths to exclude from workspace snapshots."""
+    import budget as _budget
+
+    internal: list[pathlib.Path] = []
+    for p in (
+        STATE_DIR,
+        LOG_DIR,
+        SESSION_DIR,
+        resolve_audit_path(STATE_DIR),
+        _budget.resolve_budget_path(STATE_DIR),
+        _budget.resolve_budget_path(STATE_DIR).with_name("budget.json.lock"),
+    ):
+        try:
+            internal.append(pathlib.Path(p).resolve())
+        except OSError:
+            pass
+    return internal
 
 
 def _save_log(prefix: str, content: str) -> str:
@@ -1531,9 +1481,12 @@ def run_offload(
     handoff_from: str | None = None,
     allow_cross_repo: bool = False,
     allow_external: bool = False,
+    worktree: bool = False,
+    verify_cmd: str | None = None,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     _skip_scoped_write_git_check: bool = False,
+    _other_write_scopes: list[str] | None = None,
     _skip_round_check: bool = False,
     _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
@@ -1584,12 +1537,15 @@ def run_offload(
         "allow_brain": allow_brain,
         "allow_default_model": allow_default_model,
         "allow_external": allow_external,
+        "worktree": worktree,
+        "verify_cmd": verify_cmd,
         "max_chars": max_chars,
         "timeout": timeout,
         "force": force,
         "extra_warnings": extra_warnings,
         "_skip_read_only_git_check": _skip_read_only_git_check,
         "_skip_scoped_write_git_check": _skip_scoped_write_git_check,
+        "_other_write_scopes": _other_write_scopes,
         "_skip_round_check": _skip_round_check,
         "_round_num": _round_num,
         "on_progress": on_progress,
@@ -1781,16 +1737,89 @@ def _run_offload_impl(
     allow_brain: bool = False,
     allow_default_model: bool = False,
     allow_external: bool = False,
+    worktree: bool = False,
+    verify_cmd: str | None = None,
     max_chars: int | None = None,
     timeout: int | None = None,
     force: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     _skip_scoped_write_git_check: bool = False,
+    _other_write_scopes: list[str] | None = None,
     _skip_round_check: bool = False,
     _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
+) -> OffloadResult:
+    wt_holder: dict[str, Any] = {"info": None, "keep": False}
+    try:
+        return _run_offload_impl_body(
+            prompt,
+            scene=scene,
+            cwd=cwd,
+            backend=backend,
+            files=files,
+            web=web,
+            fff=fff,
+            allow_read=allow_read,
+            context_files=context_files,
+            session_id=session_id,
+            model=model,
+            thinking=thinking,
+            allow_brain=allow_brain,
+            allow_default_model=allow_default_model,
+            allow_external=allow_external,
+            worktree=worktree,
+            verify_cmd=verify_cmd,
+            max_chars=max_chars,
+            timeout=timeout,
+            force=force,
+            extra_warnings=extra_warnings,
+            _skip_read_only_git_check=_skip_read_only_git_check,
+            _skip_scoped_write_git_check=_skip_scoped_write_git_check,
+            _other_write_scopes=_other_write_scopes,
+            _skip_round_check=_skip_round_check,
+            _round_num=_round_num,
+            on_progress=on_progress,
+            _capture_stream=_capture_stream,
+            _wt_holder=wt_holder,
+        )
+    finally:
+        if wt_holder["info"] is not None and not wt_holder["keep"]:
+            remove_isolated_worktree(wt_holder["info"])
+
+
+def _run_offload_impl_body(
+    prompt: str,
+    *,
+    scene: str = "research",
+    cwd: str | None = None,
+    backend: str | None = None,
+    files: list[str] | None = None,
+    web: bool = False,
+    fff: bool | None = None,
+    allow_read: bool = False,
+    context_files: bool = False,
+    session_id: str | None = None,
+    model: str | None = None,
+    thinking: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+    allow_external: bool = False,
+    worktree: bool = False,
+    verify_cmd: str | None = None,
+    max_chars: int | None = None,
+    timeout: int | None = None,
+    force: bool = False,
+    extra_warnings: list[str] | None = None,
+    _skip_read_only_git_check: bool = False,
+    _skip_scoped_write_git_check: bool = False,
+    _other_write_scopes: list[str] | None = None,
+    _skip_round_check: bool = False,
+    _round_num: int | None = None,
+    on_progress: Callable[[dict[str, Any]], None] | None = None,
+    _capture_stream: list[str] | None = None,
+    _wt_holder: dict[str, Any] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1806,6 +1835,16 @@ def _run_offload_impl(
         scene_spec = get_scene(scene, cwd=work_dir)
     except ValueError as exc:
         raise OffloadPolicyError(str(exc)) from exc
+
+    clean_verify_cmd = (verify_cmd or "").strip() or None
+    if worktree and scene_spec.access != "write":
+        raise OffloadPolicyError(
+            f"`--worktree` is only supported for write scenes (got read-only scene '{scene_spec.name}')."
+        )
+    if clean_verify_cmd and scene_spec.access != "write":
+        raise OffloadPolicyError(
+            f"`--verify-cmd` is only supported for write scenes (got read-only scene '{scene_spec.name}')."
+        )
 
     import budget as _budget
     import trust as _trust
@@ -1824,6 +1863,16 @@ def _run_offload_impl(
     web = bool(trust_eval["effective_web"])
     declared_scope: list[str] = list(trust_eval["declared_files"])
     policy_warnings: list[str] = list(trust_eval["warnings"])
+
+    if not worktree and scene_spec.trust == "scoped-write" and declared_scope:
+        dirty_targets = check_target_files_dirty(work_dir, declared_scope)
+        if dirty_targets:
+            shown_dt = ", ".join(dirty_targets[:8])
+            more_dt = f" (+{len(dirty_targets) - 8} more)" if len(dirty_targets) > 8 else ""
+            policy_warnings.append(
+                f"[DIRTY_TARGET_FILES] Declared target file(s) already have uncommitted edits: {shown_dt}{more_dt}. "
+                "Use `--worktree` for isolated editing or verify `git diff` carefully."
+            )
 
     budget_check = _budget.check_budget(
         load_user_config(),
@@ -2082,11 +2131,38 @@ def _run_offload_impl(
             round_num=active_round if scene_spec.max_rounds > 0 else 0,
         )
 
-    work_root = pathlib.Path(work_dir).resolve()
+    wt_info: dict[str, Any] | None = None
+    if worktree:
+        try:
+            wt_info = create_isolated_worktree(work_dir)
+        except (ValueError, RuntimeError) as exc:
+            if round_key:
+                decrement_round(round_key)
+            raise OffloadPolicyError(str(exc)) from exc
+        if _wt_holder is not None:
+            _wt_holder["info"] = wt_info
+
+    exec_cwd = wt_info["worktree_cwd"] if wt_info else work_dir
+    orig_work_root = pathlib.Path(work_dir).resolve()
+    work_root = pathlib.Path(exec_cwd).resolve()
 
     def _resolve_safe_workspace_file(raw_file: str) -> tuple[pathlib.Path | None, str | None]:
         raw_p = pathlib.Path(raw_file)
-        candidate = raw_p if raw_p.is_absolute() else (work_root / raw_p)
+        if raw_p.is_absolute():
+            try:
+                resolved_orig = raw_p.resolve()
+            except OSError:
+                return None, "unresolvable path"
+            if wt_info is not None:
+                try:
+                    rel_to_orig = resolved_orig.relative_to(orig_work_root)
+                    candidate = work_root / rel_to_orig
+                except ValueError:
+                    candidate = resolved_orig
+            else:
+                candidate = resolved_orig
+        else:
+            candidate = work_root / raw_p
         try:
             resolved = candidate.resolve()
         except OSError:
@@ -2117,7 +2193,7 @@ def _run_offload_impl(
                 if reject_reason is not None or resolved_p is None:
                     warnings.append(f"Skipped file pointer {f} ({reject_reason}); only non-sensitive workspace files may be passed.")
                     continue
-                safe_pointers.append(str(f))
+                safe_pointers.append(resolved_p.relative_to(work_root).as_posix() if wt_info is not None else str(f))
             if safe_pointers:
                 pointer_list = "\n".join(f"- {f}" for f in safe_pointers)
                 final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
@@ -2154,7 +2230,7 @@ def _run_offload_impl(
                     allowed_paths.append(str(resolved_p))
         budget = _compute_wrapup_budget(effective_timeout, effective_max_chars)
         env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
-        env["PI_GUARD_CWD"] = work_dir
+        env["PI_GUARD_CWD"] = exec_cwd
         env["PI_GUARD_ALLOWED_PATHS"] = json.dumps(allowed_paths)
         if scene_spec.trust == "scoped-write" and declared_scope:
             write_scope_paths: list[str] = []
@@ -2171,13 +2247,31 @@ def _run_offload_impl(
     def _parse(out: str) -> dict[str, Any]:
         return parse_pi_ndjson(out) if backend_info.name == "pi" else parse_generic_output(backend_info.name, out)
 
+    internal_paths = _internal_offload_paths()
+    other_scope_paths: list[pathlib.Path] = []
+    for raw_os in _other_write_scopes or []:
+        try:
+            other_scope_paths.append(pathlib.Path(raw_os).resolve())
+        except OSError:
+            continue
+
     git_before: dict[str, Any] | None = (
-        _snapshot_git_state(work_dir)
+        snapshot_workspace(
+            exec_cwd,
+            max_git_files=GIT_HASH_MAX_FILES,
+            max_bytes=GIT_HASH_MAX_BYTES,
+            exclude_paths=internal_paths,
+        )
         if (scene_spec.access == "read" and not _skip_read_only_git_check)
         else None
     )
     scoped_write_git_before: dict[str, Any] | None = (
-        _snapshot_git_state(work_dir)
+        snapshot_workspace(
+            exec_cwd,
+            max_git_files=GIT_HASH_MAX_FILES,
+            max_bytes=GIT_HASH_MAX_BYTES,
+            exclude_paths=internal_paths,
+        )
         if (
             scene_spec.trust == "scoped-write"
             and bool(declared_scope)
@@ -2189,61 +2283,73 @@ def _run_offload_impl(
     def _check_scoped_write_mutation() -> tuple[list[str], str | None]:
         if scoped_write_git_before is None:
             return [], None
-        if not scoped_write_git_before.get("is_git"):
-            return [], "[SCOPED_WRITE_UNVERIFIED: not a git repo]"
-        git_after = _snapshot_git_state(work_dir)
-        mutated = _diff_git_state(scoped_write_git_before, git_after)
+        b_kind = scoped_write_git_before.get("kind") or ("git" if scoped_write_git_before.get("is_git") else "unverified")
+        if b_kind not in ("git", "fs_walk"):
+            return [], "[SCOPED_WRITE_UNVERIFIED: workspace snapshot unavailable]"
+        after = snapshot_workspace(
+            exec_cwd,
+            max_git_files=GIT_HASH_MAX_FILES,
+            max_bytes=GIT_HASH_MAX_BYTES,
+            exclude_paths=internal_paths,
+        )
+        a_kind = after.get("kind") or ("git" if after.get("is_git") else "unverified")
+        if a_kind != b_kind:
+            return [], "[SCOPED_WRITE_UNVERIFIED: workspace snapshot kind changed]"
+        mutated = diff_workspace_snapshots(scoped_write_git_before, after)
+        note: str | None = None
+        if scoped_write_git_before.get("walk_capped") or after.get("walk_capped"):
+            note = f"[SCOPED_WRITE_PARTIAL: walked first {WALK_MAX_FILES} files; extra files unhashed]"
         if not mutated:
-            return [], None
-        # Resolve mutated git paths against git toplevel (not work_dir) so repo-subdir cwds stay exact.
-        try:
-            top = subprocess.run(
-                ["git", "rev-parse", "--show-toplevel"],
-                cwd=work_dir,
-                text=True,
-                capture_output=True,
-                timeout=5,
-                check=False,
-            )
-            repo_root = pathlib.Path(top.stdout.strip()).resolve() if top.returncode == 0 and top.stdout.strip() else pathlib.Path(work_dir).resolve()
-        except Exception:
-            repo_root = pathlib.Path(work_dir).resolve()
-        # Exclude offload's own state/log/session/audit/budget paths if configured inside work_dir.
-        internal_paths: list[pathlib.Path] = []
-        for p in (
-            STATE_DIR,
-            LOG_DIR,
-            SESSION_DIR,
-            resolve_audit_path(STATE_DIR),
-            _budget.resolve_budget_path(STATE_DIR),
-            _budget.resolve_budget_path(STATE_DIR).with_name("budget.json.lock"),
-        ):
-            try:
-                internal_paths.append(pathlib.Path(p).resolve())
-            except OSError:
-                pass
+            return [], note
+        repo_root = pathlib.Path(
+            scoped_write_git_before.get("repo_root") or after.get("repo_root") or exec_cwd
+        ).resolve()
         filtered: list[str] = []
         for rel in mutated:
             abs_p = (repo_root / rel).resolve()
             if any(abs_p == ip or ip in abs_p.parents for ip in internal_paths):
                 continue
+            if other_scope_paths and any(abs_p == op or op in abs_p.parents for op in other_scope_paths):
+                continue
             filtered.append(str(abs_p))
-        return _trust.check_scoped_write_violations(filtered, declared_scope, cwd=work_dir), None
+        return _trust.check_scoped_write_violations(filtered, declared_scope, cwd=exec_cwd), note
 
     def _check_read_only_mutation() -> tuple[bool, list[str], str | None]:
         if git_before is None:
             return False, [], None
-        if not git_before.get("is_git"):
+        b_kind = git_before.get("kind") or ("git" if git_before.get("is_git") else "unverified")
+        if b_kind not in ("git", "fs_walk"):
             if not use_guard_ext:
-                return False, [], "[READ_ONLY_UNVERIFIED: not a git repo]"
+                return False, [], "[READ_ONLY_UNVERIFIED: workspace snapshot unavailable]"
             return False, [], None
-        git_after = _snapshot_git_state(work_dir)
-        mutated = _diff_git_state(git_before, git_after)
+        after = snapshot_workspace(
+            exec_cwd,
+            max_git_files=GIT_HASH_MAX_FILES,
+            max_bytes=GIT_HASH_MAX_BYTES,
+            exclude_paths=internal_paths,
+        )
+        a_kind = after.get("kind") or ("git" if after.get("is_git") else "unverified")
+        if a_kind != b_kind:
+            if not use_guard_ext:
+                return False, [], "[READ_ONLY_UNVERIFIED: workspace snapshot kind changed]"
+            return False, [], None
+        mutated = diff_workspace_snapshots(git_before, after)
+        repo_root = pathlib.Path(
+            git_before.get("repo_root") or after.get("repo_root") or exec_cwd
+        ).resolve()
+        filtered_mutated: list[str] = []
+        for rel in mutated:
+            abs_p = (repo_root / rel).resolve()
+            if any(abs_p == ip or ip in abs_p.parents for ip in internal_paths):
+                continue
+            filtered_mutated.append(rel)
         note: str | None = None
-        if git_before.get("hash_capped") or git_after.get("hash_capped"):
+        if git_before.get("hash_capped") or after.get("hash_capped"):
             note = f"[READ_ONLY_PARTIAL: hashed first {GIT_HASH_MAX_FILES} dirty files; extra pre-existing dirty files unhashed]"
-        if mutated:
-            return True, mutated, note
+        elif git_before.get("walk_capped") or after.get("walk_capped"):
+            note = f"[READ_ONLY_PARTIAL: walked first {WALK_MAX_FILES} files; extra files unhashed]"
+        if filtered_mutated:
+            return True, filtered_mutated, note
         return False, [], note
 
     chunk_cb: Callable[[str], None] | None = None
@@ -2290,9 +2396,9 @@ def _run_offload_impl(
     t0 = time.monotonic()
     try:
         if chunk_cb is not None:
-            proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout, on_stdout_chunk=chunk_cb)
+            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, on_stdout_chunk=chunk_cb)
         else:
-            proc = _run_subprocess_pgkill(cmd, cwd=work_dir, env=env, timeout=effective_timeout)
+            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout)
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         partial = _decode_stream(exc.stdout)
@@ -2307,7 +2413,7 @@ def _run_offload_impl(
         )
         trace_path = _write_trace_card(
             f"{scene_spec.name}-timeout", backend_info.name, resolved_model or "default",
-            resolved_thinking, work_dir, prompt, parsed, effective_resume_id,
+            resolved_thinking, exec_cwd, prompt, parsed, effective_resume_id,
         )
         err_msg = f"Offload worker ({backend_info.name}) timed out after {effective_timeout}s"
         partial_text = (parsed.get("text") or "").strip()
@@ -2315,7 +2421,12 @@ def _run_offload_impl(
             not ro_violated
             and len(re.sub(r"\s+", "", partial_text)) >= PARTIAL_HARVEST_MIN_CHARS
         )
-        dirty_tree = _git_dirty_summary(work_dir) if scene_spec.access == "write" else None
+        dirty_tree = _git_dirty_summary(exec_cwd) if scene_spec.access == "write" else None
+        timeout_wt_path: str | None = None
+        if wt_info is not None and dirty_tree:
+            if _wt_holder is not None:
+                _wt_holder["keep"] = True
+            timeout_wt_path = wt_info["worktree_root"]
         timeout_resume = effective_resume_id or parsed.get("backend_session_id")
         if timeout_resume and backend_info.supports_resume:
             record_session_backend(timeout_resume, backend_info.name, work_dir)
@@ -2366,6 +2477,7 @@ def _run_offload_impl(
                 timed_out=True,
                 error=f"TIMEOUT @{effective_timeout}s",
                 warnings=warnings,
+                worktree_path=timeout_wt_path,
             )
 
         recent_cwd_failures = record_breaker_outcome(
@@ -2435,6 +2547,7 @@ def _run_offload_impl(
             timed_out=True,
             error="read_only_violation" if ro_violated else err_msg,
             warnings=warnings,
+            worktree_path=timeout_wt_path,
         )
     except FileNotFoundError:
         if round_key:
@@ -2538,6 +2651,11 @@ def _run_offload_impl(
                 + (f"\n\n{err_body}" if err_body else "")
             )
         trimmed, char_truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
+        err_wt_path: str | None = None
+        if wt_info is not None and _git_dirty_summary(exec_cwd):
+            if _wt_holder is not None:
+                _wt_holder["keep"] = True
+            err_wt_path = wt_info["worktree_root"]
         return OffloadResult(
             ok=False,
             scene=scene_spec.name,
@@ -2564,15 +2682,14 @@ def _run_offload_impl(
             read_only_violation=ro_violated,
             error="read_only_violation" if ro_violated else err,
             warnings=warnings,
+            worktree_path=err_wt_path,
         )
 
     needs_decision = "[NEEDS_BRAIN_DECISION]" in text
-    if not needs_decision and not ro_violated:
-        record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
     trace_path = (
         _write_trace_card(
             scene_spec.name, backend_info.name, resolved_model or "default",
-            resolved_thinking, work_dir, prompt, parsed, resolved_resume,
+            resolved_thinking, exec_cwd, prompt, parsed, resolved_resume,
         )
         if scene_spec.tier != "fast"
         else None
@@ -2593,10 +2710,44 @@ def _run_offload_impl(
             scene_spec.name, scene_spec.trust, scope_violations, declared_scope
         )
         text = scope_banner + "\n\n" + text
-    unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
+
+    verify_failed = False
+    verify_err: str | None = None
+    if clean_verify_cmd and not ro_violated and not scope_violations:
+        vres = run_verify_cmd(clean_verify_cmd, exec_cwd, timeout=min(effective_timeout, 120))
+        v_out = redact_secrets(str(vres.get("output") or "").strip())
+        if vres["ok"]:
+            text = f"{text.rstrip()}\n\n[VERIFY_OK] `{clean_verify_cmd}` exited 0."
+        else:
+            verify_failed = True
+            verify_err = "verify_cmd_timeout" if vres.get("timed_out") else "verify_cmd_failed"
+            v_banner = (
+                f"[VERIFY_FAILED: exit={vres.get('returncode')}] Independent verification failed: `{clean_verify_cmd}`\n"
+                + (f"{v_out}\n\n" if v_out else "\n")
+            )
+            text = v_banner + text
+            record_breaker_outcome(
+                fp, session_key, ok=False, err_sig=_error_signature(verify_err, clean_verify_cmd),
+                err_msg=f"{verify_err}: {clean_verify_cmd}", access=scene_spec.access, cwd=work_dir,
+            )
+
+    final_ok = not ro_violated and not scope_violations and not verify_failed
+    if final_ok and not needs_decision:
+        record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
+
+    wt_path_out: str | None = None
+    if wt_info is not None:
+        if _git_dirty_summary(exec_cwd):
+            if _wt_holder is not None:
+                _wt_holder["keep"] = True
+            wt_path_out = wt_info["worktree_root"]
+        else:
+            warnings.append("[WORKTREE_CLEAN] Worker produced no changes; temporary worktree removed.")
+
+    unverified_paths = verify_cited_paths(text, exec_cwd) if scene_spec.tier != "fast" else []
     trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
-        ok=(not ro_violated and not scope_violations),
+        ok=final_ok,
         scene=scene_spec.name,
         access=scene_spec.access,
         backend=backend_info.name,
@@ -2620,11 +2771,16 @@ def _run_offload_impl(
         trace_path=trace_path,
         needs_brain_decision=needs_decision,
         read_only_violation=ro_violated,
-        error="read_only_violation" if ro_violated else ("trust_violation" if scope_violations else None),
+        error=(
+            "read_only_violation"
+            if ro_violated
+            else ("trust_violation" if scope_violations else (verify_err if verify_failed else None))
+        ),
         after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
         warnings=warnings,
         unverified_paths=unverified_paths,
         round_num=active_round if scene_spec.max_rounds > 0 else 0,
+        worktree_path=wt_path_out,
     )
 
 
@@ -2715,13 +2871,24 @@ def run_batch(
             )
         )
         raise
-    write_cwds: list[pathlib.Path] = []
-    for spec in tasks:
+    # Track non-worktree write tasks by their snapshot domain (git repo root or cwd)
+    # so parallel disjoint writes still run scoped-write diff verification (#49).
+    write_domains: list[tuple[int, pathlib.Path, list[pathlib.Path]]] = []
+    for i, spec in enumerate(tasks):
+        if bool(spec.get("worktree", False)):
+            continue
         base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
         sc_name = str(spec.get("scene") or spec.get("mode") or "research")
         try:
             if get_scene(sc_name, cwd=base_cwd).access == "write":
-                write_cwds.append(pathlib.Path(base_cwd))
+                domain_root = git_toplevel(base_cwd) or pathlib.Path(base_cwd)
+                norm_files: list[pathlib.Path] = []
+                for f in spec.get("files") or []:
+                    p = pathlib.Path(str(f))
+                    if not p.is_absolute():
+                        p = pathlib.Path(base_cwd) / p
+                    norm_files.append(pathlib.Path(os.path.realpath(str(p))))
+                write_domains.append((i, domain_root, norm_files))
         except ValueError:
             continue
 
@@ -2762,19 +2929,27 @@ def run_batch(
         scene_name = str(spec.get("scene") or spec.get("mode") or "research")
         task_cwd = spec.get("cwd") or default_cwd
         task_real = pathlib.Path(os.path.realpath(os.path.abspath(task_cwd or os.getcwd())))
+        task_domain = git_toplevel(str(task_real)) or task_real
+        task_worktree = bool(spec.get("worktree", False))
         skip_ro_git = False
         skip_scoped_write_git = False
+        other_write_scopes: list[str] = []
         batch_warns: list[str] = []
         try:
             sc_obj = get_scene(scene_name, cwd=str(task_real))
-            if write_cwds and sc_obj.access == "read":
-                if any(_paths_overlap(task_real, wc) for wc in write_cwds):
+            if write_domains and sc_obj.access == "read":
+                if any(_paths_overlap(task_domain, dom) for _, dom, _ in write_domains):
                     skip_ro_git = True
                     batch_warns.append("[READ_ONLY_GIT_CHECK_DEFERRED: concurrent write task active in same repo]")
-            elif sc_obj.access == "write":
-                same_repo_writes = sum(1 for wc in write_cwds if _paths_overlap(task_real, wc))
-                if same_repo_writes > 1:
-                    skip_scoped_write_git = True
+            elif sc_obj.access == "write" and not task_worktree:
+                for other_idx, other_dom, other_files in write_domains:
+                    if other_idx == idx:
+                        continue
+                    if _paths_overlap(task_domain, other_dom):
+                        if not other_files:
+                            skip_scoped_write_git = True
+                            break
+                        other_write_scopes.extend(str(p) for p in other_files)
         except ValueError:
             pass
         try:
@@ -2794,12 +2969,15 @@ def run_batch(
                 allow_brain=bool(spec.get("allow_brain", False)),
                 allow_default_model=bool(spec.get("allow_default_model", False)),
                 allow_external=bool(spec.get("allow_external", False)),
+                worktree=task_worktree,
+                verify_cmd=spec.get("verify_cmd"),
                 max_chars=spec.get("max_chars"),
                 timeout=spec.get("timeout"),
                 force=bool(spec.get("force", False)),
                 extra_warnings=batch_warns or None,
                 _skip_read_only_git_check=skip_ro_git,
                 _skip_scoped_write_git_check=skip_scoped_write_git,
+                _other_write_scopes=other_write_scopes or None,
             )
         except Exception as exc:
             res = OffloadResult(
@@ -3611,6 +3789,8 @@ def _cli() -> int:
     pr.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
     pr.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
     pr.add_argument("--allow-external", action="store_true", help="Explicitly grant external/network/publish access for trust=external scenes")
+    pr.add_argument("--worktree", action="store_true", help="Run write scene in an isolated detached git worktree (main working tree stays clean)")
+    pr.add_argument("--verify-cmd", default=None, help="Independent post-exec verification command run by offload after worker completes")
     pr.add_argument("--council", action="store_true", help="For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2")
     pr.add_argument("--council-models", action="append", default=None, help="Explicit heterogeneous reviewer pairs, e.g. pi:deepseek-v3,opencode:qwen3-coder")
     pr.add_argument("--json", action="store_true")
@@ -3642,6 +3822,8 @@ def _cli() -> int:
     pstart.add_argument("--handoff-from", default=None, help="Inject distilled Stage-1 brief directly from a completed job_id")
     pstart.add_argument("--allow-cross-repo", action="store_true", help="Permit handoff_from across different git repositories")
     pstart.add_argument("--allow-external", action="store_true", help="Explicitly grant external/network/publish access for trust=external scenes")
+    pstart.add_argument("--worktree", action="store_true", help="Run write scene in an isolated detached git worktree (main working tree stays clean)")
+    pstart.add_argument("--verify-cmd", default=None, help="Independent post-exec verification command run by offload after worker completes")
     pstart.add_argument("--json", action="store_true")
 
     pstatus = sub.add_parser("status", help="Show one async job (or every job when no id is given); self-heals dead workers to interrupted")
@@ -3825,6 +4007,8 @@ def _cli() -> int:
                 handoff_from=args.handoff_from,
                 allow_cross_repo=args.allow_cross_repo,
                 allow_external=args.allow_external,
+                worktree=args.worktree,
+                verify_cmd=args.verify_cmd,
             )
             print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2) if args.json else res.format_for_brain())
             return 0 if res.ok else 1
@@ -3884,7 +4068,8 @@ def _cli() -> int:
                     allow_default_model=args.allow_default_model, max_chars=args.max_chars,
                     timeout=args.timeout, force=args.force,
                     handoff_from=args.handoff_from, allow_cross_repo=args.allow_cross_repo,
-                    allow_external=args.allow_external,
+                    allow_external=args.allow_external, worktree=args.worktree,
+                    verify_cmd=args.verify_cmd,
                 )
                 print(json.dumps(info, ensure_ascii=False, indent=2) if args.json else f"job {info['job_id']} started (pid {info['pid']})")
                 return 0

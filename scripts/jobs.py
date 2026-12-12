@@ -83,6 +83,7 @@ _RUN_KEYS = (
     "context_files", "session_id", "model", "thinking", "allow_brain",
     "allow_default_model", "max_chars", "timeout", "force",
     "handoff_from", "allow_cross_repo", "allow_external",
+    "worktree", "verify_cmd",
 )
 
 
@@ -373,6 +374,8 @@ def start_job(
     handoff_from: str | None = None,
     allow_cross_repo: bool = False,
     allow_external: bool = False,
+    worktree: bool = False,
+    verify_cmd: str | None = None,
 ) -> dict[str, Any]:
     """Persist a ``working`` job record and spawn the detached worker.
 
@@ -439,6 +442,8 @@ def start_job(
             "handoff_from": normalized_handoff,
             "allow_cross_repo": bool(allow_cross_repo),
             "allow_external": bool(allow_external),
+            "worktree": bool(worktree),
+            "verify_cmd": verify_cmd,
         },
     }
     path = _job_path(job_id)
