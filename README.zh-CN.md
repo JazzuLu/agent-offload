@@ -107,19 +107,19 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 
 ### 支持的 Worker（Backend）
 
-| Worker Backend | 状态 | 模型自动扫描 | 护栏与说明 |
-| --- | :---: | :---: | --- |
-| **`pi`** | ✅ 已上线 | ✅ `pi --list-models` | 推荐：冷启动最低（约 7k tok）+ `pi_guard_ext.ts` 运行时护栏 + git 只读校验 |
-| **`opencode`** | ✅ 已上线 | ✅ `opencode models` | 多供应商 JSON + git porcelain 与 SHA-256 只读校验（冷启动约 50k tok） |
-| **`claude`** | ✅ 已上线 | 手动（`--bind claude=haiku`） | 支持 `--permission-mode plan` + git 只读校验 + 原生 `--resume` |
-| **`codex`** | ✅ 已上线 | 手动（`--bind codex=<model>`） | OS `--sandbox read-only` / `workspace-write` + git 只读校验 |
-| **`kimi`** | ✅ 已上线 | 手动（`--bind kimi=<model>`） | 无头 `stream-json` + `config_error` 快失败 + git 只读校验 |
-| **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
-| **`gemini` CLI** | ✅ **已上线 (v1.3)** | 手动 | 直接调 Gemini CLI 廉价模型（`gemini-2.5-flash`） |
-| **`api`**（直连 HTTP 廉价模型） | ✅ **已上线 (v1.3)** | 供应商模型列表 | 零依赖 `urllib` 打到自有供应商廉价档（`haiku` / `flash` / `mini` / Ollama），**0 CLI 冷启动税** |
-| **`acp`**（Universal Agent Client Protocol） | 🔜 v2.0 | 协议发现 | 标准库 JSON-RPC 适配 `agent acp`、`agy acp`、`codex-acp`、`claude-agent-acp`、`pi-acp` |
+| Worker Backend | 状态 | 只读护栏级别（Read-Only Tier） | 模型自动扫描 | 说明 |
+| --- | :---: | --- | :---: | --- |
+| **`codex`** | ✅ 已上线 | **OS 沙箱**（`--sandbox read-only`）+ 事后 git 审计 | 手动（`--bind codex=<model>`） | 最强执行前 OS 级隔离；不支持会话 resume |
+| **`pi`** | ✅ 已上线 | **运行时 Hook**（`pi_guard_ext.ts`）+ 事后 git 审计 | ✅ `pi --list-models` | 推荐：冷启动最低（~7k tok）+ 路径/bash/`exec` 写入范围与凭证拦截 |
+| **`claude`** | ✅ 已上线 | **CLI Plan 模式**（`--permission-mode plan`）+ 事后 git 审计 | 手动（`--bind claude=haiku`） | 支持原生 `--resume` |
+| **`api`**（直连 HTTP 廉价模型） | ✅ 已上线 (v1.3) | **无工具 API**（无文件/Shell 工具） | 供应商模型列表 | 零依赖 `urllib`（`fast`/纯文本 `<1s`）；工具依赖场景自动快失败（`[API_REQUIRES_TOOLS]`） |
+| **`opencode`** | ✅ 已上线 | **事后审计**（仅 `git porcelain` + SHA-256） | ✅ `opencode models` | 多供应商 JSON（冷启动 ~50k tok）；事后检出突变，不作执行前阻断 |
+| **`kimi`** | ✅ 已上线 | **事后审计**（仅 `git porcelain` + SHA-256） | 手动（`--bind kimi=<model>`） | 只读省去 `--auto` + `config_error` 快失败；事后检出突变 |
+| **`gemini` CLI** | ✅ 已上线 (v1.3) | **事后审计**（不传 `--yolo`，写场景禁跑） | 手动 | 直接调 Gemini CLI 廉价模型（`gemini-2.5-flash`） |
+| **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | **事后审计**（取决于被包装命令） | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
+| **`acp`**（Universal Agent Client Protocol） | 🔜 v1.7 | **二层权限拦截** + 事后审计 | 协议发现 | 标准库 JSON-RPC 适配 + 回读便宜模型门禁（`#9`） |
 
-完整里程碑见 **[ROADMAP.md](ROADMAP.md)**。已交付：`v1.3` 异步派发与省钱审计；`v1.4` 跨宿主 Hook、预算账本与本地 Web 看板；`v1.5` 看板精细化（抽屉/深浅主题/URL 筛选）、Web 与 CLI 中文支持及 1 行 `⚡ AO` 透明回执。下一步：`v2.0` ACP 与 scene packs。非目标也写在同一份路线图里。
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.5.2`；当前推进 `v1.6` 瘦身/零信任/并发 MCP；下一站 `v1.7` 原生 Windows & ACP）。非目标也写在同一份路线图里。
 
 ---
 
@@ -129,7 +129,7 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 
 | 项目 | Brain / 宿主 | Worker / Backend | 机械只读护栏 | 拦截未绑定旗舰默认值并封顶轮次 | 运行时依赖 |
 | --- | --- | --- | --- | --- | --- |
-| **`agent-offload`** | **任意 MCP / CLI 宿主**（Antigravity、Claude Code、Codex、Cursor 等） | **任意本地 CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、`api`、`custom` / Ollama） | **有** — Pi 运行时护栏 + 全后端通用 `git porcelain` 与脏文件 SHA-256 | **有** — 拒绝未绑定的 CLI 默认模型 + 持久化 `rounds.json`（`max_rounds`）+ `config_error` 快失败 | **零**（Python stdlib + 可选 Node TS guard） |
+| **`agent-offload`** | **任意 MCP / CLI 宿主**（Antigravity、Claude Code、Codex、Cursor 等） | **任意本地 CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、`api`、`custom` / Ollama） | **分级执行** — OS 沙箱（`codex`）、运行时 Hook（`pi`）、CLI plan（`claude`）、无工具（`api`），以及事后 `git porcelain` + SHA-256 审计（`opencode`/`kimi`/`gemini`/`custom`） | **有** — 拒绝未绑定的 CLI 默认模型 + 持久化 `rounds.json`（`max_rounds`）+ `config_error` 快失败 | **零**（Python stdlib + 可选 Node TS guard） |
 | [`pal-mcp-server`](https://github.com/BeehiveInnovations/pal-mcp-server) *（原 `zen-mcp-server`）* | 多宿主 MCP（Claude Code、Gemini CLI、Codex、Cursor 等） | 供应商 API（50+ 模型）+ `clink` CLI 桥（`gemini` / `codex` / `claude`） | **无** — `clink` 用偏宽松的写权限跑外部 CLI（[issue #389](https://github.com/BeehiveInnovations/pal-mcp-server/issues/389)） | **无** — 步数由 Brain 自报，没有硬轮次上限，也没有未绑定默认值闸门 | Python 3.10+、`uvx`、pydantic |
 | [`oh-my-openagent`](https://github.com/code-yeongyu/oh-my-openagent) *（包名 `oh-my-opencode`）* | 多 harness（OpenCode、Codex、独立 `omo`） | 宿主管理的 agent 角色与廉价模型路由 | 仅宿主生命周期 Hook（盖不到任意外部 CLI） | 没有跨 CLI 的裸默认拦截，也没有持久化轮次计数 | Node/Bun + 捆绑 MCP |
 | [`oh-my-claudecode`](https://github.com/Yeachan-Heo/oh-my-claudecode) | Claude Code 插件 | Claude 模型与 tmux Worker 流水线 | 部分 — 可选 PreToolUse Hook（会话 / 5 小时限额） | 没有跨 prompt 持久化的 `max_rounds` | Node/npm 插件 |

@@ -111,14 +111,25 @@ NON_LISTABLE_HINTS: dict[str, dict[str, str]] = {
 }
 
 COLD_START_NOTES: dict[str, str] = {
-    "pi": "Lowest cold-start context (~7k tok) + full runtime guard extension (path sandbox, read-only bash, wrap-up gate).",
-    "opencode": "Higher cold-start context (~50k tok, ~7x pi); no runtime guard extension (rely on git read-only check).",
-    "kimi": "Requires local `/login` and configured model; no runtime guard extension.",
-    "claude": "Supports `--permission-mode plan` for read-only scenes; no runtime guard extension.",
-    "codex": "Uses OS sandbox (`read-only` / `workspace-write`); session resume not supported.",
-    "gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked).",
-    "api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); read-only, no shell tools.",
-    "custom": "User-defined CLI/ACP command via OFFLOAD_CUSTOM_CMD (e.g. Ollama / aider); guardrails depend on target command.",
+    "pi": "Lowest cold-start context (~7k tok) + full runtime guard extension (path sandbox, exec write-scope, read-only bash, credential block, wrap-up gate).",
+    "opencode": "Higher cold-start context (~50k tok, ~7x pi); no native read-only CLI flag or runtime hook (post-run git porcelain/SHA-256 audit only).",
+    "kimi": "Requires local `/login` and configured model; omits `--auto` on read, no runtime hook (post-run git audit only).",
+    "claude": "Uses CLI `--permission-mode plan` for read-only scenes + post-run git audit.",
+    "codex": "Uses OS sandbox (`--sandbox read-only` / `workspace-write`) + post-run git audit; session resume not supported.",
+    "gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked; post-run git audit).",
+    "api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); tool-less read-only.",
+    "custom": "User-defined CLI/ACP command via OFFLOAD_CUSTOM_CMD (e.g. Ollama / aider); post-run git audit only.",
+}
+
+READ_ONLY_GUARD_TIERS: dict[str, str] = {
+    "codex": "os_sandbox",
+    "pi": "runtime_hook",
+    "claude": "cli_plan",
+    "api": "toolless_api",
+    "opencode": "post_run_audit",
+    "kimi": "post_run_audit",
+    "gemini": "post_run_audit",
+    "custom": "post_run_audit",
 }
 
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[a-zA-Z]")
@@ -608,12 +619,18 @@ class BackendInfo:
     default_fast_model: str | None
     notes: str = ""
 
+    @property
+    def read_only_guard_tier(self) -> str:
+        """Exact read-only enforcement tier: os_sandbox | runtime_hook | cli_plan | toolless_api | post_run_audit."""
+        return READ_ONLY_GUARD_TIERS.get(self.name, "post_run_audit")
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "name": self.name,
             "available": self.available,
             "binary": self.binary,
             "supports_runtime_guard": self.supports_runtime_guard,
+            "read_only_guard_tier": self.read_only_guard_tier,
             "supports_resume": self.supports_resume,
             "supports_json_telemetry": self.supports_json_telemetry,
             "default_worker_model": self.default_worker_model,
