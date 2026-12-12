@@ -83,26 +83,26 @@
 
 ---
 
-## Next · v1.6.0 — "Slimdown, Trust & Concurrent MCP"
+## Shipped · v1.6.0 — "Slimdown, Trust & Concurrent MCP" ✅
 
-*Goal: Deliver a focused, shippable release that cuts standing Brain context tax (`CLI-First <800 tok`; `Slim 3-tool MCP ~1,450 tok`), hardens scene protocols & SHA-256 zero-trust boundaries, closes POSIX snapshot/parallel-write gaps, eliminates circular `offload` imports, and ships concurrent 3-tool MCP (`BREAKING` on MCP only; CLI 100% backward-compatible).*
+*Goal: Deliver a focused, shippable release that cuts standing Brain context tax (`CLI-First <800 tok`; `Slim 3-tool MCP ~1,350 tok`), hardens scene protocols & SHA-256 zero-trust boundaries, closes POSIX snapshot/parallel-write gaps, hardens Pi wrap-up against reasoning timeouts, eliminates circular `offload` imports, and ships concurrent 3-tool MCP (`BREAKING` on MCP only; CLI 100% backward-compatible).*
 
 - **Scene Protocols, Zero-Trust & Observability**
-  - [ ] **Scene Protocol Upgrade & SHA-256 Zero-Trust Project Scenes (`#45`, `p0`, co-ships with `#37`)**: de-empower `review-diff` (remove `VERDICT` veto) + dedicated `=== ROUND 2 ===` follow-up prompt; `[VERIFIED]`/`[INFERRED]` claim tags + mechanical cited-path post-check (`[UNVERIFIED_PATH]` downgrade for nonexistent `path:line`); new `check-plan` scene; default-deny all `.agent-offload/scenes/*.md` unless explicitly pinned by canonical path + per-file SHA-256 hash (`offload.py trust-repo`)
-  - [ ] **Tool-Dependent API Guard & Council Parser Hardening (`#37`, `p1`, co-ships with `#45`)**: reject tool-less `backend="api"` on tool-dependent read scenes (`requires_tools`) and harden `council.py` severity synthesis for de-empowered review outputs
-  - [ ] **Observability Honesty (`#46`, `p1`)**: track explicit `wasted_usd` on failed/timed-out/violated runs and mark backends without token telemetry as `unmetered` in `budget.py` & Web UI
-  - [ ] **Pi Guard Hardening & Tiered RO Matrix (`#25`, `p1`)**: normalize Windows path separators, enforce `exec` write-scope & expanded bash/credential denylist in `pi_guard_ext.ts`, and replace blanket `Mechanical Read-Only Guard: Yes` README claims with accurate tiered enforcement (**OS sandbox** / **Runtime hook** / **CLI plan** / **Post-run audit**)
-- **CLI-First Entry & Standing Context-Tax Slimdown**
-  - [ ] **Self-Describing `offload.py show`, Slim Rules & CLI-First Mode (`#47`, `p0`)**: dynamic `offload.py show` entrypoint, compress always-on `rules/AGENTS.md` to `<=2,200 chars` (~550 tok, CI-tested), transparently disclose on-demand `SKILL.md` cost, and ship zero-MCP `CLI-First` install mode with shell allowlist & long-task `start/status` guidance
-- **Workspace Snapshots, Isolated Write Gate & Core Decoupling**
-  - [ ] **POSIX Workspace Snapshots & Optional `--worktree` Gate (`#49`, `p1`)**: `git --no-optional-locks`, non-git `os.walk` snapshot fallback, target-file-level dirty check, per-task diff verification on parallel writes, and opt-in `--worktree` + `--verify-cmd` clean-copy verification (keeping fast in-place `exec` as default)
-  - [ ] **Eliminate Circular `offload` Imports & Extract `runner.py` (`#38`, `p1`)**: break all 10 reverse `import offload` sites enforced by an AST CI test, extract leaf `job_store.py` & `runner.py`, migrate all 60 `patch.object(offload, ...)` tests cleanly (zero silent false-greens), and deduplicate MCP/CLI snippet generation
+  - [x] **Scene Protocol Upgrade & SHA-256 Zero-Trust Project Scenes (`#45`, PR #51)**: de-empowered `review-diff` + `=== ROUND 2 ===` follow-up prompt; `[VERIFIED]`/`[INFERRED]` + mechanical `[UNVERIFIED_PATH]` cited-path post-check; new `check-plan` scene; default-deny `.agent-offload/scenes/*.md` with canonical SHA-256 pinning (`offload.py trust-repo`)
+  - [x] **Tool-Dependent API Guard & Council Parser Hardening (`#37`, PR #51)**: rejected tool-less `backend="api"` on tool-dependent read scenes (`[API_REQUIRES_TOOLS]`) and hardened `council.py` severity synthesis
+  - [x] **Observability Honesty (`#46`, PR #53)**: explicit `wasted_usd` on failed/timed-out/violated runs and `unmetered` tracking across `budget.py`, CLI reports & Web UI
+  - [x] **Pi Guard Hardening & Tiered RO Matrix (`#25`, PR #54)**: Windows path/drive normalization, runtime `exec` write-scope & expanded bash/credential denylist in `pi_guard_ext.ts` (live Node TS tests), and tiered README RO matrix
+- **CLI-First Entry, Hard Wrap-up Gate & Core Decoupling**
+  - [x] **Self-Describing `offload.py show`, Slim Rules & CLI-First Mode (`#47`, PR #52)**: `offload.py show`, `rules/AGENTS.md <= 2,200 chars` (CI-tested), zero-MCP `--mode cli` installer
+  - [x] **POSIX Workspace Snapshots, `--worktree` & `--verify-cmd` (`#49`, PR #55)**: `scripts/snapshot.py` (`git --no-optional-locks`, non-git `os.walk` fallback, target-file dirty warnings, parallel-write diff via `_other_write_scopes`, opt-in detached `--worktree` + process-group-killed `--verify-cmd`)
+  - [x] **Hard Wrap-up Gate (`#56`, PR #57)**: physical tool stripping (`setActiveTools([])`), dynamic thinking drop (`setThinkingLevel("off"|"minimal")`), 2-phase `exec` soft wrap-up, and `[WRAP_UP_SOON]`/`[FINAL_REPORT_REQUIRED]` cues
+  - [x] **Eliminate Circular `offload` Imports & Extract `runner.py` (`#38`, PR #58)**: zero reverse `import offload` sites enforced by `tests/test_architecture.py` AST CI gate, leaf `job_store.py` + `runner.py`, slim 444-line `offload.py`, deduplicated MCP snippets, migrated test patches
 - **Concurrent & Ultra-Slim Optional MCP**
-  - [ ] **Concurrent Threaded MCP + Clean-Break 9→3 Tool Slimdown (`#27`, `p1`, `breaking` on MCP; CLI unchanged)**: bounded `ThreadPoolExecutor` stdio JSON-RPC dispatch + `notifications/cancelled` + pre-flight hard-budget reservation; collapse 9 tools to `offload` (`run` + `fast` + `async: true`), `offload_batch`, and `offload_job(action, job_id)` (`<3,600 chars` schema snapshot test; no legacy shim)
+  - [x] **Concurrent Threaded MCP + Clean-Break 9→3 Tool Slimdown (`#27`, PR #59, `BREAKING` on MCP; CLI unchanged)**: `ThreadPoolExecutor` stdio JSON-RPC + `notifications/cancelled` + atomic pre-flight hard-budget reservation; 3 compact tools (`offload`, `offload_batch`, `offload_job`; `3,215 chars` schema)
 
 ---
 
-## Planned · v1.7.0 — "Native Windows & ACP Runtime"
+## Next · v1.7.0 — "Native Windows & ACP Runtime"
 
 *Goal: Land both OS/protocol substrate upgrades cleanly on top of v1.6.0's decoupled `runner.py` with dedicated platform & live-agent validation.*
 

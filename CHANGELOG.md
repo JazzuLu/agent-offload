@@ -3,6 +3,32 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.6.0] — 2026-12-12
+
+**Minor Release — Slimdown, Zero-Trust Scenes, Hard Wrap-up Gate & Concurrent 3-Tool MCP**
+
+### Breaking Changes (MCP only; CLI 100% backward-compatible)
+- **Clean-break MCP 9→3 tool slimdown (`scripts/mcp_server.py`, `scripts/doctor.py`, `#27`, PR #59)**: replaced the 9 legacy MCP tools (`offload_discover`, `offload_setup`, `offload_run`, `offload_fast`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`) with 3 compact tools — `offload` (covering sync `run`, `scene="fast"`, `council`, `worktree`, `verify_cmd`, and non-blocking `async=true`), `offload_batch`, and `offload_job(action="status|result|cancel", job_id?)` — cutting standing MCP `tools/list` schema by **71.5%** (`~11.3k chars` → **3,215 chars**). Onboarding (`show` / `setup`) now lives exclusively in the CLI (`offload.py show` / `offload.py setup`). All `offload.py` CLI subcommands remain 100% backward-compatible.
+
+### Added
+- **CLI-First entrypoint & slim rules (`scripts/runner.py`, `scripts/install.sh`, `rules/AGENTS.md`, `skills/agent-offload/SKILL.md`, `#47`, PR #52)**: added self-describing `offload.py show [--cwd] [--lang en|zh] [--json]`, compressed always-on `rules/AGENTS.md` to `<=2,200 chars` (~550 tok, CI-tested), and made `scripts/install.sh` default to zero-MCP `--mode cli` (`<800 tok` standing; optional `--mode mcp`).
+- **Scene protocol upgrades & `check-plan` (`scenes/review-diff.md`, `scenes/research.md`, `scenes/check-plan.md`, `scripts/scenes.py`, `#45`, PR #51)**: de-empowered `review-diff` (removed reviewer veto) with dedicated `=== ROUND 2 ===` follow-up prompt, added `[VERIFIED]`/`[INFERRED]` claim tags + mechanical `[UNVERIFIED_PATH]` cited-path post-check, and shipped the new `check-plan` plan-audit scene (`max_rounds=2`).
+- **Workspace snapshot hardening, `--worktree` & `--verify-cmd` (`scripts/snapshot.py`, `scripts/runner.py`, `scripts/jobs.py`, `#49`, PR #55)**: extracted zero-dep leaf `scripts/snapshot.py` using `git --no-optional-locks -c core.quotepath=false`, added non-git `os.walk` + SHA-256 fallback, target-file-level `[DIRTY_TARGET_FILES]` warnings (ignoring unrelated dirty files), per-task diff verification on parallel batch writes (`_other_write_scopes`), opt-in isolated detached `--worktree` execution, and independent post-exec `--verify-cmd` with process-group tree kill on timeout.
+- **Concurrent threaded MCP server & pre-flight budget reservation (`scripts/mcp_server.py`, `scripts/budget.py`, `scripts/runner.py`, `#27`, PR #59)**: bounded `ThreadPoolExecutor(max_workers=8)` + `_STDOUT_LOCK` so `ping`, `tools/list`, and `offload_job(status|result)` respond in `<100ms` while slow workers run; added `notifications/cancelled` POSIX process-group teardown (`OffloadCancelledError`) and atomic `reserve_budget()` / `release_budget_reservation()` preventing concurrent double-bypass of hard budget caps.
+- **Observability honesty (`scripts/audit.py`, `scripts/budget.py`, `scripts/ui.py`, `scripts/i18n.py`, `#46`, PR #53)**: explicitly tracked `wasted_usd` on failed/timed-out/violated runs and marked backends without token telemetry as `unmetered` across budget summaries, CLI reports, and the local Web UI.
+- **Mechanical docs-sync release gate (`scripts/check_release.py`, `tests/test_release.py`)**: verifies `README.md`, `README.zh-CN.md`, `SKILL.md`, and `AGENT-INSTALL-PROMPT.md` stay aligned with `plugin.json` version and live MCP tools, plus `--install-hook` for local `.git/hooks/pre-push` enforcement.
+
+### Security
+- **SHA-256 zero-trust project scenes (`scripts/scenes.py`, `scripts/offload.py`, `#45`, PR #51)**: `<cwd>/.agent-offload/scenes/*.md` is now default-denied unless pinned by canonical repo path + per-file SHA-256 hash via `offload.py trust-repo <repo>` (`--status`, `--revoke`); any post-trust edit or symlink escape invalidates trust automatically.
+- **Pi guard hardening & honest tiered RO matrix (`scripts/pi_guard_ext.ts`, `scripts/backends.py`, `#25`, PR #54)**: normalized Windows path separators & drive casing, enforced `PI_GUARD_WRITE_SCOPE` runtime write confinement in `exec`, expanded read-only bash & universal credential denylists (with live Node TS tests), and documented accurate per-backend read-only guard tiers (**OS sandbox** / **Runtime hook** / **CLI plan** / **Tool-less API** / **Post-run audit**).
+
+### Changed & Fixed
+- **Hard Wrap-up Gate against reasoning-model timeouts (`scripts/pi_guard_ext.ts`, `scripts/runner.py`, `#56`, PR #57)**: upgraded Pi wrap-up from a soft `tool_call` text hint into a deterministic phase transition that physically strips active tools (`setActiveTools([])`), lowers/disables thinking (`setThinkingLevel("off")` with `"minimal"` fallback), adds 2-phase `exec` soft wrap-up, emits pre-wrap `[WRAP_UP_SOON]` + `context` `[FINAL_REPORT_REQUIRED]` cues, and enriches timeout diagnostics.
+- **Tool-dependent API guard & hardened council parser (`scripts/runner.py`, `scripts/council.py`, `#37`, PR #51)**: rejected tool-less `backend="api"` on `requires_tools` scenes (`[API_REQUIRES_TOOLS]`) and hardened `council.py` severity parsing for de-empowered review outputs.
+- **Zero circular `import offload` & core engine extraction (`scripts/runner.py`, `scripts/job_store.py`, `scripts/offload.py`, `tests/test_architecture.py`, `#38`, PR #58)**: eliminated all 10 reverse `import offload` sites enforced by an AST CI gate, extracted leaf `job_store.py` and core `runner.py`, slimmed `offload.py` from 4,114 → 444 lines, deduplicated MCP/hook snippet generation, and migrated all test patches to their real owning modules.
+
+---
+
 ## [1.5.2] — 2026-12-11
 
 **Patch Release — Security & Reliability Hardening**

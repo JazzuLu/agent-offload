@@ -30,7 +30,7 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 | Need | Scene & Mode | Key Guardrails |
 | :--- | :--- | :--- |
 | Explore >2 files / >200 lines / call-graph / logs | `run -s research` (`thinking=medium`) | Read-only; tags `[VERIFIED]`/`[INFERRED]`; flags `[UNVERIFIED_PATH]` |
-| Scoped multi-file edits + targeted tests | `run -s exec --files <list>` | Scoped-write confinement; Brain reviews final `git diff` |
+| Scoped multi-file edits + targeted tests | `run -s exec --files <list>` (optional `--worktree` + `--verify-cmd`) | Scoped-write confinement; optional isolated worktree + independent verify gate |
 | Blind parallel architecture proposal | `run -s independent-plan` | Read-only; **never pass Brain's draft** |
 | Fact-check Brain's draft plan before coding | `run -s check-plan` | Read-only; `max_rounds=2` + `=== ROUND 2 ===` re-check |
 | Adversarial PR / diff review | `run -s review-diff` (add `--council` for 2 families) | De-empowered reviewer (no veto); `max_rounds=2` + Round-2 re-check |
@@ -44,7 +44,7 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 
 - **Avoid per-call Bash prompts:** In Claude Code / Codex / Cursor, allowlist read-only/offload invocations of `python3 <ao>/scripts/offload.py` (for example, `Bash(python3 ~/.local/share/agent-offload/scripts/offload.py:*)` in Claude Code settings) so routine offloads run seamlessly.
 - **Avoid host shell timeouts:** If a task may run longer than your host's synchronous Bash timeout, dispatch via `offload.py start ...` and collect via `offload.py status <job_id>` / `offload.py result <job_id>` (zero resident daemon; state lives in `~/.local/state/agent-offload/jobs/`).
-- **Optional MCP Mode:** For desktop or strict-Bash-approval hosts (Antigravity IDE, Claude Desktop), register `scripts/mcp_server.py` (see `offload.py setup`). MCP wraps the exact same runtime engine and guardrails.
+- **Optional MCP Mode (3 tools, concurrent stdio):** For desktop or strict-Bash-approval hosts (Antigravity IDE, Claude Desktop), register `scripts/mcp_server.py` (see `offload.py setup`). Exposes 3 compact tools: `offload` (sync `run` / `scene="fast"` / `council` / `worktree` / `verify_cmd` / `async=true`), `offload_batch`, and `offload_job(action="status|result|cancel", job_id?)`. Supports `notifications/cancelled` and atomic hard-budget reservation.
 
 ## 4. Setup, Cheap Model Pools & Zero-Trust Project Scenes
 

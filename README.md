@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.5.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.6.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -53,7 +53,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py show
 
 > **Transparent Context-Tax Accounting:**
 > - **CLI-First (`Skill + offload.py show`, default):** **< 800 tokens standing** (`rules/AGENTS.md <= 2,200 chars` / ~550 tok, 0 MCP schema tokens). `skills/agent-offload/SKILL.md` (~1.5k–2k tok) loads **only on demand** when needed. Allowlist `python3 ~/.local/share/agent-offload/scripts/offload.py *` in your host shell to avoid per-call prompts, and use `start`/`status`/`result` for tasks exceeding host shell timeouts.
-> - **Optional MCP mode (`--mode mcp`):** Adds MCP tool schema tokens in exchange for zero Bash-approval prompts on desktop/sandboxed hosts (being slimmed from 9→3 tools in `#27` for ~1,450 tokens total standing).
+> - **Optional MCP mode (`--mode mcp`):** Slim **3-tool** concurrent stdio MCP (`offload`, `offload_batch`, `offload_job`; `3,215 chars` / ~800 tok schema, **71.5% smaller** than v1.5) in exchange for zero Bash-approval prompts on desktop/sandboxed hosts (~1,350 tokens total standing).
 
 Then run `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` to verify health, and optionally open the dashboard with `python3 ~/.local/share/agent-offload/scripts/offload.py ui`. See **[Quick Start](#quick-start)** below for `--bind`, Ollama/`custom`, and manual JSON config.
 
@@ -112,7 +112,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
 | **`acp`** (Universal Agent Client Protocol) | 🔜 v1.7 | **Layer-2 Permission Intercept** + post-run audit | Protocol discovery | Stdlib JSON-RPC adapter with read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.5.2`; in progress: `v1.6` Slimdown, Trust & Concurrent MCP; next: `v1.7` Native Windows & ACP) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.6.0`; next: `v1.7` Native Windows & ACP) and explicit non-goals.
 
 ---
 
@@ -207,7 +207,7 @@ export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"
 python3 scripts/offload.py discover
 ```
 
-`setup --interactive` is a choice-first numbered wizard. MCP `offload_setup` returns the same options as structured `choices` so host Brains can render native multiple-choice prompts. It binds a `role_pool` of cheap models for `worker`, `fast`, and optional `review_pool`. Pool order is an outage-only `primary -> backup` fallback **strictly** on `429` / 5xx / quota / CLI missing — never on timeout, task failure, or flagship escalation — and is tagged `[FALLBACK: A -> B]` in the footer and `audit.jsonl`.
+`setup --interactive` is a choice-first numbered wizard (and `setup --json` emits the same structured `choices` payload for AI installers). It binds a `role_pool` of cheap models for `worker`, `fast`, and optional `review_pool`. Pool order is an outage-only `primary -> backup` fallback **strictly** on `429` / 5xx / quota / CLI missing for read scenes — never on write scenes, timeouts, task failure, or flagship escalation — and is tagged `[FALLBACK: A -> B]` in the footer and `audit.jsonl`.
 
 ![agent-offload setup and smoke test](docs/assets/setup-smoke.png)
 
@@ -268,6 +268,9 @@ python3 scripts/offload.py batch --cwd /path/to/repo --tasks-json - <<'EOF'
 ]
 EOF
 
+# Scoped write in an isolated git worktree with independent post-run verification (v1.6)
+python3 scripts/offload.py run --scene exec --worktree --verify-cmd "python3 -m unittest -q" --files scripts/app.py --cwd /path/to/repo -p "Fix edge case in app.py"
+
 # Non-blocking dispatch (returns a job_id in <50ms; no resident daemon)
 python3 scripts/offload.py start --scene research --cwd /path/to/repo -p "Map where auth tokens are validated" --json
 python3 scripts/offload.py status <job_id> --json
@@ -285,21 +288,27 @@ python3 scripts/offload.py cancel <job_id> --json
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
 - **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
 
-Exposed MCP tools (9): `offload_discover`, `offload_setup` (defaults to `write: false, smoke: false`; `include_choices` returns structured `choices`), `offload_run`, `offload_fast`, `offload_batch`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`. Async `offload_start` uses the same arguments as `offload_run` and is not clamped to the 165s synchronous MCP budget; state lives in `jobs/<job_id>.json` (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
+Exposed MCP tools (3 · **concurrent threaded stdio**, `tools/list` = 3,215 chars):
+- **`offload`**: single-task dispatch covering `run`, `scene="fast"`, `council`, `worktree`, `verify_cmd`, and non-blocking `async=true` (returns `{job_id}` in `<50ms`, exempt from the 165s sync cap).
+- **`offload_batch`**: 1–6 parallel tasks with overlap hard-blocks, per-task scoped-write diff checks, and wave timeout clamping.
+- **`offload_job`**: tiny 2-field async job controller (`action: "status" | "result" | "cancel"`, `job_id?`); state lives in `jobs/<job_id>.json` (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
+
+> **BREAKING (v1.6.0, MCP only; CLI unchanged):** Legacy 9 MCP tool names (`offload_discover`, `offload_setup`, `offload_run`, `offload_fast`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`) were removed and replaced by `offload`, `offload_batch`, and `offload_job` (onboarding stays in CLI `offload.py show` / `offload.py setup`). Supports `notifications/cancelled` process-group teardown and atomic pre-flight hard-budget reservation.
 
 ---
 
 ## Built-in Markdown Scenes
 
-Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or `<repo>/.agent-offload/scenes/` (project-specific) to add or override scenes:
+Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or pin trusted repo scenes in `<repo>/.agent-offload/scenes/` via `offload.py trust-repo <repo>` (SHA-256 zero-trust by default):
 
 | Scene | Access | Trust | Tier | Default Thinking | Hard Limits | Best For |
 | --- | --- | --- | --- | --- | --- | --- |
-| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | Multi-file exploration, codebase mapping, web research |
-| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | Scoped edits, refactors, targeted test-fix loops |
+| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | Multi-file exploration, codebase mapping, web research (`[VERIFIED]`/`[INFERRED]`) |
+| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | Scoped edits, refactors, targeted test-fix loops (optional `--worktree` + `--verify-cmd`) |
 | `fast` | `read` | `read` | `fast` | `low` | `max_turns=6` | Summaries, extraction, log filtering, formatting |
-| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | Architecture / PM second opinions before coding |
-| `review-diff` | `read` | `read` | `worker` | `high` | `max_turns=10`, **`max_rounds=2`** | Adversarial diff & PR review |
+| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | Blind architecture / PM second opinions before coding |
+| `check-plan` | `read` | `read` | `worker` | `medium` | `max_turns=10`, **`max_rounds=2`** | Pre-code plan fact-check against actual repo code (`=== ROUND 2 ===`) |
+| `review-diff` | `read` | `read` | `worker` | `medium` | `max_turns=10`, **`max_rounds=2`** | De-empowered adversarial diff & PR review (`=== ROUND 2 ===`) |
 | `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | Per-claim verification with source citations |
 
 ---
@@ -308,7 +317,7 @@ Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or `<repo>/
 
 - **Node-based CLIs (`pi`, `claude`, `codex`) fail with `env: 'node': No such file or directory` over non-interactive SSH / MCP**: On Linux hosts using `nvm`, non-interactive shells don't source `~/.bashrc`. Ensure your nvm bin directory (e.g. `$HOME/.nvm/versions/node/<ver>/bin`) is in `PATH` or symlink `node` and your CLIs into `/usr/local/bin` / `~/.local/bin`.
 - **Worker times out `mid-thinking` on a huge edit brief**: Split the work into smaller single-file or incremental briefs, list exact `--files`, or lower `--thinking medium`.
-- **Non-git workspaces**: Read-only scenes on non-Pi backends cannot diff `git status`, so they emit `[READ_ONLY_UNVERIFIED: not a git repo]`. Use `pi` (which enforces the runtime guard extension) or run inside a git repo for full read-only verification.
+- **Non-git workspaces**: `agent-offload` automatically falls back to an `os.walk` + SHA-256 snapshot (v1.6) to catch read-only and scoped-write mutations even outside git repos (only emitting `[READ_ONLY_UNVERIFIED]` if snapshot collection fails). Use `pi` for runtime pre-execution blocking.
 - **Windows**: Supported via **WSL** (macOS and Linux are natively supported for POSIX `flock` and process-group kill).
 
 ---

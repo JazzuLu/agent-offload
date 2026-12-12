@@ -31,7 +31,7 @@ from runner import (  # noqa: E402
     run_offload,
 )
 
-SERVER_INFO = {"name": "agent-offload", "version": "1.5.2"}
+SERVER_INFO = {"name": "agent-offload", "version": "1.6.0"}
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160

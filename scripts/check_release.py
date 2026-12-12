@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
-"""Release & version consistency gate for ``agent-offload`` (100% stdlib).
+"""Release, version & bilingual docs consistency gate for ``agent-offload`` (100% stdlib).
 
 Mechanically enforces that:
 1. ``plugin.json`` version is valid SemVer (``X.Y.Z`` or ``X.Y.Z-pre``).
 2. ``scripts/mcp_server.py`` ``SERVER_INFO["version"]`` matches ``plugin.json``.
 3. ``CHANGELOG.md`` contains a matching ``## [X.Y.Z]`` section.
-4. When ``--tag`` (or ``GITHUB_REF_TYPE=tag``) is provided, tag equals ``v<version>``.
+4. Bilingual docs (``README.md``, ``README.zh-CN.md``) carry the matching
+   ``release-vX.Y.Z`` badge, list every live MCP tool name, and contain zero
+   removed legacy MCP tool references (same for ``SKILL.md`` / ``AGENT-INSTALL-PROMPT.md``).
+5. When ``--tag`` (or ``GITHUB_REF_TYPE=tag``) is provided, tag equals ``v<version>``.
 
-Also supports ``--extract-notes <tag>`` to print the matching CHANGELOG section
-for GitHub Release notes.
+Also supports:
+- ``--extract-notes <tag>`` to print the matching CHANGELOG section for GitHub Release notes.
+- ``--install-hook`` to install a local ``.git/hooks/pre-push`` release-gate hook.
 """
 
 from __future__ import annotations
@@ -18,10 +22,39 @@ import json
 import os
 import pathlib
 import re
+import stat
 import sys
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
+MCP_TOOL_NAME_RE = re.compile(r'"name"\s*:\s*"(offload(?:_[a-z]+)?)"')
+LEGACY_MCP_TOOLS = (
+    "offload_discover",
+    "offload_setup",
+    "offload_run",
+    "offload_fast",
+    "offload_start",
+    "offload_status",
+    "offload_result",
+    "offload_cancel",
+)
+
+PRE_PUSH_HOOK_SCRIPT = """#!/usr/bin/env bash
+# Auto-installed by scripts/check_release.py --install-hook
+set -euo pipefail
+ROOT="$(git rev-parse --show-toplevel)"
+while read -r local_ref local_sha remote_ref remote_sha; do
+  case "${remote_ref:-}" in
+    refs/tags/v*)
+      tag="${remote_ref#refs/tags/}"
+      python3 "$ROOT/scripts/check_release.py" --tag "$tag"
+      ;;
+    refs/heads/chore/release-*)
+      python3 "$ROOT/scripts/check_release.py"
+      ;;
+  esac
+done
+"""
 
 
 def read_plugin_version(root: pathlib.Path = REPO_ROOT) -> str:
@@ -38,6 +71,23 @@ def read_mcp_version(root: pathlib.Path = REPO_ROOT) -> str:
     if not m:
         raise ValueError("Could not find SERVER_INFO['version'] in scripts/mcp_server.py")
     return m.group(1).strip()
+
+
+def read_mcp_tool_names(root: pathlib.Path = REPO_ROOT) -> list[str]:
+    mcp_path = root / "scripts" / "mcp_server.py"
+    if not mcp_path.is_file():
+        return []
+    text = mcp_path.read_text(encoding="utf-8")
+    idx = text.find("TOOLS:")
+    if idx == -1:
+        idx = text.find("TOOLS =")
+    if idx == -1:
+        return []
+    block = text[idx:]
+    end = block.find("\n_STDOUT_LOCK")
+    if end != -1:
+        block = block[:end]
+    return MCP_TOOL_NAME_RE.findall(block)
 
 
 def extract_changelog_section(version: str, root: pathlib.Path = REPO_ROOT) -> str | None:
@@ -62,6 +112,93 @@ def extract_changelog_section(version: str, root: pathlib.Path = REPO_ROOT) -> s
     return body or None
 
 
+def verify_docs_sync(version: str, root: pathlib.Path = REPO_ROOT) -> list[str]:
+    """Verify bilingual READMEs, SKILL.md, and install runbook stay in sync with code & version."""
+    checked: list[str] = []
+    live_tools = read_mcp_tool_names(root)
+    removed_tools = [t for t in LEGACY_MCP_TOOLS if live_tools and t not in live_tools]
+    major_minor = ".".join(version.split(".")[:2])
+
+    for readme_name in ("README.md", "README.zh-CN.md"):
+        p = root / readme_name
+        if not p.is_file():
+            continue
+        checked.append(readme_name)
+        txt = p.read_text(encoding="utf-8")
+        expected_badge = f"release-v{version}"
+        if expected_badge not in txt:
+            raise ValueError(
+                f"{readme_name} is out of date: missing release badge {expected_badge!r} for plugin.json={version!r}"
+            )
+        for tool in live_tools:
+            if f"`{tool}`" not in txt:
+                raise ValueError(f"{readme_name} is missing live MCP tool `{tool}`")
+        for old_tool in removed_tools:
+            # Allow explicit migration notes mentioning removed tools only on lines with BREAKING/迁移/replaced
+            for lineno, line in enumerate(txt.splitlines(), 1):
+                if re.search(rf"\b{re.escape(old_tool)}\b", line):
+                    low = line.lower()
+                    if not any(k in low for k in ("breaking", "removed", "replaced", "migrat", "移除", "替换", "断代", "迁移")):
+                        raise ValueError(
+                            f"{readme_name}:{lineno} references removed MCP tool {old_tool!r} outside a migration note"
+                        )
+
+    skill_path = root / "skills" / "agent-offload" / "SKILL.md"
+    if skill_path.is_file():
+        checked.append("skills/agent-offload/SKILL.md")
+        stxt = skill_path.read_text(encoding="utf-8")
+        if f"v{major_minor}" not in stxt:
+            raise ValueError(
+                f"skills/agent-offload/SKILL.md is out of date: expected 'v{major_minor}' for version {version!r}"
+            )
+        for old_tool in removed_tools:
+            if re.search(rf"\b{re.escape(old_tool)}\b", stxt):
+                raise ValueError(
+                    f"skills/agent-offload/SKILL.md still references removed MCP tool {old_tool!r}"
+                )
+
+    install_doc = root / "AGENT-INSTALL-PROMPT.md"
+    if install_doc.is_file():
+        checked.append("AGENT-INSTALL-PROMPT.md")
+        itxt = install_doc.read_text(encoding="utf-8")
+        for old_tool in removed_tools:
+            if re.search(rf"\b{re.escape(old_tool)}\b", itxt):
+                raise ValueError(
+                    f"AGENT-INSTALL-PROMPT.md still references removed MCP tool {old_tool!r}"
+                )
+
+    return checked
+
+
+def install_pre_push_hook(root: pathlib.Path = REPO_ROOT) -> pathlib.Path:
+    """Install a local `.git/hooks/pre-push` hook that runs `check_release.py` on release pushes/tags."""
+    git_dir_marker = root / ".git"
+    if git_dir_marker.is_file():
+        raw = git_dir_marker.read_text(encoding="utf-8").strip()
+        if raw.startswith("gitdir:"):
+            gd = pathlib.Path(raw.split(":", 1)[1].strip())
+            if not gd.is_absolute():
+                gd = (root / gd).resolve()
+            commondir_file = gd / "commondir"
+            if commondir_file.is_file():
+                cd = pathlib.Path(commondir_file.read_text(encoding="utf-8").strip())
+                git_dir = (gd / cd).resolve() if not cd.is_absolute() else cd
+            else:
+                git_dir = gd
+        else:
+            raise ValueError(f"Unexpected .git file format: {raw!r}")
+    elif git_dir_marker.is_dir():
+        git_dir = git_dir_marker
+    else:
+        raise ValueError(f"Not a git repository: {root}")
+    hooks_dir = git_dir / "hooks"
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    hook_path = hooks_dir / "pre-push"
+    hook_path.write_text(PRE_PUSH_HOOK_SCRIPT, encoding="utf-8")
+    hook_path.chmod(hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    return hook_path
+
+
 def verify_release(*, tag: str | None = None, root: pathlib.Path = REPO_ROOT) -> dict[str, str]:
     plugin_ver = read_plugin_version(root)
     mcp_ver = read_mcp_version(root)
@@ -75,6 +212,8 @@ def verify_release(*, tag: str | None = None, root: pathlib.Path = REPO_ROOT) ->
         raise ValueError(
             f"CHANGELOG.md is missing a '## [{plugin_ver}]' section for version {plugin_ver}"
         )
+
+    verify_docs_sync(plugin_ver, root)
 
     effective_tag = tag
     if effective_tag is None and os.environ.get("GITHUB_REF_TYPE") == "tag":
@@ -91,16 +230,25 @@ def verify_release(*, tag: str | None = None, root: pathlib.Path = REPO_ROOT) ->
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify agent-offload release version & changelog")
-    parser.add_argument("--tag", default=None, help="Git tag to verify against (e.g. v1.3.0)")
+    parser = argparse.ArgumentParser(description="Verify agent-offload release version, changelog & docs sync")
+    parser.add_argument("--tag", default=None, help="Git tag to verify against (e.g. v1.6.0)")
     parser.add_argument(
         "--extract-notes",
         default=None,
         help="Print the CHANGELOG.md body for the given version or v-tag",
     )
+    parser.add_argument(
+        "--install-hook",
+        action="store_true",
+        help="Install local .git/hooks/pre-push release-gate hook",
+    )
     args = parser.parse_args()
 
     try:
+        if args.install_hook:
+            hp = install_pre_push_hook()
+            print(f"RELEASE_HOOK_INSTALLED path={hp}")
+            return 0
         if args.extract_notes:
             ver = args.extract_notes.lstrip("v")
             notes = extract_changelog_section(ver)
