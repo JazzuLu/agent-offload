@@ -88,14 +88,14 @@ def resolve_handoff_capsule(
     allow_cross_repo: bool = False,
 ) -> dict[str, Any]:
     """Load, validate, and distill a finished Stage-1 job into a handoff capsule."""
-    import jobs  # lazy sibling import to avoid import cycles
+    import job_store  # leaf job-file storage (zero cycle with runner/jobs)
 
     try:
-        safe_id = jobs._validate_job_id(job_id)
-        path = jobs._job_path(safe_id)
-        raw = jobs._read_job(path)
-        payload = jobs.job_result(safe_id)
-    except jobs.JobError as exc:
+        safe_id = job_store.validate_job_id(job_id)
+        path = job_store.job_path(safe_id)
+        raw = job_store.read_job(path)
+        payload = job_store.job_result(safe_id)
+    except job_store.JobError as exc:
         raise HandoffError(str(exc)) from exc
 
     status = str(payload.get("status") or raw.get("status") or "")

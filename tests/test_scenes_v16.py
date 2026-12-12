@@ -24,6 +24,8 @@ sys.path.insert(0, str(SCRIPTS))
 import api_client  # noqa: E402
 import backends  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 import scenes  # noqa: E402
 
 
@@ -33,7 +35,7 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         self.tmp = pathlib.Path(self._tmp.name)
         (self.tmp / "src").mkdir()
         (self.tmp / "src" / "app.py").write_text("line1\nline2\nline3\n", encoding="utf-8")
-        self._old_state = (offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR)
+        self._old_state = (job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR)
         self._env_keys = (
             "AGENT_OFFLOAD_CONFIG",
             "AGENT_OFFLOAD_AUDIT_PATH",
@@ -41,16 +43,16 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
             "AGENT_OFFLOAD_DEPTH",
         )
         self._saved_env = {k: os.environ.get(k) for k in self._env_keys}
-        offload.STATE_DIR = self.tmp / "state"
-        offload.LOG_DIR = self.tmp / "logs"
-        offload.SESSION_DIR = self.tmp / "sessions"
+        job_store.STATE_DIR = self.tmp / "state"
+        job_store.LOG_DIR = self.tmp / "logs"
+        job_store.SESSION_DIR = self.tmp / "sessions"
         os.environ["AGENT_OFFLOAD_CONFIG"] = str(self.tmp / "config.json")
         os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(self.tmp / "audit.jsonl")
         os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(self.tmp / "budget.json")
         os.environ.pop("AGENT_OFFLOAD_DEPTH", None)
 
     def tearDown(self) -> None:
-        offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = self._old_state
+        job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = self._old_state
         for k, v in self._saved_env.items():
             if v is None:
                 os.environ.pop(k, None)
@@ -77,8 +79,8 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
             return subprocess.CompletedProcess(cmd, 0, ndjson, "")
 
         with (
-            mock.patch.object(offload, "resolve_backend", return_value=fake_pi),
-            mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=fake_subproc),
+            mock.patch.object(runner, "resolve_backend", return_value=fake_pi),
+            mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=fake_subproc),
         ):
             r1 = offload.run_offload("Review diff round 1", scene="review-diff", cwd=str(self.tmp))
             r2 = offload.run_offload("Review diff round 2", scene="review-diff", cwd=str(self.tmp))
@@ -129,7 +131,7 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
     def test_api_backend_rejected_on_tool_dependent_scenes_but_allows_fast_and_inline_research(self) -> None:
         fake_api = backends.BackendInfo("api", True, "urllib", False, False, False, "gpt-5-mini", "gpt-5-mini")
 
-        with mock.patch.object(offload, "resolve_backend", return_value=fake_api):
+        with mock.patch.object(runner, "resolve_backend", return_value=fake_api):
             # Always rejected on inherently tool-dependent scenes
             for scene_name in ("review-diff", "check-plan", "independent-plan"):
                 with self.assertRaises(offload.OffloadPolicyError) as ctx:
@@ -174,7 +176,7 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
                     "stop_reason": "stop",
                 },
             }
-            with mock.patch.object(offload, "call_api_backend", return_value=fake_api_res):
+            with mock.patch.object(runner, "call_api_backend", return_value=fake_api_res):
                 res_ok = offload.run_offload(
                     "inspect app.py", scene="research", cwd=str(self.tmp), backend="api", files=["src/app.py"]
                 )

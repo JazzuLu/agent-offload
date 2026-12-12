@@ -19,6 +19,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import backends  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 
 PI_GUARD_TS = SCRIPTS / "pi_guard_ext.ts"
 
@@ -90,18 +92,18 @@ class PiGuardAndMatrixTests(unittest.TestCase):
             repo = pathlib.Path(td) / "repo"
             (repo / "src").mkdir(parents=True)
             (repo / "src" / "a.py").write_text("x = 1\n", encoding="utf-8")
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             saved_env = {k: os.environ.get(k) for k in ("AGENT_OFFLOAD_AUDIT_PATH", "AGENT_OFFLOAD_BUDGET_PATH", "AGENT_OFFLOAD_DEPTH")}
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
                 os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(pathlib.Path(td) / "audit.jsonl")
                 os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(pathlib.Path(td) / "budget.json")
                 os.environ.pop("AGENT_OFFLOAD_DEPTH", None)
                 with (
-                    mock.patch.object(offload, "resolve_backend", return_value=fake_pi),
-                    mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=fake_subproc),
+                    mock.patch.object(runner, "resolve_backend", return_value=fake_pi),
+                    mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=fake_subproc),
                 ):
                     res = offload.run_offload(
                         "edit a.py",
@@ -116,7 +118,7 @@ class PiGuardAndMatrixTests(unittest.TestCase):
                 self.assertTrue(any(p.endswith("src/a.py") or p.endswith("src\\a.py") for p in scope))
                 self.assertTrue(any(p.endswith("src/new_file.py") or p.endswith("src\\new_file.py") for p in scope))
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
                 for k, v in saved_env.items():
                     if v is None:
                         os.environ.pop(k, None)
@@ -366,15 +368,15 @@ console.log("PI_GUARD_TS_TESTS_OK");
 
         fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
                 exc = subprocess.TimeoutExpired(["pi"], 90, output=raw_ndjson, stderr="")
                 with (
-                    mock.patch.object(offload, "resolve_backend", return_value=fake_pi),
-                    mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc),
+                    mock.patch.object(runner, "resolve_backend", return_value=fake_pi),
+                    mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc),
                 ):
                     res = offload.run_offload("inspect", scene="research", cwd=td, timeout=90)
                 self.assertFalse(res.ok)
@@ -382,7 +384,7 @@ console.log("PI_GUARD_TS_TESTS_OK");
                 self.assertIn("after WRAP_UP_NOW", res.text)
                 self.assertIn("slowest turn 33.5s", res.text)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
 
 if __name__ == "__main__":

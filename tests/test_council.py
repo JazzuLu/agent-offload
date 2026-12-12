@@ -15,6 +15,8 @@ sys.path.insert(0, str(SCRIPTS))
 
 import council  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 
 
 class HeterogeneousCouncilTests(unittest.TestCase):
@@ -62,11 +64,11 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                 council.select_council_reviewers(flagship_cfg)
 
     def test_council_parallel_execution_and_shared_max_rounds_cap(self) -> None:
-        old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+        old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
         try:
-            offload.STATE_DIR = self.tmp / "state"
-            offload.LOG_DIR = self.tmp / "logs"
-            offload.SESSION_DIR = self.tmp / "sessions"
+            job_store.STATE_DIR = self.tmp / "state"
+            job_store.LOG_DIR = self.tmp / "logs"
+            job_store.SESSION_DIR = self.tmp / "sessions"
 
             calls: list[dict] = []
 
@@ -89,7 +91,7 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                     shielded_tokens=12_000,
                 )
 
-            with mock.patch.object(offload, "run_offload", side_effect=fake_run_offload):
+            with mock.patch.object(runner, "run_offload", side_effect=fake_run_offload):
                 # Round 1
                 r1 = council.run_council_review(
                     "Review git diff",
@@ -131,7 +133,7 @@ class HeterogeneousCouncilTests(unittest.TestCase):
                 self.assertIn("[MAX_ROUNDS_EXCEEDED]", r3.format_for_brain())
                 self.assertEqual(len(calls), 4)  # round 3 spawned 0 workers
         finally:
-            offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+            job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_parse_review_signals_deempowered_legacy_and_prose_safe(self) -> None:
         # 1. De-empowered review without VERDICT: line-anchored findings drive signal

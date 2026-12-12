@@ -19,6 +19,7 @@ sys.path.insert(0, str(SCRIPTS))
 
 import jobs  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
 
 
 def _fake_pi_ndjson(text: str) -> str:
@@ -41,13 +42,13 @@ class JobsHardeningTests(unittest.TestCase):
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmp.name)
-        self._old_dirs = (offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR)
-        offload.STATE_DIR = self.tmp / "state"
-        offload.LOG_DIR = self.tmp / "logs"
-        offload.SESSION_DIR = self.tmp / "sessions"
+        self._old_dirs = (job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR)
+        job_store.STATE_DIR = self.tmp / "state"
+        job_store.LOG_DIR = self.tmp / "logs"
+        job_store.SESSION_DIR = self.tmp / "sessions"
 
     def tearDown(self) -> None:
-        offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = self._old_dirs
+        job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = self._old_dirs
         self._tmp.cleanup()
 
     def _seed_job(self, job_id: str, **overrides: object) -> pathlib.Path:

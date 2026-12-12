@@ -119,36 +119,15 @@ def _read_trace_safe(log_dir: pathlib.Path, name: str) -> dict[str, Any] | None:
 
 
 def _mcp_snippets() -> dict[str, str]:
-    plugin_root = pathlib.Path(__file__).resolve().parent.parent
-    mcp_py = str(plugin_root / "scripts" / "mcp_server.py")
-    guard_py = str(plugin_root / "scripts" / "pre_tool_guard.py")
+    """Single source of truth for MCP/hook config snippets (delegates to backends.generate_mcp_snippets)."""
+    import job_store
+
+    all_sn = backends.generate_mcp_snippets(job_store.PLUGIN_ROOT)
     return {
-        "antigravity": json.dumps(
-            {
-                "mcpServers": {
-                    "agent-offload": {
-                        "command": "python3",
-                        "args": [mcp_py],
-                    }
-                }
-            },
-            indent=2,
-        ),
-        "claude_code": f"claude mcp add agent-offload -- python3 {mcp_py}",
-        "codex": f'codex mcp add agent-offload -- python3 "{mcp_py}"',
-        "claude_code_hook": json.dumps(
-            {
-                "hooks": {
-                    "PreToolUse": [
-                        {
-                            "matcher": "Read|Edit|MultiEdit|Write|Bash|Agent|Task",
-                            "hooks": [{"type": "command", "command": f"python3 {guard_py}", "timeout": 5}],
-                        }
-                    ]
-                }
-            },
-            indent=2,
-        ),
+        "antigravity": all_sn["antigravity"],
+        "claude_code": all_sn["claude_code"],
+        "codex": all_sn["codex"],
+        "claude_code_hook": all_sn["claude_code_hook"],
     }
 
 
@@ -182,10 +161,10 @@ def collect_dashboard_snapshot(
     limit_events: int = 200,
 ) -> dict[str, Any]:
     """Build complete JSON snapshot for all 4 dashboard views."""
-    import offload
+    import job_store
 
-    sdir = state_dir or offload.STATE_DIR
-    ldir = log_dir or offload.LOG_DIR
+    sdir = state_dir or job_store.STATE_DIR
+    ldir = log_dir or job_store.LOG_DIR
     win = window if window in ("today", "7d", "all") else "all"
 
     audit_path = audit.resolve_audit_path(sdir)
@@ -272,9 +251,9 @@ def reset_guardrail_state(
     scope: str = "today",
 ) -> dict[str, Any]:
     """Reset breaker.json, rounds.json, or budget.json safely."""
-    import offload
+    import job_store
 
-    sdir = state_dir or offload.STATE_DIR
+    sdir = state_dir or job_store.STATE_DIR
     if target == "breaker":
         bf = sdir / "breaker.json"
         if bf.exists():
@@ -1324,10 +1303,10 @@ def create_dashboard_server(
                 return
 
             if path == "/api/trace":
-                import offload
+                import job_store
 
                 name = (qs.get("name") or [""])[0]
-                ldir = log_dir or offload.LOG_DIR
+                ldir = log_dir or job_store.LOG_DIR
                 res = _read_trace_safe(ldir, name)
                 if res is None:
                     self._send_json(404, {"ok": False, "error": "trace_not_found"})

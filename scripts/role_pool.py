@@ -184,13 +184,75 @@ def classify_outage_error(
     return None
 
 
-def probe_candidate_latency(backend_name: str, model: str, *, timeout: float = 2.0) -> dict:
+def probe_candidate_latency(
+    backend_name: str,
+    model: str,
+    *,
+    timeout: float = 2.0,
+    probe_fn: Any = None,
+) -> dict:
     """Lightweight latency ping. Never raises; times out cleanly within ``timeout`` seconds."""
     started = time.monotonic()
+    sec = max(1, int(round(timeout)) or 1)
     try:
-        import offload  # local import: offload imports role_pool
+        if probe_fn is not None:
+            result = probe_fn(backend_name, model, timeout=sec)
+        else:
+            binfo = backends.resolve_backend(backend_name)
+            if binfo.name == "api":
+                import api_client
 
-        result = offload._run_smoke_probe(backend_name, model, timeout=max(1, int(round(timeout)) or 1))
+                api_res = api_client.call_api_backend(
+                    sys_prompt="Connectivity check. Reply with exactly: OK",
+                    user_prompt="Reply with exactly: OK",
+                    model=model or "",
+                    cwd=os.getcwd(),
+                    files=None,
+                    max_chars=200,
+                    timeout=sec,
+                    user_config=backends.load_user_config(),
+                )
+                result = {
+                    "ok": bool(api_res.get("ok")),
+                    "duration_ms": int(api_res.get("duration_ms") or 0),
+                    "error": api_res.get("config_error") or api_res.get("error"),
+                }
+            else:
+                import subprocess
+
+                cmd, _, _ = backends.build_backend_command(
+                    binfo,
+                    access="read",
+                    tier="fast",
+                    sys_prompt="Connectivity check. Reply with exactly: OK",
+                    final_prompt="Reply with exactly: OK",
+                    model=model,
+                    thinking="low",
+                    session_dir=backends.default_state_root() / "sessions",
+                    session_id=None,
+                    allow_read=False,
+                    web=False,
+                    fff=False,
+                    context_files=False,
+                    at_files=[],
+                )
+                env = os.environ.copy()
+                env["AGENT_OFFLOAD_DEPTH"] = "1"
+                env.setdefault("NO_COLOR", "1")
+                proc = subprocess.run(
+                    cmd,
+                    cwd=os.getcwd(),
+                    env=env,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=sec,
+                )
+                result = {
+                    "ok": proc.returncode == 0,
+                    "duration_ms": int((time.monotonic() - started) * 1000),
+                    "error": None if proc.returncode == 0 else (proc.stderr or f"exit_code={proc.returncode}")[:200],
+                }
         elapsed_ms = int((time.monotonic() - started) * 1000)
         if result.get("ok"):
             return {"ok": True, "latency_ms": int(result.get("duration_ms") or elapsed_ms), "error": None}
@@ -259,6 +321,7 @@ def build_setup_choices(
     *,
     probe: bool = False,
     probe_timeout: float = 2.0,
+    probe_fn: Any = None,
 ) -> dict:
     """Choice-first payload: flagship auto-protection plus numbered options per role."""
     cfg = user_config if isinstance(user_config, dict) else {}
@@ -364,7 +427,7 @@ def build_setup_choices(
     def _maybe_probe(backend: str, model: str):
         if not probe:
             return None
-        return probe_candidate_latency(backend, model, timeout=probe_timeout).get("latency_ms")
+        return probe_candidate_latency(backend, model, timeout=probe_timeout, probe_fn=probe_fn).get("latency_ms")
 
     def _build_role(pairs: list[tuple[str, str]], recommended_ids: list[str], *, max_options: int = 12) -> list[dict[str, Any]]:
         options = []

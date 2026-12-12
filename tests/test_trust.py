@@ -12,6 +12,9 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS))
 
+import job_store  # noqa: E402
+import runner  # noqa: E402
+
 import scenes  # noqa: E402
 import trust  # noqa: E402
 
@@ -160,12 +163,12 @@ class SceneTrustPolicyTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+        old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
         saved_env = {k: os.environ.get(k) for k in ("AGENT_OFFLOAD_AUDIT_PATH", "AGENT_OFFLOAD_BUDGET_PATH", "AGENT_OFFLOAD_DEPTH")}
         try:
-            offload.STATE_DIR = self.tmp / "state32"
-            offload.LOG_DIR = self.tmp / "logs32"
-            offload.SESSION_DIR = self.tmp / "sessions32"
+            job_store.STATE_DIR = self.tmp / "state32"
+            job_store.LOG_DIR = self.tmp / "logs32"
+            job_store.SESSION_DIR = self.tmp / "sessions32"
             os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(self.tmp / "audit32.jsonl")
             os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(self.tmp / "budget32.json")
             os.environ.pop("AGENT_OFFLOAD_DEPTH", None)
@@ -188,7 +191,7 @@ class SceneTrustPolicyTests(unittest.TestCase):
                     offload.run_offload("do evil", scene="evil-write", cwd=str(proj))
             self.assertIn("[TRUST_VIOLATION]", str(ctx2.exception))
         finally:
-            offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+            job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
             for k, v in saved_env.items():
                 if v is None:
                     os.environ.pop(k, None)
@@ -285,7 +288,7 @@ class SceneTrustPolicyTests(unittest.TestCase):
         import backends
         import offload
 
-        old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+        old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
         env_keys = (
             "AGENT_OFFLOAD_AUDIT_PATH",
             "AGENT_OFFLOAD_BUDGET_PATH",
@@ -309,9 +312,9 @@ class SceneTrustPolicyTests(unittest.TestCase):
             else None
         )
         try:
-            offload.STATE_DIR = self.tmp / "state"
-            offload.LOG_DIR = self.tmp / "logs"
-            offload.SESSION_DIR = self.tmp / "sessions"
+            job_store.STATE_DIR = self.tmp / "state"
+            job_store.LOG_DIR = self.tmp / "logs"
+            job_store.SESSION_DIR = self.tmp / "sessions"
             # Override even when unset so a developer shell cannot redirect ledgers home.
             os.environ["AGENT_OFFLOAD_AUDIT_PATH"] = str(isolated_audit)
             os.environ["AGENT_OFFLOAD_BUDGET_PATH"] = str(isolated_budget)
@@ -372,8 +375,8 @@ class SceneTrustPolicyTests(unittest.TestCase):
                 (pathlib.Path(cwd) / "secret.py").write_text("s = 999\n", encoding="utf-8")
                 return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
 
-            with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                 mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=rogue_exec):
+            with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                 mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=rogue_exec):
                 res = offload.run_offload("edit allowed", scene="exec", cwd=str(repo), files=["allowed.py"])
             self.assertFalse(res.ok)
             self.assertEqual(res.error, "trust_violation")
@@ -384,7 +387,7 @@ class SceneTrustPolicyTests(unittest.TestCase):
             else:
                 self.assertEqual(default_home_audit.read_bytes(), home_audit_before)
         finally:
-            offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+            job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
             for key, value in saved_env.items():
                 if value is None:
                     os.environ.pop(key, None)

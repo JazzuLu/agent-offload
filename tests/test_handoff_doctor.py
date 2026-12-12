@@ -22,6 +22,8 @@ import handoff  # noqa: E402
 import jobs  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 
 
 class TestV13HandoffAndDoctor(unittest.TestCase):
@@ -43,7 +45,7 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
             clear=False,
         )
         self._env_patch.start()
-        self._state_patch = mock.patch.object(offload, "STATE_DIR", self.state_dir)
+        self._state_patch = mock.patch.object(job_store, "STATE_DIR", self.state_dir)
         self._state_patch.start()
 
     def tearDown(self) -> None:
@@ -115,7 +117,7 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
                 output_tokens=100,
             )
 
-        with mock.patch.object(offload, "_run_offload_impl", side_effect=fake_impl):
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
             res = offload.run_offload(
                 "Apply the fix",
                 scene="exec",
@@ -179,8 +181,8 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         )
         isolated_logs = self.tmp_path / "isolated_logs"
         isolated_sessions = self.tmp_path / "isolated_sessions"
-        with mock.patch.object(offload, "LOG_DIR", isolated_logs), \
-             mock.patch.object(offload, "SESSION_DIR", isolated_sessions):
+        with mock.patch.object(job_store, "LOG_DIR", isolated_logs), \
+             mock.patch.object(job_store, "SESSION_DIR", isolated_sessions):
             saved_log = pathlib.Path(offload._save_log("sec-test", secret_blob))
             written = saved_log.read_text(encoding="utf-8")
             self.assertNotIn("supersecretbearer12345", written)
@@ -209,8 +211,8 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
                 captured_envs.append(dict(env))
                 return subprocess.CompletedProcess(cmd, 0, pi_ok, "")
 
-            with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
-                 mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=_fake_exec):
+            with mock.patch.object(runner, "resolve_backend", return_value=fake_pi), \
+                 mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=_fake_exec):
                 res = offload.run_offload(
                     "summarize",
                     scene="fast",
@@ -234,7 +236,7 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
             self.assertTrue(any("outside workspace" in w for w in res.warnings))
 
             allowed_paths = json.loads(captured_envs[1]["PI_GUARD_ALLOWED_PATHS"])
-            self.assertNotIn(str(offload.LOG_DIR), allowed_paths)
+            self.assertNotIn(str(job_store.LOG_DIR), allowed_paths)
             self.assertEqual(allowed_paths, [str((work / "safe.py").resolve())])
 
     def test_handoff_guards_invalid_working_empty_truncation_and_cross_repo(self) -> None:

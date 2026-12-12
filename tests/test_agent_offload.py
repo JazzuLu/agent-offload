@@ -30,6 +30,8 @@ import catalog  # noqa: E402
 import jobs  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
+import job_store  # noqa: E402
+import runner  # noqa: E402
 import scenes  # noqa: E402
 
 
@@ -164,9 +166,9 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
 
     def test_parallel_write_overlap_and_parent_child_cwd_blocked(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            old_s = offload.STATE_DIR
+            old_s = job_store.STATE_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
                 with self.assertRaises(offload.OffloadPolicyError):
                     offload.run_batch([
                         {"label": "a", "scene": "exec", "prompt": "edit dir", "files": ["src"]},
@@ -183,7 +185,7 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
                     {"label": "r2", "scene": "review-diff", "prompt": "b", "files": ["src/app.py"]},
                 ], td)
             finally:
-                offload.STATE_DIR = old_s
+                job_store.STATE_DIR = old_s
 
     def test_needs_brain_decision_and_after_note(self) -> None:
         ndjson = json.dumps({
@@ -199,13 +201,13 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
         })
         fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson, "")):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson, "")):
                     res = offload.run_offload("edit x", scene="exec", cwd=td)
                 self.assertTrue(res.ok)
                 self.assertTrue(res.needs_brain_decision)
@@ -216,7 +218,7 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
                 self.assertIn("$0.0010", txt)
                 self.assertIn("session=fresh(resume=e-", txt)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_write_timeout_dirty_tree_and_mid_thinking_and_pgkill(self) -> None:
         thinking_stream = json.dumps({
@@ -227,21 +229,21 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             subprocess.run(["git", "init", "-q"], cwd=td, check=True)
             (pathlib.Path(td) / "modified.py").write_text("x = 1\n", encoding="utf-8")
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
                 exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=120, output=thinking_stream, stderr="")
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc):
                     r = offload.run_offload("do edit", scene="exec", cwd=td, timeout=120)
                 self.assertFalse(r.ok)
                 self.assertIn("mid-thinking", r.text)
                 self.assertIn("Working tree status after timeout", r.text)
                 self.assertIn("modified.py", r.text)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
         # Real grandchild process-group kill test
         with tempfile.TemporaryDirectory() as td:
@@ -390,8 +392,8 @@ class TestV11Upgrades(unittest.TestCase):
                 },
             ]
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
-                 mock.patch.object(offload, "scan_all_backends", return_value=fake_scans), \
-                 mock.patch.object(offload, "_run_smoke_probe", return_value={"ok": True, "backend": "pi", "model": "acme/cheap/fast", "duration_ms": 900, "reply": "OK"}):
+                 mock.patch.object(runner, "scan_all_backends", return_value=fake_scans), \
+                 mock.patch.object(runner, "_run_smoke_probe", return_value={"ok": True, "backend": "pi", "model": "acme/cheap/fast", "duration_ms": 900, "reply": "OK"}):
                 rep = offload.run_setup(write=True, smoke=True)
             self.assertTrue(rep["ready"])
             self.assertTrue(rep["written"])
@@ -471,7 +473,7 @@ class TestV11Upgrades(unittest.TestCase):
                 "cold_start_note": backends.COLD_START_NOTES["claude"],
             }]
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
-                 mock.patch.object(offload, "scan_all_backends", return_value=claude_scan):
+                 mock.patch.object(runner, "scan_all_backends", return_value=claude_scan):
                 rep_a = offload.run_setup(write=True, smoke=False)
             self.assertFalse(rep_a["ready"])
             self.assertFalse(rep_a["written"])
@@ -480,7 +482,7 @@ class TestV11Upgrades(unittest.TestCase):
 
             # Persona A with --bind claude=haiku --write -> READY and written!
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_path)}), \
-                 mock.patch.object(offload, "scan_all_backends", return_value=claude_scan):
+                 mock.patch.object(runner, "scan_all_backends", return_value=claude_scan):
                 rep_a2 = offload.run_setup(write=True, bind=["claude=haiku"])
             self.assertTrue(rep_a2["ready"])
             self.assertTrue(rep_a2["written"])
@@ -499,7 +501,7 @@ class TestV11Upgrades(unittest.TestCase):
             # Persona D: zero supported CLIs installed -> default_backend is None, prints custom/Ollama example
             cfg_empty = pathlib.Path(td) / "empty.json"
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_empty)}), \
-                 mock.patch.object(offload, "scan_all_backends", return_value=[]):
+                 mock.patch.object(runner, "scan_all_backends", return_value=[]):
                 rep_d = offload.run_setup(write=True)
             self.assertFalse(rep_d["ready"])
             self.assertIsNone(rep_d["default_backend"])
@@ -532,19 +534,19 @@ class TestV11Upgrades(unittest.TestCase):
             non_git = pathlib.Path(td) / "plain"
             non_git.mkdir()
 
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
 
                 # 1) Mutating an already-dirty file during a read-only run is caught via content hash!
                 def mutate_dirty(*args, **kwargs):
                     dirty_f.write_text("v3-mutated-by-worker\n", encoding="utf-8")
                     return subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")
 
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_dirty):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=mutate_dirty):
                     res = offload.run_offload("inspect repo", scene="research", cwd=str(repo))
                 self.assertFalse(res.ok)
                 self.assertTrue(res.read_only_violation)
@@ -554,8 +556,8 @@ class TestV11Upgrades(unittest.TestCase):
                 # 2) Non-git dir now uses os.walk fallback (#49): clean read passes with zero false alarm,
                 #    while a real mutation is caught as [READ_ONLY_VIOLATION], and unverified snapshots still warn.
                 (non_git / "plain.txt").write_text("clean\n", encoding="utf-8")
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
                     res_ng = offload.run_offload("inspect plain", scene="research", cwd=str(non_git))
                 self.assertTrue(res_ng.ok)
                 self.assertNotIn("[READ_ONLY_UNVERIFIED", res_ng.format_for_brain())
@@ -564,33 +566,33 @@ class TestV11Upgrades(unittest.TestCase):
                     (non_git / "plain.txt").write_text("mutated!\n", encoding="utf-8")
                     return subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")
 
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_non_git):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=mutate_non_git):
                     res_ng_mut = offload.run_offload("inspect plain mut", scene="research", cwd=str(non_git))
                 self.assertFalse(res_ng_mut.ok)
                 self.assertTrue(res_ng_mut.read_only_violation)
                 self.assertIn("plain.txt", res_ng_mut.text)
 
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                     mock.patch.object(offload, "snapshot_workspace", return_value={"kind": "unverified", "is_git": False}), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(runner, "snapshot_workspace", return_value={"kind": "unverified", "is_git": False}), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
                     res_unv = offload.run_offload("inspect unverified", scene="research", cwd=str(non_git))
                 self.assertTrue(res_unv.ok)
                 self.assertIn("[READ_ONLY_UNVERIFIED", res_unv.format_for_brain())
 
                 # 3) Session backend binding: ses_oc_1 was recorded for opencode -> resuming on pi must fail
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_pi):
                     with self.assertRaises(offload.OffloadPolicyError) as ctx:
                         offload.run_offload("follow up", scene="research", cwd=str(repo), session_id="ses_oc_1")
                 self.assertIn("belongs to backend 'opencode'", str(ctx.exception))
 
                 # 4) Resuming on non-resumable backend (codex) must fail explicitly
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_codex):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_codex):
                     with self.assertRaises(offload.OffloadPolicyError) as ctx2:
                         offload.run_offload("follow up", scene="research", cwd=str(repo), session_id="ses_oc_1")
                 self.assertIn("does not support session resume", str(ctx2.exception))
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_scene_max_rounds_hard_counter_and_force_reset(self) -> None:
         fake_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
@@ -606,13 +608,13 @@ class TestV11Upgrades(unittest.TestCase):
             "toolResults": [],
         })
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_pi), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, pi_ok, "")):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, pi_ok, "")):
                     r1 = offload.run_offload("Review diff v1", scene="review-diff", cwd=td)
                     r2 = offload.run_offload("Review diff v2 after fixes", scene="review-diff", cwd=td)
                     r3 = offload.run_offload("Review diff v3 completely different prompt", scene="review-diff", cwd=td)
@@ -625,21 +627,21 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertIn("[MAX_ROUNDS_EXCEEDED]", r3.text)
                 self.assertTrue(r4.ok)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_config_error_fast_fail_skips_breaker_and_ignores_stdout_401(self) -> None:
         fake_kimi = backends.BackendInfo("kimi", True, "/usr/bin/kimi", False, True, True, "kimi/k3", None)
         ready_pi = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
                 fail_proc = subprocess.CompletedProcess(["kimi"], 1, "", "Error: No model configured. Run /login.")
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_kimi), \
-                     mock.patch.object(offload, "discover_backends", return_value=[ready_pi, fake_kimi]), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fail_proc):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_kimi), \
+                     mock.patch.object(runner, "discover_backends", return_value=[ready_pi, fake_kimi]), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=fail_proc):
                     res = offload.run_offload("check file", scene="research", cwd=td)
                 self.assertFalse(res.ok)
                 self.assertTrue(res.config_error)
@@ -647,25 +649,25 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertIn("[CONFIG_ERROR:", res.format_for_brain())
                 self.assertIn("--backend pi", res.text)
                 # Circuit breaker must NOT be polluted by config_error
-                breaker_file = offload.STATE_DIR / "breaker.json"
+                breaker_file = job_store.STATE_DIR / "breaker.json"
                 self.assertFalse(breaker_file.exists())
 
                 # Assistant stdout mentioning "HTTP 401" on exit 0 must NOT trigger config_error
                 ok_stdout = json.dumps({"role": "assistant", "content": "The API returns HTTP 401 when token expires."})
                 ok_proc = subprocess.CompletedProcess(["kimi"], 0, ok_stdout, "")
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_kimi), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=ok_proc):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_kimi), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=ok_proc):
                     res_ok = offload.run_offload("explain auth", scene="research", cwd=td)
                 self.assertTrue(res_ok.ok)
                 self.assertFalse(res_ok.config_error)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_line_boundary_truncation(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            old_l = offload.LOG_DIR
+            old_l = job_store.LOG_DIR
             try:
-                offload.LOG_DIR = pathlib.Path(td)
+                job_store.LOG_DIR = pathlib.Path(td)
                 lines = [f"line-{i:03d}: some content here" for i in range(40)]
                 body = "\n".join(lines)
                 trimmed, trunc, log_p = offload.truncate_output(body, max_chars=260, prefix="test")
@@ -682,7 +684,7 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertTrue(trunc2)
                 self.assertLessEqual(len(trimmed2), 180)
             finally:
-                offload.LOG_DIR = old_l
+                job_store.LOG_DIR = old_l
 
     def test_save_config_preserves_foreign_dir_perms_and_mixed_batch_defers_ro_check(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -707,19 +709,19 @@ class TestV11Upgrades(unittest.TestCase):
             repo = pathlib.Path(td) / "repo"
             repo.mkdir()
             subprocess.run(["git", "init", "-q"], cwd=str(repo), check=True)
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
 
                 def fake_exec(cmd, cwd, env, timeout):
                     if "--auto" in cmd:
                         (pathlib.Path(cwd) / "written.txt").write_text("from write task\n", encoding="utf-8")
                     return subprocess.CompletedProcess(cmd, 0, oc_ok, "")
 
-                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=fake_exec):
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=fake_exec):
                     items = offload.run_batch([
                         {"label": "r", "scene": "research", "prompt": "read repo"},
                         {"label": "w", "scene": "exec", "prompt": "write file", "files": ["written.txt"]},
@@ -729,7 +731,7 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertTrue(by_lbl["w"].ok)
                 self.assertIn("READ_ONLY_GIT_CHECK_DEFERRED", by_lbl["r"].format_for_brain())
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
 
 class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
@@ -766,7 +768,7 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                     timeout=1,
                 )
             elapsed = time.monotonic() - t0
-            harvested = offload._decode_stream(ctx.exception.stdout)
+            harvested = runner._decode_stream(ctx.exception.stdout)
             for delta in ("DELTA_ONE", "DELTA_TWO", "DELTA_THREE"):
                 self.assertIn(delta, harvested)
             self.assertLess(elapsed, 5.0)
@@ -792,7 +794,7 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                     )
                 elapsed = time.monotonic() - t0
                 self.assertLess(elapsed, 5.0)
-                self.assertIn("HARVESTED_BEFORE_TIMEOUT", offload._decode_stream(ctx.exception.stdout))
+                self.assertIn("HARVESTED_BEFORE_TIMEOUT", runner._decode_stream(ctx.exception.stdout))
             finally:
                 if pid_file.exists():
                     try:
@@ -838,13 +840,13 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
         ndjson = self._synthesis_ndjson("P", 260)
         exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output=ndjson, stderr="")
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc):
                     res = offload.run_offload("review changes", scene="review-diff", cwd=td)
                 self.assertTrue(res.partial)
                 self.assertFalse(res.ok)
@@ -853,31 +855,31 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 self.assertIn("[PARTIAL_BRIEF:", formatted)
                 self.assertIn("status=partial", formatted)
                 self.assertIn("[DIAGNOSTICS]", res.text)
-                self.assertEqual(offload._load_breaker_state()["entries"], {})
-                rounds = json.loads((offload.STATE_DIR / "rounds.json").read_text(encoding="utf-8"))
+                self.assertEqual(runner._load_breaker_state()["entries"], {})
+                rounds = json.loads((job_store.STATE_DIR / "rounds.json").read_text(encoding="utf-8"))
                 self.assertEqual([int(v["count"]) for v in rounds["entries"].values()], [1])
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_timeout_empty_stream_counts_breaker_failure(self) -> None:
         exc = subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output="", stderr="")
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=exc):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc):
                     res = offload.run_offload("review changes", scene="review-diff", cwd=td)
                 self.assertFalse(res.partial)
                 self.assertTrue(res.timed_out)
                 self.assertIn("[OFFLOAD_WORKER_ERROR:", res.format_for_brain())
-                entries = offload._load_breaker_state()["entries"]
+                entries = runner._load_breaker_state()["entries"]
                 self.assertTrue(entries)
                 self.assertGreaterEqual(max(int(v.get("failures", 0)) for v in entries.values()), 1)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_timeout_read_only_violation_overrides_partial(self) -> None:
         ndjson = self._synthesis_ndjson("R", 280)
@@ -896,13 +898,13 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 target.write_text("mutated by read-only worker\n", encoding="utf-8")
                 raise subprocess.TimeoutExpired(cmd=["pi"], timeout=150, output=ndjson, stderr="")
 
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(offload, "resolve_backend", return_value=self._fake_pi()), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_then_timeout):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=mutate_then_timeout):
                     res = offload.run_offload("inspect repo", scene="research", cwd=str(repo))
                 formatted = res.format_for_brain()
                 self.assertTrue(res.read_only_violation)
@@ -911,7 +913,7 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 self.assertIn("[READ_ONLY_VIOLATION]", formatted)
                 self.assertNotIn("[PARTIAL_BRIEF:", formatted)
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_wrapup_budget_math(self) -> None:
         for timeout_sec in (30, 60, 120, 150, 165):
@@ -1122,29 +1124,29 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
         }) + "\n"
 
         with tempfile.TemporaryDirectory() as td:
-            old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                offload.LOG_DIR = pathlib.Path(td) / "logs"
-                offload.SESSION_DIR = pathlib.Path(td) / "sessions"
-                audit_file = audit.resolve_audit_path(offload.STATE_DIR)
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                audit_file = audit.resolve_audit_path(job_store.STATE_DIR)
 
-                with mock.patch.object(offload, "resolve_backend", return_value=pi_info), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_with_tokens, "")):
+                with mock.patch.object(runner, "resolve_backend", return_value=pi_info), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_with_tokens, "")):
                     r1 = offload.run_offload("inspect architecture", scene="research", cwd=td)
                 self.assertTrue(r1.ok)
                 self.assertIsNotNone(r1.shielded_tokens)
                 self.assertGreater(r1.shielded_tokens, 95_000)
                 self.assertIn("shielded≈", r1.format_for_brain())
 
-                with mock.patch.object(offload, "resolve_backend", return_value=pi_info), \
-                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_no_tokens, "")):
+                with mock.patch.object(runner, "resolve_backend", return_value=pi_info), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["pi"], 0, ndjson_no_tokens, "")):
                     r2 = offload.run_offload("quick check", scene="fast", cwd=td)
                 self.assertTrue(r2.ok)
                 self.assertIsNone(r2.shielded_tokens)
                 self.assertNotIn("shielded≈", r2.format_for_brain())
 
-                with mock.patch.object(offload, "resolve_backend", return_value=pi_info):
+                with mock.patch.object(runner, "resolve_backend", return_value=pi_info):
                     with self.assertRaises(offload.OffloadPolicyError):
                         offload.run_offload("do work", scene="research", cwd=td, model="claude-opus-4-5")
 
@@ -1164,7 +1166,7 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
                 self.assertEqual(records[2]["guardrail_reason"], "forbidden_model_blocked")
                 self.assertEqual(records[3]["guardrail_reason"], "parallel_write_overlap")
             finally:
-                offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 
     def test_stats_windows_corrupt_lines_and_cli_json(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -1437,7 +1439,7 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
         th.start()
         try:
             with tempfile.TemporaryDirectory() as td:
-                old_s, old_l, old_sess = offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR
+                old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
                 cfg_path = pathlib.Path(td) / "config.json"
                 cfg_path.write_text(json.dumps({
                     "backends": {
@@ -1455,9 +1457,9 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
                     "TEST_OFFLOAD_API_KEY": "super-secret-key-999",
                 }
                 try:
-                    offload.STATE_DIR = pathlib.Path(td) / "state"
-                    offload.LOG_DIR = pathlib.Path(td) / "logs"
-                    offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+                    job_store.STATE_DIR = pathlib.Path(td) / "state"
+                    job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                    job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
                     with mock.patch.dict(os.environ, env_patch, clear=False):
                         os.environ.pop("OFFLOAD_API_KEY", None)
                         os.environ.pop("OFFLOAD_API_BASE_URL", None)
@@ -1476,7 +1478,7 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
                         self.assertFalse(r_401.ok)
                         self.assertTrue(r_401.config_error)
                         self.assertNotIn("super-secret-key-999", r_401.text)
-                        self.assertEqual(offload._load_breaker_state()["entries"], {})
+                        self.assertEqual(runner._load_breaker_state()["entries"], {})
 
                         # 429 -> NOT config_error (stays retryable/outage for future fallback)
                         mode["status"] = 429
@@ -1491,7 +1493,7 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
                         self.assertFalse(r_302.ok)
                         self.assertIn("302", r_302.error or "")
                 finally:
-                    offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR = old_s, old_l, old_sess
+                    job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
         finally:
             srv.shutdown()
             srv.server_close()
@@ -1500,20 +1502,20 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
         api_info = backends.BackendInfo("api", True, "http-api", False, False, True, "gpt-5-mini", "gpt-5-mini")
         gem_info = backends.BackendInfo("gemini", True, "/usr/bin/gemini", False, False, True, "gemini-2.5-flash", "gemini-2.5-flash-lite")
         with tempfile.TemporaryDirectory() as td:
-            old_s = offload.STATE_DIR
+            old_s = job_store.STATE_DIR
             try:
-                offload.STATE_DIR = pathlib.Path(td) / "state"
-                with mock.patch.object(offload, "resolve_backend", return_value=api_info):
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                with mock.patch.object(runner, "resolve_backend", return_value=api_info):
                     with self.assertRaises(offload.OffloadPolicyError) as ctx_a:
                         offload.run_offload("edit code", scene="exec", backend="api", cwd=td)
                 self.assertIn("read-only", str(ctx_a.exception).lower())
 
-                with mock.patch.object(offload, "resolve_backend", return_value=gem_info):
+                with mock.patch.object(runner, "resolve_backend", return_value=gem_info):
                     with self.assertRaises(offload.OffloadPolicyError) as ctx_g:
                         offload.run_offload("edit code", scene="exec", backend="gemini", cwd=td)
                 self.assertIn("--yolo", str(ctx_g.exception))
             finally:
-                offload.STATE_DIR = old_s
+                job_store.STATE_DIR = old_s
 
     def test_gemini_cli_builder_no_yolo_pretty_json_parser_and_setup_hint(self) -> None:
         gem_info = backends.BackendInfo("gemini", True, "/usr/bin/gemini", False, False, True, "gemini-2.5-flash", "gemini-2.5-flash-lite")
@@ -1570,8 +1572,8 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
                 "provider": "anthropic",
             }
             with (
-                mock.patch.object(offload, "resolve_backend", return_value=api_info),
-                mock.patch.object(offload, "call_api_backend", return_value=mock_api_res),
+                mock.patch.object(runner, "resolve_backend", return_value=api_info),
+                mock.patch.object(runner, "call_api_backend", return_value=mock_api_res),
             ):
                 res_api = offload.run_offload("do unsafe thing", scene="fast", backend="api", cwd=td)
             self.assertFalse(res_api.ok)
@@ -1597,8 +1599,8 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
             pi_info = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
             fake_proc = subprocess.CompletedProcess(["pi"], 0, stdout=ndjson_refusal, stderr="")
             with (
-                mock.patch.object(offload, "resolve_backend", return_value=pi_info),
-                mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fake_proc),
+                mock.patch.object(runner, "resolve_backend", return_value=pi_info),
+                mock.patch.object(runner, "_run_subprocess_pgkill", return_value=fake_proc),
             ):
                 res_cli = offload.run_offload("refuse cli", scene="fast", backend="pi", cwd=td)
             self.assertFalse(res_cli.ok)
@@ -1645,8 +1647,8 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
                     "provider": provider_name,
                 }
                 with (
-                    mock.patch.object(offload, "resolve_backend", return_value=api_info),
-                    mock.patch.object(offload, "call_api_backend", return_value=mock_api_res),
+                    mock.patch.object(runner, "resolve_backend", return_value=api_info),
+                    mock.patch.object(runner, "call_api_backend", return_value=mock_api_res),
                 ):
                     res = offload.run_offload("long answer", scene="fast", backend="api", cwd=td)
                 self.assertTrue(res.ok)
@@ -1672,8 +1674,8 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
             pi_info = backends.BackendInfo("pi", True, "/usr/bin/pi", True, True, True, "cheap/worker", "cheap/fast")
             fake_proc = subprocess.CompletedProcess(["pi"], 0, stdout=ndjson_trunc, stderr="")
             with (
-                mock.patch.object(offload, "resolve_backend", return_value=pi_info),
-                mock.patch.object(offload, "_run_subprocess_pgkill", return_value=fake_proc),
+                mock.patch.object(runner, "resolve_backend", return_value=pi_info),
+                mock.patch.object(runner, "_run_subprocess_pgkill", return_value=fake_proc),
             ):
                 res_cli = offload.run_offload("long cli", scene="fast", backend="pi", cwd=td)
             self.assertTrue(res_cli.ok)
@@ -1683,10 +1685,10 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
 
 def _isolate_state(testcase: unittest.TestCase, td: str):
     """Point offload state dirs at a temp root for the duration of one test."""
-    old = (offload.STATE_DIR, offload.LOG_DIR, offload.SESSION_DIR)
-    offload.STATE_DIR = pathlib.Path(td) / "state"
-    offload.LOG_DIR = pathlib.Path(td) / "logs"
-    offload.SESSION_DIR = pathlib.Path(td) / "sessions"
+    old = (job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR)
+    job_store.STATE_DIR = pathlib.Path(td) / "state"
+    job_store.LOG_DIR = pathlib.Path(td) / "logs"
+    job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
     testcase.addCleanup(lambda: setattr(offload, "STATE_DIR", old[0]))
     testcase.addCleanup(lambda: setattr(offload, "LOG_DIR", old[1]))
     testcase.addCleanup(lambda: setattr(offload, "SESSION_DIR", old[2]))
@@ -1727,7 +1729,7 @@ class TestV13AsyncJobs(unittest.TestCase):
             self.assertEqual(info["pid"], dead_pid)
 
             job_file = pathlib.Path(info["job_file"])
-            self.assertEqual(job_file.parent, offload.STATE_DIR / "jobs")
+            self.assertEqual(job_file.parent, job_store.STATE_DIR / "jobs")
             self.assertTrue(job_file.parent.stat().st_mode & stat.S_IRWXU)
             self.assertEqual(stat.S_IMODE(job_file.stat().st_mode) & 0o077, 0)
             record = json.loads(job_file.read_text(encoding="utf-8"))
@@ -1976,7 +1978,7 @@ class TestV13AsyncJobs(unittest.TestCase):
             self.assertIn("scene=fact-check", text)
             self.assertIn("status=stopped", text)
 
-            audit_path = offload.resolve_audit_path(offload.STATE_DIR)
+            audit_path = offload.resolve_audit_path(job_store.STATE_DIR)
             self.assertTrue(audit_path.is_file(), "cancel did not write audit.jsonl")
             events = [json.loads(line) for line in audit_path.read_text(encoding="utf-8").splitlines() if line.strip()]
             stopped = [ev for ev in events if ev.get("outcome") == "stopped"]
