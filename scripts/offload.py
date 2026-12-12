@@ -34,6 +34,7 @@ from runner import (  # noqa: E402, F401
     ROUNDS_TTL_SECONDS,
     SESSION_MAX_FILES,
     SESSION_RETENTION_SECONDS,
+    OffloadCancelledError,
     OffloadPolicyError,
     OffloadResult,
     _apply_stop_reason_status,

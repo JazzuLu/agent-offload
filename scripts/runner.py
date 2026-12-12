@@ -137,6 +137,10 @@ class OffloadPolicyError(ValueError):
     """Raised when an offload request violates routing, overlap, or safety policy."""
 
 
+class OffloadCancelledError(RuntimeError):
+    """Raised when an in-flight offload request is cancelled by the MCP client."""
+
+
 @dataclass
 class OffloadResult:
     ok: bool
@@ -761,6 +765,7 @@ def _internal_offload_paths() -> list[pathlib.Path]:
         job_store.LOG_DIR,
         job_store.SESSION_DIR,
         resolve_audit_path(job_store.STATE_DIR),
+        resolve_audit_path(job_store.STATE_DIR).with_name("audit.jsonl.lock"),
         _budget.resolve_budget_path(job_store.STATE_DIR),
         _budget.resolve_budget_path(job_store.STATE_DIR).with_name("budget.json.lock"),
     ):
@@ -1239,6 +1244,7 @@ def _run_subprocess_pgkill(
     timeout: int,
     *,
     on_stdout_chunk: Callable[[str], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
     use_pg = hasattr(os, "killpg")
     proc: subprocess.Popen[bytes] = subprocess.Popen(
@@ -1253,7 +1259,19 @@ def _run_subprocess_pgkill(
     )
     harvester = _StreamHarvester(proc, use_pg=use_pg, on_stdout_chunk=on_stdout_chunk)
     try:
-        proc.wait(timeout=timeout)
+        if cancel_event is None:
+            proc.wait(timeout=timeout)
+        else:
+            deadline = time.monotonic() + max(0.1, float(timeout))
+            while proc.poll() is None:
+                if cancel_event.is_set():
+                    harvester.terminate(grace=0.5)
+                    harvester.finalize(drain_timeout=0.2, stop_immediately=True)
+                    raise OffloadCancelledError("Offload request cancelled by client.")
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
+                cancel_event.wait(min(0.05, rem))
         stdout, stderr = harvester.finalize(drain_timeout=0.5)
         return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
     except subprocess.TimeoutExpired:
@@ -1292,20 +1310,26 @@ def _record_budget_safe(
     *,
     session_key: str | None = None,
     cwd: str | None = None,
+    reservation_id: str | None = None,
 ) -> None:
     try:
-        if event.get("event") != "run":
-            return
         import budget as _budget
+        bpath = _budget.resolve_budget_path(job_store.STATE_DIR)
+        if event.get("event") != "run":
+            if reservation_id:
+                _budget.release_budget_reservation(reservation_id, budget_path=bpath)
+            return
         tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
         cost_usd = float(event.get("worker_cost_usd") or 0.0)
         outcome = str(event.get("outcome") or "")
-        # Pre-execution blocks never spawned a billable worker; do not inflate unmetered counts.
+        # Pre-execution blocks never spawned a billable worker; release reservation without inflating unmetered counts.
         if (
             tokens == 0
             and cost_usd == 0.0
             and outcome in ("circuit_breaker_tripped", "config_error", "max_rounds_exceeded")
         ):
+            if reservation_id:
+                _budget.release_budget_reservation(reservation_id, budget_path=bpath)
             return
         backend_name = str(event.get("backend") or "unknown")
         raw_metered = event.get("metered")
@@ -1317,7 +1341,8 @@ def _record_budget_safe(
             metered=metered,
             session_key=_sanitize_session_id(session_key),
             cwd=os.path.abspath(cwd or os.getcwd()),
-            budget_path=_budget.resolve_budget_path(job_store.STATE_DIR),
+            budget_path=bpath,
+            reservation_id=reservation_id,
         )
     except Exception:
         pass
@@ -1488,6 +1513,7 @@ def run_offload(
     _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
@@ -1521,6 +1547,8 @@ def run_offload(
                 if resolved_scene_access == "write" and candidates:
                     candidates = candidates[:1]
 
+    budget_res: dict[str, Any] = {"id": None, "path": None}
+    completed_try = False
     call_kwargs: dict[str, Any] = {
         "scene": scene,
         "cwd": cwd,
@@ -1548,6 +1576,12 @@ def run_offload(
         "on_progress": on_progress,
         "_capture_stream": _capture_stream,
     }
+    if cancel_event is not None:
+        call_kwargs["cancel_event"] = cancel_event
+    # Pass shared reservation holder only when using the real _run_offload_impl (keeps test mocks simple).
+    _use_budget_holder = _run_offload_impl is _REAL_RUN_OFFLOAD_IMPL
+    if _use_budget_holder:
+        call_kwargs["_budget_res"] = budget_res
     try:
         if handoff_from and str(handoff_from).strip():
             import handoff as _handoff
@@ -1636,6 +1670,7 @@ def run_offload(
                 raise RuntimeError("No offload candidate produced a result")
         else:
             res = _run_offload_impl(effective_prompt, backend=backend, model=model, **call_kwargs)
+        completed_try = True
     except OffloadPolicyError as exc:
         _record_audit_safe(
             build_guardrail_event(
@@ -1649,7 +1684,7 @@ def run_offload(
         )
         raise
     except BaseException as exc:
-        if isinstance(exc, (KeyboardInterrupt, SystemExit)):
+        if isinstance(exc, (KeyboardInterrupt, SystemExit, OffloadCancelledError)):
             cancel_evt = build_run_event(
                 scene=scene,
                 access=resolved_scene_access,
@@ -1678,6 +1713,14 @@ def run_offload(
             _record_audit_safe(cancel_evt)
             _record_budget_safe(cancel_evt, session_key=session_id, cwd=cwd)
         raise
+    finally:
+        if budget_res["id"] and not completed_try:
+            try:
+                import budget as _budget
+                _budget.release_budget_reservation(budget_res["id"], budget_path=budget_res["path"])
+            except Exception:
+                pass
+            budget_res["id"] = None
     if resolved_handoff_id:
         res.handoff_from = resolved_handoff_id
     evt = build_run_event(
@@ -1713,7 +1756,8 @@ def run_offload(
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
     _record_audit_safe(evt)
-    _record_budget_safe(evt, session_key=session_id, cwd=cwd)
+    _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
+    budget_res["id"] = None
     return res
 
 
@@ -1747,8 +1791,12 @@ def _run_offload_impl(
     _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
+    cancel_event: threading.Event | None = None,
+    _budget_res: dict[str, Any] | None = None,
 ) -> OffloadResult:
     wt_holder: dict[str, Any] = {"info": None, "keep": False}
+    owns_budget = _budget_res is None
+    budget_holder = _budget_res if _budget_res is not None else {"id": None, "path": None}
     try:
         return _run_offload_impl_body(
             prompt,
@@ -1779,11 +1827,23 @@ def _run_offload_impl(
             _round_num=_round_num,
             on_progress=on_progress,
             _capture_stream=_capture_stream,
+            cancel_event=cancel_event,
             _wt_holder=wt_holder,
+            _budget_res=budget_holder,
         )
     finally:
         if wt_holder["info"] is not None and not wt_holder["keep"]:
             remove_isolated_worktree(wt_holder["info"])
+        if owns_budget and budget_holder["id"]:
+            try:
+                import budget as _budget
+                _budget.release_budget_reservation(budget_holder["id"], budget_path=budget_holder["path"])
+            except Exception:
+                pass
+            budget_holder["id"] = None
+
+
+_REAL_RUN_OFFLOAD_IMPL = _run_offload_impl
 
 
 def _run_offload_impl_body(
@@ -1816,7 +1876,9 @@ def _run_offload_impl_body(
     _round_num: int | None = None,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
+    cancel_event: threading.Event | None = None,
     _wt_holder: dict[str, Any] | None = None,
+    _budget_res: dict[str, Any] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1871,15 +1933,21 @@ def _run_offload_impl_body(
                 "Use `--worktree` for isolated editing or verify `git diff` carefully."
             )
 
-    budget_check = _budget.check_budget(
-        load_user_config(),
-        session_key=_sanitize_session_id(session_id),
-        cwd=work_dir,
-        budget_path=_budget.resolve_budget_path(job_store.STATE_DIR),
-    )
-    if not budget_check["allowed"]:
-        raise OffloadPolicyError(str(budget_check["hard_block_reason"]))
-    policy_warnings.extend(budget_check["warnings"])
+    bpath = _budget.resolve_budget_path(job_store.STATE_DIR)
+    if not (_budget_res is not None and _budget_res.get("id")):
+        budget_check = _budget.reserve_budget(
+            load_user_config(),
+            session_key=_sanitize_session_id(session_id),
+            cwd=work_dir,
+            budget_path=bpath,
+            ttl_sec=max(300.0, float(timeout or 150) + 60.0),
+        )
+        if not budget_check["allowed"]:
+            raise OffloadPolicyError(str(budget_check["hard_block_reason"]))
+        if _budget_res is not None and budget_check.get("reservation_id"):
+            _budget_res["id"] = budget_check["reservation_id"]
+            _budget_res["path"] = bpath
+        policy_warnings.extend(budget_check["warnings"])
 
     try:
         backend_info = resolve_backend(backend or scene_spec.preferred_backend)
@@ -2393,10 +2461,14 @@ def _run_offload_impl_body(
 
     t0 = time.monotonic()
     try:
+        if cancel_event is not None and cancel_event.is_set():
+            raise OffloadCancelledError("Offload request cancelled by client.")
+        sub_kwargs: dict[str, Any] = {}
         if chunk_cb is not None:
-            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, on_stdout_chunk=chunk_cb)
-        else:
-            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout)
+            sub_kwargs["on_stdout_chunk"] = chunk_cb
+        if cancel_event is not None:
+            sub_kwargs["cancel_event"] = cancel_event
+        proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         partial = _decode_stream(exc.stdout)
@@ -2854,6 +2926,7 @@ def run_batch(
     max_concurrency: int = 4,
     *,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> list[tuple[str, OffloadResult]]:
     if not tasks:
         raise OffloadPolicyError("Batch tasks list cannot be empty.")
@@ -2926,6 +2999,8 @@ def run_batch(
     results: list[tuple[str, OffloadResult] | None] = [None] * len(tasks)
 
     def _one(idx: int, spec: dict[str, Any]) -> tuple[int, str, OffloadResult]:
+        if cancel_event is not None and cancel_event.is_set():
+            raise OffloadCancelledError("Offload batch cancelled by client.")
         label = str(spec.get("label") or f"task-{idx + 1}")
         scene_name = str(spec.get("scene") or spec.get("mode") or "research")
         task_cwd = spec.get("cwd") or default_cwd
@@ -2979,7 +3054,10 @@ def run_batch(
                 _skip_read_only_git_check=skip_ro_git,
                 _skip_scoped_write_git_check=skip_scoped_write_git,
                 _other_write_scopes=other_write_scopes or None,
+                cancel_event=cancel_event,
             )
+        except OffloadCancelledError:
+            raise
         except Exception as exc:
             res = OffloadResult(
                 ok=False,
