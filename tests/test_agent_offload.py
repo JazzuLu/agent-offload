@@ -551,12 +551,32 @@ class TestV11Upgrades(unittest.TestCase):
                 self.assertIn("[READ_ONLY_VIOLATION]", res.format_for_brain())
                 self.assertIn("already_dirty.txt", res.text)
 
-                # 2) Non-git dir on non-pi backend warns READ_ONLY_UNVERIFIED
+                # 2) Non-git dir now uses os.walk fallback (#49): clean read passes with zero false alarm,
+                #    while a real mutation is caught as [READ_ONLY_VIOLATION], and unverified snapshots still warn.
+                (non_git / "plain.txt").write_text("clean\n", encoding="utf-8")
                 with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
                      mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
                     res_ng = offload.run_offload("inspect plain", scene="research", cwd=str(non_git))
                 self.assertTrue(res_ng.ok)
-                self.assertIn("[READ_ONLY_UNVERIFIED: not a git repo]", res_ng.format_for_brain())
+                self.assertNotIn("[READ_ONLY_UNVERIFIED", res_ng.format_for_brain())
+
+                def mutate_non_git(*args, **kwargs):
+                    (non_git / "plain.txt").write_text("mutated!\n", encoding="utf-8")
+                    return subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")
+
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", side_effect=mutate_non_git):
+                    res_ng_mut = offload.run_offload("inspect plain mut", scene="research", cwd=str(non_git))
+                self.assertFalse(res_ng_mut.ok)
+                self.assertTrue(res_ng_mut.read_only_violation)
+                self.assertIn("plain.txt", res_ng_mut.text)
+
+                with mock.patch.object(offload, "resolve_backend", return_value=fake_oc), \
+                     mock.patch.object(offload, "snapshot_workspace", return_value={"kind": "unverified", "is_git": False}), \
+                     mock.patch.object(offload, "_run_subprocess_pgkill", return_value=subprocess.CompletedProcess(["opencode"], 0, oc_ok, "")):
+                    res_unv = offload.run_offload("inspect unverified", scene="research", cwd=str(non_git))
+                self.assertTrue(res_unv.ok)
+                self.assertIn("[READ_ONLY_UNVERIFIED", res_unv.format_for_brain())
 
                 # 3) Session backend binding: ses_oc_1 was recorded for opencode -> resuming on pi must fail
                 with mock.patch.object(offload, "resolve_backend", return_value=fake_pi):
