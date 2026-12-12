@@ -100,19 +100,19 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 
 ### Supported Workers (Backends)
 
-| Worker Backend | Status | Model Auto-Scan | Guardrails & Notes |
-| --- | :---: | :---: | --- |
-| **`pi`** | ✅ Live | ✅ `pi --list-models` | Recommended: lowest cold-start (~7k tok) + `pi_guard_ext.ts` runtime guard + git RO check |
-| **`opencode`** | ✅ Live | ✅ `opencode models` | Multi-provider JSON + git porcelain & SHA-256 RO check (~50k tok cold-start) |
-| **`claude`** | ✅ Live | Manual (`--bind claude=haiku`) | Supports `--permission-mode plan` + git RO check + native `--resume` |
-| **`codex`** | ✅ Live | Manual (`--bind codex=<model>`) | OS `--sandbox read-only` / `workspace-write` + git RO check |
-| **`kimi`** | ✅ Live | Manual (`--bind kimi=<model>`) | Headless `stream-json` + `config_error` fast-fail + git RO check |
-| **`custom`** (Ollama / aider / any CLI) | ✅ Live | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
-| **`gemini` CLI** | ✅ Live (v1.3) | Manual | Call Gemini CLI cheap models (`gemini-2.5-flash`) directly |
-| **`api`** (Direct HTTP cheap models) | ✅ Live (v1.3) | Provider models | Zero-dep `urllib` calls to your own provider's cheap tier (`haiku`/`flash`/`mini`/Ollama) with **0 CLI boot tax** |
-| **`acp`** (Universal Agent Client Protocol) | 🔜 v2.0 | Protocol discovery | Stdlib JSON-RPC adapter for `agent acp`, `agy acp`, `codex-acp`, `claude-agent-acp`, `pi-acp` |
+| Worker Backend | Status | Read-Only Guard Tier | Model Auto-Scan | Notes |
+| --- | :---: | --- | :---: | --- |
+| **`codex`** | ✅ Live | **OS Sandbox** (`--sandbox read-only`) + post-run git audit | Manual (`--bind codex=<model>`) | Strongest pre-execution OS isolation; no session resume |
+| **`pi`** | ✅ Live | **Runtime Hook** (`pi_guard_ext.ts`) + post-run git audit | ✅ `pi --list-models` | Recommended: lowest cold-start (~7k tok) + path/bash/`exec` write-scope & credential guard |
+| **`claude`** | ✅ Live | **CLI Plan Mode** (`--permission-mode plan`) + post-run git audit | Manual (`--bind claude=haiku`) | Native `--resume` |
+| **`api`** (Direct HTTP cheap models) | ✅ Live (v1.3) | **Tool-less API** (no shell/FS tools) | Provider models | Zero-dep `urllib` (`<1s` for `fast`/pure-text); blocked on tool-dependent scenes (`[API_REQUIRES_TOOLS]`) |
+| **`opencode`** | ✅ Live | **Post-Run Audit** (`git porcelain` + SHA-256 only) | ✅ `opencode models` | Multi-provider JSON (~50k tok cold-start); detects mutations after exit, does not pre-block |
+| **`kimi`** | ✅ Live | **Post-Run Audit** (`git porcelain` + SHA-256 only) | Manual (`--bind kimi=<model>`) | Omits `--auto` on read + `config_error` fast-fail; post-run mutation detection |
+| **`gemini` CLI** | ✅ Live (v1.3) | **Post-Run Audit** (omits `--yolo`, write scenes blocked) | Manual | Call Gemini CLI cheap models (`gemini-2.5-flash`) directly |
+| **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
+| **`acp`** (Universal Agent Client Protocol) | 🔜 v1.7 | **Layer-2 Permission Intercept** + post-run audit | Protocol discovery | Stdlib JSON-RPC adapter with read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3` async dispatch & audit; `v1.4` cross-host hooks, budget & local web dashboard; `v1.5` Dashboard Craft, Chinese i18n & 1-line `⚡ AO` receipts; next: `v2.0` ACP & scene packs) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.5.2`; in progress: `v1.6` Slimdown, Trust & Concurrent MCP; next: `v1.7` Native Windows & ACP) and explicit non-goals.
 
 ---
 
@@ -122,7 +122,7 @@ A candid comparison against real-world multi-agent tools (verified against repo 
 
 | Project | Brain / Host | Worker / Backend | Mechanical Read-Only Guard | Blocks Unbound Flagship Defaults & Caps Rounds | Runtime Deps |
 | --- | --- | --- | --- | --- | --- |
-| **`agent-offload`** | **Any MCP / CLI host** (Antigravity, Claude Code, Codex, Cursor, etc.) | **Any local CLI** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, `api`, `custom`/Ollama) | **Yes** — Pi runtime guard + universal `git porcelain` & dirty-file SHA-256 across all backends | **Yes** — refuses unbound CLI defaults + persisted `rounds.json` (`max_rounds`) + `config_error` fast-fail | **Zero** (Python stdlib + optional Node TS guard) |
+| **`agent-offload`** | **Any MCP / CLI host** (Antigravity, Claude Code, Codex, Cursor, etc.) | **Any local CLI** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, `api`, `custom`/Ollama) | **Tiered** — OS sandbox (`codex`), runtime hook (`pi`), CLI plan (`claude`), tool-less (`api`), plus post-run `git porcelain` & SHA-256 audit (`opencode`/`kimi`/`gemini`/`custom`) | **Yes** — refuses unbound CLI defaults + persisted `rounds.json` (`max_rounds`) + `config_error` fast-fail | **Zero** (Python stdlib + optional Node TS guard) |
 | [`pal-mcp-server`](https://github.com/BeehiveInnovations/pal-mcp-server) *(ex `zen-mcp-server`)* | Multi-host MCP (Claude Code, Gemini CLI, Codex, Cursor, etc.) | Provider APIs (50+ models) + `clink` CLI bridge (`gemini`/`codex`/`claude`) | **No** — `clink` runs external CLIs with permissive write flags ([issue #389](https://github.com/BeehiveInnovations/pal-mcp-server/issues/389)) | **No** — step counts are Brain-self-reported, no hard round cap or unbound-default gate | Python 3.10+, `uvx`, pydantic |
 | [`oh-my-openagent`](https://github.com/code-yeongyu/oh-my-openagent) *(pkg `oh-my-opencode`)* | Multi-harness (OpenCode, Codex, standalone `omo`) | Host-managed agent roles & cheap-model routing | Host-scoped lifecycle hooks (not across arbitrary external CLIs) | No cross-CLI bare-default block or persisted round counter | Node/Bun + bundled MCPs |
 | [`oh-my-claudecode`](https://github.com/Yeachan-Heo/oh-my-claudecode) | Claude Code plugin | Claude models & tmux worker pipelines | Partial — opt-in PreToolUse hooks (session / 5h limit guards) | No persisted `max_rounds` counter across prompts | Node/npm plugin |

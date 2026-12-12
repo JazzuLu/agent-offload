@@ -2156,6 +2156,13 @@ def _run_offload_impl(
         env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
         env["PI_GUARD_CWD"] = work_dir
         env["PI_GUARD_ALLOWED_PATHS"] = json.dumps(allowed_paths)
+        if scene_spec.trust == "scoped-write" and declared_scope:
+            write_scope_paths: list[str] = []
+            for f in declared_scope:
+                resolved_p, reject_reason = _resolve_safe_workspace_file(str(f))
+                if reject_reason is None and resolved_p is not None:
+                    write_scope_paths.append(str(resolved_p))
+            env["PI_GUARD_WRITE_SCOPE"] = json.dumps(write_scope_paths)
         env["PI_GUARD_WRAPUP_AT_MS"] = str(int((time.time() + budget["wrapup_sec"]) * 1000))
         env["PI_GUARD_HARD_WRAP_MS"] = str(budget["hard_grace_ms"])
         env["PI_GUARD_BRIEF_MAX_CHARS"] = str(budget["brief_max_chars"])
