@@ -65,7 +65,7 @@ Before writing config or wiring host files, present the scanned findings in a sh
    # Non-listable CLI example (only if confirmed in Step 4):
    python3 "$AO_DIR/scripts/offload.py" setup --bind claude=haiku --write --smoke
    ```
-   *(If the user prefers a custom `role_pool` from Step 4, pass the matching `--worker-pool` / `--fast-pool` / `--review-pool` / `--brain` CLI flags, or call MCP `offload_setup`.)*
+   *(If the user prefers a custom `role_pool` from Step 4, pass the matching `--worker-pool` / `--fast-pool` / `--review-pool` / `--brain` CLI flags.)*
 2. Wire the confirmed host(s) based on the chosen mode (making a `.bak` backup before editing any existing JSON/TOML config):
    - **CLI-First mode (zero MCP):** Link/install `rules/AGENTS.md` (`<=2,200 chars`) and `skills/agent-offload/SKILL.md`, run `python3 "$AO_DIR/scripts/offload.py" show` to confirm live scenes/workers, and optionally add a host shell allowlist rule for `python3 "$AO_DIR/scripts/offload.py"` + optional `PreToolUse` hook.
    - **Optional MCP mode:** Apply the exact absolute-path snippets from `mcp_snippets`:

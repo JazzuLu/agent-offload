@@ -3,13 +3,13 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.5.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.6.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 [English](README.md) | **简体中文**
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.5.2**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.6.0**。
 
 - **MCP Server + CLI：** 覆盖 Antigravity、Claude Code、Codex、Cursor，以及任意 stdio MCP 客户端；**macOS 与 Linux** 原生支持，Windows 走 WSL。Worker 含 **`gemini` CLI**，以及零冷启动的 HTTP **`api`** 后端。
 - **统一多宿主 `PreToolUse` 护栏：** `hooks/antigravity.json`、`hooks/claude-code.json`，以及 Codex 的 `apply_patch` / `Bash` 归一化，都收进 `scripts/pre_tool_guard.py`（根目录 `hooks.json` 保持向后兼容，仍认 Antigravity 工具名 `read_file`、`edit_file`、`write_file`、`run_command`、`invoke_subagent`）。
@@ -53,7 +53,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py show --lang zh
 
 > **上下文税透明口径：**
 > - **CLI-First（`Skill + offload.py show`，默认）：** 常驻 **< 800 tokens**（`rules/AGENTS.md <= 2,200 字符` / ~550 tok，0 MCP schema 税）；`skills/agent-offload/SKILL.md`（~1.5k–2k tok）仅在需要模板或排障时按需触发。建议在宿主 Shell 权限里放行 `python3 ~/.local/share/agent-offload/scripts/offload.py *` 避免逐次弹窗，超长任务走 `start`/`status`/`result`。
-> - **可选 MCP 模式（`--mode mcp`）：** 换取桌面/沙箱宿主免终端审批弹窗（`#27` 将把 MCP 从 9 工具断代精简到 3 工具，常驻总计 ~1,450 tok）。
+> - **可选 MCP 模式（`--mode mcp`）：** **3 工具**并发线程池 stdio MCP（`offload`、`offload_batch`、`offload_job`；schema 仅 `3,215 字符` / ~800 tok，比 v1.5 瘦身 **71.5%**），换取桌面/沙箱宿主免终端审批弹窗（常驻总计 ~1,350 tok）。
 
 随后可运行 `python3 ~/.local/share/agent-offload/scripts/offload.py doctor --lang zh` 做环境自检，或运行 `python3 ~/.local/share/agent-offload/scripts/offload.py ui` 打开看板。进阶用法（`--bind`、Ollama/`custom`、手动 JSON 配置）见下方 **[快速开始](#快速开始)**。
 
@@ -119,7 +119,7 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 | **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | **事后审计**（取决于被包装命令） | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
 | **`acp`**（Universal Agent Client Protocol） | 🔜 v1.7 | **二层权限拦截** + 事后审计 | 协议发现 | 标准库 JSON-RPC 适配 + 回读便宜模型门禁（`#9`） |
 
-完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.5.2`；当前推进 `v1.6` 瘦身/零信任/并发 MCP；下一站 `v1.7` 原生 Windows & ACP）。非目标也写在同一份路线图里。
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.6.0`；下一站 `v1.7` 原生 Windows & ACP）。非目标也写在同一份路线图里。
 
 ---
 
@@ -214,7 +214,7 @@ export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"
 python3 scripts/offload.py discover
 ```
 
-`setup --interactive` 是纯数字选项的向导，不用手打模型名。MCP `offload_setup` 用结构化 `choices` 返回同一组选项，宿主 Brain 可以渲染成原生多选。它会为 `worker`、`fast` 以及可选的 `review_pool` 绑定廉价模型 `role_pool`。池内顺序只是故障转移 `primary -> backup`，**严格**只在 `429` / 5xx / 额度耗尽 / CLI 缺失时切换——超时、任务失败或旗舰升级都不换——并在页脚和 `audit.jsonl` 里打上 `[FALLBACK: A -> B]`。
+`setup --interactive` 是纯数字选项的向导（`setup --json` 返回同一份结构化 `choices` 供 AI 安装器渲染）。它会为 `worker`、`fast` 以及可选的 `review_pool` 绑定廉价模型 `role_pool`。池内顺序只是故障转移 `primary -> backup`，**严格**只在只读场景遇到 `429` / 5xx / 额度耗尽 / CLI 缺失时切换——写场景、超时、任务失败或旗舰升级都不换——并在页脚和 `audit.jsonl` 里打上 `[FALLBACK: A -> B]`。
 
 ![agent-offload setup 与冒烟测试](docs/assets/setup-smoke.png)
 
@@ -275,6 +275,9 @@ python3 scripts/offload.py batch --cwd /path/to/repo --tasks-json - <<'EOF'
 ]
 EOF
 
+# 在隔离 git worktree 中做限定修改并独立运行验证命令（v1.6）
+python3 scripts/offload.py run --scene exec --worktree --verify-cmd "python3 -m unittest -q" --files scripts/app.py --cwd /path/to/repo -p "Fix edge case in app.py"
+
 # Non-blocking dispatch (returns a job_id in <50ms; no resident daemon)
 python3 scripts/offload.py start --scene research --cwd /path/to/repo -p "Map where auth tokens are validated" --json
 python3 scripts/offload.py status <job_id> --json
@@ -300,21 +303,27 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 - **Codex：** 把打印出的 `[mcp_servers.agent-offload]` 块加进 `~/.codex/config.toml`。Codex 的 `Bash` / `shell` / `apply_patch` 由 `scripts/pre_tool_guard.py` 归一化（v1.4 已上线）。
 - **Cursor / 其他 MCP 客户端：** 粘贴打印出的 stdio `command` / `args` JSON。
 
-对外 MCP 工具（9 个）：`offload_discover`、`offload_setup`（默认 `write: false, smoke: false`；`include_choices` 返回结构化 `choices`）、`offload_run`、`offload_fast`、`offload_batch`、`offload_start`、`offload_status`、`offload_result`、`offload_cancel`。异步 `offload_start` 参数与 `offload_run` 相同，不受 165 秒同步 MCP 预算限制；状态在 `jobs/<job_id>.json`（`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`）。
+对外 MCP 工具（3 个 · **并发线程池 stdio**，`tools/list` 仅 3,215 字符）：
+- **`offload`**：单任务派发，统一覆盖同步 `run`、`scene="fast"`、`council`、`worktree`、`verify_cmd` 与非阻塞 `async=true`（`<50ms` 返回 `{job_id}`，不受 165 秒同步预算限制）。
+- **`offload_batch`**：1–6 个并行任务，含写路径重叠硬拦截、并发写逐任务 scoped-write diff 校验与分波超时钳制。
+- **`offload_job`**：极简 2 字段异步任务控制（`action: "status" | "result" | "cancel"`，`job_id?`）；状态存放在 `jobs/<job_id>.json`（`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`）。
+
+> **BREAKING（v1.6.0，仅 MCP 断代，CLI 100% 向后兼容）：** 旧版 9 个 MCP 工具名（`offload_discover`、`offload_setup`、`offload_run`、`offload_fast`、`offload_start`、`offload_status`、`offload_result`、`offload_cancel`）已移除并替换为 `offload`、`offload_batch`、`offload_job`（引导初始化收口到 CLI `offload.py show` / `offload.py setup`）。原生支持 `notifications/cancelled` 进程组中止与硬预算原子预占。
 
 ---
 
 ## 内置 Markdown Scene
 
-把 `.md` 丢进 `~/.config/agent-offload/scenes/`（用户级）或 `<repo>/.agent-offload/scenes/`（仓库级）即可新增或覆盖 Scene：
+把 `.md` 丢进 `~/.config/agent-offload/scenes/`（用户级），或在受信任仓库中用 `offload.py trust-repo <repo>` 对 `<repo>/.agent-offload/scenes/` 钉住 SHA-256 哈希（默认零信任拒载）：
 
 | Scene | Access | Trust | Tier | 默认 Thinking | 硬限制 | 适合 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | 多文件摸底、代码地图、网页调研 |
-| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | 限定范围修改、重构、针对性的改测循环 |
+| `research` | `read` | `read` | `worker` | `medium` | `max_turns=10` | 多文件摸底、代码地图、网页调研（`[VERIFIED]`/`[INFERRED]`） |
+| `exec` | `write` | `scoped-write` | `worker` | `high` | `max_turns=16` | 限定范围修改、重构、针对性改测循环（可选 `--worktree` + `--verify-cmd`） |
 | `fast` | `read` | `read` | `fast` | `low` | `max_turns=6` | 摘要、抽取、日志过滤、格式化 |
-| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | 动手前的架构 / PM 第二意见 |
-| `review-diff` | `read` | `read` | `worker` | `high` | `max_turns=10`，**`max_rounds=2`** | 对抗式 diff 与 PR 审查 |
+| `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | 动手前盲评架构 / PM 第二意见 |
+| `check-plan` | `read` | `read` | `worker` | `medium` | `max_turns=10`，**`max_rounds=2`** | 写代码前对照仓库代码核查方案（含 `=== ROUND 2 ===`） |
+| `review-diff` | `read` | `read` | `worker` | `medium` | `max_turns=10`，**`max_rounds=2`** | 去权对抗式 diff 与 PR 审查（含 `=== ROUND 2 ===`） |
 | `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | 逐条事实核对，并给出出处 |
 
 `trust: read | scoped-write | external`：`read` 自动放行；`scoped-write` 把改动限制在声明的 `files`；`external`（如 `fact-check`）默认拦住网络 / 发布，须显式授权。
@@ -325,7 +334,7 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 
 - **基于 Node 的 CLI（`pi`、`claude`、`codex`）在非交互 SSH / MCP 里报 `env: 'node': No such file or directory`：** Linux 上用 `nvm` 时，非交互 shell 不会 source `~/.bashrc`。把 nvm 的 bin 目录（例如 `$HOME/.nvm/versions/node/<ver>/bin`）放进 `PATH`，或把 `node` 和这些 CLI 软链到 `/usr/local/bin` / `~/.local/bin`。
 - **Worker 在超大修改 brief 上 `mid-thinking` 超时：** 拆成更小的单文件或增量 brief，写明 `--files`，或把 `--thinking` 降到 `medium`。
-- **非 git 工作区：** 非 Pi backend 上的只读 Scene 无法 diff `git status`，会输出 `[READ_ONLY_UNVERIFIED: not a git repo]`。改用 `pi`（强制走运行时护栏扩展），或在 git 仓库里跑，才能做完整只读校验。
+- **非 git 工作区：** `v1.6` 起自动回退到 `os.walk` + SHA-256 快照（仅快照不可用时才告警 `[READ_ONLY_UNVERIFIED]`），在非 git 目录也能检出只读/越界修改；如需执行前硬阻断请优先用 `pi`。
 - **Windows：** 通过 **WSL** 支持（macOS 与 Linux 原生支持 POSIX `flock` 和进程组 kill）。
 
 ---

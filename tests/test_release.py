@@ -69,6 +69,38 @@ class TestReleaseGate(unittest.TestCase):
                 check_release.verify_release(root=root)
             self.assertIn("rc only", check_release.extract_changelog_section("1.4.2-rc.1", root=root) or "")
 
+    def test_docs_sync_gate_catches_stale_readme_badge_and_removed_mcp_tools(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "scripts").mkdir()
+            (root / "skills" / "agent-offload").mkdir(parents=True)
+            (root / "plugin.json").write_text(json.dumps({"version": "1.6.0"}), encoding="utf-8")
+            (root / "scripts" / "mcp_server.py").write_text(
+                'SERVER_INFO = {"name": "agent-offload", "version": "1.6.0"}\n'
+                'TOOLS = [\n  {"name": "offload"},\n  {"name": "offload_batch"},\n  {"name": "offload_job"},\n]\n'
+                '_STDOUT_LOCK = None\n',
+                encoding="utf-8",
+            )
+            (root / "CHANGELOG.md").write_text("## [1.6.0]\n### Added\n- slim MCP\n", encoding="utf-8")
+            (root / "README.md").write_text("badge release-v1.5.2\n`offload` `offload_batch` `offload_job`\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "out of date"):
+                check_release.verify_release(root=root)
+
+            # Stale removed MCP tool in README fails unless on a migration note line
+            (root / "README.md").write_text("badge release-v1.6.0\n`offload` `offload_batch` `offload_job` `offload_run`\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "removed MCP tool"):
+                check_release.verify_release(root=root)
+
+            # Valid README + stale SKILL.md fails
+            (root / "README.md").write_text("badge release-v1.6.0\n`offload` `offload_batch` `offload_job`\n", encoding="utf-8")
+            (root / "skills" / "agent-offload" / "SKILL.md").write_text("playbook v1.5\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "SKILL.md is out of date"):
+                check_release.verify_release(root=root)
+
+            (root / "skills" / "agent-offload" / "SKILL.md").write_text("playbook v1.6\n", encoding="utf-8")
+            info = check_release.verify_release(tag="v1.6.0", root=root)
+            self.assertEqual(info["version"], "1.6.0")
+
 
 if __name__ == "__main__":
     unittest.main()
