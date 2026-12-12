@@ -103,29 +103,14 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
             "mcp_snippets": {"antigravity": "{}", "claude_code": "{}", "codex": "{}"},
             "choices": choices,
         }
-        with mock.patch.object(mcp_server, "run_setup", return_value=fake_report) as m_setup:
-            res = mcp_server._handle_tool_call(
-                "offload_setup",
-                {
-                    "write": False,
-                    "brain_model": "claude-opus-4-5",
-                    "worker_pool": ["pi:gpt-5-mini", "gemini:gemini-2.5-flash"],
-                    "fast_pool": ["gemini:gemini-2.5-flash"],
-                    "review_pool": ["pi:gpt-5-mini", "gemini:gemini-2.5-flash"],
-                    "include_choices": True,
-                },
-                progress_token=None,
-            )
-            m_setup.assert_called_once()
-            _, kwargs = m_setup.call_args
-            self.assertEqual(kwargs["brain_model"], "claude-opus-4-5")
-            self.assertEqual(kwargs["worker_pool"], ["pi:gpt-5-mini", "gemini:gemini-2.5-flash"])
-
-        text = res["content"][0]["text"]
-        self.assertIn("### Structured Choices", text)
-        after_header = text.split("### Structured Choices", 1)[1]
-        json_part = after_header.split("```json\n", 1)[1].split("\n```", 1)[0]
-        parsed = json.loads(json_part)
+        # v1.6.0 (#27): offload_setup is CLI-only (`offload.py setup`), cleanly removed from 3-tool MCP
+        res_removed = mcp_server._handle_tool_call("offload_setup", {"write": False}, progress_token=None)
+        self.assertTrue(res_removed["isError"])
+        self.assertIn("Unknown tool", res_removed["content"][0]["text"])
+        # Choices payload & report still generated cleanly via runner.format_setup_report
+        report_txt = offload.format_setup_report(fake_report)
+        self.assertIn("pi", report_txt)
+        parsed = fake_report["choices"]
         self.assertIn("brain_reference", parsed)
         self.assertIn("worker", parsed)
         self.assertTrue(parsed["review_pool"]["heterogeneous"])

@@ -300,14 +300,14 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         self.assertEqual(rec["handoff_from"], "abcdef012345")
         self.assertEqual(rec["request"]["handoff_from"], "abcdef012345")
 
-        # MCP offload_run forwards handoff_from
+        # MCP offload forwards handoff_from
         fake_res = offload.OffloadResult(
             ok=True, scene="exec", access="write", backend="pi", model="cheap-a",
             thinking="high", text="done", handoff_from="abcdef012345",
         )
         with mock.patch.object(mcp_server, "run_offload", return_value=fake_res) as m_run:
             out = mcp_server._handle_tool_call(
-                "offload_run",
+                "offload",
                 {"prompt": "Go", "cwd": str(self.repo_a), "handoff_from": "abcdef012345"},
                 progress_token=None,
             )

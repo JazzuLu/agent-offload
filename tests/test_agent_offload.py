@@ -274,7 +274,7 @@ class TestMcpAndHooks(unittest.TestCase):
         msgs = [
             {"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2025-03-26"}},
             {"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}},
-            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "offload_discover", "arguments": {}}},
+            {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "offload_job", "arguments": {"action": "status"}}},
         ]
         proc = subprocess.run(
             ["python3", str(SCRIPTS / "mcp_server.py")],
@@ -286,13 +286,10 @@ class TestMcpAndHooks(unittest.TestCase):
         self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.5.2")
         self.assertEqual(
             [t["name"] for t in lines[1]["result"]["tools"]],
-            [
-                "offload_discover", "offload_setup", "offload_run", "offload_fast", "offload_batch",
-                "offload_start", "offload_status", "offload_result", "offload_cancel",
-            ],
+            ["offload", "offload_batch", "offload_job"],
         )
-        self.assertIn("Installed Backends", lines[2]["result"]["content"][0]["text"])
-        self.assertIn("review-diff", lines[2]["result"]["content"][0]["text"])
+        self.assertLess(len(json.dumps(lines[1]["result"], separators=(",", ":"))), 3600)
+        self.assertFalse(lines[2]["result"]["isError"])
 
         clamped = mcp_server._clamp_batch_tasks([{"prompt": f"t{i}"} for i in range(6)], max_concurrency=3)
         self.assertTrue(all(t["timeout"] == 80 for t in clamped))
@@ -307,9 +304,9 @@ class TestMcpAndHooks(unittest.TestCase):
         self.assertNotIn("180s", batch_desc)
         self.assertIn(f"under {mcp_server.MCP_MAX_TIMEOUT_SEC}s; batch budget {mcp_server.MCP_BATCH_BUDGET_SEC}s", batch_desc)
 
-        fast_desc = tools_by_name["offload_fast"]["description"]
-        self.assertNotIn("NEVER", fast_desc)
-        self.assertIn("offload_run", fast_desc)
+        offload_desc = tools_by_name["offload"]["description"]
+        self.assertIn("fast", offload_desc)
+        self.assertIn("async=true", offload_desc)
 
     def test_pre_tool_guard_strict_bypasses_and_cooldowns(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -985,7 +982,7 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
             timed_out=True,
         )
         with mock.patch.object(mcp_server, "run_offload", return_value=partial_res):
-            result = mcp_server._handle_tool_call("offload_run", {"prompt": "p", "cwd": "/tmp"})
+            result = mcp_server._handle_tool_call("offload", {"prompt": "p", "cwd": "/tmp"})
         self.assertIs(result["isError"], False)
 
 
@@ -1859,39 +1856,42 @@ class TestV13AsyncJobs(unittest.TestCase):
         with tempfile.TemporaryDirectory() as td:
             self._patch_dirs(td)
             with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
-                out = mcp_server._handle_tool_call("offload_start", {"prompt": "explore", "cwd": td, "scene": "research"})
+                out = mcp_server._handle_tool_call(
+                    "offload", {"prompt": "explore", "cwd": td, "scene": "research", "async": True}
+                )
             self.assertFalse(out["isError"])
             info = json.loads(out["content"][0]["text"])
             self.assertEqual(info["status"], "working")
             job_id = info["job_id"]
 
-            status_out = mcp_server._handle_tool_call("offload_status", {"job_id": job_id})
+            status_out = mcp_server._handle_tool_call("offload_job", {"action": "status", "job_id": job_id})
             self.assertEqual(json.loads(status_out["content"][0]["text"])["status"], "working")
 
-            pending = mcp_server._handle_tool_call("offload_result", {"job_id": job_id})
+            pending = mcp_server._handle_tool_call("offload_job", {"action": "result", "job_id": job_id})
             self.assertFalse(json.loads(pending["content"][0]["text"])["ready"])
 
             with mock.patch("jobs.run_offload", return_value=self._fake_result("brief done")):
                 jobs.execute_job(job_id)
-            done = mcp_server._handle_tool_call("offload_result", {"job_id": job_id})
+            done = mcp_server._handle_tool_call("offload_job", {"action": "result", "job_id": job_id})
             payload = json.loads(done["content"][0]["text"])
             self.assertTrue(payload["ready"])
             self.assertEqual(payload["status"], "completed")
             self.assertIn("brief done", payload["result"]["text"])
 
-            board = mcp_server._handle_tool_call("offload_status", {})
+            board = mcp_server._handle_tool_call("offload_job", {"action": "status"})
             rows = json.loads(board["content"][0]["text"])
             self.assertTrue(any(r["job_id"] == job_id for r in rows))
 
-            bad = mcp_server._handle_tool_call("offload_cancel", {"job_id": "not-a-real-job"})
+            bad = mcp_server._handle_tool_call("offload_job", {"action": "cancel", "job_id": "not-a-real-job"})
             self.assertTrue(bad["isError"])
             self.assertIn("[POLICY_ERROR]", bad["content"][0]["text"])
 
-            again = mcp_server._handle_tool_call("offload_cancel", {"job_id": job_id})
+            again = mcp_server._handle_tool_call("offload_job", {"action": "cancel", "job_id": job_id})
             self.assertEqual(json.loads(again["content"][0]["text"])["status"], "completed")
 
-            start_schema = next(t for t in mcp_server.TOOLS if t["name"] == "offload_start")
-            self.assertIn("allow_read", start_schema["inputSchema"]["properties"])
+            offload_schema = next(t for t in mcp_server.TOOLS if t["name"] == "offload")
+            self.assertIn("allow_read", offload_schema["inputSchema"]["properties"])
+            self.assertIn("async", offload_schema["inputSchema"]["properties"])
 
     def test_start_does_not_clobber_fast_terminal_state(self) -> None:
         with tempfile.TemporaryDirectory() as td:

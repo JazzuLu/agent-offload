@@ -1,8 +1,16 @@
 #!/usr/bin/env python3
-"""Zero-dependency stdio MCP server exposing offloading tools (agent-offload v1.3)."""
+"""Zero-dependency concurrent stdio MCP server for agent-offload (3-tool v1.6 slimdown, #27).
+
+Breaking (MCP only; CLI unchanged):
+- Exposes 3 compact tools (`offload`, `offload_batch`, `offload_job`) keeping `tools/list` < 3,600 chars.
+- Concurrent `ThreadPoolExecutor` dispatcher + single `_STDOUT_LOCK` so `ping`, `tools/list`,
+  and `offload_job` respond in <100ms while slow `offload` / `offload_batch` workers run.
+- Supports `notifications/cancelled` to terminate in-flight POSIX worker process groups cleanly.
+"""
 
 from __future__ import annotations
 
+import concurrent.futures
 import json
 import math
 import os
@@ -16,142 +24,58 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import jobs  # noqa: E402
 from runner import (  # noqa: E402
+    OffloadCancelledError,
     OffloadPolicyError,
     format_batch_for_brain,
-    format_discovery,
-    format_setup_report,
     run_batch,
     run_offload,
-    run_setup,
 )
 
 SERVER_INFO = {"name": "agent-offload", "version": "1.5.2"}
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
+MCP_MAX_WORKERS = 8
+
+_BACKENDS = ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]
+_THINKING = ["low", "medium", "high"]
 
 TOOLS: list[dict[str, Any]] = [
     {
-        "name": "offload_discover",
+        "name": "offload",
         "description": (
-            "Scan installed local agent backends (pi, opencode, kimi, claude, codex, gemini, api, custom) "
-            "and available Markdown scenes (built-in + project `.agent-offload/scenes/`)."
+            "Offload one scoped task to a cheap isolated worker (scenes: research, exec, fast, "
+            "independent-plan, check-plan, review-diff, fact-check). Set async=true to dispatch "
+            "a detached background job (<50ms) polled via offload_job. Use CLI `offload.py show|setup` for onboarding."
         ),
         "inputSchema": {
             "type": "object",
             "properties": {
-                "cwd": {"type": "string", "description": "Optional project working directory to include project scenes."},
-            },
-        },
-    },
-    {
-        "name": "offload_setup",
-        "description": (
-            "Scan installed backends & local CLI models in parallel (~2-8s), classify cheap vs flagship models, "
-            "propose `~/.config/agent-offload/config.json`, optionally write it (`write: true`), optionally run a "
-            "short connectivity smoke test (`smoke: true`, +5-25s), and print local MCP registration snippets for "
-            "Antigravity, Claude Code, and Codex. Defaults to dry-run (`write: false, smoke: false`)."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "write": {"type": "boolean", "description": "Atomically write recommended bindings to ~/.config/agent-offload/config.json (default false)."},
-                "smoke": {"type": "boolean", "description": "Run a tiny connectivity smoke test on the chosen default backend (default false)."},
-                "default_backend": {
-                    "type": "string",
-                    "enum": ["pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"],
-                    "description": "Preferred default backend override.",
-                },
-                "bind": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Manual cheap model bindings for non-listable CLIs, e.g. ['claude=haiku', 'codex=gpt-5-mini'].",
-                },
-                "timeout": {"type": "integer", "description": "Per-CLI model scan timeout in seconds (default 8)."},
-                "brain_model": {"type": "string", "description": "Reference flagship Brain model to auto-protect and anchor savings baseline."},
-                "worker_pool": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Ordered primary->backup worker bindings as 'backend:model'.",
-                },
-                "fast_pool": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Ordered primary->backup fast bindings as 'backend:model'.",
-                },
-                "review_pool": {
-                    "type": "array",
-                    "items": {"type": "string"},
-                    "description": "Optional heterogeneous review_pool bindings as 'backend:model'.",
-                },
-                "probe": {"type": "boolean", "description": "Run fast 2s latency probe on top candidates (default false)."},
-                "include_choices": {"type": "boolean", "description": "Include structured JSON choices payload for native multiple-choice UI (default true)."},
-            },
-        },
-    },
-    {
-        "name": "offload_run",
-        "description": (
-            "Offload a scoped task to a cheap/isolated worker process using a Markdown scene "
-            "(research, exec, independent-plan, review-diff, fact-check, or custom) and any installed backend "
-            "(auto/pi/opencode/kimi/claude/codex/gemini/api/custom). Preserves Brain's KV cache and enforces runtime guardrails."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "scene": {
-                    "type": "string",
-                    "description": "Scene name from scenes/*.md (default: 'research'). Built-ins: research, exec, fast, independent-plan, review-diff, fact-check.",
-                },
-                "prompt": {"type": "string", "description": "Self-contained task brief, scope, and exact deliverables."},
-                "cwd": {"type": "string", "description": "Absolute working directory."},
-                "backend": {
-                    "type": "string",
-                    "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"],
-                    "description": "Backend CLI or zero-cold-start HTTP API to dispatch (default: auto).",
-                },
-                "files": {"type": "array", "items": {"type": "string"}, "description": "Priority/owned file pointers."},
-                "model": {"type": "string", "description": "Optional cheap model override (frontier models blocked)."},
-                "thinking": {
-                    "type": "string",
-                    "enum": ["low", "medium", "high"],
-                    "description": "Worker thinking level ('low' for fast, 'medium' for faster structured reads, 'high' for deep coding/review).",
-                },
-                "web": {"type": "boolean", "description": "Enable web tools if supported by backend (default false)."},
-                "fff": {"type": "boolean", "description": "Enable fast fuzzy file search if supported (default true for read scenes)."},
-                "context_files": {"type": "boolean", "description": "Let worker auto-load repo AGENTS.md/CLAUDE.md (default false)."},
-                "session_id": {"type": "string", "description": "Optional resume_id from a prior run for warm-cache follow-up."},
-                "max_chars": {"type": "integer", "description": "Max returned chars before saving full log."},
-                "timeout": {"type": "integer", "description": "Timeout in seconds (default 150, clamped <=165)."},
-                "allow_brain": {"type": "boolean", "description": "Explicitly allow a forbidden frontier model (default false)."},
-                "allow_default_model": {"type": "boolean", "description": "Explicitly allow running an unbound backend CLI default model (default false)."},
-                "force": {"type": "boolean", "description": "Bypass circuit breaker or reset max_rounds counter ONLY after redesigning."},
-                "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker (anti-context-rot)."},
-                "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
-                "allow_external": {"type": "boolean", "description": "Explicitly grant external/network/publish access for trust=external scenes (default false)."},
-                "council": {"type": "boolean", "description": "For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2 (default false)."},
-                "council_models": {"type": "array", "items": {"type": "string"}, "description": "Optional explicit heterogeneous reviewer bindings as 'backend:model' for council mode."},
-            },
-            "required": ["prompt", "cwd"],
-        },
-    },
-    {
-        "name": "offload_fast",
-        "description": (
-            "Ultra-fast utility offload (summaries, log filtering, extraction, formatting, short translations). "
-            "For nuanced coding or core editorial voice, use offload_run with an appropriate scene."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "prompt": {"type": "string", "description": "Exact extraction, summary, or transformation instruction."},
-                "cwd": {"type": "string", "description": "Optional working directory."},
-                "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
-                "model": {"type": "string", "description": "Optional cheap/fast model override."},
-                "allow_read": {"type": "boolean", "description": "Allow read-only file inspection (default false)."},
-                "allow_default_model": {"type": "boolean", "description": "Explicitly allow running an unbound backend CLI default model (default false)."},
+                "prompt": {"type": "string", "description": "Self-contained brief and deliverables."},
+                "cwd": {"type": "string", "description": "Working directory (optional for scene='fast')."},
+                "scene": {"type": "string", "description": "Scene name (default 'research')."},
+                "backend": {"type": "string", "enum": _BACKENDS},
                 "files": {"type": "array", "items": {"type": "string"}},
-                "max_chars": {"type": "integer", "description": "Max returned chars (default 3000)."},
+                "model": {"type": "string"},
+                "thinking": {"type": "string", "enum": _THINKING},
+                "async": {"type": "boolean", "description": "Non-blocking detached job returning {job_id}."},
+                "worktree": {"type": "boolean", "description": "Isolated git worktree (write scenes only)."},
+                "verify_cmd": {"type": "string", "description": "Post-exec independent verification command."},
+                "council": {"type": "boolean", "description": "2-family parallel review (review-diff only)."},
+                "council_models": {"type": "array", "items": {"type": "string"}},
+                "web": {"type": "boolean"},
+                "fff": {"type": "boolean"},
+                "allow_read": {"type": "boolean"},
+                "context_files": {"type": "boolean"},
+                "session_id": {"type": "string"},
+                "max_chars": {"type": "integer"},
+                "timeout": {"type": "integer"},
+                "allow_brain": {"type": "boolean"},
+                "allow_default_model": {"type": "boolean"},
+                "allow_external": {"type": "boolean"},
+                "handoff_from": {"type": "string"},
+                "allow_cross_repo": {"type": "boolean"},
+                "force": {"type": "boolean"},
             },
             "required": ["prompt"],
         },
@@ -159,8 +83,8 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "offload_batch",
         "description": (
-            "Run 2-6 independent offloaded tasks concurrently across any scenes and backends. "
-            "Hard-blocks overlapping files/directories across parallel write tasks and clamps multi-wave timeouts under 165s; batch budget 160s."
+            "Run 1-6 independent tasks concurrently across scenes/backends. "
+            "Hard-blocks overlapping write paths; clamps multi-wave timeouts under 165s; batch budget 160s."
         ),
         "inputSchema": {
             "type": "object",
@@ -174,12 +98,14 @@ TOOLS: list[dict[str, Any]] = [
                         "properties": {
                             "label": {"type": "string"},
                             "scene": {"type": "string"},
-                            "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
+                            "backend": {"type": "string", "enum": _BACKENDS},
                             "prompt": {"type": "string"},
                             "cwd": {"type": "string"},
                             "files": {"type": "array", "items": {"type": "string"}},
                             "model": {"type": "string"},
-                            "thinking": {"type": "string", "enum": ["low", "medium", "high"]},
+                            "thinking": {"type": "string", "enum": _THINKING},
+                            "worktree": {"type": "boolean"},
+                            "verify_cmd": {"type": "string"},
                             "web": {"type": "boolean"},
                             "fff": {"type": "boolean"},
                             "allow_read": {"type": "boolean"},
@@ -193,96 +119,30 @@ TOOLS: list[dict[str, Any]] = [
                         "required": ["prompt"],
                     },
                 },
-                "cwd": {"type": "string", "description": "Default working directory."},
-                "max_concurrency": {"type": "integer", "description": "Max parallel workers (1-6, default 4)."},
+                "cwd": {"type": "string"},
+                "max_concurrency": {"type": "integer"},
             },
             "required": ["tasks"],
         },
     },
     {
-        "name": "offload_start",
-        "description": (
-            "Non-blocking async offload: same parameters as offload_run, but dispatches a detached "
-            "worker and returns {job_id, status: 'working', job_file, pid} in under 50ms so the Brain "
-            "keeps its KV cache and stays conversational. Poll with offload_status, fetch the brief "
-            "with offload_result, stop early with offload_cancel."
-        ),
+        "name": "offload_job",
+        "description": "Manage async jobs started with offload(async=true): status (omit job_id for board), result, or cancel.",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "scene": {"type": "string", "description": "Scene name from scenes/*.md (default: 'research')."},
-                "prompt": {"type": "string", "description": "Self-contained task brief, scope, and exact deliverables."},
-                "cwd": {"type": "string", "description": "Absolute working directory."},
-                "backend": {"type": "string", "enum": ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom"]},
-                "files": {"type": "array", "items": {"type": "string"}, "description": "Priority/owned file pointers."},
-                "model": {"type": "string", "description": "Optional cheap model override (frontier models blocked)."},
-                "thinking": {"type": "string", "enum": ["low", "medium", "high"]},
-                "web": {"type": "boolean"},
-                "fff": {"type": "boolean"},
-                "context_files": {"type": "boolean"},
-                "session_id": {"type": "string"},
-                "max_chars": {"type": "integer"},
-                "timeout": {"type": "integer", "description": "Worker timeout in seconds (default 150; async jobs are not clamped to the 165s MCP budget)."},
-                "allow_read": {"type": "boolean"},
-                "allow_brain": {"type": "boolean"},
-                "allow_default_model": {"type": "boolean"},
-                "force": {"type": "boolean"},
-                "handoff_from": {"type": "string", "description": "Optional completed Stage-1 job_id whose distilled artifact is injected directly into this Stage-2 worker."},
-                "allow_cross_repo": {"type": "boolean", "description": "Allow handoff_from across different git repositories (default false)."},
-                "allow_external": {"type": "boolean", "description": "Explicitly grant external/network/publish access for trust=external scenes (default false)."},
+                "action": {"type": "string", "enum": ["status", "result", "cancel"]},
+                "job_id": {"type": "string", "description": "Job id (required for result/cancel; optional for status)."},
             },
-            "required": ["prompt", "cwd"],
-        },
-    },
-    {
-        "name": "offload_status",
-        "description": (
-            "Read the async job board. With job_id returns one job; without it returns every job. "
-            "A job still marked 'working' whose worker PID is gone is self-healed to 'interrupted' "
-            "(partial summary and log paths preserved). States: working / needs_input / completed / "
-            "failed / interrupted / stopped."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "job_id": {"type": "string", "description": "Job id from offload_start. Omit to list every job."},
-            },
-        },
-    },
-    {
-        "name": "offload_result",
-        "description": (
-            "Fetch a finished async job's brief without blocking. Returns ready=false while the job "
-            "is still 'working'. needs_input marks briefs containing [NEEDS_BRAIN_DECISION]; stopped "
-            "and interrupted jobs return whatever partial summary was harvested."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "job_id": {"type": "string", "description": "Job id from offload_start."},
-            },
-            "required": ["job_id"],
-        },
-    },
-    {
-        "name": "offload_cancel",
-        "description": (
-            "Stop a running async job: SIGTERM to the worker process group so it can harvest its "
-            "streamed partial summary and record 'stopped', with SIGKILL as fallback. Already-finished "
-            "jobs are returned unchanged."
-        ),
-        "inputSchema": {
-            "type": "object",
-            "properties": {
-                "job_id": {"type": "string", "description": "Job id from offload_start."},
-            },
-            "required": ["job_id"],
+            "required": ["action"],
         },
     },
 ]
 
 
 _STDOUT_LOCK = threading.Lock()
+_ACTIVE_LOCK = threading.Lock()
+_ACTIVE_REQUESTS: dict[Any, threading.Event] = {}
 
 
 def _write_message(msg: dict[str, Any]) -> None:
@@ -437,49 +297,63 @@ def _clamp_batch_tasks(tasks: list[dict[str, Any]], max_concurrency: int) -> lis
     return out
 
 
-def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int | None = None) -> dict[str, Any]:
+def _handle_tool_call(
+    name: str,
+    args: dict[str, Any],
+    progress_token: str | int | None = None,
+    cancel_event: threading.Event | None = None,
+) -> dict[str, Any]:
     try:
-        if name == "offload_discover":
-            return {"content": [{"type": "text", "text": format_discovery(args.get("cwd"))}], "isError": False}
+        if name == "offload":
+            scene = str(args.get("scene") or "research")
+            is_fast = scene.strip().lower() == "fast"
+            cwd = args.get("cwd")
+            if not cwd and not is_fast:
+                raise OffloadPolicyError("`cwd` is required for non-fast scenes.")
 
-        if name == "offload_setup":
-            rep = run_setup(
-                write=bool(args.get("write", False)),
-                smoke=bool(args.get("smoke", False)),
-                default_backend=args.get("default_backend"),
-                bind=args.get("bind"),
-                timeout=max(2, min(int(args.get("timeout") or 8), 30)),
-                brain_model=args.get("brain_model"),
-                worker_pool=args.get("worker_pool"),
-                fast_pool=args.get("fast_pool"),
-                review_pool=args.get("review_pool"),
-                probe=bool(args.get("probe", False)),
-            )
-            smoke_failed = bool(args.get("smoke")) and rep.get("smoke") is not None and not rep["smoke"].get("ok")
-            write_blocked = bool(args.get("write")) and not rep.get("ready")
-            text = format_setup_report(rep)
-            if args.get("include_choices", True) and rep.get("choices"):
-                text += "\n\n### Structured Choices\n```json\n" + json.dumps(
-                    rep["choices"], indent=2, ensure_ascii=False
-                ) + "\n```"
-            return {"content": [{"type": "text", "text": text}], "isError": smoke_failed or write_blocked}
+            if bool(args.get("async", False)):
+                info = jobs.start_job(
+                    prompt=args["prompt"],
+                    scene=scene,
+                    cwd=cwd,
+                    backend=args.get("backend"),
+                    files=args.get("files"),
+                    web=bool(args.get("web", False)),
+                    fff=args.get("fff"),
+                    context_files=bool(args.get("context_files", False)),
+                    session_id=args.get("session_id"),
+                    model=args.get("model"),
+                    thinking=args.get("thinking"),
+                    allow_read=bool(args.get("allow_read", False)),
+                    allow_brain=bool(args.get("allow_brain", False)),
+                    allow_default_model=bool(args.get("allow_default_model", False)),
+                    max_chars=args.get("max_chars"),
+                    timeout=args.get("timeout"),
+                    force=bool(args.get("force", False)),
+                    handoff_from=args.get("handoff_from"),
+                    allow_cross_repo=bool(args.get("allow_cross_repo", False)),
+                    allow_external=bool(args.get("allow_external", False)),
+                    worktree=bool(args.get("worktree", False)),
+                    verify_cmd=args.get("verify_cmd"),
+                )
+                return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
 
-        if name == "offload_run":
             timeout_val, warn = _clamp_mcp_timeout(args.get("timeout"))
             emitter = ProgressEmitter(
                 progress_token,
-                total_sec=timeout_val or 150,
-                label=f"offload_run ({args.get('scene') or 'research'})",
+                total_sec=timeout_val or (60 if is_fast else 150),
+                label=f"offload ({scene})",
             )
             try:
                 emitter.start()
                 if bool(args.get("council", False)):
-                    if str(args.get("scene") or "research").strip().lower() != "review-diff":
+                    if scene.strip().lower() != "review-diff":
                         raise OffloadPolicyError("`council=true` is only supported with `scene='review-diff'`.")
                     import council as _council
+
                     cres = _council.run_council_review(
                         prompt=args["prompt"],
-                        cwd=args.get("cwd"),
+                        cwd=cwd,
                         files=args.get("files"),
                         council_models=args.get("council_models"),
                         thinking=args.get("thinking"),
@@ -494,14 +368,16 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                         on_progress=emitter.update if progress_token is not None else None,
                     )
                     return {"content": [{"type": "text", "text": cres.format_for_brain()}], "isError": not cres.ok}
+
                 run_kwargs: dict[str, Any] = {
                     "prompt": args["prompt"],
-                    "scene": str(args.get("scene") or "research"),
-                    "cwd": args.get("cwd"),
+                    "scene": scene,
+                    "cwd": cwd,
                     "backend": args.get("backend"),
                     "files": args.get("files"),
                     "web": bool(args.get("web", False)),
                     "fff": args.get("fff"),
+                    "allow_read": bool(args.get("allow_read", False)),
                     "context_files": bool(args.get("context_files", False)),
                     "session_id": args.get("session_id"),
                     "model": args.get("model"),
@@ -514,34 +390,19 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                     "handoff_from": args.get("handoff_from"),
                     "allow_cross_repo": bool(args.get("allow_cross_repo", False)),
                     "allow_external": bool(args.get("allow_external", False)),
+                    "worktree": bool(args.get("worktree", False)),
+                    "verify_cmd": args.get("verify_cmd"),
                     "extra_warnings": [warn] if warn else None,
                 }
                 if progress_token is not None:
                     run_kwargs["on_progress"] = emitter.update
+                if cancel_event is not None:
+                    run_kwargs["cancel_event"] = cancel_event
                 res = run_offload(**run_kwargs)
-                return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not (res.ok or res.partial)}
-            finally:
-                emitter.stop()
-
-        if name == "offload_fast":
-            emitter = ProgressEmitter(progress_token, total_sec=60, label="offload_fast")
-            try:
-                emitter.start()
-                fast_kwargs: dict[str, Any] = {
-                    "prompt": args["prompt"],
-                    "scene": "fast",
-                    "cwd": args.get("cwd"),
-                    "backend": args.get("backend"),
-                    "model": args.get("model"),
-                    "allow_read": bool(args.get("allow_read", False)),
-                    "allow_default_model": bool(args.get("allow_default_model", False)),
-                    "files": args.get("files"),
-                    "max_chars": args.get("max_chars"),
+                return {
+                    "content": [{"type": "text", "text": res.format_for_brain()}],
+                    "isError": not (res.ok or res.partial),
                 }
-                if progress_token is not None:
-                    fast_kwargs["on_progress"] = emitter.update
-                res = run_offload(**fast_kwargs)
-                return {"content": [{"type": "text", "text": res.format_for_brain()}], "isError": not (res.ok or res.partial)}
             finally:
                 emitter.stop()
 
@@ -564,6 +425,8 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
                 }
                 if progress_token is not None:
                     batch_kwargs["on_progress"] = emitter.update
+                if cancel_event is not None:
+                    batch_kwargs["cancel_event"] = cancel_event
                 t0 = time.monotonic()
                 items = run_batch(**batch_kwargs)
                 wall_ms = int(round((time.monotonic() - t0) * 1000))
@@ -574,44 +437,27 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
             finally:
                 emitter.stop()
 
-        if name == "offload_start":
-            info = jobs.start_job(
-                prompt=args["prompt"],
-                scene=str(args.get("scene") or "research"),
-                cwd=args.get("cwd"),
-                backend=args.get("backend"),
-                files=args.get("files"),
-                web=bool(args.get("web", False)),
-                fff=args.get("fff"),
-                context_files=bool(args.get("context_files", False)),
-                session_id=args.get("session_id"),
-                model=args.get("model"),
-                thinking=args.get("thinking"),
-                allow_read=bool(args.get("allow_read", False)),
-                allow_brain=bool(args.get("allow_brain", False)),
-                allow_default_model=bool(args.get("allow_default_model", False)),
-                max_chars=args.get("max_chars"),
-                timeout=args.get("timeout"),
-                force=bool(args.get("force", False)),
-                handoff_from=args.get("handoff_from"),
-                allow_cross_repo=bool(args.get("allow_cross_repo", False)),
-                allow_external=bool(args.get("allow_external", False)),
-            )
-            return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
-
-        if name == "offload_status":
-            view = jobs.job_status(args.get("job_id") or None)
-            return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
-
-        if name == "offload_result":
-            payload = jobs.job_result(str(args["job_id"]))
-            return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
-
-        if name == "offload_cancel":
-            view = jobs.cancel_job(str(args["job_id"]))
-            return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+        if name == "offload_job":
+            action = str(args.get("action") or "").strip().lower()
+            job_id = args.get("job_id")
+            if action == "status":
+                view = jobs.job_status(str(job_id) if job_id else None)
+                return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+            if action == "result":
+                if not job_id:
+                    raise OffloadPolicyError("`job_id` is required for offload_job(action='result').")
+                payload = jobs.job_result(str(job_id))
+                return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
+            if action == "cancel":
+                if not job_id:
+                    raise OffloadPolicyError("`job_id` is required for offload_job(action='cancel').")
+                view = jobs.cancel_job(str(job_id))
+                return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+            raise OffloadPolicyError(f"Unknown offload_job action: {action!r} (expected status|result|cancel).")
 
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}
+    except OffloadCancelledError:
+        raise
     except (OffloadPolicyError, jobs.JobError, KeyError, TypeError, ValueError) as exc:
         return {"content": [{"type": "text", "text": f"[POLICY_ERROR] {exc}"}], "isError": True}
     except Exception as exc:
@@ -619,36 +465,114 @@ def _handle_tool_call(name: str, args: dict[str, Any], progress_token: str | int
         return {"content": [{"type": "text", "text": f"[INTERNAL_ERROR] {exc}"}], "isError": True}
 
 
+def _is_fast_inline_tool(name: str, args: dict[str, Any]) -> bool:
+    """Fast control-plane tool calls run inline on the reader thread (<10ms) and never queue behind slow workers."""
+    if name == "offload_job":
+        return str(args.get("action") or "").strip().lower() in ("status", "result")
+    if name == "offload" and bool(args.get("async", False)):
+        return True
+    return False
+
+
+def _cancel_active_request(target_id: Any) -> bool:
+    if target_id is None:
+        return False
+    with _ACTIVE_LOCK:
+        ev = _ACTIVE_REQUESTS.get(target_id)
+    if ev is not None:
+        ev.set()
+        return True
+    return False
+
+
+def _dispatch_tool_in_worker(
+    req_id: Any,
+    name: str,
+    args: dict[str, Any],
+    token: str | int | None,
+    cancel_ev: threading.Event,
+) -> None:
+    try:
+        if cancel_ev.is_set():
+            return
+        result = _handle_tool_call(name, args, progress_token=token, cancel_event=cancel_ev)
+        if not cancel_ev.is_set():
+            _send_result(req_id, result)
+    except OffloadCancelledError:
+        # Per MCP spec, do not send a normal result after notifications/cancelled.
+        return
+    except Exception as exc:
+        if not cancel_ev.is_set():
+            traceback.print_exc(file=sys.stderr)
+            _send_result(
+                req_id,
+                {"content": [{"type": "text", "text": f"[INTERNAL_ERROR] {exc}"}], "isError": True},
+            )
+    finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE_REQUESTS.pop(req_id, None)
+
+
 def main() -> int:
-    for raw_line in sys.stdin:
-        line = raw_line.strip()
-        if not line:
-            continue
-        try:
-            req = json.loads(line)
-        except json.JSONDecodeError:
-            _send_error(None, -32700, "Parse error")
-            continue
-        req_id = req.get("id")
-        method = req.get("method")
-        params = req.get("params") or {}
-        if req_id is None:
-            continue
-        if method == "initialize":
-            _send_result(req_id, {
-                "protocolVersion": params.get("protocolVersion") or SUPPORTED_PROTOCOL_VERSION,
-                "capabilities": {"tools": {}},
-                "serverInfo": SERVER_INFO,
-            })
-        elif method == "ping":
-            _send_result(req_id, {})
-        elif method == "tools/list":
-            _send_result(req_id, {"tools": TOOLS})
-        elif method == "tools/call":
-            token = _extract_progress_token(params)
-            _send_result(req_id, _handle_tool_call(params.get("name", ""), params.get("arguments") or {}, progress_token=token))
-        else:
-            _send_error(req_id, -32601, f"Method not found: {method}")
+    with concurrent.futures.ThreadPoolExecutor(max_workers=MCP_MAX_WORKERS) as pool:
+        futures: list[concurrent.futures.Future[Any]] = []
+        for raw_line in sys.stdin:
+            line = raw_line.strip()
+            if not line:
+                continue
+            try:
+                req = json.loads(line)
+            except json.JSONDecodeError:
+                _send_error(None, -32700, "Parse error")
+                continue
+            if not isinstance(req, dict):
+                _send_error(None, -32600, "Invalid Request")
+                continue
+            req_id = req.get("id")
+            method = req.get("method")
+            params = req.get("params") or {}
+            if not isinstance(params, dict):
+                params = {}
+
+            # Notifications (no id): handle notifications/cancelled immediately
+            if req_id is None:
+                if method == "notifications/cancelled":
+                    _cancel_active_request(params.get("requestId"))
+                continue
+
+            if method == "initialize":
+                _send_result(req_id, {
+                    "protocolVersion": params.get("protocolVersion") or SUPPORTED_PROTOCOL_VERSION,
+                    "capabilities": {"tools": {}},
+                    "serverInfo": SERVER_INFO,
+                })
+            elif method == "ping":
+                _send_result(req_id, {})
+            elif method == "tools/list":
+                _send_result(req_id, {"tools": TOOLS})
+            elif method == "tools/call":
+                name = str(params.get("name") or "")
+                args = params.get("arguments") or {}
+                if not isinstance(args, dict):
+                    _send_result(req_id, {"content": [{"type": "text", "text": "[POLICY_ERROR] arguments must be an object"}], "isError": True})
+                    continue
+                token = _extract_progress_token(params)
+                if _is_fast_inline_tool(name, args):
+                    _send_result(req_id, _handle_tool_call(name, args, progress_token=token))
+                else:
+                    cancel_ev = threading.Event()
+                    with _ACTIVE_LOCK:
+                        _ACTIVE_REQUESTS[req_id] = cancel_ev
+                    fut = pool.submit(_dispatch_tool_in_worker, req_id, name, args, token, cancel_ev)
+                    futures.append(fut)
+            else:
+                _send_error(req_id, -32601, f"Method not found: {method}")
+
+        for fut in futures:
+            try:
+                fut.result()
+            except Exception:
+                pass
     return 0
 
 

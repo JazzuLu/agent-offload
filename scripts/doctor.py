@@ -25,15 +25,9 @@ from i18n import CATALOG, t
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 
 REQUIRED_MCP_TOOLS = (
-    "offload_discover",
-    "offload_setup",
-    "offload_run",
-    "offload_fast",
+    "offload",
     "offload_batch",
-    "offload_start",
-    "offload_status",
-    "offload_result",
-    "offload_cancel",
+    "offload_job",
 )
 
 

@@ -17,6 +17,7 @@ import sys
 import tempfile
 import threading
 import time
+import uuid
 from datetime import datetime, timezone
 from typing import Any
 
@@ -34,6 +35,8 @@ BUDGET_SCHEMA_VERSION = 1
 BUDGET_KEEP_DAYS = 90
 BUDGET_KEEP_SESSIONS = 100
 BUDGET_THREAD_LOCK = threading.Lock()
+DEFAULT_RESERVE_USD = 0.10
+DEFAULT_RESERVE_TOKENS = 25000
 _WARN_RATIO_MIN = 0.1
 _WARN_RATIO_MAX = 0.99
 
@@ -162,7 +165,59 @@ def _empty_ledger(now: float | None = None) -> dict[str, Any]:
         "updated_iso": _utc_iso(ts),
         "days": {},
         "sessions": {},
+        "reservations": {},
     }
+
+
+def _prune_reservations(ledger: dict[str, Any], now: float | None = None) -> None:
+    ts = time.time() if now is None else now
+    raw = ledger.get("reservations")
+    if not isinstance(raw, dict):
+        ledger["reservations"] = {}
+        return
+    expired = [
+        rid
+        for rid, rec in raw.items()
+        if not isinstance(rec, dict) or float(rec.get("expires_at", 0.0) or 0.0) <= ts
+    ]
+    for rid in expired:
+        raw.pop(rid, None)
+
+
+def _active_reserved_totals(
+    ledger: dict[str, Any],
+    *,
+    day: str,
+    session_key: str,
+    now: float | None = None,
+) -> tuple[float, int, float, int]:
+    """Return ``(day_usd, day_tokens, session_usd, session_tokens)`` held by active reservations."""
+    _prune_reservations(ledger, now=now)
+    d_usd = 0.0
+    d_tok = 0
+    s_usd = 0.0
+    s_tok = 0
+    for rec in (ledger.get("reservations") or {}).values():
+        if not isinstance(rec, dict):
+            continue
+        r_usd = max(0.0, float(rec.get("usd", 0.0) or 0.0))
+        r_tok = max(0, int(rec.get("tokens", 0) or 0))
+        if rec.get("day") == day:
+            d_usd += r_usd
+            d_tok += r_tok
+        if rec.get("session_key") == session_key:
+            s_usd += r_usd
+            s_tok += r_tok
+    return round(d_usd, 6), d_tok, round(s_usd, 6), s_tok
+
+
+def has_hard_budget_cap(limits: dict[str, Any] | None) -> bool:
+    if not isinstance(limits, dict):
+        return False
+    return any(
+        limits.get(k) is not None and float(limits.get(k) or 0) > 0
+        for k in ("daily_usd", "session_usd", "daily_tokens", "session_tokens")
+    )
 
 
 def _prune(ledger: dict[str, Any]) -> None:
@@ -258,10 +313,11 @@ def load_ledger(budget_path: pathlib.Path) -> dict[str, Any]:
     ts = data.get("updated_at")
     ledger["updated_at"] = float(ts) if isinstance(ts, (int, float)) else time.time()
     ledger["updated_iso"] = _utc_iso(ledger["updated_at"])
-    for section in ("days", "sessions"):
+    for section in ("days", "sessions", "reservations"):
         raw_section = data.get(section)
         if isinstance(raw_section, dict):
             ledger[section] = {str(k): v for k, v in raw_section.items() if isinstance(v, dict)}
+    _prune_reservations(ledger)
     _prune(ledger)
     return ledger
 
@@ -288,8 +344,9 @@ def record_spend(
     cwd: str = "",
     budget_path: pathlib.Path | None = None,
     now: float | None = None,
+    reservation_id: str | None = None,
 ) -> dict[str, Any]:
-    """Record one run's cost/tokens (or unmetered run) for a backend into day + session buckets."""
+    """Record one run's cost/tokens (or unmetered run) and atomically release any pre-flight reservation."""
     path = budget_path if budget_path is not None else resolve_budget_path()
     ts = time.time() if now is None else now
     key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
@@ -300,6 +357,9 @@ def record_spend(
     day = _day_key(ts)
     with BUDGET_THREAD_LOCK, _budget_lock(path):
         ledger = load_ledger(path)
+        if reservation_id:
+            (ledger.get("reservations") or {}).pop(str(reservation_id), None)
+        _prune_reservations(ledger, now=ts)
         day_entry = ledger["days"].setdefault(day, {"usd": 0.0, "tokens": 0, "runs": 0, "unmetered_runs": 0})
         session_entry = ledger["sessions"].setdefault(
             key,
@@ -318,6 +378,137 @@ def record_spend(
         _prune(ledger)
         _write_ledger(path, ledger)
     return {"ok": True, "day_key": day, "session_key": key, "metered": is_metered, "budget_path": str(path)}
+
+
+def reserve_budget(
+    config: dict[str, Any] | None = None,
+    *,
+    session_key: str | None = None,
+    cwd: str = "",
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+    estimated_usd: float | None = None,
+    estimated_tokens: int | None = None,
+    ttl_sec: float = 300.0,
+) -> dict[str, Any]:
+    """Atomically check caps (including active in-flight reservations) and reserve headroom (#27).
+
+    Prevents concurrent MCP/CLI workers from simultaneously bypassing a hard budget cap.
+    When no hard cap is configured, performs a read-only check with zero disk writes.
+    """
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    limits = load_budget_limits(config)
+    key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
+    day = _day_key(ts)
+    hard_cap = has_hard_budget_cap(limits)
+
+    with BUDGET_THREAD_LOCK, _budget_lock(path):
+        ledger = load_ledger(path)
+        d_res_usd, d_res_tok, s_res_usd, s_res_tok = _active_reserved_totals(
+            ledger, day=day, session_key=key, now=ts
+        )
+        daily_view = _bucket_view(ledger["days"].get(day))
+        session_view = _bucket_view(ledger["sessions"].get(key))
+
+        daily_ok, daily_warn, daily_block = _cap_check(
+            daily_view["usd"] + d_res_usd,
+            daily_view["tokens"] + d_res_tok,
+            limits,
+            "daily",
+        )
+        session_ok, session_warn, session_block = _cap_check(
+            session_view["usd"] + s_res_usd,
+            session_view["tokens"] + s_res_tok,
+            limits,
+            "session",
+        )
+        warnings = daily_warn + session_warn
+        block = daily_block or session_block
+        if not (daily_ok and session_ok):
+            return {
+                "allowed": False,
+                "reservation_id": None,
+                "warnings": warnings,
+                "hard_block_reason": block,
+                "daily": daily_view,
+                "session": session_view,
+                "limits": limits,
+                "day_key": day,
+                "session_key": key,
+            }
+
+        res_id: str | None = None
+        if hard_cap:
+            rem_usd_vals: list[float] = []
+            if limits.get("daily_usd") and float(limits["daily_usd"]) > 0:
+                rem_usd_vals.append(max(0.0, float(limits["daily_usd"]) - (daily_view["usd"] + d_res_usd)))
+            if limits.get("session_usd") and float(limits["session_usd"]) > 0:
+                rem_usd_vals.append(max(0.0, float(limits["session_usd"]) - (session_view["usd"] + s_res_usd)))
+            if rem_usd_vals:
+                est_u = DEFAULT_RESERVE_USD if estimated_usd is None else max(0.0, float(estimated_usd))
+                hold_usd = round(min(min(rem_usd_vals), est_u), 6)
+            else:
+                hold_usd = 0.0
+
+            rem_tok_vals: list[int] = []
+            if limits.get("daily_tokens") and int(limits["daily_tokens"]) > 0:
+                rem_tok_vals.append(max(0, int(limits["daily_tokens"]) - (daily_view["tokens"] + d_res_tok)))
+            if limits.get("session_tokens") and int(limits["session_tokens"]) > 0:
+                rem_tok_vals.append(max(0, int(limits["session_tokens"]) - (session_view["tokens"] + s_res_tok)))
+            if rem_tok_vals:
+                est_t = DEFAULT_RESERVE_TOKENS if estimated_tokens is None else max(0, int(estimated_tokens))
+                hold_tok = min(min(rem_tok_vals), est_t)
+            else:
+                hold_tok = 0
+
+            res_id = uuid.uuid4().hex[:12]
+            ledger.setdefault("reservations", {})[res_id] = {
+                "day": day,
+                "session_key": key,
+                "usd": hold_usd,
+                "tokens": hold_tok,
+                "pid": os.getpid(),
+                "created_at": ts,
+                "expires_at": ts + max(30.0, float(ttl_sec)),
+            }
+            ledger["updated_at"] = ts
+            ledger["updated_iso"] = _utc_iso(ts)
+            _write_ledger(path, ledger)
+
+        return {
+            "allowed": True,
+            "reservation_id": res_id,
+            "warnings": warnings,
+            "hard_block_reason": None,
+            "daily": daily_view,
+            "session": session_view,
+            "limits": limits,
+            "day_key": day,
+            "session_key": key,
+        }
+
+
+def release_budget_reservation(
+    reservation_id: str | None,
+    *,
+    budget_path: pathlib.Path | None = None,
+    now: float | None = None,
+) -> bool:
+    """Release an unused pre-flight budget reservation (e.g. on policy/config error or cancellation)."""
+    if not reservation_id:
+        return False
+    path = budget_path if budget_path is not None else resolve_budget_path()
+    ts = time.time() if now is None else now
+    with BUDGET_THREAD_LOCK, _budget_lock(path):
+        ledger = load_ledger(path)
+        removed = (ledger.get("reservations") or {}).pop(str(reservation_id), None) is not None
+        _prune_reservations(ledger, now=ts)
+        if removed:
+            ledger["updated_at"] = ts
+            ledger["updated_iso"] = _utc_iso(ts)
+            _write_ledger(path, ledger)
+        return removed
 
 
 def _bucket_view(entry: dict[str, Any] | None) -> dict[str, Any]:
@@ -391,15 +582,18 @@ def check_budget(
     key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
     day = _day_key(ts)
     ledger = load_ledger(path)
+    d_res_usd, d_res_tok, s_res_usd, s_res_tok = _active_reserved_totals(
+        ledger, day=day, session_key=key, now=ts
+    )
     daily_view = _bucket_view(ledger["days"].get(day))
     session_view = _bucket_view(ledger["sessions"].get(key))
     pad_usd = max(0.0, float(extra_usd or 0.0))
     pad_tok = max(0, int(extra_tokens or 0))
     daily_ok, daily_warn, daily_block = _cap_check(
-        daily_view["usd"] + pad_usd, daily_view["tokens"] + pad_tok, limits, "daily"
+        daily_view["usd"] + d_res_usd + pad_usd, daily_view["tokens"] + d_res_tok + pad_tok, limits, "daily"
     )
     session_ok, session_warn, session_block = _cap_check(
-        session_view["usd"] + pad_usd, session_view["tokens"] + pad_tok, limits, "session"
+        session_view["usd"] + s_res_usd + pad_usd, session_view["tokens"] + s_res_tok + pad_tok, limits, "session"
     )
     warnings = daily_warn + session_warn
     block = daily_block or session_block
