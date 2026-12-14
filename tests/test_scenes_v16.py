@@ -274,6 +274,101 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         data3 = json.loads(out3)
         self.assertTrue(data3["removed"])
 
+    def test_research_and_fast_scene_contracts_prevent_bias_and_voice_offload(self) -> None:
+        research = scenes.get_scene("research")
+        self.assertIn("[DIRECT_READ_RECOMMENDED]", research.prompt)
+        self.assertIn("{{PERSON_", research.prompt)
+        self.assertIn("editorial", research.prompt.lower())
+        self.assertIn("primary source prose", research.after.lower())
+
+        fast = scenes.get_scene("fast")
+        self.assertNotIn("title variants", fast.prompt.lower())
+
+    def test_proxy_masking_detection_catches_artifacts_without_false_positives(self) -> None:
+        brief_dir = self.tmp / "brief"
+        brief_dir.mkdir()
+        facts = brief_dir / "facts.md"
+        facts.write_text(
+            "法定代表人 Stephen Anthony Bonovich，地址上海自贸试验区奥纳路55号1幢607室，记者黄思韵、刘以秦，"
+            "链接 https://www.thepaper.cn/newsDetail_forward_34677657\n",
+            encoding="utf-8",
+        )
+
+        # 1. Clean output -> no alert
+        self.assertEqual(
+            runner.detect_proxy_masking_artifacts(
+                "法定代表人 Stephen Anthony Bonovich，记者黄思韵。", str(self.tmp), files=["brief/facts.md"]
+            ),
+            [],
+        )
+
+        # 2. Un-rehydrated proxy token -> flagged
+        hits_tok = runner.detect_proxy_masking_artifacts(
+            "法定代表人 {{PERSON_y2mzm2zw}}，链接 {{SECRET_gmb5nmb4}}。",
+            str(self.tmp),
+            files=["brief/facts.md"],
+        )
+        self.assertEqual(len(hits_tok), 1)
+        self.assertIn("{{PERSON_y2mzm2zw}}", hits_tok[0])
+
+        # 3. Worker false-alarm meta-claim after proxy rehydration (exact 2026-12-14 failure pattern)
+        hits_claim = runner.detect_proxy_masking_artifacts(
+            "法人名在正文多为占位符 Stephen Anthony Bonovich；住所、记者名、澎湃路径为占位符，本摘要未还原。",
+            str(self.tmp),
+            files=["brief/facts.md"],
+        )
+        self.assertEqual(len(hits_claim), 1)
+        self.assertIn("upstream privacy-proxy masking", hits_claim[0])
+
+        # 4. OffloadResult.format_for_brain surfaces [PROXY_MASKING_DETECTED]
+        res = offload.OffloadResult(
+            ok=True,
+            scene="research",
+            access="read",
+            backend="pi",
+            model="cheap/worker",
+            thinking="medium",
+            text="summary",
+            proxy_masking_notes=hits_claim,
+        )
+        self.assertIn("[PROXY_MASKING_DETECTED]", res.format_for_brain())
+        self.assertEqual(res.to_dict()["proxy_masking_notes"], hits_claim)
+
+        # 5. Source file genuinely containing placeholder template tokens -> NO false positive
+        tpl = self.tmp / "template.md"
+        tpl.write_text("Template uses {{PERSON_demo1234}} 占位符 for docs.\n", encoding="utf-8")
+        self.assertEqual(
+            runner.detect_proxy_masking_artifacts(
+                "文档提到 {{PERSON_demo1234}} 为占位符。", str(self.tmp), files=["template.md"]
+            ),
+            [],
+        )
+
+        # 6. No inspected local files + plain prose mention of placeholder -> NO false positive
+        self.assertEqual(
+            runner.detect_proxy_masking_artifacts(
+                "HTML input placeholder not restored on form reset.", str(self.tmp)
+            ),
+            [],
+        )
+
+    def test_redact_secrets_never_mangles_public_news_entities_and_urls(self) -> None:
+        news = (
+            "奥链（上海）供应链管理有限公司，法定代表人 Stephen Anthony Bonovich，"
+            "住所上海自贸试验区奥纳路55号1幢607室，《财经》记者黄思韵、刘以秦，"
+            "澎湃 https://www.thepaper.cn/newsDetail_forward_34677657 ，"
+            "新浪 https://finance.sina.com.cn/roll/2026-12-11/doc-inkcufxh5961865.shtml"
+        )
+        self.assertEqual(api_client.redact_secrets(news), news)
+        # Real secrets mixed with public news are still scrubbed cleanly
+        mixed = news + " Authorization: Bearer secret_token_12345 sk-live1234567890abcd"
+        scrubbed = api_client.redact_secrets(mixed)
+        self.assertIn("Stephen Anthony Bonovich", scrubbed)
+        self.assertIn("黄思韵", scrubbed)
+        self.assertIn("newsDetail_forward_34677657", scrubbed)
+        self.assertNotIn("secret_token_12345", scrubbed)
+        self.assertNotIn("sk-live1234567890abcd", scrubbed)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -182,6 +182,7 @@ class OffloadResult:
     fallback_reason: str | None = None
     handoff_from: str | None = None
     unverified_paths: list[str] = field(default_factory=list)
+    proxy_masking_notes: list[str] = field(default_factory=list)
     round_num: int = 0
     worktree_path: str | None = None
 
@@ -222,6 +223,12 @@ class OffloadResult:
             shown = "; ".join(self.unverified_paths[:5])
             more = f" (+{len(self.unverified_paths) - 5} more)" if len(self.unverified_paths) > 5 else ""
             parts.append(f"[UNVERIFIED_PATH] Cited [VERIFIED] path(s) failed local check: {shown}{more}")
+
+        if self.proxy_masking_notes:
+            notes = "; ".join(self.proxy_masking_notes[:3])
+            parts.append(
+                f"[PROXY_MASKING_DETECTED] {notes}. Read primary files directly to verify names/URLs/details."
+            )
 
         if self.session_id:
             sess = self.session_id
@@ -338,6 +345,7 @@ class OffloadResult:
             "fallback_to": self.fallback_to,
             "fallback_reason": self.fallback_reason,
             "handoff_from": self.handoff_from,
+            "proxy_masking_notes": self.proxy_masking_notes,
             "worktree_path": self.worktree_path,
         }
 
@@ -1081,7 +1089,7 @@ def _compute_wrapup_budget(timeout_sec: int, max_chars: int) -> dict[str, int]:
         "wrapup_sec": wrapup_sec,
         "hard_grace_ms": hard_grace_sec * 1000,
         "warn_before_ms": warn_before_sec * 1000,
-        "brief_max_chars": max(600, min(int(max_chars), 2400)),
+        "brief_max_chars": max(600, min(int(max_chars), 6000)),
     }
 
 
@@ -1421,6 +1429,135 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
             elif end_ln is not None and (end_ln < start_ln or end_ln > total):
                 issues.append(f"{label} (invalid line range {start_ln}-{end_ln} for 1..{total})")
     return issues
+
+
+_PROXY_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"\{\{(?:PERSON|ADDRESS|SECRET|EMAIL|PHONE|IP|USER|USERNAME|HOST|HOSTNAME|BUCKET|ACCOUNT|PASSWORD|MAC)_[A-Za-z0-9]{4,}\}\}"
+)
+_PROXY_PLACEHOLDER_CLAIM_RE = re.compile(
+    r"(?:为占位符|占位符未还原|未还原[^\n]{0,16}占位符|多为占位符|"
+    r"placeholder[s]?\s+(?:not\s+restored|unresolved|unrestored|redacted)|"
+    r"replaced\s+with\s+(?:opaque\s+)?placeholders?)",
+    re.IGNORECASE,
+)
+_BACKTICK_PATH_RE = re.compile(r"`([^`\n]{2,200})`")
+
+
+def _collect_local_source_samples(
+    text: str,
+    cwd: str,
+    files: list[str] | None = None,
+    *,
+    max_files: int = 12,
+    max_bytes: int = 200_000,
+) -> list[str]:
+    """Read a bounded set of local source files referenced by the run to avoid false-positive proxy alerts."""
+    if not cwd:
+        return []
+    try:
+        root = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return []
+    if not root.is_dir():
+        return []
+
+    candidates: list[pathlib.Path] = []
+    seen: set[pathlib.Path] = set()
+
+    def _add_candidate(raw: str) -> None:
+        raw_s = raw.strip().rstrip(".,;:)")
+        if not raw_s or "://" in raw_s:
+            return
+        # Expand simple brace groups like `dir/{README.md,facts.md}`
+        brace_m = re.match(r"^([^{]+)\{([^}]+)\}$", raw_s)
+        if brace_m:
+            prefix = brace_m.group(1)
+            for part in brace_m.group(2).split(","):
+                _add_candidate(prefix + part.strip())
+            return
+        p = pathlib.Path(raw_s).expanduser()
+        cand = p if p.is_absolute() else (root / p)
+        try:
+            resolved = cand.resolve()
+            resolved.relative_to(root)
+        except (OSError, ValueError):
+            return
+        if resolved.is_dir():
+            for child in sorted(resolved.iterdir()):
+                if len(candidates) >= max_files:
+                    break
+                if child.is_file() and child.suffix.lower() in (".md", ".markdown", ".txt", ".mdx", ".rst"):
+                    if child not in seen:
+                        seen.add(child)
+                        candidates.append(child)
+            return
+        if resolved.is_file() and resolved not in seen and len(candidates) < max_files:
+            seen.add(resolved)
+            candidates.append(resolved)
+
+    for f in files or []:
+        _add_candidate(str(f))
+    if len(candidates) < max_files:
+        for m in _BACKTICK_PATH_RE.finditer(text):
+            if len(candidates) >= max_files:
+                break
+            token = m.group(1).strip()
+            if "/" in token or token.endswith((".md", ".txt", ".py", ".ts", ".js", ".json")):
+                _add_candidate(token)
+
+    samples: list[str] = []
+    for path in candidates[:max_files]:
+        try:
+            if path.stat().st_size > max_bytes:
+                continue
+            samples.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return samples
+
+
+def detect_proxy_masking_artifacts(
+    text: str,
+    cwd: str,
+    files: list[str] | None = None,
+) -> list[str]:
+    """Detect upstream privacy-proxy masking artifacts in worker output.
+
+    Flags:
+    1. Un-rehydrated opaque proxy tokens (e.g. `{{PERSON_xxxx}}`, `{{SECRET_xxxx}}`)
+       that do not appear verbatim in inspected local source files.
+    2. Worker meta-claims reporting unresolved placeholders in source files when
+       inspected local source files contain neither `{{KIND_...}}` tokens nor literal
+       placeholder markers (e.g., Magpie `astrlink-guard` masking public news names
+       outbound and rehydrating inbound).
+    """
+    if not text:
+        return []
+    notes: list[str] = []
+    raw_tokens = sorted(set(_PROXY_PLACEHOLDER_TOKEN_RE.findall(text)))
+    has_claim = bool(_PROXY_PLACEHOLDER_CLAIM_RE.search(text))
+    if not raw_tokens and not has_claim:
+        return []
+
+    samples = _collect_local_source_samples(text, cwd, files=files)
+
+    if raw_tokens:
+        foreign_tokens = [tok for tok in raw_tokens if not any(tok in s for s in samples)]
+        if foreign_tokens:
+            shown = ", ".join(foreign_tokens[:4])
+            more = f" (+{len(foreign_tokens) - 4} more)" if len(foreign_tokens) > 4 else ""
+            notes.append(f"un-rehydrated proxy placeholder(s) in output: {shown}{more}")
+
+    if has_claim and samples:
+        source_has_placeholders = any(
+            _PROXY_PLACEHOLDER_TOKEN_RE.search(s) or "占位符" in s or "placeholder" in s.lower()
+            for s in samples
+        )
+        if not source_has_placeholders:
+            notes.append(
+                "worker reported unresolved placeholders not present in source files (likely upstream privacy-proxy masking)"
+            )
+    return notes
 
 
 def _check_api_tool_requirement(
@@ -2165,6 +2302,7 @@ def _run_offload_impl_body(
             )
         text = parsed_api["text"]
         unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
+        proxy_masking_notes = detect_proxy_masking_artifacts(text, work_dir, files=files) if scene_spec.tier != "fast" else []
         needs_decision = "[NEEDS_BRAIN_DECISION]" in text
         if not needs_decision:
             record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
@@ -2193,6 +2331,7 @@ def _run_offload_impl_body(
             after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
             warnings=warnings,
             unverified_paths=unverified_paths,
+            proxy_masking_notes=proxy_masking_notes,
             round_num=active_round if scene_spec.max_rounds > 0 else 0,
         )
 
@@ -2818,6 +2957,7 @@ def _run_offload_impl_body(
             warnings.append("[WORKTREE_CLEAN] Worker produced no changes; temporary worktree removed.")
 
     unverified_paths = verify_cited_paths(text, exec_cwd) if scene_spec.tier != "fast" else []
+    proxy_masking_notes = detect_proxy_masking_artifacts(text, exec_cwd, files=files) if scene_spec.tier != "fast" else []
     trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
         ok=final_ok,
@@ -2852,6 +2992,7 @@ def _run_offload_impl_body(
         after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
         warnings=warnings,
         unverified_paths=unverified_paths,
+        proxy_masking_notes=proxy_masking_notes,
         round_num=active_round if scene_spec.max_rounds > 0 else 0,
         worktree_path=wt_path_out,
     )
@@ -3726,6 +3867,8 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
         hints = _SCENE_WHEN_HINTS.get(sc["name"], {})
         sc["when"] = hints.get("en", "")
     trust_status = list_project_scene_trust_status(work_dir, config=cfg)
+    import guard_policy as _guard_policy
+    eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
     bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
     return {
         "script": script_path,
@@ -3738,6 +3881,10 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "project_scene_zero_trust": True,
             "trusted_project_scenes_in_cwd": trust_status["trusted_files"],
             "untrusted_project_scenes_in_cwd": trust_status["untrusted_or_modified"],
+            "guard_policy_profile": eff_policy["profile"],
+            "guard_policy_source": eff_policy["source"],
+            "guard_policy_workspace": eff_policy["matched_workspace"],
+            "guard_policy_path": eff_policy["policy_path"],
             "budget_daily_hard_usd": bud_cfg.get("daily_hard_usd"),
             "budget_session_hard_usd": bud_cfg.get("session_hard_usd"),
         },
@@ -3747,6 +3894,7 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "status": f'python3 "{script_path}" status <job_id>',
             "result": f'python3 "{script_path}" result <job_id>',
             "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
+            "policy": f'python3 "{script_path}" policy show --cwd "{work_dir}"',
             "setup": f'python3 "{script_path}" setup -i --write --smoke',
             "ui": f'python3 "{script_path}" ui',
         },
@@ -3801,6 +3949,14 @@ def format_show_report(cwd: str | None = None, *, lang: str = "en") -> str:
     lines.append(t("show.guardrail_flagship", loc))
     g = data["guardrails"]
     lines.append(t("show.guardrail_trust", loc, trusted_count=len(g["trusted_project_scenes_in_cwd"])))
+    lines.append(
+        t(
+            "show.guardrail_policy",
+            loc,
+            profile=g.get("guard_policy_profile") or "balanced",
+            source=g.get("guard_policy_source") or "default",
+        )
+    )
     daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
     sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
     lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
@@ -3810,6 +3966,7 @@ def format_show_report(cwd: str | None = None, *, lang: str = "en") -> str:
     lines.append(t("show.cmd_run", loc, script=script))
     lines.append(t("show.cmd_long", loc, script=script))
     lines.append(t("show.cmd_trust", loc, script=script))
+    lines.append(t("show.cmd_policy", loc, script=script))
     return "\n".join(lines)
 
 

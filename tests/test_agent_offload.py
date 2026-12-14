@@ -920,7 +920,8 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
             self.assertGreaterEqual(b["hard_grace_ms"], 8000)
             self.assertLessEqual(b["hard_grace_ms"], 20000)
             self.assertGreaterEqual(b["brief_max_chars"], 600)
-            self.assertLessEqual(b["brief_max_chars"], 2400)
+            self.assertEqual(b["brief_max_chars"], 3000)
+            self.assertEqual(offload._compute_wrapup_budget(timeout_sec, 9000)["brief_max_chars"], 6000)
             if timeout_sec >= 60:
                 self.assertGreaterEqual(b["brief_sec"], 25)
                 self.assertLessEqual(b["brief_sec"], 45)

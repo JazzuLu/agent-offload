@@ -316,6 +316,137 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
                 f"expected strict deny for {cmd!r}",
             )
 
+    def test_prose_vs_code_buckets_txt_log_guard_and_cjk_multi_brief(self) -> None:
+        policy_file = self.tmp / "empty_policy.json"
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+
+        # 1. Three Chinese editorial briefs (~74KB UTF-8 across 6 >=4KB .md files) pass in default balanced mode
+        brief_dir = self.tmp / "briefs"
+        brief_dir.mkdir()
+        cjk_files = []
+        for idx, kb in enumerate((19, 15, 12, 5, 5, 5), 1):
+            fp = brief_dir / f"facts_{idx}.md"
+            fp.write_text("公开事实与引用" * ((kb * 1024) // len("公开事实与引用".encode("utf-8"))), encoding="utf-8")
+            cjk_files.append(fp)
+        for fp in cjk_files:
+            out = _run_guard(
+                {"conversationId": "cjk-brief", "toolCall": {"name": "read_file", "args": {"Path": str(fp)}}},
+                self.state,
+                env,
+            )
+            self.assertEqual(out["decision"], "allow", f"unexpected nudge on {fp.name}: {out}")
+
+        # 2. Reading a 20KB .md does NOT poison the code bucket for a subsequent 10KB .py
+        code1 = self.tmp / "mod1.py"
+        code1.write_text("x = 1\n" * 1700, encoding="utf-8")  # ~10KB
+        out_code1 = _run_guard(
+            {"conversationId": "cjk-brief", "toolCall": {"name": "read_file", "args": {"Path": str(code1)}}},
+            self.state,
+            env,
+        )
+        self.assertEqual(out_code1["decision"], "allow")
+
+        # 3. .txt logs stay in code/log bucket in balanced mode (2 x 15KB .txt -> soft nudge)
+        log1 = self.tmp / "build1.txt"
+        log2 = self.tmp / "build2.txt"
+        log1.write_text("WARN line\n" * 1600, encoding="utf-8")  # ~16KB
+        log2.write_text("ERR  line\n" * 1600, encoding="utf-8")  # ~16KB
+        r1 = _run_guard({"conversationId": "txt-log", "toolCall": {"name": "read_file", "args": {"Path": str(log1)}}}, self.state, env)
+        r2 = _run_guard({"conversationId": "txt-log", "toolCall": {"name": "read_file", "args": {"Path": str(log2)}}}, self.state, env)
+        self.assertEqual(r1["decision"], "allow")
+        self.assertEqual(r2["decision"], "deny")
+
+        # 4. Single huge generated .md (>=80KB) still soft-nudges in balanced mode
+        giant_md = self.tmp / "CHANGELOG.md"
+        giant_md.write_text("# Entry\n" * 12000, encoding="utf-8")  # ~96KB
+        rg = _run_guard({"conversationId": "giant-md", "toolCall": {"name": "read_file", "args": {"Path": str(giant_md)}}}, self.state, env)
+        self.assertEqual(rg["decision"], "deny")
+
+    def test_read_burst_ack_stops_whack_a_mole_while_preserving_single_huge_nudge(self) -> None:
+        policy_file = self.tmp / "empty_policy.json"
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+        files = []
+        for idx in range(5):
+            fp = self.tmp / f"code_{idx}.py"
+            fp.write_text("a = 123456\n" * 1400, encoding="utf-8")  # ~15KB each
+            files.append(fp)
+
+        # File 0 -> allow; File 1 -> crosses 25KB code burst -> deny
+        self.assertEqual(
+            _run_guard({"conversationId": "ack-test", "toolCall": {"name": "read_file", "args": {"Path": str(files[0])}}}, self.state, env)["decision"],
+            "allow",
+        )
+        self.assertEqual(
+            _run_guard({"conversationId": "ack-test", "toolCall": {"name": "read_file", "args": {"Path": str(files[1])}}}, self.state, env)["decision"],
+            "deny",
+        )
+        # Retry File 1 -> allow + sets code read_burst_acked_at
+        self.assertEqual(
+            _run_guard({"conversationId": "ack-test", "toolCall": {"name": "read_file", "args": {"Path": str(files[1])}}}, self.state, env)["decision"],
+            "allow",
+        )
+        # Files 2, 3, 4 proceed without whack-a-mole denials
+        for fp in files[2:]:
+            self.assertEqual(
+                _run_guard({"conversationId": "ack-test", "toolCall": {"name": "read_file", "args": {"Path": str(fp)}}}, self.state, env)["decision"],
+                "allow",
+            )
+        # Yet a genuinely huge single file (>=40KB) STILL gets its own 1-time soft nudge
+        huge = self.tmp / "huge.py"
+        huge.write_text("y = 999999\n" * 5000, encoding="utf-8")  # ~55KB
+        self.assertEqual(
+            _run_guard({"conversationId": "ack-test", "toolCall": {"name": "read_file", "args": {"Path": str(huge)}}}, self.state, env)["decision"],
+            "deny",
+        )
+
+    def test_prose_edit_burst_relaxation_and_zero_legacy_offload_run_text(self) -> None:
+        policy_file = self.tmp / "empty_policy.json"
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+
+        # Editing 5 distinct .md files in balanced mode is allowed (threshold=6); 6th nudges
+        for idx in range(5):
+            out = _run_guard(
+                {"conversationId": "prose-edit", "toolCall": {"name": "edit_file", "args": {"Path": str(self.tmp / f"doc_{idx}.md")}}},
+                self.state,
+                env,
+            )
+            self.assertEqual(out["decision"], "allow")
+        sixth = _run_guard(
+            {"conversationId": "prose-edit", "toolCall": {"name": "edit_file", "args": {"Path": str(self.tmp / "doc_5.md")}}},
+            self.state,
+            env,
+        )
+        self.assertEqual(sixth["decision"], "deny")
+
+        # Under `prose` profile, prose edits + .txt reads are exempt while 3 .py edits STILL nudge
+        env_prose = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file), "AGENT_OFFLOAD_GUARD_PROFILE": "prose"}
+        for idx in range(7):
+            out = _run_guard(
+                {"conversationId": "prose-prof", "toolCall": {"name": "edit_file", "args": {"Path": str(self.tmp / f"draft_{idx}.md")}}},
+                self.state,
+                env_prose,
+            )
+            self.assertEqual(out["decision"], "allow")
+        for idx in range(2):
+            self.assertEqual(
+                _run_guard(
+                    {"conversationId": "prose-prof", "toolCall": {"name": "edit_file", "args": {"Path": str(self.tmp / f"s_{idx}.py")}}},
+                    self.state,
+                    env_prose,
+                )["decision"],
+                "allow",
+            )
+        third_py = _run_guard(
+            {"conversationId": "prose-prof", "toolCall": {"name": "edit_file", "args": {"Path": str(self.tmp / "s_2.py")}}},
+            self.state,
+            env_prose,
+        )
+        self.assertEqual(third_py["decision"], "deny")
+
+        # Verify no legacy `offload_run` tool reference remains in pre_tool_guard.py
+        src = (SCRIPTS / "pre_tool_guard.py").read_text(encoding="utf-8")
+        self.assertNotIn("offload_run", src)
+
 
 if __name__ == "__main__":
     unittest.main()
