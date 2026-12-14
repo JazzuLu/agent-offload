@@ -203,6 +203,32 @@ class JobsHardeningTests(unittest.TestCase):
         run_mock.assert_not_called()
         self.assertEqual(out["status"], "stopped")
 
+    def test_cancel_late_pid_does_not_signal_already_completed_worker(self) -> None:
+        jid = "eeee5555bbbb"
+        self._seed_job(jid, status="starting", pid=None, created_epoch=time.time())
+
+        orig_update = jobs._update_job
+
+        def _complete_before_mark(p, fn):
+            # Simulate worker finishing & writing completed + pid before _mark_stopped acquires lock
+            rec = jobs._read_job(p)
+            rec["status"] = "completed"
+            rec["pid"] = os.getpid()
+            rec["pgid"] = os.getpid()
+            rec["finished_at"] = "2026-12-14T00:00:00Z"
+            jobs._write_job(p, rec)
+            return orig_update(p, fn)
+
+        with (
+            mock.patch.object(jobs, "_update_job", side_effect=_complete_before_mark),
+            mock.patch.object(jobs, "_process_matches_job", return_value=True),
+            mock.patch.object(jobs, "_signal_group") as sig_mock,
+        ):
+            view = jobs.cancel_job(jid, grace_sec=0.1)
+
+        self.assertEqual(view["status"], "completed")
+        sig_mock.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()

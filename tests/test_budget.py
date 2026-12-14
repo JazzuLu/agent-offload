@@ -108,6 +108,31 @@ class BudgetLedgerTests(unittest.TestCase):
         self.assertEqual(ledger["v"], budget.BUDGET_SCHEMA_VERSION)
         self.assertEqual(ledger["days"], {})
 
+    def test_corrupt_ledger_backed_up_before_reset(self) -> None:
+        corrupt_bytes = b'{"v": 1, "days": {"2026-01-01": {"runs": 3}}'
+        self.ledger_path.write_bytes(corrupt_bytes)
+        ledger = budget.load_ledger(self.ledger_path)
+        self.assertEqual(ledger["days"], {})
+        backup = self.ledger_path.with_name(self.ledger_path.name + ".corrupt")
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.read_bytes(), corrupt_bytes)
+        mode = backup.stat().st_mode & 0o777
+        self.assertEqual(mode, 0o600)
+
+        # record_spend() after corruption must not destroy the trace.
+        budget.record_spend(
+            backend="api", cost_usd=0.01, tokens=10, session_key="s1", budget_path=self.ledger_path, now=self.t0
+        )
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.read_bytes(), corrupt_bytes)
+
+        # Invalid schema (non-dict body) also gets backed up exactly once.
+        self.ledger_path.write_text("not-a-dict", encoding="utf-8")
+        backup.unlink()
+        budget.load_ledger(self.ledger_path)
+        self.assertTrue(backup.exists())
+        self.assertEqual(backup.read_bytes(), b"not-a-dict")
+
         # Prune > 90 days cleanly
         day_sec = 86_400
         for i in range(95):

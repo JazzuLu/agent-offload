@@ -40,6 +40,18 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 os.environ[k] = v
         self._tmp.cleanup()
 
+    def test_glob_char_class_negation_literal_caret_and_bad_range(self) -> None:
+        # POSIX negation uses `!`; a literal leading `^` matches literal `^` (never negates).
+        self.assertFalse(guard_policy.matches_any_glob("notes.md", ["[!n]*.md"]))
+        self.assertTrue(guard_policy.matches_any_glob("readme.md", ["[!n]*.md"]))
+        self.assertTrue(guard_policy.matches_any_glob("notes.md", ["[^n]*.md"]))
+        self.assertTrue(guard_policy.matches_any_glob("^weird.md", ["[^n]*.md"]))
+        self.assertFalse(guard_policy.matches_any_glob("readme.md", ["[^n]*.md"]))
+
+        # Invalid range must fall back to a literal match, never crash.
+        self.assertTrue(guard_policy.matches_any_glob("[z-a].md", ["[z-a].md"]))
+        self.assertFalse(guard_policy.matches_any_glob("zm.md", ["[z-a]*"]))
+
     def test_glob_matching_supports_double_star_and_basename(self) -> None:
         self.assertTrue(guard_policy.matches_any_glob("content/02-briefs/20261213-openai/facts.md", ["content/02-briefs/**"]))
         self.assertTrue(guard_policy.matches_any_glob("content/02-briefs/facts.md", ["content/02-briefs/**/*.md"]))

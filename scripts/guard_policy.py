@@ -124,16 +124,24 @@ def _compile_glob(pattern: str) -> re.Pattern[str]:
                 chunks.append(r"\[")
                 i += 1
             else:
-                inner = pat[i + 1 : j]
+                inner = pat[i + 1 : j].replace("\\", "\\\\")
                 if inner.startswith("!"):
                     inner = "^" + inner[1:]
+                elif inner.startswith("^"):
+                    # POSIX globs only negate with `!`; a literal leading `^`
+                    # inside `[...]` must be escaped, not treated as negation.
+                    inner = r"\^" + inner[1:]
                 chunks.append("[" + inner + "]")
                 i = j + 1
         else:
             chunks.append(re.escape(ch))
             i += 1
     chunks.append("$")
-    return re.compile("".join(chunks))
+    try:
+        return re.compile("".join(chunks))
+    except re.error:
+        # Malformed glob (e.g. invalid range `[z-a]`) must never crash the guard.
+        return re.compile("^" + re.escape(pat) + "$")
 
 
 def matches_any_glob(rel_path: str, globs: list[str]) -> bool:

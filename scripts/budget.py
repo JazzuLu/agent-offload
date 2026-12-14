@@ -300,14 +300,39 @@ def _write_ledger(path: pathlib.Path, ledger: dict[str, Any]) -> None:
                 pass
 
 
+def _backup_corrupt_ledger(budget_path: pathlib.Path) -> None:
+    """Best-effort `.corrupt` sibling backup of a corrupt ledger before reset.
+
+    Preserves the original bytes (with 0o600 perms) so a subsequent
+    record_spend()/reserve_budget() never silently destroys corrupt spend
+    history without a trace. Never raises.
+    """
+    try:
+        backup = budget_path.with_name(f"{budget_path.name}.corrupt")
+        data = budget_path.read_bytes()
+        fd = os.open(str(backup), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(data)
+        except OSError:
+            pass
+    except (FileExistsError, OSError):
+        pass
+
+
 def load_ledger(budget_path: pathlib.Path) -> dict[str, Any]:
     """Load the ledger, returning a fresh v=1 ledger on missing or corrupt files."""
+    corrupt = False
     try:
         raw = budget_path.read_text(encoding="utf-8")
         data = json.loads(raw)
     except (OSError, ValueError):
-        return _empty_ledger()
-    if not isinstance(data, dict) or data.get("v") != BUDGET_SCHEMA_VERSION:
+        if budget_path.exists():
+            corrupt = True
+        data = None
+    if corrupt or not isinstance(data, dict) or data.get("v") != BUDGET_SCHEMA_VERSION:
+        if budget_path.exists():
+            _backup_corrupt_ledger(budget_path)
         return _empty_ledger()
     ledger = _empty_ledger()
     ts = data.get("updated_at")

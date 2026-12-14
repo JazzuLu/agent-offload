@@ -214,6 +214,72 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
         report_md = audit.format_stats_report(summary)
         self.assertIn(f"fallback={len(outage_cases)}", report_md)
 
+    def test_three_candidate_fallback_accumulates_exact_cost_and_tokens_without_double_count(self) -> None:
+        cfg = {
+            "default_backend": "pi",
+            "backends": {
+                "pi": {"worker_model": "cheap-a"},
+                "gemini": {"worker_model": "cheap-b"},
+                "opencode": {"worker_model": "cheap-c"},
+            },
+            "role_pool": {
+                "worker": [
+                    {"backend": "pi", "model": "cheap-a"},
+                    {"backend": "gemini", "model": "cheap-b"},
+                    {"backend": "opencode", "model": "cheap-c"},
+                ]
+            },
+        }
+        backends.save_user_config(cfg)
+
+        attempt = {"n": 0}
+
+        def fake_impl(prompt, **kwargs):
+            attempt["n"] += 1
+            n = attempt["n"]
+            if n < 3:
+                return offload.OffloadResult(
+                    ok=False,
+                    scene="research",
+                    access="read",
+                    backend=kwargs.get("backend") or "pi",
+                    model=kwargs.get("model") or "m",
+                    thinking="medium",
+                    text="",
+                    error="HTTP 503 service unavailable",
+                    cost_usd=0.10,
+                    input_tokens=1000,
+                    output_tokens=100,
+                    cache_read_tokens=500,
+                    cache_write_tokens=50,
+                )
+            return offload.OffloadResult(
+                ok=True,
+                scene="research",
+                access="read",
+                backend="opencode",
+                model="cheap-c",
+                thinking="medium",
+                text="third ok",
+                cost_usd=0.10,
+                input_tokens=1000,
+                output_tokens=100,
+                cache_read_tokens=500,
+                cache_write_tokens=50,
+            )
+
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
+            res = offload.run_offload("ping", scene="research", cwd=str(self.tmp_path))
+
+        self.assertTrue(res.ok)
+        self.assertEqual(attempt["n"], 3)
+        # Exact linear sum across 3 attempts (NOT 0.40 / 4000 quadratic double-count!)
+        self.assertAlmostEqual(res.cost_usd, 0.30, places=6)
+        self.assertEqual(res.input_tokens, 3000)
+        self.assertEqual(res.output_tokens, 300)
+        self.assertEqual(res.cache_read_tokens, 1500)
+        self.assertEqual(res.cache_write_tokens, 150)
+
     def test_strict_non_fallback_on_timeout_task_fail_guardrail_and_flagship(self) -> None:
         cfg = {
             "default_backend": "pi",
