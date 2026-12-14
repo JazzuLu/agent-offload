@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.6.2] — 2026-12-14
+
+**Patch Release — Fallback Accounting, Job Cancel Race, Timeout Diagnostics, Glob & Budget Safety**
+
+### Fixed
+- **Exponential fallback cost & token double-counting (`scripts/runner.py`, `#66`, PR #67)**: snapshot per-attempt raw `cost_usd` and token counters before mutating `res.*` with cumulative `prior_*`, preventing `2^(n-1)` inflation across 3+ outage fallback candidates.
+- **`cancel_job()` late-PID SIGKILL race on completed workers (`scripts/jobs.py`, `#66`, PR #67)**: require `record.get("status") == "stopped"` before signaling a late-populated PID so workers that already reached a terminal state (`completed`/`failed`/`needs_input`) are never signaled.
+- **Suppressed `Interrupted mid-thinking` timeout diagnostic (`scripts/runner.py`, `#66`, PR #67)**: remove `and not partial_text` guard so workers that emitted a short unharvestable preamble (`<200` chars) before burning thousands of thinking chars still report the true mid-thinking root cause.
+- **POSIX glob `[^...]` & invalid-range crash safety (`scripts/guard_policy.py`, `#66`, PR #67)**: escape backslashes and literal leading `^` inside `[...]` character classes (only leading `!` negates in POSIX globs) and catch `re.error` (e.g., `[z-a]`) with literal-match fallback so malformed globs never crash `pre_tool_guard.py`.
+- **Corrupt `budget.json` backup before reset (`scripts/budget.py`, `#66`, PR #67)**: preserve an atomic `O_EXCL` `0o600` sibling `budget.json.corrupt` copy before resetting malformed or wrong-schema ledgers so spend history is never silently wiped without trace.
+
+---
+
 ## [1.6.1] — 2026-12-14
 
 **Patch Release — High-Density Prose Fidelity, Standalone Guard Policy & 3-Host Clean Frontier Subagents**
