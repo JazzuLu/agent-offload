@@ -358,10 +358,23 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         self.assertEqual(mcp_chk["status"], "PASS", mcp_chk["detail"])
         self.assertIn("stdio JSON-RPC OK", mcp_chk["detail"])
 
+        # Upstream proxy masking read-only check
+        tmp_dir = pathlib.Path(self._tmp.name)
+        proxy_cfg = tmp_dir / "proxy_settings.json"
+        proxy_cfg.write_text(json.dumps({"redact": True, "redactPersonal": True}), encoding="utf-8")
+        self.assertEqual(doctor.check_upstream_proxy_masking(proxy_cfg)["status"], "WARN")
+        proxy_cfg.write_text(json.dumps({"redact": True, "redactPersonal": "true"}), encoding="utf-8")
+        self.assertEqual(doctor.check_upstream_proxy_masking(proxy_cfg)["status"], "WARN")
+        proxy_cfg.write_text("{broken json", encoding="utf-8")
+        self.assertEqual(doctor.check_upstream_proxy_masking(proxy_cfg)["status"], "WARN")
+        proxy_cfg.write_text(json.dumps({"redact": True, "redactPersonal": False}), encoding="utf-8")
+        self.assertEqual(doctor.check_upstream_proxy_masking(proxy_cfg)["status"], "PASS")
+        self.assertEqual(doctor.check_upstream_proxy_masking(tmp_dir / "missing_settings.json")["status"], "PASS")
+
         # Full run_doctor + formatted report
         rep = doctor.run_doctor(cwd=str(self.repo_a), mcp_self_test=True, timeout=5.0)
         self.assertIn("counts", rep)
-        self.assertEqual(len(rep["checks"]), 6)
+        self.assertEqual(len(rep["checks"]), 7)
         rendered = doctor.format_doctor_report(rep)
         self.assertIn("# agent-offload Doctor", rendered)
         self.assertIn("MCP boot self-test", rendered)

@@ -1528,7 +1528,7 @@ def detect_proxy_masking_artifacts(
        that do not appear verbatim in inspected local source files.
     2. Worker meta-claims reporting unresolved placeholders in source files when
        inspected local source files contain neither `{{KIND_...}}` tokens nor literal
-       placeholder markers (e.g., Magpie `astrlink-guard` masking public news names
+       placeholder markers (e.g., an upstream privacy proxy masking public names
        outbound and rehydrating inbound).
     """
     if not text:
@@ -3882,6 +3882,7 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "trusted_project_scenes_in_cwd": trust_status["trusted_files"],
             "untrusted_project_scenes_in_cwd": trust_status["untrusted_or_modified"],
             "guard_policy_profile": eff_policy["profile"],
+            "guard_policy_allow_frontier_subagent": eff_policy["allow_frontier_subagent"],
             "guard_policy_source": eff_policy["source"],
             "guard_policy_workspace": eff_policy["matched_workspace"],
             "guard_policy_path": eff_policy["policy_path"],
