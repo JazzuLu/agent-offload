@@ -159,22 +159,26 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
         self.assertTrue(clear_out["removed"])
         self.assertEqual(guard_policy.resolve_effective_policy(cwd=ws)["profile"], "balanced")
 
-    def test_immutable_security_floor_under_prose_and_permissive_read(self) -> None:
+    def test_immutable_security_floor_under_prose_bypass_and_permissive_read(self) -> None:
         ws = self.tmp / "perm-ws"
         ws.mkdir()
-        for profile in ("prose", "permissive-read"):
+        for profile in ("prose", "bypass", "permissive-read"):
             guard_policy.set_workspace_policy(ws, profile=profile)
             env = dict(os.environ)
             env["AGENT_OFFLOAD_STATE_DIR"] = str(self.state_dir)
             env["AGENT_OFFLOAD_GUARD_POLICY"] = str(self.policy_file)
 
-            sub = subprocess.run(
+            # Explore/research subagent without cheap model is STILL blocked under every profile
+            sub_explore = subprocess.run(
                 [sys.executable, str(SCRIPTS / "pre_tool_guard.py")],
                 input=json.dumps(
                     {
                         "conversationId": f"sec-{profile}",
                         "cwd": str(ws),
-                        "toolCall": {"name": "invoke_subagent", "args": {"Prompt": "read stuff"}},
+                        "toolCall": {
+                            "name": "invoke_subagent",
+                            "args": {"TypeName": "research", "Prompt": "scan repo files"},
+                        },
                     }
                 ),
                 text=True,
@@ -182,8 +186,30 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 env=env,
                 check=False,
             )
-            self.assertEqual(json.loads(sub.stdout)["decision"], "deny")
+            self.assertEqual(json.loads(sub_explore.stdout)["decision"], "deny")
 
+            # Clean-context frontier subagent (`self`): allowed under prose/bypass, denied under permissive-read
+            sub_clean = subprocess.run(
+                [sys.executable, str(SCRIPTS / "pre_tool_guard.py")],
+                input=json.dumps(
+                    {
+                        "conversationId": f"sec-clean-{profile}",
+                        "cwd": str(ws),
+                        "toolCall": {
+                            "name": "invoke_subagent",
+                            "args": {"TypeName": "self", "Role": "Clean Draft Writer", "Prompt": "Write draft"},
+                        },
+                    }
+                ),
+                text=True,
+                capture_output=True,
+                env=env,
+                check=False,
+            )
+            expected_clean = "allow" if profile in ("prose", "bypass") else "deny"
+            self.assertEqual(json.loads(sub_clean.stdout)["decision"], expected_clean)
+
+            # AGENT_OFFLOAD_STRICT=1 STILL blocks markdown edits under every profile
             env_strict = dict(env, AGENT_OFFLOAD_STRICT="1")
             strict_edit = subprocess.run(
                 [sys.executable, str(SCRIPTS / "pre_tool_guard.py")],
@@ -200,6 +226,53 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(json.loads(strict_edit.stdout)["decision"], "deny")
+
+    def test_cli_allow_frontier_subagent_flag_and_bypass_profile(self) -> None:
+        ws = self.tmp / "flag-ws"
+        ws.mkdir()
+        env = dict(os.environ)
+        env["AGENT_OFFLOAD_GUARD_POLICY"] = str(self.policy_file)
+        env["AGENT_OFFLOAD_CONFIG"] = str(self.tmp / "config.json")
+
+        out = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    str(SCRIPTS / "offload.py"),
+                    "policy",
+                    "set",
+                    str(ws),
+                    "--profile",
+                    "balanced",
+                    "--allow-frontier-subagent",
+                    "--json",
+                ],
+                env=env,
+                text=True,
+            )
+        )
+        self.assertTrue(out["rule"]["allow_frontier_subagent"])
+        self.assertTrue(guard_policy.resolve_effective_policy(cwd=ws)["allow_frontier_subagent"])
+
+        out_no = json.loads(
+            subprocess.check_output(
+                [
+                    sys.executable,
+                    str(SCRIPTS / "offload.py"),
+                    "policy",
+                    "set",
+                    str(ws),
+                    "--profile",
+                    "prose",
+                    "--no-allow-frontier-subagent",
+                    "--json",
+                ],
+                env=env,
+                text=True,
+            )
+        )
+        self.assertFalse(out_no["rule"]["allow_frontier_subagent"])
+        self.assertFalse(guard_policy.resolve_effective_policy(cwd=ws)["allow_frontier_subagent"])
 
 
 if __name__ == "__main__":

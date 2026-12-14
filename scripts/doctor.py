@@ -424,6 +424,58 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
     )
 
 
+def check_upstream_proxy_masking(settings_path: pathlib.Path | None = None) -> dict[str, Any]:
+    """Read-only check for aggressive model-based PII masking in local proxy settings.
+
+    Model-based personal entity masking (e.g. `redactPersonal: true`) can replace public
+    names, addresses, or news URL slugs with opaque placeholders outbound and rehydrate them
+    inbound, causing read-only workers to falsely report corrupted source files.
+    """
+    env_override = os.environ.get("AGENT_OFFLOAD_PROXY_SETTINGS", "").strip()
+    path = (
+        pathlib.Path(settings_path)
+        if settings_path is not None
+        else (
+            pathlib.Path(env_override).expanduser()
+            if env_override
+            else pathlib.Path.home() / ".config" / "magpie" / "settings.json"
+        )
+    )
+    if not path.is_file():
+        return _check(
+            "upstream_proxy_masking",
+            "Upstream proxy masking",
+            "PASS",
+            "No local proxy personal-PII masking conflict detected.",
+        )
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        return _check(
+            "upstream_proxy_masking",
+            "Upstream proxy masking",
+            "WARN",
+            f"Could not read local proxy settings ({path}: {exc}); unable to verify `redactPersonal`.",
+            f"Check permissions/JSON syntax on {path} if worker digests show unexpected placeholder tokens.",
+        )
+    raw_val = data.get("redactPersonal") if isinstance(data, dict) else None
+    is_enabled = raw_val is True or (isinstance(raw_val, str) and raw_val.strip().lower() in ("1", "true", "on", "yes"))
+    if is_enabled:
+        return _check(
+            "upstream_proxy_masking",
+            "Upstream proxy masking",
+            "WARN",
+            f"Local proxy has model-based `redactPersonal: true` ({path}), which can misclassify public names/addresses/URLs as placeholders and corrupt worker digests.",
+            "Keep rule-based secret redaction (`redact: on`) and disable model PII guessing (`magpie settings set redactPersonal off`).",
+        )
+    return _check(
+        "upstream_proxy_masking",
+        "Upstream proxy masking",
+        "PASS",
+        f"Local proxy settings clean (`redactPersonal` is off; {path}).",
+    )
+
+
 def run_doctor(
     *,
     cwd: str | None = None,
@@ -441,6 +493,7 @@ def run_doctor(
             else _check("mcp_boot_self_test", "MCP boot self-test", "PASS", "Skipped (--no-mcp).")
         ),
         check_guardrails_and_hooks(),
+        check_upstream_proxy_masking(),
     ]
     counts = {
         "pass": sum(1 for c in checks if c["status"] == "PASS"),

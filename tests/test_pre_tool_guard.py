@@ -447,6 +447,115 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         src = (SCRIPTS / "pre_tool_guard.py").read_text(encoding="utf-8")
         self.assertNotIn("offload_run", src)
 
+    def test_three_host_clean_frontier_subagent_vs_explore_gate(self) -> None:
+        policy_file = self.tmp / "sub_policy.json"
+        ws_prose = self.tmp / "writing-repo"
+        ws_code = self.tmp / "code-repo"
+        ws_prose.mkdir()
+        ws_code.mkdir()
+
+        import guard_policy as _gp
+        _gp.set_workspace_policy(ws_prose, profile="prose", policy_path=policy_file)
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+
+        # 1. Balanced code repo: bare clean subagent denied across all 3 hosts unless tagged
+        for label, payload in (
+            ("antigravity", {"conversationId": "ag-s", "cwd": str(ws_code), "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Prompt": "Draft spec"}}}),
+            ("claude-code", {"hook_event_name": "PreToolUse", "session_id": "cc-s", "cwd": str(ws_code), "tool_name": "Agent", "tool_input": {"subagent_type": "general-purpose", "prompt": "Draft spec"}}),
+            ("codex", {"thread_id": "cx-s", "cwd": str(ws_code), "tool_name": "spawn_agent", "tool_input": {"agent_type": "worker", "prompt": "Draft spec"}}),
+        ):
+            res = _run_guard(payload, self.state, env)
+            dec = res["hookSpecificOutput"]["permissionDecision"] if label == "claude-code" else res["decision"]
+            self.assertEqual(dec, "deny", f"{label} should deny untagged frontier subagent in balanced repo")
+
+        # 2. Explicit [ALLOW_FRONTIER_SUBAGENT] (in prompt or role/description) allowed on all 3 hosts
+        for label, payload in (
+            ("antigravity", {"conversationId": "ag-s", "cwd": str(ws_code), "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Role": "[ALLOW_FRONTIER_SUBAGENT] Writer", "Prompt": "Draft"}}}),
+            ("claude-code", {"hook_event_name": "PreToolUse", "session_id": "cc-s", "cwd": str(ws_code), "tool_name": "Agent", "tool_input": {"subagent_type": "general-purpose", "description": "[ALLOW_FRONTIER_SUBAGENT] Draft", "prompt": "Draft"}}),
+            ("codex", {"thread_id": "cx-s", "cwd": str(ws_code), "tool_name": "spawn_agent", "tool_input": {"prompt": "[ALLOW_FRONTIER_SUBAGENT] Draft long-form doc"}}),
+        ):
+            res = _run_guard(payload, self.state, env)
+            dec = res["hookSpecificOutput"]["permissionDecision"] if label == "claude-code" else res["decision"]
+            self.assertEqual(dec, "allow", f"{label} should allow explicit [ALLOW_FRONTIER_SUBAGENT]")
+
+        # 3. Prose workspace: non-explore clean frontier subagents allowed across all 3 hosts,
+        #    while explore/research subagents remain DENIED without cheap model or explicit tag
+        for label, payload in (
+            ("antigravity", {"conversationId": "ag-p", "cwd": str(ws_prose), "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "self", "Prompt": "Clean long-form draft"}}}),
+            ("claude-code", {"hook_event_name": "PreToolUse", "session_id": "cc-p", "cwd": str(ws_prose), "tool_name": "Agent", "tool_input": {"subagent_type": "general-purpose", "prompt": "Clean long-form draft"}}),
+            ("codex", {"thread_id": "cx-p", "cwd": str(ws_prose), "tool_name": "spawn_agent", "tool_input": {"prompt": "Clean long-form draft"}}),
+        ):
+            res = _run_guard(payload, self.state, env)
+            dec = res["hookSpecificOutput"]["permissionDecision"] if label == "claude-code" else res["decision"]
+            self.assertEqual(dec, "allow", f"{label} should allow non-explore clean frontier subagent in prose repo")
+
+        for label, payload in (
+            ("antigravity", {"conversationId": "ag-e", "cwd": str(ws_prose), "toolCall": {"name": "invoke_subagent", "args": {"TypeName": "research", "Prompt": "Scan repo"}}}),
+            ("claude-code", {"hook_event_name": "PreToolUse", "session_id": "cc-e", "cwd": str(ws_prose), "tool_name": "Agent", "tool_input": {"subagent_type": "Explore (read-only)", "prompt": "Scan repo"}}),
+            ("codex", {"thread_id": "cx-e", "cwd": str(ws_prose), "tool_name": "spawn_agent", "tool_input": {"agent_type": "Research Agent", "prompt": "Scan repo"}}),
+        ):
+            res = _run_guard(payload, self.state, env)
+            dec = res["hookSpecificOutput"]["permissionDecision"] if label == "claude-code" else res["decision"]
+            self.assertEqual(dec, "deny", f"{label} must still deny explore frontier subagent even in prose repo")
+
+    def test_prose_profile_exempts_content_sidecars_while_guarding_scripts_and_bypass(self) -> None:
+        policy_file = self.tmp / "sidecar_policy.json"
+        ws = self.tmp / "content-repo"
+        ws.mkdir()
+        import guard_policy as _gp
+        _gp.set_workspace_policy(ws, profile="prose", policy_path=policy_file)
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+
+        # Editing prose + sidecar metadata/cover files without any manual globs -> all allowed
+        for fname in ("meta.json", "outline.md", "brief.md", "article.md", "summary.txt", "cover.html", "posts.jsonl"):
+            out = _run_guard(
+                {"conversationId": "sidecar-edit", "cwd": str(ws), "toolCall": {"name": "edit_file", "args": {"Path": str(ws / fname)}}},
+                self.state,
+                env,
+            )
+            self.assertEqual(out["decision"], "allow", f"expected prose sidecar {fname} allowed: {out}")
+
+        # Real code scripts (.mjs / .py) in the SAME prose workspace STILL trigger 3-file code edit guard
+        for idx in range(2):
+            self.assertEqual(
+                _run_guard(
+                    {"conversationId": "sidecar-edit", "cwd": str(ws), "toolCall": {"name": "edit_file", "args": {"Path": str(ws / f"helper_{idx}.mjs")}}},
+                    self.state,
+                    env,
+                )["decision"],
+                "allow",
+            )
+        third_script = _run_guard(
+            {"conversationId": "sidecar-edit", "cwd": str(ws), "toolCall": {"name": "edit_file", "args": {"Path": str(ws / "helper_2.mjs")}}},
+            self.state,
+            env,
+        )
+        self.assertEqual(third_script["decision"], "deny")
+
+        # Machine-generated lockfiles (package-lock.json) stay in code bucket even under prose profile
+        lock_fp = ws / "package-lock.json"
+        lock_fp.write_text('{"a": 1}\n' * 6000, encoding="utf-8")  # ~54KB >= 40KB code cap
+        self.assertEqual(
+            _run_guard({"conversationId": "lock-r", "cwd": str(ws), "toolCall": {"name": "read_file", "args": {"Path": str(lock_fp)}}}, self.state, env)["decision"],
+            "deny",
+        )
+
+        # Bypass profile disables soft read & edit nudges even for code files
+        ws_by = self.tmp / "bypass-repo"
+        ws_by.mkdir()
+        _gp.set_workspace_policy(ws_by, profile="bypass", policy_path=policy_file)
+        for idx in range(4):
+            fp = ws_by / f"big_{idx}.py"
+            fp.write_text("x = 12345\n" * 5000, encoding="utf-8")
+            self.assertEqual(
+                _run_guard({"conversationId": "by-r", "cwd": str(ws_by), "toolCall": {"name": "read_file", "args": {"Path": str(fp)}}}, self.state, env)["decision"],
+                "allow",
+            )
+            self.assertEqual(
+                _run_guard({"conversationId": "by-e", "cwd": str(ws_by), "toolCall": {"name": "edit_file", "args": {"Path": str(fp)}}}, self.state, env)["decision"],
+                "allow",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

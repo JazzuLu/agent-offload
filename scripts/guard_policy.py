@@ -8,9 +8,11 @@ scene trust (`trusted_project_scenes`), in user-owned
 
 Security invariants:
 - Zero-trust: NEVER loads or trusts policy files from inside a target repo.
-- Hard safety floor: policy profiles only tune soft context-rot / edit-burst
-  nudges; they can NEVER disable `invoke_subagent` frontier blocking, sensitive
-  credential path blocks, or `AGENT_OFFLOAD_STRICT=1` hard enforcement.
+- Hard safety floor: policy profiles tune soft context-rot / edit-burst nudges
+  and optional non-explore clean-context frontier subagents (`allow_frontier_subagent`,
+  overridable via `AGENT_OFFLOAD_ALLOW_FRONTIER_SUBAGENT`); they can NEVER disable
+  explore/research frontier-subagent blocking, sensitive credential path blocks,
+  or `AGENT_OFFLOAD_STRICT=1` hard enforcement.
 """
 
 from __future__ import annotations
@@ -22,7 +24,13 @@ import re
 from typing import Any
 
 POLICY_SCHEMA_VERSION = 1
-VALID_PROFILES: tuple[str, ...] = ("balanced", "prose", "permissive-read")
+VALID_PROFILES: tuple[str, ...] = ("balanced", "prose", "bypass", "permissive-read")
+_DEFAULT_ALLOW_FRONTIER_BY_PROFILE: dict[str, bool] = {
+    "balanced": False,
+    "prose": True,
+    "bypass": True,
+    "permissive-read": False,
+}
 DEFAULT_POLICY_PATH = pathlib.Path.home() / ".config" / "agent-offload" / "guard_policy.json"
 
 
@@ -163,6 +171,9 @@ def _sanitize_rule_block(raw: Any) -> dict[str, Any]:
         val = raw.get(int_key)
         if isinstance(val, int) and not isinstance(val, bool) and val > 0:
             out[int_key] = val
+    raw_frontier = raw.get("allow_frontier_subagent")
+    if isinstance(raw_frontier, bool):
+        out["allow_frontier_subagent"] = raw_frontier
     return out
 
 
@@ -318,6 +329,16 @@ def resolve_effective_policy(
         effective["profile"] = env_profile
         source = f"env:{env_profile}" + (f"+{source}" if matched_ws else "")
 
+    env_frontier = os.environ.get("AGENT_OFFLOAD_ALLOW_FRONTIER_SUBAGENT", "").strip().lower()
+    if env_frontier in ("1", "true", "on", "yes"):
+        effective["allow_frontier_subagent"] = True
+    elif env_frontier in ("0", "false", "off", "no"):
+        effective["allow_frontier_subagent"] = False
+    elif not isinstance(effective.get("allow_frontier_subagent"), bool):
+        effective["allow_frontier_subagent"] = _DEFAULT_ALLOW_FRONTIER_BY_PROFILE.get(
+            str(effective.get("profile") or "balanced"), False
+        )
+
     effective["matched_workspace"] = matched_ws
     effective["relative_path"] = rel_path
     effective["source"] = source
@@ -331,6 +352,7 @@ def set_workspace_policy(
     profile: str | None = None,
     exempt_read_globs: list[str] | None = None,
     exempt_edit_globs: list[str] | None = None,
+    allow_frontier_subagent: bool | None = None,
     is_default: bool = False,
     policy_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
@@ -344,6 +366,8 @@ def set_workspace_policy(
             cur["exempt_read_globs"] = _normalize_globs(exempt_read_globs)
         if exempt_edit_globs is not None:
             cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
+        if allow_frontier_subagent is not None:
+            cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
         data["default"] = cur
         saved = save_guard_policy(data, policy_path)
         return {"scope": "default", "rule": cur, "policy_path": str(saved)}
@@ -359,6 +383,8 @@ def set_workspace_policy(
         cur["exempt_read_globs"] = _normalize_globs(exempt_read_globs)
     if exempt_edit_globs is not None:
         cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
+    if allow_frontier_subagent is not None:
+        cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
     ws_map[canon] = cur
     data["workspaces"] = ws_map
     saved = save_guard_policy(data, policy_path)

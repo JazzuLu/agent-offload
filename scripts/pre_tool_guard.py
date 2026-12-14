@@ -57,10 +57,12 @@ FAILURE_COOLDOWN_SEC = 600
 
 EXEMPT_BASENAMES = {"SKILL.md", "AGENTS.md", "GEMINI.md", "CLAUDE.md", "plugin.json", "hooks.json", "mcp_config.json"}
 EXEMPT_PATH_FRAGMENTS = ("/.gemini/", "/.agents/", "/.pi/", "/agent-offload/logs/", LOG_DIR_STR.replace("\\", "/"))
-# Structured prose documents only in default balanced mode; `.txt` stays in code/log
-# bucket unless the workspace/session explicitly selects the `prose` policy profile.
+# Structured prose documents only in default balanced mode; `.txt` and content sidecar
+# formats (`.json`/`.jsonl`/`.yaml`/`.html`...) join the prose bucket only under `prose` profile,
+# while executable scripts (`.py`/`.ts`/`.js`/`.mjs`/`.sh`...) always stay in the code bucket.
 PROSE_SUFFIXES = {".md", ".markdown", ".mdx", ".rst"}
-PROSE_PROFILE_EXTRA_SUFFIXES = {".txt"}
+PROSE_PROFILE_EXTRA_SUFFIXES = {".txt", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".html", ".css"}
+_NON_PROSE_LOCKFILES = {"package-lock.json", "pnpm-lock.yaml", "composer.lock", "npm-shrinkwrap.json"}
 MEDIA_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico", ".heic", ".tiff",
     ".pdf", ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mov", ".webm", ".mkv",
@@ -82,8 +84,10 @@ _REAL_OFFLOAD_SCRIPT = pathlib.Path(__file__).resolve().with_name("offload.py")
 _OFFLOAD_CMD_RE = re.compile(r"^\s*python3\s+(\S*offload\.py)(?:\s|$)")
 PATCH_FILE_RE = re.compile(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+?)\s*$", re.MULTILINE)
 CLAUDE_CODE_TOOLS = {"Read", "Edit", "MultiEdit", "Write", "Bash", "Agent", "Task"}
-CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command"}
+CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command", "spawn_agent", "subagent"}
 ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
+EXPLORE_SUBAGENT_TYPES = {"research", "explore", "search", "explorer"}
+_EXPLORE_SUBAGENT_RE = re.compile(r"\b(?:research|researcher|explore|explorer|search)\b", re.IGNORECASE)
 
 
 def _extract_patch_paths(patch_text: str) -> list[str]:
@@ -180,12 +184,27 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine"))
         return host, "run_command", {"CommandLine": cmd}, session_key
 
-    if raw_name in ("Agent", "Task"):
+    if raw_name in ("Agent", "Task", "spawn_agent", "subagent"):
         canon = {
             "Model": str(raw_input.get("model") or raw_input.get("Model") or ""),
-            "Prompt": str(raw_input.get("prompt") or raw_input.get("Prompt") or raw_input.get("description") or ""),
+            "Prompt": str(
+                raw_input.get("prompt")
+                or raw_input.get("Prompt")
+                or raw_input.get("message")
+                or raw_input.get("task")
+                or raw_input.get("description")
+                or ""
+            ),
+            "SubagentType": str(
+                raw_input.get("subagent_type")
+                or raw_input.get("agent_type")
+                or raw_input.get("TypeName")
+                or raw_input.get("type")
+                or ""
+            ),
+            "Role": str(raw_input.get("role") or raw_input.get("Role") or raw_input.get("description") or ""),
         }
-        return host, "invoke_subagent", canon, session_key
+        return host, "invoke_subagent", _attach_cwd(canon, payload), session_key
 
     if raw_name == "apply_patch":
         patch_text = str(raw_input.get("patch") or raw_input.get("input") or raw_input.get("content") or "")
@@ -335,6 +354,8 @@ def _resolve_target_path(path_str: str, cwd: str | None = None) -> pathlib.Path:
 
 
 def _is_prose_file(p: pathlib.Path, profile: str) -> bool:
+    if p.name.lower() in _NON_PROSE_LOCKFILES:
+        return False
     suf = p.suffix.lower()
     if suf in PROSE_SUFFIXES:
         return True
@@ -366,19 +387,49 @@ def _state_file(conv_id: str) -> pathlib.Path:
 def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
     model = str(args.get("Model") or "").strip().lower()
     prompt = str(args.get("Prompt") or "")
+    role = str(args.get("Role") or "")
+    sub_type = str(
+        args.get("SubagentType")
+        or args.get("TypeName")
+        or args.get("subagent_type")
+        or args.get("agent_type")
+        or ""
+    ).strip().lower()
+    explicit_allow = "[ALLOW_FRONTIER_SUBAGENT]" in prompt or "[ALLOW_FRONTIER_SUBAGENT]" in role
     if (
         model in ALLOWED_SUBAGENT_MODELS
         or "haiku" in model
         or "flash" in model
-        or "[ALLOW_FRONTIER_SUBAGENT]" in prompt
+        or explicit_allow
     ):
         return {"decision": "allow"}
+
+    # Explore/search subagents without a cheap model are always blocked unless explicitly tagged.
+    if sub_type in EXPLORE_SUBAGENT_TYPES or bool(_EXPLORE_SUBAGENT_RE.search(sub_type)):
+        return {
+            "decision": "deny",
+            "reason": (
+                f"agent-offload guard: explore/research subagent (`{sub_type}`) without an explicit cheap Model "
+                "defaults to `inherit` (burns frontier quota twice). Use `offload.py run -s research` / "
+                "`offload(scene='research')`, or pass `Model='flash'`/`'haiku'` or `[ALLOW_FRONTIER_SUBAGENT]`."
+            ),
+        }
+
+    # Non-explore clean-context frontier isolation (e.g., `self` / `general-purpose` / Codex `spawn_agent`):
+    # allowed when the workspace's standalone guard policy opts in (`allow_frontier_subagent=True`,
+    # default on for `prose`/`bypass`), otherwise blocked with clear guidance.
+    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
+    pol = guard_policy.resolve_effective_policy(cwd=cwd or os.getcwd())
+    if bool(pol.get("allow_frontier_subagent")):
+        return {"decision": "allow"}
+
     return {
         "decision": "deny",
         "reason": (
             "agent-offload guard: subagent call without an explicit cheap Model defaults to `inherit` "
-            "(burns frontier quota twice). Use `offload.py run` / `offload` (`offload_batch`) on cheap workers instead, "
-            "or pass `Model='flash'`/`'haiku'` or `[ALLOW_FRONTIER_SUBAGENT]` explicitly."
+            "(burns frontier quota twice). Use `offload.py run` / `offload` (`offload_batch`) for routine work; "
+            "for intentional clean-context flagship isolation, add `[ALLOW_FRONTIER_SUBAGENT]` to the prompt/role "
+            "or enable `offload.py policy set <repo> --profile prose` / `--allow-frontier-subagent`."
         ),
     }
 
@@ -399,6 +450,8 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
         resolved = _resolve_target_path(p_str, cwd)
         pol = guard_policy.resolve_effective_policy(resolved, cwd=cwd, policy=loaded_policy)
         profile = str(pol.get("profile") or "balanced")
+        if profile == "bypass":
+            continue
         rel_or_name = str(pol.get("relative_path") or resolved.name)
         if guard_policy.matches_any_glob(rel_or_name, pol.get("exempt_edit_globs") or []):
             continue
@@ -518,7 +571,7 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
 
     pol = guard_policy.resolve_effective_policy(p, cwd=cwd)
     profile = str(pol.get("profile") or "balanced")
-    if profile == "permissive-read":
+    if profile in ("bypass", "permissive-read"):
         return {"decision": "allow"}
     rel_or_name = str(pol.get("relative_path") or p.name)
     if guard_policy.matches_any_glob(rel_or_name, pol.get("exempt_read_globs") or []):

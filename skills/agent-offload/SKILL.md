@@ -71,10 +71,12 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 - **Standalone Guard Policy (`~/.config/agent-offload/guard_policy.json`, decoupled from `config.json` & scene trust):**
   ```bash
   python3 <ao>/scripts/offload.py policy show --cwd <repo>
-  python3 <ao>/scripts/offload.py policy set <repo> --profile prose --exempt-read "content/02-briefs/**"
+  python3 <ao>/scripts/offload.py policy set <repo> --profile prose
+  python3 <ao>/scripts/offload.py policy set <repo> --profile balanced --allow-frontier-subagent
   python3 <ao>/scripts/offload.py policy clear <repo>
   ```
-  Profiles: `balanced` (default), `prose` (exempts prose read/edit bursts & adds `.txt` to prose), `permissive-read` (disables read soft-nudges only). Never reads untrusted repo files.
+  Profiles: `balanced` (default coding repo), `prose` (writing/content repo: exempts prose + content sidecars `.txt/.json/.jsonl/.yaml/.html/.css` while keeping code scripts guarded, and allows non-explore clean-context frontier subagents), `bypass` (disables soft read/edit nudges + allows non-explore frontier subagents; `permissive-read` kept for compatibility). Never reads untrusted repo files; explore/search subagents (`research`/`Explore`/`explorer`) without a cheap model and `AGENT_OFFLOAD_STRICT=1` remain blocked unless explicitly overridden.
+- **Clean-Context Frontier Subagents (3-host consistent: Antigravity `invoke_subagent`, Claude Code `Agent`/`Task`, Codex `spawn_agent`):** Keep routine/explore scans on AO cheap workers (`research`). When Brain intentionally needs a zero-history flagship context (e.g., long-form drafting or deep synthesis), tag `[ALLOW_FRONTIER_SUBAGENT]` in the prompt/role or set `--profile prose` / `--allow-frontier-subagent` on that workspace.
 - **Direct Read vs Offload `research`:** Keep high-density primary sources (`facts.md`, editorial briefs, PRDs, voice lexicons) in Brain directly — 15:1+ lossy worker compression destroys framing nuance. If a `research` worker emits `[DIRECT_READ_RECOMMENDED]` or `runner` flags `[PROXY_MASKING_DETECTED]`, read the primary files directly.
 - **State & Reset Commands** (private XDG root `${XDG_STATE_HOME:-~/.local/state}/agent-offload`):
   - Health check: `python3 <ao>/scripts/offload.py doctor`

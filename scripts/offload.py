@@ -241,9 +241,23 @@ def _cli() -> int:
     ppol_set.add_argument("--default", action="store_true", dest="is_default", help="Update the global default policy")
     ppol_set.add_argument(
         "--profile",
-        choices=["balanced", "prose", "permissive-read"],
+        choices=["balanced", "prose", "bypass", "permissive-read"],
         default=None,
-        help="Guard profile: balanced | prose | permissive-read",
+        help="Guard profile: balanced | prose (docs+sidecars & clean frontier subagents) | bypass (no soft nudges & clean frontier subagents; explore/STRICT still enforced) | permissive-read",
+    )
+    ppol_frontier = ppol_set.add_mutually_exclusive_group()
+    ppol_frontier.add_argument(
+        "--allow-frontier-subagent",
+        action="store_true",
+        dest="allow_frontier_subagent",
+        default=None,
+        help="Allow non-explore clean-context frontier subagents without [ALLOW_FRONTIER_SUBAGENT]",
+    )
+    ppol_frontier.add_argument(
+        "--no-allow-frontier-subagent",
+        action="store_false",
+        dest="allow_frontier_subagent",
+        help="Require explicit [ALLOW_FRONTIER_SUBAGENT] for all frontier subagents",
     )
     ppol_set.add_argument(
         "--exempt-read",
@@ -332,7 +346,10 @@ def _cli() -> int:
                     print(json.dumps(payload, ensure_ascii=False, indent=2))
                 else:
                     print(f"Policy file: {eff['policy_path']}")
-                    print(f"Effective ({os.path.abspath(target_cwd)}): profile={eff['profile']} (source={eff['source']})")
+                    print(
+                        f"Effective ({os.path.abspath(target_cwd)}): profile={eff['profile']} "
+                        f"allow_frontier_subagent={eff['allow_frontier_subagent']} (source={eff['source']})"
+                    )
                     if eff["matched_workspace"]:
                         print(f"  Matched workspace: {eff['matched_workspace']}")
                     if eff["exempt_read_globs"]:
@@ -345,14 +362,22 @@ def _cli() -> int:
                             print(f"  - {ws}: profile={rule['profile']}")
                 return 0
             if args.policy_action == "set":
-                if args.profile is None and args.exempt_read is None and args.exempt_edit is None:
-                    raise OffloadPolicyError("Specify at least one of --profile, --exempt-read, or --exempt-edit.")
+                if (
+                    args.profile is None
+                    and args.exempt_read is None
+                    and args.exempt_edit is None
+                    and args.allow_frontier_subagent is None
+                ):
+                    raise OffloadPolicyError(
+                        "Specify at least one of --profile, --exempt-read, --exempt-edit, or --[no-]allow-frontier-subagent."
+                    )
                 target_ws = None if args.is_default else (args.workspace or os.getcwd())
                 rep = _guard_policy.set_workspace_policy(
                     target_ws,
                     profile=args.profile,
                     exempt_read_globs=args.exempt_read,
                     exempt_edit_globs=args.exempt_edit,
+                    allow_frontier_subagent=args.allow_frontier_subagent,
                     is_default=args.is_default,
                 )
                 if args.json:
