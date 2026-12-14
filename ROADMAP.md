@@ -99,6 +99,9 @@
   - [x] **Eliminate Circular `offload` Imports & Extract `runner.py` (`#38`, PR #58)**: zero reverse `import offload` sites enforced by `tests/test_architecture.py` AST CI gate, leaf `job_store.py` + `runner.py`, slim 444-line `offload.py`, deduplicated MCP snippets, migrated test patches
 - **Concurrent & Ultra-Slim Optional MCP**
   - [x] **Concurrent Threaded MCP + Clean-Break 9→3 Tool Slimdown (`#27`, PR #59, `BREAKING` on MCP; CLI unchanged)**: `ThreadPoolExecutor` stdio JSON-RPC + `notifications/cancelled` + atomic pre-flight hard-budget reservation; 3 compact tools (`offload`, `offload_batch`, `offload_job`; `3,215 chars` schema)
+- **v1.6.1 — High-Density Prose Fidelity, Standalone Guard Policy & 3-Host Clean Frontier Subagents**
+  - [x] **2D Decision Boundary, Standalone `guard_policy.py` & Anti-Bias Research (`#61`, PR #62)**: low-SNR vs high-density primary-source `AGENTS.md` (`<=2,200` chars), zero-trust `~/.config/agent-offload/guard_policy.json` + `offload.py policy`, CJK-friendly prose vs code/log buckets with bucketed `read_burst_acked_at`/`edit_burst_acked_at`, neutral `research.md` (`[DIRECT_READ_RECOMMENDED]` + placeholder pass-through), `runner.py` `[PROXY_MASKING_DETECTED]` & `6000`-char wrap-up ceiling
+  - [x] **3-Host Clean Frontier Subagents, Prose Sidecars & Proxy Masking Doctor Check (`#63`, PR #64)**: Antigravity/Claude Code/Codex unified 2-tier subagent gate (`[ALLOW_FRONTIER_SUBAGENT]` + `allow_frontier_subagent`), `prose` sidecar metadata (excluding lockfiles) + `bypass` profile, and read-only `doctor` `check_upstream_proxy_masking()`
 
 ---
 

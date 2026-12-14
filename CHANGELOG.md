@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.6.1] — 2026-12-14
+
+**Patch Release — High-Density Prose Fidelity, Standalone Guard Policy & 3-Host Clean Frontier Subagents**
+
+### Added
+- **Standalone zero-trust guard policy layer (`scripts/guard_policy.py`, `scripts/offload.py`, `scripts/i18n.py`, `#61`, `#63`, PR #62 & #64)**: added zero-dependency leaf `scripts/guard_policy.py` (enforced by `tests/test_architecture.py`) managing user-owned `~/.config/agent-offload/guard_policy.json` independently from `config.json` and `trusted_project_scenes` (never reads untrusted in-repo files; symlinks escaping a workspace never inherit its policy). Added `offload.py policy show|set|clear` CLI with 3 orthogonal profiles (`balanced`, `prose`, `bypass`, keeping `permissive-read` compatible) plus `--[no-]allow-frontier-subagent`, surfaced in `offload.py show` (EN/ZH + JSON).
+- **3-host clean-context frontier subagent gate (`scripts/pre_tool_guard.py`, `rules/AGENTS.md`, `skills/agent-offload/SKILL.md`, `#63`, PR #64)**: unified subagent payload normalization across Antigravity (`invoke_subagent`), Claude Code (`Agent`/`Task`), and Codex (`spawn_agent`/`subagent`), separating routine explore/search subagents (exact set + regex variants like `Explore (read-only)` / `Research Agent`, always blocked without cheap model or explicit tag) from clean-context frontier isolation (`self` / `general-purpose` / generic `spawn_agent`, allowed via explicit `[ALLOW_FRONTIER_SUBAGENT]` or workspace `allow_frontier_subagent: true`, defaulting on for `prose`/`bypass`).
+- **Upstream proxy masking detection & doctor check (`scripts/runner.py`, `scripts/doctor.py`, `#61`, `#63`, PR #62 & #64)**: added `detect_proxy_masking_artifacts()` emitting `[PROXY_MASKING_DETECTED]` when un-rehydrated proxy tokens or false-alarm placeholder claims appear against clean local source files, plus read-only `check_upstream_proxy_masking()` in `offload.py doctor` warning when local proxy model-based `redactPersonal` is enabled (or settings JSON is malformed).
+
+### Fixed
+- **2D decision boundary & anti-bias research (`rules/AGENTS.md`, `scenes/research.md`, `scenes/fast.md`, `scripts/runner.py`, `#61`, PR #62)**: upgraded `rules/AGENTS.md` (2,189 chars / 2,191 bytes `<= 2,200` budget) to distinguish low-SNR pointer scans from high-density primary sources (briefs/`facts.md`/PRDs/lexicons); removed `title variants` from `scenes/fast.md`; added neutrality, vivid-detail preservation, `[DIRECT_READ_RECOMMENDED]` bailout, and opaque proxy placeholder pass-through to `scenes/research.md`; raised `runner.py:_compute_wrapup_budget` `brief_max_chars` ceiling from `2400` to `6000`.
+- **Prose vs code/log `PreToolUse` buckets & burst-ack (`scripts/pre_tool_guard.py`, `#61`, `#63`, PR #62 & #64)**: separated structured prose (`.md/.markdown/.mdx/.rst`, CJK-friendly `80KB` single / `120KB` & `10`-file burst / `6`-file edit) from code/log (including `.txt` in `balanced` mode); exempted content sidecars (`.txt/.json/.jsonl/.yaml/.yml/.toml/.html/.css`, excluding lockfiles like `package-lock.json`) under `prose` profile while keeping scripts code-guarded; added bucketed `read_burst_acked_at` & `edit_burst_acked_at` eliminating N-time nudge loops; normalized slashes/cwd and replaced legacy `offload_run` wording.
+
+---
+
 ## [1.6.0] — 2026-12-12
 
 **Minor Release — Slimdown, Zero-Trust Scenes, Hard Wrap-up Gate & Concurrent 3-Tool MCP**
