@@ -242,6 +242,19 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
                 self.assertIn("mid-thinking", r.text)
                 self.assertIn("Working tree status after timeout", r.text)
                 self.assertIn("modified.py", r.text)
+
+                # Short unharvestable preamble (<200 chars) + heavy thinking_delta still surfaces mid-thinking diagnostic
+                preamble_plus_thinking = "\n".join([
+                    json.dumps({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": "Scanning the files now."}]}}),
+                    json.dumps({"type": "message_update", "assistantMessageEvent": {"type": "thinking_delta", "delta": "T" * 1600}}),
+                ])
+                exc2 = subprocess.TimeoutExpired(cmd=["pi"], timeout=120, output=preamble_plus_thinking, stderr="")
+                with mock.patch.object(runner, "resolve_backend", return_value=fake_pi), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc2):
+                    r2 = offload.run_offload("inspect repo", scene="research", cwd=td, timeout=120, force=True)
+                self.assertFalse(r2.ok)
+                self.assertIn("mid-thinking", r2.text)
+                self.assertIn("Scanning the files now.", r2.text)
             finally:
                 job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 

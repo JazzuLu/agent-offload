@@ -1772,6 +1772,12 @@ def run_offload(
                     continue
                 if res.round_num > 0:
                     last_round_num = res.round_num
+                # Snapshot raw attempt spend BEFORE mutating res.* with cumulative prior_* totals below.
+                attempt_cost = float(res.cost_usd or 0.0)
+                attempt_in = int(res.input_tokens or 0)
+                attempt_out = int(res.output_tokens or 0)
+                attempt_cr = int(res.cache_read_tokens or 0)
+                attempt_cw = int(res.cache_write_tokens or 0)
                 if idx > 0:
                     res.fallback_from = primary_label
                     res.fallback_to = f"{cand['backend']}:{cand['model']}"
@@ -1795,11 +1801,11 @@ def run_offload(
                 if outage is None:
                     # Not an outage: do not fall back, return this result as-is.
                     break
-                prior_cost_usd += float(res.cost_usd or 0.0)
-                prior_input_tokens += int(res.input_tokens or 0)
-                prior_output_tokens += int(res.output_tokens or 0)
-                prior_cache_read += int(res.cache_read_tokens or 0)
-                prior_cache_write += int(res.cache_write_tokens or 0)
+                prior_cost_usd += float(attempt_cost or 0.0)
+                prior_input_tokens += int(attempt_in or 0)
+                prior_output_tokens += int(attempt_out or 0)
+                prior_cache_read += int(attempt_cr or 0)
+                prior_cache_write += int(attempt_cw or 0)
                 if idx == 0:
                     primary_label = f"{cand['backend']}:{cand['model']}"
                 first_outage_reason = first_outage_reason or outage
@@ -2698,12 +2704,12 @@ def _run_offload_impl_body(
             bits[0] += f" ({parsed['edit_write_calls']} edits/writes)"
         if parsed.get("in_flight_tool"):
             bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
-        elif parsed.get("thinking_chars", 0) >= 1000 and not partial_text:
+        elif parsed.get("thinking_chars", 0) >= 1000:
             max_turn_ms = max(parsed.get("turn_durations_ms") or [0])
             turn_note = f"; slowest turn {max_turn_ms / 1000.0:.1f}s" if max_turn_ms >= 15000 else ""
             wrap_note = " after WRAP_UP_NOW" if parsed.get("wrapup_triggered") else ""
             bits.append(
-                f"Interrupted mid-thinking{wrap_note} (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final text yet{turn_note} — "
+                f"Interrupted mid-thinking{wrap_note} (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final brief yet{turn_note} — "
                 "model over-thought on a single turn; tip: split into smaller scoped slices or lower thinking level)"
             )
         elif parsed.get("last_tool"):

@@ -399,7 +399,8 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
     # Handle tiny race where worker populated pid while cancel_job saw starting/pid=None
     late_pid = record.get("pid")
     if (
-        (not isinstance(pid, int) or pid <= 0)
+        record.get("status") == "stopped"
+        and (not isinstance(pid, int) or pid <= 0)
         and isinstance(late_pid, int)
         and late_pid > 0
         and _process_matches_job(late_pid, job_id, record)
