@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.6.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.6.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -12,7 +12,7 @@
 `agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks and a local audit dashboard.
 
 - **MCP Server + CLI:** Works across Antigravity, Claude Code, Codex, Cursor, and any stdio MCP client on **macOS & Linux** (Windows via WSL). Workers include the **`gemini` CLI** and a zero-cold-start HTTP **`api`** backend.
-- **Unified multi-host `PreToolUse` hooks:** `hooks/antigravity.json`, `hooks/claude-code.json`, and Codex `apply_patch` / `Bash` normalization in `scripts/pre_tool_guard.py` (root `hooks.json` stays backwards-compatible for Antigravity tool names `read_file`, `edit_file`, `write_file`, `run_command`, `invoke_subagent`).
+- **Unified multi-host `PreToolUse` hooks & standalone guard policy:** `hooks/antigravity.json`, `hooks/claude-code.json`, and Codex `apply_patch` / `Bash` / `spawn_agent` normalization in `scripts/pre_tool_guard.py`, paired with standalone `offload.py policy` (`balanced` / `prose` / `bypass`) and 3-host clean-context frontier subagent support (`[ALLOW_FRONTIER_SUBAGENT]`).
 - **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer with a right-side Detail Drawer, Dark/Light themes, `中文 / EN` toggle, URL-synced filters, async job board, audit traces, and guardrails.
 - **Bilingual CLI & transparent `⚡ AO` receipts:** `AGENT_OFFLOAD_LANG=zh|en` / `--lang zh|en` across `doctor`, `stats`, `budget`, `discover`, and `setup -i`, plus copy-ready 1-line `⚡ AO:` user-facing receipts and `⚡ [agent-offload]` MCP progress labels.
 - **Private State Storage:** Logs, trace cards, circuit breaker, round counters, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
@@ -112,7 +112,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
 | **`acp`** (Universal Agent Client Protocol) | 🔜 v1.7 | **Layer-2 Permission Intercept** + post-run audit | Protocol discovery | Stdlib JSON-RPC adapter with read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.6.0`; next: `v1.7` Native Windows & ACP) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.6.1`; next: `v1.7` Native Windows & ACP) and explicit non-goals.
 
 ---
 
