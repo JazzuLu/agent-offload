@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Unified multi-host PreToolUse guard for agent-offload (v1.4).
+"""Unified multi-host PreToolUse guard for agent-offload.
 
 Supports Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case),
 and Codex (`Bash`/`shell`/`apply_patch`) in one zero-dependency script.
 
 Balanced Mode (default):
 - Blocks accidental inherit-model subagent calls (`invoke_subagent` / Claude Code `Agent`/`Task`).
-- Soft-nudges (1-time) on unsliced large files, rapid multi-file reads, or multi-file edits.
+- Soft-nudges (1-time, bucketed with burst-ack) on unsliced large files, rapid multi-file reads,
+  or multi-file edits — with separate prose (`.md/.markdown/.mdx/.rst`) and code/log (`.py`/`.txt`)
+  budgets so high-density primary prose reads do not falsely trip code context-rot limits.
+- Respects standalone user-owned `guard_policy.json` (`offload.py policy`) and
+  `AGENT_OFFLOAD_GUARD_PROFILE` without ever weakening subagent, credential, or strict blocks.
 - Auto-relaxes for 10m after recent offload read/write failures so Brain can take over cleanly.
 
 Strict Lead Mode (opt-in via AGENT_OFFLOAD_STRICT=1 or strict flag):
@@ -32,23 +36,31 @@ except ImportError:  # pragma: no cover
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import default_state_root  # noqa: E402
+import guard_policy  # noqa: E402
 
 _DEFAULT_ROOT = default_state_root()
 STATE_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_STATE_DIR", str(_DEFAULT_ROOT / "state")))
 LOG_DIR_STR = str(pathlib.Path(os.environ.get("AGENT_OFFLOAD_LOG_DIR", str(_DEFAULT_ROOT / "logs"))))
 LARGE_FILE_BYTES = 40_000
-LARGE_PROSE_BYTES = 60_000
+LARGE_PROSE_BYTES = 80_000
+PROSE_PROFILE_LARGE_BYTES = 160_000
 SMALL_TRACKED_BYTES = 4_000
 BURST_TOTAL_BYTES = 25_000
 BURST_WINDOW_SEC = 90
 BURST_THRESHOLD = 4
+PROSE_BURST_TOTAL_BYTES = 120_000
+PROSE_BURST_THRESHOLD = 10
 EDIT_BURST_WINDOW_SEC = 120
 EDIT_BURST_DISTINCT_FILES = 3
+PROSE_EDIT_BURST_DISTINCT_FILES = 6
 FAILURE_COOLDOWN_SEC = 600
 
 EXEMPT_BASENAMES = {"SKILL.md", "AGENTS.md", "GEMINI.md", "CLAUDE.md", "plugin.json", "hooks.json", "mcp_config.json"}
-EXEMPT_PATH_FRAGMENTS = ("/.gemini/", "/.agents/", "/.pi/", "/agent-offload/logs/", LOG_DIR_STR)
-PROSE_SUFFIXES = {".md", ".markdown", ".txt"}
+EXEMPT_PATH_FRAGMENTS = ("/.gemini/", "/.agents/", "/.pi/", "/agent-offload/logs/", LOG_DIR_STR.replace("\\", "/"))
+# Structured prose documents only in default balanced mode; `.txt` stays in code/log
+# bucket unless the workspace/session explicitly selects the `prose` policy profile.
+PROSE_SUFFIXES = {".md", ".markdown", ".mdx", ".rst"}
+PROSE_PROFILE_EXTRA_SUFFIXES = {".txt"}
 MEDIA_SUFFIXES = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".svg", ".ico", ".heic", ".tiff",
     ".pdf", ".mp3", ".wav", ".m4a", ".ogg", ".flac", ".mp4", ".mov", ".webm", ".mkv",
@@ -91,6 +103,15 @@ def _stringify_command(cmd: Any) -> str:
     return str(cmd or "")
 
 
+def _attach_cwd(args: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
+    raw_cwd = payload.get("cwd") or payload.get("workspace") or ""
+    if isinstance(raw_cwd, str) and raw_cwd.strip():
+        out = dict(args)
+        out["_cwd"] = raw_cwd.strip()
+        return out
+    return args
+
+
 def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any], str]:
     """Normalize Antigravity, Claude Code, and Codex hook payloads into canonical form.
 
@@ -105,7 +126,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         name = str(tc.get("name") or "")
         args = tc.get("args") if isinstance(tc.get("args"), dict) else {}
         conv_id = str(payload.get("conversationId") or "default")
-        return "antigravity", name, args, conv_id
+        return "antigravity", name, _attach_cwd(args, payload), conv_id
 
     # 2. Claude Code / Codex snake_case or tool/input shapes
     raw_name = str(payload.get("tool_name") or payload.get("tool") or payload.get("name") or "")
@@ -145,15 +166,15 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
             canon["StartLine"] = raw_input.get("offset")
         if raw_input.get("limit") is not None:
             canon["EndLine"] = raw_input.get("limit")
-        return host, "read_file", canon, session_key
+        return host, "read_file", _attach_cwd(canon, payload), session_key
 
     if raw_name in ("Edit", "MultiEdit"):
         canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
-        return host, "edit_file", canon, session_key
+        return host, "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "Write":
         canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
-        return host, "write_file", canon, session_key
+        return host, "write_file", _attach_cwd(canon, payload), session_key
 
     if raw_name in ("Bash", "shell", "exec_command", "shell_command"):
         cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine"))
@@ -173,7 +194,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         if explicit_path and explicit_path not in paths:
             paths.insert(0, explicit_path)
         canon = {"Path": paths[0] if paths else "", "_paths": paths}
-        return "codex", "edit_file", canon, session_key
+        return "codex", "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "read_file":
         canon = {
@@ -183,9 +204,9 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
             canon["StartLine"] = raw_input.get("StartLine", raw_input.get("offset"))
         if raw_input.get("EndLine") is not None or raw_input.get("limit") is not None:
             canon["EndLine"] = raw_input.get("EndLine", raw_input.get("limit"))
-        return host, "read_file", canon, session_key
+        return host, "read_file", _attach_cwd(canon, payload), session_key
 
-    return host, raw_name, raw_input, session_key
+    return host, raw_name, _attach_cwd(raw_input, payload), session_key
 
 
 def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any]:
@@ -301,7 +322,23 @@ def _is_strict_mode(conv_id: str) -> bool:
 
 
 def _is_exempt_path(path_str: str) -> bool:
-    return pathlib.Path(path_str).name in EXEMPT_BASENAMES or any(frag in path_str for frag in EXEMPT_PATH_FRAGMENTS)
+    norm = str(path_str or "").replace("\\", "/")
+    name = norm.rsplit("/", 1)[-1] if norm else ""
+    return name in EXEMPT_BASENAMES or any(frag in norm for frag in EXEMPT_PATH_FRAGMENTS if frag)
+
+
+def _resolve_target_path(path_str: str, cwd: str | None = None) -> pathlib.Path:
+    p = pathlib.Path(path_str).expanduser()
+    if not p.is_absolute() and cwd:
+        p = pathlib.Path(cwd).expanduser() / p
+    return p
+
+
+def _is_prose_file(p: pathlib.Path, profile: str) -> bool:
+    suf = p.suffix.lower()
+    if suf in PROSE_SUFFIXES:
+        return True
+    return profile == "prose" and suf in PROSE_PROFILE_EXTRA_SUFFIXES
 
 
 def _save_atomic(sf: pathlib.Path, st: dict[str, Any]) -> None:
@@ -340,7 +377,7 @@ def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
         "decision": "deny",
         "reason": (
             "agent-offload guard: subagent call without an explicit cheap Model defaults to `inherit` "
-            "(burns frontier quota twice). Use `offload_run`/`offload_batch` on cheap workers instead, "
+            "(burns frontier quota twice). Use `offload.py run` / `offload` (`offload_batch`) on cheap workers instead, "
             "or pass `Model='flash'`/`'haiku'` or `[ALLOW_FRONTIER_SUBAGENT]` explicitly."
         ),
     }
@@ -348,17 +385,40 @@ def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
 
 def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     raw_paths = args.get("_paths")
+    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
     paths: list[str] = [str(p) for p in raw_paths if p] if isinstance(raw_paths, list) else []
     primary = str(args.get("Path") or "")
     if primary and primary not in paths:
         paths.insert(0, primary)
-    paths = [p for p in paths if p and not _is_exempt_path(p)]
-    if not paths:
+
+    loaded_policy = guard_policy.load_guard_policy()
+    tracked: list[tuple[str, str]] = []  # (path_str, bucket: "prose" | "code")
+    for p_str in paths:
+        if not p_str or _is_exempt_path(p_str):
+            continue
+        resolved = _resolve_target_path(p_str, cwd)
+        pol = guard_policy.resolve_effective_policy(resolved, cwd=cwd, policy=loaded_policy)
+        profile = str(pol.get("profile") or "balanced")
+        rel_or_name = str(pol.get("relative_path") or resolved.name)
+        if guard_policy.matches_any_glob(rel_or_name, pol.get("exempt_edit_globs") or []):
+            continue
+        is_prose = _is_prose_file(resolved, profile)
+        if profile == "prose" and is_prose:
+            continue
+        tracked.append((p_str, "prose" if is_prose else "code"))
+
+    if not tracked:
         return {"decision": "allow"}
-    path_str = paths[0]
+
+    path_str = tracked[0][0]
     now = time.time()
     if _has_recent_failure("last_exec_failure_at", now):
         return {"decision": "allow"}
+
+    # Check code bucket strictly whenever any code file is edited; only use prose bucket when all tracked files are prose.
+    target_bucket = "code" if any(k == "code" for _, k in tracked) else "prose"
+    threshold = PROSE_EDIT_BURST_DISTINCT_FILES if target_bucket == "prose" else EDIT_BURST_DISTINCT_FILES
+    tracked_paths = [p for p, _ in tracked]
 
     sf = _state_file(conv_id)
     with _guard_lock(conv_id):
@@ -366,25 +426,36 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
             st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except Exception:
             st = {}
-        recent = [e for e in st.get("recent_edits", []) if isinstance(e, dict) and now - float(e.get("t", 0)) <= EDIT_BURST_WINDOW_SEC]
+        recent: list[dict[str, Any]] = []
+        for e in st.get("recent_edits", []):
+            if isinstance(e, dict) and now - float(e.get("t", 0)) <= EDIT_BURST_WINDOW_SEC:
+                kind = str(e.get("k") or "code")
+                recent.append({"t": float(e.get("t", 0)), "p": str(e.get("p") or ""), "k": kind})
         nudged = {k: float(v) for k, v in st.get("edit_nudged", {}).items() if now - float(v) <= EDIT_BURST_WINDOW_SEC}
-        acked = float(st.get("edit_burst_acked_at") or 0)
-        if now - acked > EDIT_BURST_WINDOW_SEC:
-            acked = 0.0
+        raw_acked = st.get("edit_burst_acked_at")
+        acked_map: dict[str, float] = {}
+        if isinstance(raw_acked, dict):
+            for bk, ts in raw_acked.items():
+                if now - float(ts or 0) <= EDIT_BURST_WINDOW_SEC:
+                    acked_map[str(bk)] = float(ts)
+        elif isinstance(raw_acked, (int, float)) and raw_acked > 0 and now - float(raw_acked) <= EDIT_BURST_WINDOW_SEC:
+            acked_map["code"] = float(raw_acked)
+            acked_map["prose"] = float(raw_acked)
 
-        if acked > 0 or all(p in nudged for p in paths):
-            for p in paths:
-                recent.append({"t": now, "p": p})
+        if target_bucket in acked_map or all(p in nudged for p in tracked_paths):
+            for p, k in tracked:
+                recent.append({"t": now, "p": p, "k": k})
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
-            st["edit_burst_acked_at"] = acked or now
+            acked_map[target_bucket] = acked_map.get(target_bucket) or now
+            st["edit_burst_acked_at"] = acked_map
             _save_atomic(sf, st)
             return {"decision": "allow"}
 
-        distinct = {str(e.get("p", "")) for e in recent if e.get("p")}
-        distinct.update(paths)
-        if len(distinct) >= EDIT_BURST_DISTINCT_FILES:
-            for p in paths:
+        distinct = {str(e.get("p", "")) for e in recent if e.get("p") and e.get("k") == target_bucket}
+        distinct.update(p for p, k in tracked if k == target_bucket)
+        if len(distinct) >= threshold:
+            for p in tracked_paths:
                 nudged[p] = now
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
@@ -393,13 +464,14 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
                 "decision": "deny",
                 "reason": (
                     f"agent-offload multi-file edit guard (1-time soft nudge): editing {len(distinct)} distinct files "
-                    f"within {EDIT_BURST_WINDOW_SEC}s (`{pathlib.Path(path_str).name}`). Prefer `offload_run(scene='exec')` "
-                    "for scoped multi-file edits + tests. Retry once to edit directly."
+                    f"({target_bucket}) within {EDIT_BURST_WINDOW_SEC}s (`{pathlib.Path(path_str).name}`). "
+                    "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped multi-file edits + tests. "
+                    "Retry once to edit directly."
                 ),
             }
 
-        for p in paths:
-            recent.append({"t": now, "p": p})
+        for p, k in tracked:
+            recent.append({"t": now, "p": p, "k": k})
         st["recent_edits"] = recent[-30:]
         st["edit_nudged"] = nudged
         _save_atomic(sf, st)
@@ -417,31 +489,65 @@ def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict
             "decision": "deny",
             "reason": (
                 "agent-offload STRICT LEAD MODE: direct mutating/chained shell command blocked. "
-                f"Offload via `offload_run(scene='exec')`, or disable strict mode: {flag_hint}."
+                f"Offload via `offload.py run -s exec` / `offload(scene='exec')`, or disable strict mode: {flag_hint}."
             ),
         }
     return {
         "decision": "deny",
         "reason": (
             f"agent-offload STRICT LEAD MODE: direct `{tool_name}` blocked. "
-            f"Offload via `offload_run(scene='exec')`, or disable strict mode: {flag_hint}."
+            f"Offload via `offload.py run -s exec` / `offload(scene='exec')`, or disable strict mode: {flag_hint}."
         ),
     }
+
+
+def _parse_nudged_entry(val: Any) -> tuple[float, str]:
+    if isinstance(val, dict):
+        return float(val.get("t", 0)), str(val.get("r") or "burst")
+    return float(val or 0), "burst"
 
 
 def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     path_str = str(args.get("Path") or "")
     if not path_str or args.get("StartLine") is not None or args.get("EndLine") is not None:
         return {"decision": "allow"}
-    p = pathlib.Path(path_str)
-    if _is_exempt_path(path_str) or p.suffix.lower() in MEDIA_SUFFIXES or not p.exists() or not p.is_file():
+    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
+    p = _resolve_target_path(path_str, cwd)
+    if _is_exempt_path(path_str) or _is_exempt_path(str(p)) or p.suffix.lower() in MEDIA_SUFFIXES or not p.exists() or not p.is_file():
         return {"decision": "allow"}
+
+    pol = guard_policy.resolve_effective_policy(p, cwd=cwd)
+    profile = str(pol.get("profile") or "balanced")
+    if profile == "permissive-read":
+        return {"decision": "allow"}
+    rel_or_name = str(pol.get("relative_path") or p.name)
+    if guard_policy.matches_any_glob(rel_or_name, pol.get("exempt_read_globs") or []):
+        return {"decision": "allow"}
+
     size = p.stat().st_size
     if size < SMALL_TRACKED_BYTES:
         return {"decision": "allow"}
     now = time.time()
     if _has_recent_failure("last_research_failure_at", now):
         return {"decision": "allow"}
+
+    kind = "prose" if _is_prose_file(p, profile) else "code"
+    try:
+        path_key = str(p.resolve())
+    except OSError:
+        path_key = path_str
+
+    if kind == "prose":
+        default_large = PROSE_PROFILE_LARGE_BYTES if profile == "prose" else LARGE_PROSE_BYTES
+        large_cap = int(pol.get("large_prose_bytes") or default_large)
+        burst_bytes = int(pol.get("prose_burst_bytes") or PROSE_BURST_TOTAL_BYTES)
+        burst_count = int(pol.get("prose_burst_files") or PROSE_BURST_THRESHOLD)
+        skip_burst = profile == "prose"
+    else:
+        large_cap = LARGE_FILE_BYTES
+        burst_bytes = BURST_TOTAL_BYTES
+        burst_count = BURST_THRESHOLD
+        skip_burst = False
 
     sf = _state_file(conv_id)
     with _guard_lock(conv_id):
@@ -452,42 +558,77 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
         recent: list[dict[str, Any]] = []
         for item in st.get("recent_reads", []):
             if isinstance(item, dict) and now - float(item.get("t", 0)) <= BURST_WINDOW_SEC:
-                recent.append({"t": float(item.get("t", 0)), "b": int(item.get("b", 0))})
+                recent.append({
+                    "t": float(item.get("t", 0)),
+                    "b": int(item.get("b", 0)),
+                    "k": str(item.get("k") or "code"),
+                })
             elif isinstance(item, (int, float)) and now - float(item) <= BURST_WINDOW_SEC:
-                recent.append({"t": float(item), "b": SMALL_TRACKED_BYTES})
-        nudged = {k: float(v) for k, v in st.get("nudged", {}).items() if now - float(v) <= 120}
-        if path_str in nudged:
-            recent.append({"t": now, "b": size})
-            st["recent_reads"] = recent[-20:]
+                recent.append({"t": float(item), "b": SMALL_TRACKED_BYTES, "k": "code"})
+
+        nudged: dict[str, dict[str, Any]] = {}
+        for k, raw_v in (st.get("nudged") or {}).items():
+            ts, reason_kind = _parse_nudged_entry(raw_v)
+            if now - ts <= 120:
+                nudged[k] = {"t": ts, "r": reason_kind}
+
+        raw_acked = st.get("read_burst_acked_at")
+        acked_map: dict[str, float] = {}
+        if isinstance(raw_acked, dict):
+            for bk, ts in raw_acked.items():
+                if now - float(ts or 0) <= BURST_WINDOW_SEC:
+                    acked_map[str(bk)] = float(ts)
+
+        # Retry of a previously nudged path: allow, and if it was a burst nudge, ack that bucket for the window.
+        if path_key in nudged or path_str in nudged:
+            hit = nudged.get(path_key) or nudged.get(path_str) or {"r": "burst"}
+            if hit.get("r") == "burst":
+                acked_map[kind] = now
+            recent.append({"t": now, "b": size, "k": kind})
+            st["recent_reads"] = recent[-30:]
             st["nudged"] = nudged
+            st["read_burst_acked_at"] = acked_map
             _save_atomic(sf, st)
             return {"decision": "allow"}
 
-        large_cap = LARGE_PROSE_BYTES if p.suffix.lower() in PROSE_SUFFIXES else LARGE_FILE_BYTES
-        cum = sum(item["b"] for item in recent) + size
-        if size >= large_cap or len(recent) >= BURST_THRESHOLD or (len(recent) >= 1 and cum >= BURST_TOTAL_BYTES):
-            if size >= large_cap:
-                why = f"single file {size // 1024}KB >= {large_cap // 1024}KB limit"
-            elif len(recent) >= BURST_THRESHOLD:
-                why = f"{len(recent) + 1} unsliced files read within {BURST_WINDOW_SEC}s"
+        is_large = size >= large_cap
+        bucket_recent = [item for item in recent if item["k"] == kind]
+        bucket_cum = sum(item["b"] for item in bucket_recent) + size
+        burst_acked = kind in acked_map
+        is_burst = (
+            not skip_burst
+            and not burst_acked
+            and (len(bucket_recent) >= burst_count or (len(bucket_recent) >= 1 and bucket_cum >= burst_bytes))
+        )
+
+        if is_large or is_burst:
+            if is_large:
+                why = f"single {kind} file {size // 1024}KB >= {large_cap // 1024}KB limit"
+                nudge_kind = "large"
+            elif len(bucket_recent) >= burst_count:
+                why = f"{len(bucket_recent) + 1} unsliced {kind} files read within {BURST_WINDOW_SEC}s"
+                nudge_kind = "burst"
             else:
-                why = f"{len(recent) + 1} unsliced files totaling {cum // 1024}KB within {BURST_WINDOW_SEC}s"
-            nudged[path_str] = now
-            st["recent_reads"] = recent[-20:]
+                why = f"{len(bucket_recent) + 1} unsliced {kind} files totaling {bucket_cum // 1024}KB within {BURST_WINDOW_SEC}s"
+                nudge_kind = "burst"
+            nudged[path_key] = {"t": now, "r": nudge_kind}
+            st["recent_reads"] = recent[-30:]
             st["nudged"] = nudged
+            st["read_burst_acked_at"] = acked_map
             _save_atomic(sf, st)
             return {
                 "decision": "deny",
                 "reason": (
                     f"agent-offload context-rot guard (1-time soft nudge): {why} (`{p.name}`). "
-                    "Prefer `offload_run(scene='research')` to inspect large/multiple files and return a compact brief. "
-                    "Pass StartLine/EndLine or retry once to proceed."
+                    "Prefer `offload.py run -s research` / `offload(scene='research')` for low-SNR scans; "
+                    "pass StartLine/EndLine or retry once to read directly (e.g., high-density primary prose/specs)."
                 ),
             }
 
-        recent.append({"t": now, "b": size})
-        st["recent_reads"] = recent[-20:]
+        recent.append({"t": now, "b": size, "k": kind})
+        st["recent_reads"] = recent[-30:]
         st["nudged"] = nudged
+        st["read_burst_acked_at"] = acked_map
         _save_atomic(sf, st)
         return {"decision": "allow"}
 

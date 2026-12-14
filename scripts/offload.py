@@ -56,6 +56,7 @@ from runner import (  # noqa: E402, F401
     check_and_increment_round,
     check_circuit_breaker,
     decrement_round,
+    detect_proxy_masking_artifacts,
     format_ao_receipt,
     format_batch_for_brain,
     format_discovery,
@@ -226,6 +227,43 @@ def _cli() -> int:
     ptrust.add_argument("--status", action="store_true", help="Inspect pinned vs untrusted/modified project scenes without modifying config")
     ptrust.add_argument("--json", action="store_true")
 
+    ppol = sub.add_parser(
+        "policy",
+        help="Inspect or configure standalone PreToolUse guard policies (~/.config/agent-offload/guard_policy.json)",
+    )
+    ppol_sub = ppol.add_subparsers(dest="policy_action", required=True)
+    ppol_show = ppol_sub.add_parser("show", help="Show effective guard policy for cwd and all saved entries")
+    ppol_show.add_argument("--cwd", default=None)
+    ppol_show.add_argument("--json", action="store_true")
+
+    ppol_set = ppol_sub.add_parser("set", help="Set standalone guard policy for a workspace or global default")
+    ppol_set.add_argument("workspace", nargs="?", default=None, help="Workspace path (defaults to cwd unless --default)")
+    ppol_set.add_argument("--default", action="store_true", dest="is_default", help="Update the global default policy")
+    ppol_set.add_argument(
+        "--profile",
+        choices=["balanced", "prose", "permissive-read"],
+        default=None,
+        help="Guard profile: balanced | prose | permissive-read",
+    )
+    ppol_set.add_argument(
+        "--exempt-read",
+        action="append",
+        default=None,
+        help="Workspace-relative glob pattern to exempt from read soft-nudges (repeatable)",
+    )
+    ppol_set.add_argument(
+        "--exempt-edit",
+        action="append",
+        default=None,
+        help="Workspace-relative glob pattern to exempt from edit soft-nudges (repeatable)",
+    )
+    ppol_set.add_argument("--json", action="store_true")
+
+    ppol_clear = ppol_sub.add_parser("clear", help="Remove a workspace guard policy or reset default to balanced")
+    ppol_clear.add_argument("workspace", nargs="?", default=None, help="Workspace path (defaults to cwd unless --default)")
+    ppol_clear.add_argument("--default", action="store_true", dest="is_default", help="Reset global default policy")
+    ppol_clear.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
 
@@ -282,6 +320,58 @@ def _cli() -> int:
                     print(f"  Skipped escaping symlinks: {', '.join(rep['skipped_symlinks'])}")
                 print(f"Saved: {rep['config_path']}")
             return 0
+        if args.cmd == "policy":
+            import guard_policy as _guard_policy
+
+            if args.policy_action == "show":
+                target_cwd = args.cwd or os.getcwd()
+                full_pol = _guard_policy.load_guard_policy()
+                eff = _guard_policy.resolve_effective_policy(cwd=target_cwd, policy=full_pol)
+                payload = {"cwd": os.path.abspath(target_cwd), "effective": eff, "stored": full_pol}
+                if args.json:
+                    print(json.dumps(payload, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Policy file: {eff['policy_path']}")
+                    print(f"Effective ({os.path.abspath(target_cwd)}): profile={eff['profile']} (source={eff['source']})")
+                    if eff["matched_workspace"]:
+                        print(f"  Matched workspace: {eff['matched_workspace']}")
+                    if eff["exempt_read_globs"]:
+                        print(f"  Exempt read globs: {', '.join(eff['exempt_read_globs'])}")
+                    if eff["exempt_edit_globs"]:
+                        print(f"  Exempt edit globs: {', '.join(eff['exempt_edit_globs'])}")
+                    if full_pol["workspaces"]:
+                        print(f"Saved workspaces ({len(full_pol['workspaces'])}):")
+                        for ws, rule in sorted(full_pol["workspaces"].items()):
+                            print(f"  - {ws}: profile={rule['profile']}")
+                return 0
+            if args.policy_action == "set":
+                if args.profile is None and args.exempt_read is None and args.exempt_edit is None:
+                    raise OffloadPolicyError("Specify at least one of --profile, --exempt-read, or --exempt-edit.")
+                target_ws = None if args.is_default else (args.workspace or os.getcwd())
+                rep = _guard_policy.set_workspace_policy(
+                    target_ws,
+                    profile=args.profile,
+                    exempt_read_globs=args.exempt_read,
+                    exempt_edit_globs=args.exempt_edit,
+                    is_default=args.is_default,
+                )
+                if args.json:
+                    print(json.dumps(rep, ensure_ascii=False, indent=2))
+                else:
+                    who = "default" if args.is_default else rep["workspace"]
+                    print(f"Updated guard policy for {who}: profile={rep['rule']['profile']}")
+                    print(f"Saved: {rep['policy_path']}")
+                return 0
+            if args.policy_action == "clear":
+                target_ws = None if args.is_default else (args.workspace or os.getcwd())
+                rep = _guard_policy.clear_workspace_policy(target_ws, is_default=args.is_default)
+                if args.json:
+                    print(json.dumps(rep, ensure_ascii=False, indent=2))
+                else:
+                    who = "default" if args.is_default else rep["workspace"]
+                    status = "Cleared" if rep["removed"] else "No policy entry found for"
+                    print(f"{status}: {who} (policy: {rep['policy_path']})")
+                return 0
         if args.cmd == "setup":
             def _split_pool(values: list[str] | None) -> list[str] | None:
                 out: list[str] = []

@@ -29,13 +29,13 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 
 | Need | Scene & Mode | Key Guardrails |
 | :--- | :--- | :--- |
-| Explore >2 files / >200 lines / call-graph / logs | `run -s research` (`thinking=medium`) | Read-only; tags `[VERIFIED]`/`[INFERRED]`; flags `[UNVERIFIED_PATH]` |
+| Explore low-SNR scans (`>2` code files / `>200` lines / call-graph / logs) | `run -s research` (`thinking=medium`) | Read-only; neutral facts `[VERIFIED]`/`[INFERRED]`; flags `[UNVERIFIED_PATH]`, `[DIRECT_READ_RECOMMENDED]`, `[PROXY_MASKING_DETECTED]` |
 | Scoped multi-file edits + targeted tests | `run -s exec --files <list>` (optional `--worktree` + `--verify-cmd`) | Scoped-write confinement; optional isolated worktree + independent verify gate |
 | Blind parallel architecture proposal | `run -s independent-plan` | Read-only; **never pass Brain's draft** |
 | Fact-check Brain's draft plan before coding | `run -s check-plan` | Read-only; `max_rounds=2` + `=== ROUND 2 ===` re-check |
 | Adversarial PR / diff review | `run -s review-diff` (add `--council` for 2 families) | De-empowered reviewer (no veto); `max_rounds=2` + Round-2 re-check |
 | Per-claim web verification | `run -s fact-check --web` | `trust: external`; requires `--web` or `--allow-external` |
-| Pure extraction, summaries, formatting | `run -s fast` (`-b api` for `<1s`) | Tool-less fast tier (`requires_tools: false`) |
+| Mechanical extraction, structured summary, formatting cleanup | `run -s fast` (`-b api` for `<1s`) | Tool-less fast tier (`requires_tools: false`; never voice/title framing) |
 | 2–6 independent tasks in parallel | `batch --tasks-json <file\|->` | Hard-blocks overlapping files on parallel writes |
 | Long task exceeding host shell timeout | `start -s <scene> -p "..."` -> `status <id>` -> `result <id>` | Detached worker (`<50ms` return); `cancel <id>` keeps partial brief |
 | Stage 1 -> Stage 2 without inflating Brain | `--handoff-from <job_id>` | Nonce-framed capsule; cross-repo blocked by default |
@@ -67,7 +67,15 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 
 ## 6. Guardrails, Diagnostics & Troubleshooting
 
-- **Balanced `PreToolUse` guard (default):** Soft-nudges Brain when reading large/many files or editing `>=3` files directly, and blocks `invoke_subagent` without an explicit cheap model; auto-relaxes for 10m after recent offload failures.
+- **Balanced `PreToolUse` guard (default):** Separate code/log (`25KB / 4 files`) vs structured prose (`.md/.markdown/.mdx/.rst`, `120KB / 10 files`, CJK-friendly) read buckets with bucketed burst-ack; keeps `invoke_subagent` cheap-model enforcement, sensitive-path blocks, and `AGENT_OFFLOAD_STRICT=1` immutable; auto-relaxes for 10m after recent offload failures.
+- **Standalone Guard Policy (`~/.config/agent-offload/guard_policy.json`, decoupled from `config.json` & scene trust):**
+  ```bash
+  python3 <ao>/scripts/offload.py policy show --cwd <repo>
+  python3 <ao>/scripts/offload.py policy set <repo> --profile prose --exempt-read "content/02-briefs/**"
+  python3 <ao>/scripts/offload.py policy clear <repo>
+  ```
+  Profiles: `balanced` (default), `prose` (exempts prose read/edit bursts & adds `.txt` to prose), `permissive-read` (disables read soft-nudges only). Never reads untrusted repo files.
+- **Direct Read vs Offload `research`:** Keep high-density primary sources (`facts.md`, editorial briefs, PRDs, voice lexicons) in Brain directly — 15:1+ lossy worker compression destroys framing nuance. If a `research` worker emits `[DIRECT_READ_RECOMMENDED]` or `runner` flags `[PROXY_MASKING_DETECTED]`, read the primary files directly.
 - **State & Reset Commands** (private XDG root `${XDG_STATE_HOME:-~/.local/state}/agent-offload`):
   - Health check: `python3 <ao>/scripts/offload.py doctor`
   - Savings & budget: `python3 <ao>/scripts/offload.py stats` | `budget` | `ui`
