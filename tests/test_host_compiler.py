@@ -591,6 +591,23 @@ class HostNativeCompilerTests(unittest.TestCase):
         cap_events = [e for e in audit_lines if e.get("guardrail_reason") == "max_rounds_exceeded"]
         self.assertGreaterEqual(len(cap_events), 3)
 
+    def test_show_report_surfaces_dispatch_mode_init_host_and_update_en_zh(self) -> None:
+        import runner
+
+        en_out = runner.format_show_report(str(self.repo), lang="en")
+        self.assertIn("Dispatch mode:", en_out)
+        self.assertIn("init-host <cursor|claude-code|codex|antigravity> --mode native", en_out)
+        self.assertIn("update [--check|--snooze <X.Y.Z>|--disable]", en_out)
+
+        zh_out = runner.format_show_report(str(self.repo), lang="zh")
+        self.assertIn("派工模式:", zh_out)
+        self.assertIn("init-host <cursor|claude-code|codex|antigravity> --mode native", zh_out)
+        self.assertIn("update [--check|--snooze <X.Y.Z>|--disable]", zh_out)
+
+        payload = runner.build_show_payload(str(self.repo))
+        self.assertIn("init_host", payload["commands"])
+        self.assertIn("update", payload["commands"])
+
 
 if __name__ == "__main__":
     unittest.main()
