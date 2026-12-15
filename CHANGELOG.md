@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.1] — 2026-12-15
+
+**Patch Release — Cache-First Auto Update Check & Restart Reminders + `show` UX Alignment**
+
+### Added
+- **Cache-first auto update check & per-invocation update/restart reminders (`docs/specs/auto-update-check.md`, `scripts/update_check.py`, `scripts/runner.py`, `scripts/council.py`, `scripts/mcp_server.py`, `scripts/offload.py`, `scripts/doctor.py`, `scripts/ui.py`, `tests/test_update_check.py`, `#82` PR #89)**:
+  - Zero-dependency leaf `scripts/update_check.py` (AST-enforced exclusion of `scripts/pre_tool_guard.py`) with `<2ms` cache-only hot path (`12h` success TTL / `60m` error backoff, atomic `0o600` cache) and zero-daemon async refresh (daemon thread in MCP, lock-debounced `platform_io.spawn_detached_worker(...)` in CLI).
+  - Hardened redirect-only probe on `https://github.com/JazzuLu/agent-offload/releases/latest` `Location` header with strict ASCII 3-part SemVer validation (zero GitHub REST API quota, zero untrusted body parsing / prompt injection).
+  - Symlink-flip safe restart detection via unresolved `LAUNCH_ROOT` (`↻ vX.Y.Z on disk (restart MCP)` takes precedence over `⬆ vX.Y.Z available`), embedded cleanly inside the 1-line `⚡ AO:` receipt (deduplicated once on batch/council), structured `update_notice` in JSON MCP tools, pure `--json` CLI preservation, `offload.py update [--check|--snooze|--clear-snooze|--disable|--enable]`, `doctor` check #8, and Web UI badge.
+
+### Fixed
+- **`offload.py show` bilingual UX parity (`scripts/i18n.py`, `scripts/runner.py`, `tests/test_host_compiler.py`, `#90` PR #91)**: surface `dispatch_mode`, compiled native host/agent count, `init-host`, and `update` quick commands in human-readable EN/ZH `show` output (matching `show --json`).
+
+---
+
 ## [1.8.0] — 2026-12-15
 
 **Minor Release — Windows UX Closure, Cursor Hook & Host-Native Cheap Subagent Offload (Zero External CLI Mode)**

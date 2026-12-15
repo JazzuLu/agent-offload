@@ -395,7 +395,7 @@ class UpdateCheckTests(unittest.TestCase):
         # Doctor check_update_availability warns on cached update
         chk = doctor.check_update_availability(
             state_dir=self.state_dir,
-            running_version="1.8.0",
+            running_version=update_check.read_disk_plugin_version(ROOT),
             launch_root=ROOT,
             config={},
             env={},
