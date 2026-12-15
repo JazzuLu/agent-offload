@@ -39,6 +39,7 @@ LEAF_MODULES = frozenset({
     "scenes.py",
     "snapshot.py",
     "trust.py",
+    "update_check.py",
 })
 
 
@@ -95,6 +96,19 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "host_compiler.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/host_compiler.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_update_check_leaf_allowlist_and_pre_tool_guard_exclusion(self) -> None:
+        """Issue #82 invariants: update_check is a strict leaf and NEVER imported by pre_tool_guard."""
+        allowed_local = {"backends", "platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "update_check.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/update_check.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod == "update_check":
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_zero_stale_patch_object_offload_in_tests(self) -> None:

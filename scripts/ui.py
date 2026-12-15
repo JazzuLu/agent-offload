@@ -30,6 +30,7 @@ import budget  # noqa: E402
 import jobs  # noqa: E402
 import role_pool  # noqa: E402
 import scenes  # noqa: E402
+import update_check  # noqa: E402
 
 ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
 SESSION_COOKIE_NAME = "offload_session"
@@ -243,6 +244,11 @@ def collect_dashboard_snapshot(
             "budget_path": str(budget.resolve_budget_path(sdir)),
         },
         "snippets": _mcp_snippets(),
+        "update": update_check.check_update_status(
+            state_dir=sdir,
+            config=cfg,
+            trigger_async=None,
+        ),
     }
 
 
@@ -620,6 +626,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <div class="brand">
     <span>⚡ <span data-i18n="app.title">agent-offload</span></span>
     <span class="badge" data-i18n="app.badge">v1.4 · local-only</span>
+    <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
   </div>
   <div class="controls">
     <button data-win="today" data-i18n="header.today" onclick="setWin('today')">Today</button>
@@ -762,6 +769,7 @@ async function api(path, opts) {
 async function refresh() {
   try {
     snap = await api('/api/overview?window=' + encodeURIComponent(curWin));
+    renderUpdateBadge();
     renderKPIs();
     renderJobs();
     populateFilters();
@@ -776,6 +784,19 @@ function setWin(w) {
   document.querySelectorAll('button[data-win]').forEach(function (b) { b.classList.toggle('active', b.dataset.win === w); });
   syncUrl();
   refresh();
+}
+
+function renderUpdateBadge() {
+  const el = document.getElementById('updateBadge');
+  if (!el) return;
+  const upd = (snap && snap.update) || {};
+  if ((upd.status === 'update_available' || upd.status === 'restart_required') && upd.receipt_segment) {
+    el.textContent = upd.receipt_segment;
+    el.title = upd.action_hint || '';
+    el.style.display = 'inline-block';
+  } else {
+    el.style.display = 'none';
+  }
 }
 
 function renderKPIs() {

@@ -23,6 +23,7 @@ import backends
 import host_compiler
 import platform_io
 import role_pool
+import update_check
 from i18n import CATALOG, t
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -630,6 +631,60 @@ def check_upstream_proxy_masking(settings_path: pathlib.Path | None = None) -> d
     )
 
 
+def check_update_availability(
+    *,
+    state_dir: pathlib.Path | None = None,
+    launch_root: pathlib.Path | None = None,
+    running_version: str | None = None,
+    config: dict[str, Any] | None = None,
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Cache-only release/update status check (never blocks on network in doctor)."""
+    st = update_check.check_update_status(
+        running_version=running_version,
+        launch_root=launch_root,
+        state_dir=state_dir,
+        config=config,
+        env=env,
+        trigger_async=None,
+    )
+    status = st.get("status")
+    cur = st.get("running_version") or "unknown"
+    latest = st.get("latest_version")
+    if status == "restart_required":
+        return _check(
+            "release_update",
+            "Release & update status",
+            "WARN",
+            f"v{latest} is installed on disk while running v{cur}.",
+            st.get("action_hint") or "Restart your host / MCP server to load the new version.",
+        )
+    if status == "update_available":
+        return _check(
+            "release_update",
+            "Release & update status",
+            "WARN",
+            f"New release v{latest} available (current v{cur}).",
+            st.get("action_hint") or "Pull latest changes or re-run installer, then restart your host/MCP session.",
+        )
+    if status == "disabled":
+        return _check(
+            "release_update",
+            "Release & update status",
+            "PASS",
+            f"v{cur} (auto update check disabled by env/config).",
+        )
+    if status == "snoozed":
+        return _check(
+            "release_update",
+            "Release & update status",
+            "PASS",
+            f"v{cur} (v{latest} snoozed in config.json).",
+        )
+    detail = f"v{cur} is up to date" + (f" (cached latest v{latest})." if latest else " (no cached remote check yet).")
+    return _check("release_update", "Release & update status", "PASS", detail)
+
+
 def run_doctor(
     *,
     cwd: str | None = None,
@@ -648,6 +703,7 @@ def run_doctor(
         ),
         check_guardrails_and_hooks(),
         check_upstream_proxy_masking(),
+        check_update_availability(),
     ]
     counts = {
         "pass": sum(1 for c in checks if c["status"] == "PASS"),
