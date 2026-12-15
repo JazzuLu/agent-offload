@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.7.2] — 2026-12-15
+
+**Patch Release — Wide/Unbounded Sliced `read_file` Context-Rot Guard & Release-on-Fix Workflow**
+
+### Fixed
+- **Sliced `read_file` context-rot guard bypass (`scripts/pre_tool_guard.py`, `tests/test_pre_tool_guard.py`, PR #75 / Fixes #74)**: tightened sliced read exemption to explicit bounded slices `<= 120` lines (untracked); wider slices, unbounded `StartLine`/`offset` reads, and malformed/inverted bounds now count toward `recent_reads` and existing 1-time soft nudge / burst-ack / profile contracts using exact binary slice byte counts (`<= 256 KiB`) or O(1) sampled line-length estimation (`> 256 KiB`).
+- **Cross-host `offset`/`limit` normalization (`scripts/pre_tool_guard.py`, PR #75)**: fixed Claude Code `Read` and generic `read_file` normalization to convert `(offset, limit)` into inclusive 1-based `(StartLine, EndLine = start + limit - 1)` with fail-closed validation (rejecting bools, negatives, zero limits, and non-ASCII digits).
+
+### Docs
+- **Release-on-Fix policy (`CONTRIBUTING.md`)**: clarified that standalone `fix:` / small issue PRs merged to `main` should cut a PATCH release tag immediately without batching or waiting for a milestone.
+
+---
+
 ## [1.7.1] — 2026-12-15
 
 **Patch Release — MCP 2025-03-26 Tool Annotations**

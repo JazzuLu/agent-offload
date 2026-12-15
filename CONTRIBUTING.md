@@ -50,8 +50,9 @@ Single source of truth for external contributors, maintainers, and local AI agen
 ## 5. SemVer, Tagging & CI/CD Release Pipeline
 
 - **Mapping**: `fix:` (`bug`) -> **PATCH** (`v1.4.1`); `feat:` (`feature`) -> **MINOR** (`v1.5.0`); `feat!:` -> **MAJOR** (`v2.0.0`); `-rc.N`/`-alpha.N` -> auto-marked GitHub Prerelease.
-- **Release Flow (Auto-Release for Internal Milestones)**:
-  1. When all milestone `p0/p1` issues close via merged PRs, automatically create `chore/release-vX.Y.Z` worktree -> bump `plugin.json`, `scripts/mcp_server.py`, `CHANGELOG.md`, `ROADMAP.md`, `README*.md`, and version tests -> run `python3 scripts/check_release.py --tag vX.Y.Z` + full tests -> open release PR, wait for 3-platform CI green, and merge into `main`.
+- **Release Flow (Release-on-Fix & Internal Milestones)**:
+  - **Release immediately after small fixes (no batching)**: Once any standalone `fix:` or small issue PR is merged into `main`, immediately cut a PATCH release (`vX.Y.(Z+1)`) via the `chore/release-vX.Y.Z` flow below — do **not** batch fixes or wait for a milestone. For planned multi-issue milestones, release once all milestone `p0/p1` issues close.
+  1. Create a `chore/release-vX.Y.Z` worktree -> bump `plugin.json`, `scripts/mcp_server.py`, `CHANGELOG.md`, `ROADMAP.md` (when applicable), `README*.md`, and version tests -> run `python3 scripts/check_release.py --tag vX.Y.Z` + full tests -> open release PR, wait for cross-platform CI green, and merge into `main`.
   2. Pull `origin/main` and push annotated tag: `git tag -a vX.Y.Z -m "Release vX.Y.Z" && git push origin vX.Y.Z` -> triggers `release.yml` (cross-platform verify + tarball + `SHA256SUMS.txt` + GitHub Release).
-  3. Close milestone; restart local host session to reload MCP/hooks and verify with `python3 scripts/offload.py doctor`.
+  3. Close milestone (if any); restart local host session to reload MCP/hooks and verify with `python3 scripts/offload.py doctor`.
 - **Immutability & Hotfix**: Never delete or force-push published `v*` tags (rerun failed runner flakes via `gh run rerun --failed`; ship `vX.Y.(Z+1)` for real defects). For `hotfix/vX.Y.Z` off an old tag, bump versions only on the hotfix branch, tag there, and `cherry-pick` only the code-fix commit back to `main`.
