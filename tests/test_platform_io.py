@@ -328,8 +328,15 @@ class ProcessLifecycleTests(unittest.TestCase):
             mock.patch.object(platform_io.os, "kill", side_effect=AssertionError("os.kill must not run")),
         ):
             platform_io.terminate_process_tree(4242, pgid=4242, force_only=True)
+            # Even with proc provided and force_only=False, taskkill /T /F must run
+            # before proc.terminate/kill so grandchildren are never orphaned.
+            fake_proc = mock.Mock()
+            fake_proc.poll.side_effect = [None, 1]
+            fake_proc.wait.return_value = 1
+            platform_io.terminate_process_tree(5353, pgid=5353, proc=fake_proc, grace=0.5)
 
-        self.assertEqual(recorded, [(4242, True)])
+        self.assertEqual(recorded, [(4242, True), (5353, True)])
+        fake_proc.terminate.assert_not_called()
 
     def test_detached_worker_and_job_self_heal_cross_platform(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -487,7 +494,7 @@ class PromptSpillAndQuotingTests(unittest.TestCase):
             snips = backends.generate_mcp_snippets(plugin_dir)
             ag = json.loads(snips["antigravity"])
             self.assertEqual(ag["mcpServers"]["agent-offload"]["command"], sys.executable)
-            self.assertIn(sys.executable, snips["codex"])
+            self.assertIn(json.dumps(sys.executable), snips["codex"])
             self.assertIn("mcp_server.py", snips["claude_code"])
             hook = json.loads(snips["claude_code_hook"])
             cmd = hook["hooks"]["PreToolUse"][0]["hooks"][0]["command"]

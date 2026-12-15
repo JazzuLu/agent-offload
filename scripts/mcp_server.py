@@ -514,6 +514,9 @@ def _dispatch_tool_in_worker(
 
 
 def main() -> int:
+    import platform_io as _platform_io
+
+    _platform_io.configure_utf8_stdio()
     with concurrent.futures.ThreadPoolExecutor(max_workers=MCP_MAX_WORKERS) as pool:
         futures: list[concurrent.futures.Future[Any]] = []
         for raw_line in sys.stdin:

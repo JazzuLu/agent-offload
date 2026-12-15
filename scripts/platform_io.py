@@ -53,6 +53,17 @@ def is_windows() -> bool:
     return os.name == "nt"
 
 
+def configure_utf8_stdio() -> None:
+    """Ensure CLI stdin/stdout/stderr use UTF-8 (prevents Windows cp1252 crashes)."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        reconf = getattr(stream, "reconfigure", None)
+        if callable(reconf):
+            try:
+                reconf(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):
+                pass
+
+
 def python_command() -> str:
     """Return a host-appropriate Python executable string for generated snippets."""
     return sys.executable if is_windows() else "python3"
@@ -562,39 +573,21 @@ def terminate_process_tree(
     if is_windows():
         if proc is not None and proc.poll() is not None:
             return
-        if not force_only:
-            if proc is not None:
-                try:
-                    proc.terminate()
-                except OSError:
-                    pass
-                try:
-                    proc.wait(timeout=max(0.05, float(grace)))
-                    return
-                except subprocess.TimeoutExpired:
-                    pass
-            else:
-                _taskkill_windows(pid, force=False)
-                deadline = time.monotonic() + max(0.05, float(grace))
-                while pid_alive(pid) and time.monotonic() < deadline:
-                    time.sleep(0.05)
-                if not pid_alive(pid):
-                    return
-
-        # Force tree termination
-        if proc is None or proc.poll() is None:
-            killed = _taskkill_windows(pid, force=True)
-            if proc is not None and proc.poll() is None:
+        # Always use taskkill /T /F first while the parent->child tree link is intact;
+        # calling proc.terminate() first kills only the parent and orphans grandchildren.
+        killed = _taskkill_windows(pid, force=True)
+        if proc is not None:
+            if proc.poll() is None:
                 try:
                     proc.kill()
                 except OSError:
                     pass
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    pass
-            elif not killed and pid_alive(pid):
-                _terminate_pid_windows_fallback(pid)
+            try:
+                proc.wait(timeout=2.0)
+            except subprocess.TimeoutExpired:
+                pass
+        elif not killed and pid_alive(pid):
+            _terminate_pid_windows_fallback(pid)
         return
 
     # POSIX path

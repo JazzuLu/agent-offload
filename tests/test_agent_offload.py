@@ -372,7 +372,8 @@ class TestV11Upgrades(unittest.TestCase):
         snips = backends.generate_mcp_snippets(ROOT)
         expected_script = str((ROOT / "scripts" / "mcp_server.py").resolve())
         self.assertEqual(snips["server_script"], expected_script)
-        self.assertIn(expected_script, snips["antigravity"])
+        ag_cfg = json.loads(snips["antigravity"])
+        self.assertEqual(ag_cfg["mcpServers"]["agent-offload"]["args"], [expected_script])
         self.assertIn("claude mcp add agent-offload", snips["claude_code"])
         self.assertIn("[mcp_servers.agent-offload]", snips["codex"])
 

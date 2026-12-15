@@ -254,7 +254,7 @@ def _is_safe_offload_invocation(cmd: str) -> bool:
 def _is_safe_strict_flag_cmd(cmd: str) -> bool:
     """Allow ONLY `touch <STATE_DIR>/strict_*.flag` or `rm -f <STATE_DIR>/strict_*.flag`."""
     try:
-        tokens = shlex.split(cmd)
+        tokens = platform_io.split_cli_command(cmd)
     except ValueError:
         return False
     if len(tokens) == 2 and tokens[0] == "touch":
@@ -674,6 +674,7 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
+    platform_io.configure_utf8_stdio()
     try:
         raw = sys.stdin.read()
         if not raw.strip():

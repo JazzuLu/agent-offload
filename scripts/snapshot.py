@@ -68,6 +68,8 @@ def git_toplevel(work_dir: str, *, timeout: float = 3.0) -> pathlib.Path | None:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=timeout,
         )
         if proc.returncode == 0 and proc.stdout.strip():
@@ -101,6 +103,8 @@ def snapshot_git_state(
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=4,
         )
         if proc.returncode != 0:
@@ -260,6 +264,8 @@ def git_dirty_summary(work_dir: str, max_lines: int = 12) -> str | None:
             stdin=subprocess.DEVNULL,
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=3,
         )
         if proc.returncode != 0:
@@ -317,6 +323,8 @@ def create_isolated_worktree(work_dir: str) -> dict[str, Any]:
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=20,
     )
     if proc.returncode != 0:
@@ -355,6 +363,8 @@ def remove_isolated_worktree(wt_info: dict[str, Any]) -> None:
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 timeout=15,
             )
         except Exception:
