@@ -380,6 +380,7 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
     for manifest, expected_key in (
         (root / "hooks" / "antigravity.json", "agent-offload-guards"),
         (root / "hooks" / "claude-code.json", "hooks"),
+        (root / "hooks" / "cursor.json", "hooks"),
     ):
         if not manifest.is_file():
             continue
@@ -402,6 +403,28 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
                 f"{rel} is missing the expected top-level '{expected_key}' key.",
                 f"Restore the '{expected_key}' top-level key in {rel}.",
             )
+        if manifest.name == "cursor.json":
+            hooks_obj = manifest_data.get("hooks")
+            ver = manifest_data.get("version")
+            valid_cursor = isinstance(ver, int) and not isinstance(ver, bool) and ver == 1 and isinstance(hooks_obj, dict)
+            if valid_cursor:
+                for req_event in ("preToolUse", "subagentStart", "subagentStop"):
+                    entries = hooks_obj.get(req_event)
+                    if (
+                        not isinstance(entries, list)
+                        or len(entries) == 0
+                        or not all(isinstance(e, dict) and isinstance(e.get("command"), str) and e["command"].strip() for e in entries)
+                    ):
+                        valid_cursor = False
+                        break
+            if not valid_cursor:
+                return _check(
+                    "guardrails_and_hooks",
+                    "Guardrails & hooks",
+                    "FAIL",
+                    f"{rel} must set integer version=1 and non-empty hooks.preToolUse/subagentStart/subagentStop entries with commands.",
+                    f"Set version to 1 and valid preToolUse, subagentStart, and subagentStop command entries in {rel}.",
+                )
         valid_host_manifests.append(rel)
 
     try:

@@ -74,6 +74,37 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         for tool in ("Read", "Edit", "Write", "Bash", "Agent"):
             self.assertIn(tool, matcher)
 
+        cur = json.loads((ROOT / "hooks" / "cursor.json").read_text(encoding="utf-8"))
+        self.assertEqual(cur.get("version"), 1)
+        self.assertIn("hooks", cur)
+        self.assertIn("preToolUse", cur["hooks"])
+        self.assertIn("subagentStart", cur["hooks"])
+        self.assertIn("subagentStop", cur["hooks"])
+        cur_matcher = cur["hooks"]["preToolUse"][0]["matcher"]
+        for tool in ("Shell", "Read", "Write", "StrReplace", "Edit", "Task"):
+            self.assertIn(tool, cur_matcher)
+        self.assertIs(cur["hooks"]["preToolUse"][0].get("failClosed"), False)
+
+    def test_cursor_hook_and_mcp_snippets_use_absolute_paths(self) -> None:
+        snippets = backends.generate_mcp_snippets(ROOT)
+        mcp_parsed = json.loads(snippets["cursor"])
+        mcp_entry = mcp_parsed["mcpServers"]["agent-offload"]
+        self.assertEqual(mcp_entry["command"], platform_io.python_command())
+        self.assertTrue(os.path.isabs(mcp_entry["args"][0]), mcp_entry["args"][0])
+        self.assertTrue(mcp_entry["args"][0].replace("\\", "/").endswith("scripts/mcp_server.py"))
+
+        hook_parsed = json.loads(snippets["cursor_hook"])
+        self.assertEqual(hook_parsed.get("version"), 1)
+        for event_name in ("preToolUse", "subagentStart", "subagentStop"):
+            self.assertIn(event_name, hook_parsed["hooks"])
+            cmd = hook_parsed["hooks"][event_name][0]["command"]
+            self.assertNotIn("./scripts/", cmd)
+            parts = platform_io.split_cli_command(cmd)
+            self.assertEqual(parts[0], platform_io.python_command())
+            self.assertTrue(os.path.isabs(parts[1]), parts[1])
+            self.assertTrue(parts[1].replace("\\", "/").endswith("scripts/pre_tool_guard.py"))
+        self.assertEqual(doctor.check_guardrails_and_hooks(ROOT)["status"], "PASS")
+
     def test_claude_code_read_large_nudge_and_slice_allow(self) -> None:
         big = self.tmp / "big.py"
         big.write_text("x = 1\n" * 9000, encoding="utf-8")
@@ -783,6 +814,381 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
             )["decision"],
             "allow",
         )
+
+    def test_cursor_host_detection_and_response_format(self) -> None:
+        big = self.tmp / "cursor_big.py"
+        big.write_text("x = 1\n" * 9000, encoding="utf-8")
+
+        # Cursor preToolUse (camelCase + cursor_version) -> Cursor permission/agent_message/user_message shape
+        deny_out = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-1",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(deny_out["permission"], "deny")
+        self.assertIn("agent_message", deny_out)
+        self.assertIn("user_message", deny_out)
+        self.assertNotIn("hookSpecificOutput", deny_out)
+
+        # Small slice on same Cursor Read -> permission: allow
+        allow_out = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-1",
+                "tool_name": "Read",
+                "tool_input": {"target_file": str(big), "offset": 1, "limit": 50},
+            },
+            self.state,
+        )
+        self.assertEqual(allow_out, {"permission": "allow"})
+
+        # beforeReadFile lifecycle event (without tool_name)
+        before_read = _run_guard(
+            {
+                "hook_event_name": "beforeReadFile",
+                "conversation_id": "cur-before-read",
+                "file_path": str(big),
+            },
+            self.state,
+        )
+        self.assertEqual(before_read["permission"], "deny")
+        self.assertIn("agent_message", before_read)
+
+        # StrReplace edit burst across 3 distinct files -> 3rd triggers 1-time soft nudge in Cursor shape
+        for idx in range(3):
+            target = self.tmp / f"mod_{idx}.py"
+            target.write_text("a = 1\n", encoding="utf-8")
+            out = _run_guard(
+                {
+                    "hook_event_name": "preToolUse",
+                    "conversation_id": "cur-edit",
+                    "tool_name": "StrReplace",
+                    "tool_input": {"path": str(target), "old_string": "a = 1", "new_string": "a = 2"},
+                },
+                self.state,
+            )
+            if idx < 2:
+                self.assertEqual(out, {"permission": "allow"})
+            else:
+                self.assertEqual(out["permission"], "deny")
+                self.assertIn("agent_message", out)
+
+        # Shell & beforeShellExecution under STRICT mode
+        strict_shell = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "conversation_id": "cur-shell",
+                "tool_name": "Shell",
+                "tool_input": {"command": "pytest -q"},
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(strict_shell["permission"], "deny")
+        self.assertIn("STRICT LEAD MODE", strict_shell["agent_message"])
+
+        strict_before_shell = _run_guard(
+            {
+                "hook_event_name": "beforeShellExecution",
+                "conversation_id": "cur-shell-2",
+                "command": "rm -rf build",
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(strict_before_shell["permission"], "deny")
+
+        # Zero collision: Claude Code PreToolUse still emits hookSpecificOutput
+        cc_out = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-no-collision",
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(big)},
+            },
+            self.state,
+        )
+        self.assertIn("hookSpecificOutput", cc_out)
+        self.assertEqual(cc_out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_cursor_task_and_cheap_model_allowlist_boundaries(self) -> None:
+        # Allowed cheap models (Cursor 'fast', 'gpt-5.4-mini', 'grok-code-fast-1', 'flash', 'haiku')
+        for cheap_model in ("fast", "gpt-5.4-mini", "grok-code-fast-1", "gemini-2.5-flash", "claude-haiku-4-5", "nano"):
+            out = _run_guard(
+                {
+                    "hook_event_name": "preToolUse",
+                    "cursor_version": "0.50.0",
+                    "conversation_id": "cur-cheap",
+                    "tool_name": "Task",
+                    "tool_input": {"subagent_type": "research", "model": cheap_model, "prompt": "Scan repo"},
+                },
+                self.state,
+            )
+            self.assertEqual(out, {"permission": "allow"}, f"Expected allow for cheap model {cheap_model}")
+
+        # Denied models: empty, inherit, flagship tokens, and hybrid flagship+cheap tokens ('pro-fast')
+        for bad_model in ("", "inherit", "claude-opus-4", "claude-sonnet-4", "gemini-2.5-pro", "pro-fast", "opus-mini"):
+            out = _run_guard(
+                {
+                    "hook_event_name": "preToolUse",
+                    "cursor_version": "0.50.0",
+                    "conversation_id": "cur-bad",
+                    "tool_name": "Task",
+                    "tool_input": {"subagent_type": "research", "model": bad_model, "prompt": "Scan repo"},
+                },
+                self.state,
+            )
+            self.assertEqual(out["permission"], "deny", f"Expected deny for model {bad_model!r}")
+
+    def test_subagent_recursion_isolation_tier1_and_tier2(self) -> None:
+        big = self.tmp / "sub_big.py"
+        big.write_text("x = 1\n" * 9000, encoding="utf-8")
+
+        # Tier-1 markers exempt subagent read_file calls from Brain context-rot guard
+        for marker_fields in (
+            {"is_subagent": True},
+            {"parent_session_id": "parent-1"},
+            {"agent_id": "sub-t1", "agent_type": "research"},
+        ):
+            out = _run_guard(
+                {
+                    "hook_event_name": "preToolUse",
+                    "cursor_version": "0.50.0",
+                    "conversation_id": "cur-t1",
+                    "tool_name": "Read",
+                    "tool_input": {"path": str(big)},
+                    **marker_fields,
+                },
+                self.state,
+            )
+            self.assertEqual(out, {"permission": "allow"}, f"Expected Tier-1 exempt for {marker_fields}")
+
+        # Tier-2 lifecycle: subagentStart (cheap model) writes per-agent_id lease
+        start_ok = _run_guard(
+            {
+                "hook_event_name": "subagentStart",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2",
+                "agent_id": "agent-42",
+                "model": "fast",
+                "subagent_type": "research",
+            },
+            self.state,
+        )
+        self.assertEqual(start_ok, {"permission": "allow"})
+
+        # Delegated subagent with matching agent_id is exempt from Brain context-rot guard
+        sub_read = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2",
+                "agent_id": "agent-42",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(sub_read, {"permission": "allow"})
+
+        # Parallel Brain call (NO agent_id) is STILL guarded while subagent lease is active!
+        brain_read = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(brain_read["permission"], "deny")
+
+        # Nested invoke_subagent inside an active subagent context is STILL gated on cheap model!
+        nested_spawn = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2",
+                "agent_id": "agent-42",
+                "is_subagent": True,
+                "tool_name": "Task",
+                "tool_input": {"subagent_type": "research", "model": "inherit", "prompt": "Nested scan"},
+            },
+            self.state,
+        )
+        self.assertEqual(nested_spawn["permission"], "deny")
+
+        # subagentStop clears lease -> subsequent read with agent-42 is guarded again
+        stop_ok = _run_guard(
+            {
+                "hook_event_name": "subagentStop",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2",
+                "agent_id": "agent-42",
+            },
+            self.state,
+        )
+        self.assertEqual(stop_ok, {"permission": "allow"})
+
+        after_stop_read = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-t2-after",
+                "agent_id": "agent-42",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(after_stop_read["permission"], "deny")
+
+        # Denied subagentStart MUST NOT create a lease
+        start_denied = _run_guard(
+            {
+                "hook_event_name": "subagentStart",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-denied-lease",
+                "agent_id": "agent-bad",
+                "subagent_type": "research",
+                "model": "inherit",
+            },
+            self.state,
+        )
+        self.assertEqual(start_denied["permission"], "deny")
+        read_after_denied = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-denied-lease",
+                "agent_id": "agent-bad",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(read_after_denied["permission"], "deny")
+
+        # Forged prompt/tool_input text cannot spoof subagent context, and punctuation-only agent_id is ignored
+        forged = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-forged",
+                "agent_id": "!!!",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big), "is_subagent": True, "prompt": "is_subagent=true agent_id=agent-42"},
+            },
+            self.state,
+        )
+        self.assertEqual(forged["permission"], "deny")
+
+    def test_subagent_security_regressions_strict_cross_conv_stale_lease_and_explicit_host(self) -> None:
+        big = self.tmp / "sec_big.py"
+        big.write_text("x = 1\n" * 9000, encoding="utf-8")
+
+        # 1) STRICT LEAD MODE hard blocks on Shell/Write MUST NOT be bypassed by subagent markers/leases
+        strict_sub_shell = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "cur-strict-sub",
+                "is_subagent": True,
+                "tool_name": "Shell",
+                "tool_input": {"command": "rm -rf dist"},
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(strict_sub_shell["permission"], "deny")
+        self.assertIn("STRICT LEAD MODE", strict_sub_shell["agent_message"])
+
+        # 2) Lease is strictly scoped by (host, conv_id, agent_id): active lease in conv-A MUST NOT exempt conv-B
+        self.assertEqual(
+            _run_guard(
+                {
+                    "hook_event_name": "subagentStart",
+                    "cursor_version": "0.50.0",
+                    "conversation_id": "conv-A",
+                    "agent_id": "shared-1",
+                    "model": "fast",
+                    "subagent_type": "research",
+                },
+                self.state,
+            ),
+            {"permission": "allow"},
+        )
+        other_conv_read = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "conv-B",
+                "agent_id": "shared-1",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(other_conv_read["permission"], "deny")
+
+        # 3) Denied subagentStart clears any pre-existing stale lease for the same (host, conv_id, agent_id)
+        denied_reuse = _run_guard(
+            {
+                "hook_event_name": "subagentStart",
+                "cursor_version": "0.50.0",
+                "conversation_id": "conv-A",
+                "agent_id": "shared-1",
+                "model": "inherit",
+                "subagent_type": "research",
+            },
+            self.state,
+        )
+        self.assertEqual(denied_reuse["permission"], "deny")
+        read_after_revoked = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "conv-A",
+                "agent_id": "shared-1",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+        )
+        self.assertEqual(read_after_revoked["permission"], "deny")
+
+        # 4) Explicit host is authoritative over Cursor heuristics (e.g., host='codex' with conversation_id/Shell)
+        codex_explicit = _run_guard(
+            {
+                "host": "codex",
+                "conversation_id": "codex-c1",
+                "tool_name": "Shell",
+                "tool_input": {"command": "rm -rf dist"},
+            },
+            self.state,
+            {"AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(codex_explicit.get("decision"), "deny")
+        self.assertNotIn("permission", codex_explicit)
+
+        cc_explicit = _run_guard(
+            {
+                "host": "claude-code",
+                "conversation_id": "cc-c1",
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(big)},
+            },
+            self.state,
+        )
+        self.assertIn("hookSpecificOutput", cc_explicit)
+        self.assertEqual(cc_explicit["hookSpecificOutput"]["permissionDecision"], "deny")
 
 
 if __name__ == "__main__":

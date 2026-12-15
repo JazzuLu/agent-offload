@@ -128,6 +128,8 @@ def _mcp_snippets() -> dict[str, str]:
         "claude_code": all_sn["claude_code"],
         "codex": all_sn["codex"],
         "claude_code_hook": all_sn["claude_code_hook"],
+        "cursor": all_sn["cursor"],
+        "cursor_hook": all_sn["cursor_hook"],
     }
 
 
@@ -344,6 +346,8 @@ I18N: dict[str, dict[str, str]] = {
         "guard.claudeCode": "Claude Code MCP",
         "guard.codex": "Codex MCP",
         "guard.claudeHook": "Claude Code Hook",
+        "guard.cursor": "Cursor MCP",
+        "guard.cursorHook": "Cursor Hook",
         "drawer.title": "Details",
         "drawer.close": "Close (Esc)",
         "drawer.eventDetail": "Audit event",
@@ -463,6 +467,8 @@ I18N: dict[str, dict[str, str]] = {
         "guard.claudeCode": "Claude Code MCP",
         "guard.codex": "Codex MCP",
         "guard.claudeHook": "Claude Code Hook",
+        "guard.cursor": "Cursor MCP",
+        "guard.cursorHook": "Cursor Hook",
         "drawer.title": "详情",
         "drawer.close": "关闭 (Esc)",
         "drawer.eventDetail": "审计事件",
@@ -1027,6 +1033,8 @@ function renderGuardrails() {
     '<button data-snip="claude_code" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeCode')) + '</button>' +
     '<button data-snip="codex" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.codex')) + '</button>' +
     '<button data-snip="claude_code_hook" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeHook')) + '</button>' +
+    '<button data-snip="cursor" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.cursor')) + '</button>' +
+    '<button data-snip="cursor_hook" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.cursorHook')) + '</button>' +
     '</div><pre id="snipCode" class="mono">' + esc(sn.antigravity || '') + '</pre>';
 }
 function showSnip(k) {

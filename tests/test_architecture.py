@@ -113,7 +113,7 @@ class ArchitectureGateTests(unittest.TestCase):
     def test_shared_mcp_snippet_generator_single_source_of_truth(self) -> None:
         canonical = backends.generate_mcp_snippets(job_store.PLUGIN_ROOT)
         ui_sn = ui._mcp_snippets()
-        for key in ("antigravity", "claude_code", "codex", "claude_code_hook"):
+        for key in ("antigravity", "claude_code", "codex", "claude_code_hook", "cursor", "cursor_hook"):
             self.assertEqual(ui_sn[key], canonical[key], f"Snippet mismatch for {key}")
         ui_src = (SCRIPTS_DIR / "ui.py").read_text(encoding="utf-8")
         self.assertNotIn('"mcpServers"', ui_src, "ui.py should delegate MCP snippets to backends.generate_mcp_snippets")
