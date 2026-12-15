@@ -2,7 +2,8 @@
 """Unified multi-host PreToolUse guard for agent-offload.
 
 Supports Antigravity (`toolCall` camelCase), Claude Code (`tool_name`/`tool_input` snake_case),
-and Codex (`Bash`/`shell`/`apply_patch`) in one zero-dependency script.
+Codex (`Bash`/`shell`/`apply_patch`), and Cursor (`preToolUse`/`subagentStart`/`subagentStop`)
+in one zero-dependency script.
 
 Balanced Mode (default):
 - Blocks accidental inherit-model subagent calls (`invoke_subagent` / Claude Code `Agent`/`Task`).
@@ -20,6 +21,7 @@ Strict Lead Mode (opt-in via AGENT_OFFLOAD_STRICT=1 or strict flag):
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import json
 import os
 import pathlib
@@ -88,6 +90,18 @@ CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command", "spawn_a
 ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
 EXPLORE_SUBAGENT_TYPES = {"research", "explore", "search", "explorer"}
 _EXPLORE_SUBAGENT_RE = re.compile(r"\b(?:research|researcher|explore|explorer|search)\b", re.IGNORECASE)
+CURSOR_TOOLS = {"Shell", "StrReplace"}
+CURSOR_EVENTS = {"preToolUse", "subagentStart", "subagentStop", "beforeReadFile", "beforeShellExecution"}
+SUBAGENT_START_EVENTS = {"subagentStart", "SubagentStart"}
+SUBAGENT_STOP_EVENTS = {"subagentStop", "SubagentStop"}
+SUBAGENT_LEASE_TTL_SEC = 1800
+
+# Cheap-model token matching: token must be delimited by start/end or [-_./:\s] and may be
+# followed by a version digit (e.g. `gpt-5.4-mini`, `grok-code-fast-1`, `flash_lite`, `haiku-3.5`).
+_CHEAP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:flash|flash_lite|haiku|fast|mini|nano|spark)(?:$|[-_./:\s0-9])")
+# Flagship tokens (opus/sonnet/pro) are NEVER allowed as cheap subagent models,
+# even when followed by a version digit (`claude-opus-4`, `gemini-2.5-pro`, `pro-fast`).
+_FLAGSHIP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:opus|sonnet|pro)(?:$|[-_./:\s0-9])")
 
 
 def _extract_patch_paths(patch_text: str) -> list[str]:
@@ -184,7 +198,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         conv_id = str(payload.get("conversationId") or "default")
         return "antigravity", name, _attach_cwd(args, payload), conv_id
 
-    # 2. Claude Code / Codex snake_case or tool/input shapes
+    # 2. Claude Code / Codex / Cursor snake_case or tool/input shapes
     raw_name = str(payload.get("tool_name") or payload.get("tool") or payload.get("name") or "")
     raw_input = payload.get("tool_input")
     if not isinstance(raw_input, dict):
@@ -200,38 +214,125 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
     if not isinstance(raw_input, dict):
         raw_input = {}
 
-    is_codex_hint = (
-        raw_name in CODEX_TOOLS
-        or str(payload.get("host") or "").strip().lower() == "codex"
-        or (
-            not payload.get("hook_event_name")
-            and bool(payload.get("thread_id") or payload.get("turn_id"))
+    hook_event = str(payload.get("hook_event_name") or "")
+    raw_host = str(payload.get("host") or "").strip().lower()
+    if raw_host in ("cursor", "codex", "claude-code", "antigravity"):
+        host = raw_host
+    else:
+        is_codex_hint = (
+            raw_name in CODEX_TOOLS
+            or (
+                not payload.get("hook_event_name")
+                and bool(payload.get("thread_id") or payload.get("turn_id"))
+            )
         )
-    )
-    host = "codex" if is_codex_hint else "claude-code"
+        is_cursor = (
+            "cursor_version" in payload
+            or hook_event in CURSOR_EVENTS
+            or raw_name in CURSOR_TOOLS
+            or (
+                "conversation_id" in payload
+                and not payload.get("session_id")
+                and not is_codex_hint
+            )
+        )
+        if is_cursor:
+            host = "cursor"
+        elif is_codex_hint:
+            host = "codex"
+        else:
+            host = "claude-code"
     session_key = str(
         payload.get("session_id")
-        or payload.get("thread_id")
+        or payload.get("conversation_id")
         or payload.get("conversationId")
+        or payload.get("thread_id")
+        or payload.get("generation_id")
         or "default"
     )
 
-    if raw_name == "Read":
-        canon: dict[str, Any] = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+    # Cursor lifecycle / pre-event hooks (cleanly canonicalized before tool-name mapping)
+    if hook_event == "beforeReadFile":
+        canon: dict[str, Any] = {
+            "Path": str(
+                raw_input.get("file_path")
+                or raw_input.get("path")
+                or raw_input.get("target_file")
+                or payload.get("file_path")
+                or payload.get("path")
+                or payload.get("target_file")
+                or ""
+            )
+        }
         _apply_slice_fields(canon, raw_input, prefer_end_line=False)
         return host, "read_file", _attach_cwd(canon, payload), session_key
 
-    if raw_name in ("Edit", "MultiEdit"):
-        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+    if hook_event == "beforeShellExecution":
+        cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or payload.get("command"))
+        return host, "run_command", _attach_cwd({"CommandLine": cmd}, payload), session_key
+
+    if hook_event in SUBAGENT_START_EVENTS:
+        agent_id_raw = (
+            payload.get("agent_id")
+            or payload.get("subagent_id")
+            or raw_input.get("agent_id")
+            or raw_input.get("subagent_id")
+        )
+        canon = {
+            "_agent_id": str(agent_id_raw or ""),
+            "Model": str(raw_input.get("model") or raw_input.get("Model") or payload.get("model") or payload.get("Model") or ""),
+            "Prompt": str(
+                raw_input.get("prompt")
+                or raw_input.get("Prompt")
+                or raw_input.get("message")
+                or raw_input.get("task")
+                or raw_input.get("description")
+                or payload.get("prompt")
+                or payload.get("message")
+                or payload.get("task")
+                or payload.get("description")
+                or ""
+            ),
+            "SubagentType": str(
+                raw_input.get("subagent_type")
+                or raw_input.get("agent_type")
+                or raw_input.get("TypeName")
+                or raw_input.get("type")
+                or payload.get("subagent_type")
+                or payload.get("agent_type")
+                or payload.get("TypeName")
+                or payload.get("type")
+                or ""
+            ),
+            "Role": str(raw_input.get("role") or raw_input.get("Role") or payload.get("role") or payload.get("Role") or ""),
+        }
+        return host, "_subagent_start", _attach_cwd(canon, payload), session_key
+
+    if hook_event in SUBAGENT_STOP_EVENTS:
+        agent_id_raw = (
+            payload.get("agent_id")
+            or payload.get("subagent_id")
+            or raw_input.get("agent_id")
+            or raw_input.get("subagent_id")
+        )
+        return host, "_subagent_stop", _attach_cwd({"_agent_id": str(agent_id_raw or "")}, payload), session_key
+
+    if raw_name == "Read":
+        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
+        _apply_slice_fields(canon, raw_input, prefer_end_line=False)
+        return host, "read_file", _attach_cwd(canon, payload), session_key
+
+    if raw_name in ("Edit", "MultiEdit", "StrReplace"):
+        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
         return host, "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "Write":
-        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
+        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
         return host, "write_file", _attach_cwd(canon, payload), session_key
 
-    if raw_name in ("Bash", "shell", "exec_command", "shell_command"):
+    if raw_name in ("Bash", "Shell", "shell", "exec_command", "shell_command"):
         cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine"))
-        return host, "run_command", {"CommandLine": cmd}, session_key
+        return host, "run_command", _attach_cwd({"CommandLine": cmd}, payload), session_key
 
     if raw_name in ("Agent", "Task", "spawn_agent", "subagent"):
         canon = {
@@ -277,6 +378,10 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
 def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any]:
     """Render host-appropriate PreToolUse JSON output."""
     allow = decision == "allow"
+    if host == "cursor":
+        if allow:
+            return {"permission": "allow"}
+        return {"permission": "deny", "agent_message": reason, "user_message": reason}
     if host == "claude-code":
         inner: dict[str, Any] = {
             "hookEventName": "PreToolUse",
@@ -407,6 +512,114 @@ def _state_file(conv_id: str) -> pathlib.Path:
     return STATE_DIR / f"guard_{_safe_conv(conv_id)}.json"
 
 
+def _is_cheap_subagent_model(model: str) -> bool:
+    """Return True only for explicit cheap models (never flagship `opus`/`sonnet`/`pro`)."""
+    norm = str(model or "").strip().lower()
+    if not norm or norm == "inherit":
+        return False
+    if _FLAGSHIP_MODEL_TOKEN_RE.search(norm):
+        return False
+    if norm in ALLOWED_SUBAGENT_MODELS or norm in {"fast", "mini", "nano", "spark"}:
+        return True
+    return bool(_CHEAP_MODEL_TOKEN_RE.search(norm))
+
+
+def _sanitize_agent_id(raw: Any) -> str:
+    """Sanitize a host-injected subagent identifier; returns '' if no safe characters remain."""
+    if raw is None or isinstance(raw, (dict, list, bool)):
+        return ""
+    cleaned = re.sub(r"[^a-zA-Z0-9_-]", "", str(raw).strip())[:64]
+    return cleaned
+
+
+def _extract_subagent_id(payload: dict[str, Any]) -> str:
+    """Read ONLY top-level host-injected agent identifiers (never prompt/tool_input text)."""
+    for key in ("agent_id", "subagent_id"):
+        cleaned = _sanitize_agent_id(payload.get(key))
+        if cleaned:
+            return cleaned
+    return ""
+
+
+def _lease_file(agent_id: str, host: str, conv_id: str) -> pathlib.Path:
+    safe_id = _sanitize_agent_id(agent_id)
+    scope_digest = hashlib.sha256(f"{host}\0{conv_id}\0{safe_id}".encode("utf-8")).hexdigest()[:24]
+    return STATE_DIR / f"subagent_lease_{scope_digest}.json"
+
+
+def _write_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
+    """Persist a host+session+agent_id scoped subagent lease (Tier-2 recursion isolation) atomically."""
+    safe_id = _sanitize_agent_id(agent_id)
+    if not safe_id:
+        return
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        target = _lease_file(safe_id, host, conv_id)
+        _save_atomic(target, {"agent_id": safe_id, "host": host, "conv_id": conv_id, "ts": time.time()})
+        try:
+            os.chmod(target, 0o600)
+        except OSError:
+            pass
+    except OSError:
+        pass
+
+
+def _clear_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
+    safe_id = _sanitize_agent_id(agent_id)
+    if not safe_id:
+        return
+    try:
+        _lease_file(safe_id, host, conv_id).unlink()
+    except (FileNotFoundError, OSError):
+        pass
+
+
+def _has_active_subagent_lease(agent_id: str, host: str, conv_id: str, now: float) -> bool:
+    safe_id = _sanitize_agent_id(agent_id)
+    if not safe_id:
+        return False
+    lf = _lease_file(safe_id, host, conv_id)
+    try:
+        data = json.loads(lf.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return False
+        if (
+            data.get("agent_id") != safe_id
+            or data.get("host") != host
+            or data.get("conv_id") != conv_id
+        ):
+            return False
+        ts = float(data.get("ts") or 0)
+        age = now - ts
+        if -60.0 <= age < SUBAGENT_LEASE_TTL_SEC:
+            return True
+        try:
+            lf.unlink()
+        except (FileNotFoundError, OSError):
+            pass
+    except (FileNotFoundError, OSError, ValueError, TypeError, AttributeError):
+        pass
+    return False
+
+
+def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str = "") -> bool:
+    """Detect whether this call originates inside a subagent (Tier-1 markers or Tier-2 lease)."""
+    # Tier-1: explicit host-injected markers.
+    if payload.get("is_subagent") is True:
+        return True
+    if payload.get("parent_session_id") or payload.get("parent_conversation_id"):
+        return True
+    if bool(payload.get("agent_id")) and bool(payload.get("agent_type")):
+        return True
+    if bool(payload.get("subagent_id")):
+        return True
+    # Tier-2: active per-(host, conv_id, agent_id) lease written by subagentStart lifecycle hook.
+    agent_id = _extract_subagent_id(payload)
+    if agent_id and _has_active_subagent_lease(agent_id, host, conv_id, time.time()):
+        return True
+    return False
+
+
 def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
     model = str(args.get("Model") or "").strip().lower()
     prompt = str(args.get("Prompt") or "")
@@ -419,12 +632,7 @@ def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
         or ""
     ).strip().lower()
     explicit_allow = "[ALLOW_FRONTIER_SUBAGENT]" in prompt or "[ALLOW_FRONTIER_SUBAGENT]" in role
-    if (
-        model in ALLOWED_SUBAGENT_MODELS
-        or "haiku" in model
-        or "flash" in model
-        or explicit_allow
-    ):
+    if explicit_allow or _is_cheap_subagent_model(model):
         return {"decision": "allow"}
 
     # Explore/search subagents without a cheap model are always blocked unless explicitly tagged.
@@ -790,11 +998,36 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
 def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate a normalized hook payload and return host-formatted response dict."""
     host, name, args, conv_id = normalize_payload(payload)
+    if name == "_subagent_stop":
+        if args.get("_agent_id"):
+            _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
+        return format_response(host, "allow")
+    if name == "_subagent_start":
+        has_gate_fields = any(
+            str(args.get(k) or "").strip() for k in ("Model", "Prompt", "SubagentType", "Role")
+        )
+        if has_gate_fields:
+            res = _handle_invoke_subagent(args)
+            if res.get("decision") == "deny":
+                if args.get("_agent_id"):
+                    _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
+                return format_response(host, "deny", str(res.get("reason") or ""))
+        if args.get("_agent_id"):
+            _write_subagent_lease(str(args["_agent_id"]), host, conv_id)
+        return format_response(host, "allow")
     if name == "invoke_subagent":
+        # NEVER exempt invoke_subagent via _is_subagent_context: nested subagent spawns
+        # inside an isolated subagent context must still be gated on cheap models.
         res = _handle_invoke_subagent(args)
     elif name == "read_file":
+        if _is_subagent_context(payload, host, conv_id):
+            return format_response(host, "allow")
         res = _handle_read_file(args, conv_id)
     elif name in ("edit_file", "write_file", "run_command"):
+        # Exempt subagent contexts from Balanced Brain burst nudges ONLY;
+        # NEVER bypass STRICT LEAD MODE hard blocks on writes/edits/mutating shell.
+        if not _is_strict_mode(conv_id) and _is_subagent_context(payload, host, conv_id):
+            return format_response(host, "allow")
         res = _handle_mutating(name, args, conv_id)
     else:
         res = {"decision": "allow"}
@@ -803,6 +1036,8 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 def main() -> int:
     platform_io.configure_utf8_stdio()
+    raw = ""
+    payload: Any = None
     try:
         raw = sys.stdin.read()
         if not raw.strip():
@@ -810,7 +1045,24 @@ def main() -> int:
         payload = json.loads(raw)
         return _out(evaluate_payload(payload))
     except Exception:
-        return _out({"decision": "allow"})
+        # Fail-open with the correct host shape: Cursor expects `permission`, others `decision`.
+        try:
+            if isinstance(payload, dict):
+                raw_host = str(payload.get("host") or "").strip().lower()
+                if raw_host in ("cursor", "codex", "claude-code", "antigravity"):
+                    looks_cursor = raw_host == "cursor"
+                else:
+                    looks_cursor = (
+                        "cursor_version" in payload
+                        or str(payload.get("hook_event_name") or "") in CURSOR_EVENTS
+                        or str(payload.get("tool_name") or payload.get("tool") or payload.get("name") or "") in CURSOR_TOOLS
+                        or ("conversation_id" in payload and not payload.get("session_id"))
+                    )
+            else:
+                looks_cursor = any(tok in raw for tok in ('"cursor_version"', '"preToolUse"', '"subagentStart"'))
+        except Exception:
+            looks_cursor = False
+        return _out({"permission": "allow"}) if looks_cursor else _out({"decision": "allow"})
 
 
 if __name__ == "__main__":

@@ -594,12 +594,58 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
         f"command = {json.dumps(py_cmd)}\n"
         f"args = [{json.dumps(server_script)}]\n"
     )
+    cursor_json = json.dumps(
+        {
+            "mcpServers": {
+                "agent-offload": {
+                    "command": py_cmd,
+                    "args": [server_script],
+                }
+            }
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
+    cursor_guard_cmd = platform_io.format_cli_command([py_cmd, guard_path])
+    cursor_hook_json = json.dumps(
+        {
+            "version": 1,
+            "hooks": {
+                "preToolUse": [
+                    {
+                        "matcher": "Shell|Read|Write|StrReplace|Edit|Task",
+                        "command": cursor_guard_cmd,
+                        "timeout": 5,
+                        "failClosed": False,
+                    }
+                ],
+                "subagentStart": [
+                    {
+                        "command": cursor_guard_cmd,
+                        "timeout": 5,
+                        "failClosed": False,
+                    }
+                ],
+                "subagentStop": [
+                    {
+                        "command": cursor_guard_cmd,
+                        "timeout": 5,
+                        "failClosed": False,
+                    }
+                ],
+            },
+        },
+        ensure_ascii=False,
+        indent=2,
+    )
     return {
         "server_script": server_script,
         "antigravity": ag_json,
         "claude_code": cc_cmd,
         "claude_code_hook": cc_hook_json,
         "codex": codex_toml,
+        "cursor": cursor_json,
+        "cursor_hook": cursor_hook_json,
     }
 
 

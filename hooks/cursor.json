@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "hooks": {
+    "preToolUse": [
+      {
+        "matcher": "Shell|Read|Write|StrReplace|Edit|Task",
+        "command": "python3 ./scripts/pre_tool_guard.py",
+        "timeout": 5,
+        "failClosed": false
+      }
+    ],
+    "subagentStart": [
+      {
+        "command": "python3 ./scripts/pre_tool_guard.py",
+        "timeout": 5,
+        "failClosed": false
+      }
+    ],
+    "subagentStop": [
+      {
+        "command": "python3 ./scripts/pre_tool_guard.py",
+        "timeout": 5,
+        "failClosed": false
+      }
+    ]
+  }
+}
