@@ -546,12 +546,14 @@ def check_native_agents(
     cwd: str | pathlib.Path | None = None,
     manifest_path: str | pathlib.Path | None = None,
     plugin_root: pathlib.Path | None = None,
+    home_dir: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Standalone zero-trust drift & anti-shadowing check for compiled host-native subagents."""
     res = host_compiler.check_native_agents_drift(
         cwd=cwd or os.getcwd(),
         manifest_path=manifest_path,
         plugin_root=plugin_root or PLUGIN_ROOT,
+        home_dir=home_dir,
     )
     if not res["configured"]:
         return _check(

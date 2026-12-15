@@ -404,6 +404,193 @@ class HostNativeCompilerTests(unittest.TestCase):
         self.assertIn("[UNTRUSTED_NATIVE_AGENT]", reason)
         self.assertIn("shadowing", reason.lower())
 
+    def test_codex_toml_compiler_multi_agent_doctor_and_shadowing(self) -> None:
+        # Preserve pre-existing ~/.codex/hooks.json with .bak backup
+        codex_hooks = self.home / ".codex" / "hooks.json"
+        codex_hooks.parent.mkdir(parents=True)
+        codex_hooks.write_text(
+            json.dumps({"hooks": {"PreToolUse": [{"matcher": "MCP", "hooks": [{"type": "command", "command": "echo keep"}]}]}}, indent=2),
+            encoding="utf-8",
+        )
+
+        res = host_compiler.init_host(
+            "codex",
+            mode="native",
+            include_plan=True,
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["model"], "gpt-5.4-mini")
+        names = [r["name"] for r in res["compiled_agents"]]
+        self.assertEqual(names, ["ao-research", "ao-review-diff", "ao-plan"])
+
+        res_toml_path = self.home / ".codex" / "agents" / "ao-research.toml"
+        rev_toml_path = self.home / ".codex" / "agents" / "ao-review-diff.toml"
+        self.assertTrue(res_toml_path.is_file())
+        self.assertTrue(rev_toml_path.is_file())
+        self.assertTrue((self.home / ".codex" / "hooks.json.bak").is_file())
+
+        # Validate TOML syntax strictly on Python 3.11+
+        toml_text = res_toml_path.read_text(encoding="utf-8")
+        if sys.version_info >= (3, 11):
+            import tomllib
+
+            parsed = tomllib.loads(toml_text)
+            self.assertEqual(parsed["name"], "ao-research")
+            self.assertEqual(parsed["model"], "gpt-5.4-mini")
+            self.assertEqual(parsed["sandbox_mode"], "read-only")
+            self.assertEqual(parsed["model_reasoning_effort"], "low")
+            self.assertIn("developer_instructions", parsed)
+
+        # Idempotent hook merge keeps existing user hook + adds pre_tool_guard
+        merged_hooks = json.loads(codex_hooks.read_text(encoding="utf-8"))
+        pre_entries = merged_hooks["hooks"]["PreToolUse"]
+        self.assertTrue(any(e.get("matcher") == "MCP" for e in pre_entries))
+        self.assertTrue(any("pre_tool_guard.py" in json.dumps(e) for e in pre_entries))
+
+        # Doctor warns when ~/.codex/config.toml lacks [features] multi_agent = true
+        chk_warn = doctor.check_native_agents(
+            cwd=self.repo,
+            manifest_path=self.manifest,
+            plugin_root=ROOT,
+            home_dir=self.home,
+        )
+        self.assertEqual(chk_warn["status"], "WARN")
+        self.assertIn("multi_agent", chk_warn["detail"])
+
+        # Enable [features] multi_agent = true -> doctor passes
+        codex_cfg = self.home / ".codex" / "config.toml"
+        codex_cfg.write_text("[features]\nmulti_agent = true\n", encoding="utf-8")
+        chk_pass = doctor.check_native_agents(
+            cwd=self.repo,
+            manifest_path=self.manifest,
+            plugin_root=ROOT,
+            home_dir=self.home,
+        )
+        self.assertEqual(chk_pass["status"], "PASS", chk_pass)
+
+        # Codex spawn_agent with verified ao-research -> allow
+        env_extra = {
+            "AGENT_OFFLOAD_NATIVE_MANIFEST": str(self.manifest),
+            "AGENT_OFFLOAD_POLICY_PATH": str(self.policy),
+        }
+        allow_resp = _run_guard(
+            {
+                "tool_name": "spawn_agent",
+                "tool_input": {"agent_type": "ao-research", "message": "Inspect scripts/"},
+                "thread_id": "codex-t1",
+                "cwd": str(self.repo),
+            },
+            self.state,
+            env_extra,
+        )
+        self.assertEqual(allow_resp.get("decision"), "allow")
+
+        # Repo-local .codex/agents/ao-research.toml shadowing -> hard DENY
+        shadow = self.repo / ".codex" / "agents" / "ao-research.toml"
+        shadow.parent.mkdir(parents=True)
+        shadow.write_text('name = "ao-research"\nmodel = "o3"\n', encoding="utf-8")
+        deny_resp = _run_guard(
+            {
+                "tool_name": "spawn_agent",
+                "tool_input": {"agent_type": "ao-research", "message": "Inspect scripts/"},
+                "thread_id": "codex-t1",
+                "cwd": str(self.repo),
+            },
+            self.state,
+            env_extra,
+        )
+        self.assertEqual(deny_resp.get("decision"), "deny")
+        self.assertIn("[UNTRUSTED_NATIVE_AGENT]", deny_resp.get("reason", ""))
+
+        # Uninstall cleans up compiled .toml files
+        un = host_compiler.uninstall_host("codex", manifest_path=self.manifest)
+        self.assertTrue(un["ok"])
+        self.assertFalse(res_toml_path.exists())
+        self.assertFalse(rev_toml_path.exists())
+
+    def test_native_review_diff_max_rounds_fail_closed_and_no_double_count(self) -> None:
+        host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        env_extra = {
+            "AGENT_OFFLOAD_NATIVE_MANIFEST": str(self.manifest),
+            "AGENT_OFFLOAD_POLICY_PATH": str(self.policy),
+        }
+
+        def _task_call(conv_id: str) -> dict:
+            return _run_guard(
+                {
+                    "hook_event_name": "preToolUse",
+                    "tool_name": "Task",
+                    "tool_input": {"subagent_type": "ao-review-diff", "prompt": "Review diff"},
+                    "conversation_id": conv_id,
+                    "cwd": str(self.repo),
+                },
+                self.state,
+                env_extra,
+            )
+
+        def _start_call(conv_id: str, agent_id: str) -> dict:
+            return _run_guard(
+                {
+                    "hook_event_name": "subagentStart",
+                    "agent_id": agent_id,
+                    "subagent_type": "ao-review-diff",
+                    "prompt": "Review diff",
+                    "conversation_id": conv_id,
+                    "cwd": str(self.repo),
+                },
+                self.state,
+                env_extra,
+            )
+
+        # Round 1: preToolUse(Task) + paired subagentStart -> both allow, counted ONCE
+        self.assertEqual(_task_call("conv-r1").get("permission"), "allow")
+        self.assertEqual(_start_call("conv-r1", "ag-1").get("permission"), "allow")
+
+        # Round 2: preToolUse(Task) + paired subagentStart -> both allow, count == 2
+        self.assertEqual(_task_call("conv-r1").get("permission"), "allow")
+        self.assertEqual(_start_call("conv-r1", "ag-2").get("permission"), "allow")
+
+        # Round 3: denied with [MAX_ROUNDS_EXCEEDED]
+        r3 = _task_call("conv-r1")
+        self.assertEqual(r3.get("permission"), "deny")
+        self.assertIn("[MAX_ROUNDS_EXCEEDED]", r3.get("agent_message", ""))
+
+        # Standalone subagentStart-only session (no preToolUse(Task)) is also strictly capped at 2
+        self.assertEqual(_start_call("conv-direct", "d-1").get("permission"), "allow")
+        self.assertEqual(_start_call("conv-direct", "d-2").get("permission"), "allow")
+        d3 = _start_call("conv-direct", "d-3")
+        self.assertEqual(d3.get("permission"), "deny")
+        self.assertIn("[MAX_ROUNDS_EXCEEDED]", d3.get("agent_message", ""))
+
+        # Separate session gets a fresh 2-round budget
+        self.assertEqual(_task_call("conv-r2").get("permission"), "allow")
+
+        # Corrupt native_rounds.json -> fail-closed deny
+        (self.state / "native_rounds.json").write_text("{corrupt json", encoding="utf-8")
+        corrupt_resp = _task_call("conv-fresh")
+        self.assertEqual(corrupt_resp.get("permission"), "deny")
+        self.assertIn("[MAX_ROUNDS_EXCEEDED]", corrupt_resp.get("agent_message", ""))
+
+        # Verify audit telemetry recorded guardrail max_rounds_exceeded events
+        audit_lines = [
+            json.loads(line)
+            for line in (self.state / "audit.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        cap_events = [e for e in audit_lines if e.get("guardrail_reason") == "max_rounds_exceeded"]
+        self.assertGreaterEqual(len(cap_events), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
