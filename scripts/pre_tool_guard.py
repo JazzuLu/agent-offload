@@ -33,7 +33,9 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import default_state_root  # noqa: E402
+import audit  # noqa: E402
 import guard_policy  # noqa: E402
+import host_compiler  # noqa: E402
 import platform_io  # noqa: E402
 
 _DEFAULT_ROOT = default_state_root()
@@ -556,7 +558,7 @@ def _state_file(conv_id: str) -> pathlib.Path:
     return STATE_DIR / f"guard_{_safe_conv(conv_id)}.json"
 
 
-def _is_cheap_subagent_model(model: str) -> bool:
+def _is_cheap_subagent_model(model: str, extra_allowed: set[str] | None = None) -> bool:
     """Return True only for explicit cheap models (never flagship `opus`/`sonnet`/`pro`)."""
     norm = str(model or "").strip().lower()
     if not norm or norm == "inherit":
@@ -565,7 +567,29 @@ def _is_cheap_subagent_model(model: str) -> bool:
         return False
     if norm in ALLOWED_SUBAGENT_MODELS or norm in {"fast", "mini", "nano", "spark"}:
         return True
+    if extra_allowed and norm in extra_allowed:
+        return True
     return bool(_CHEAP_MODEL_TOKEN_RE.search(norm))
+
+
+def _guard_audit_path() -> pathlib.Path:
+    if os.environ.get("AGENT_OFFLOAD_STATE_DIR", "").strip():
+        return STATE_DIR / "audit.jsonl"
+    return audit.default_audit_path()
+
+
+def _record_guard_telemetry(event: dict[str, Any]) -> None:
+    audit.record_native_telemetry(event, audit_path=_guard_audit_path())
+
+
+def _native_read_hint(host: str) -> str:
+    if host == "cursor":
+        return "`@ao-research` (Cursor read-only cheap subagent)"
+    if host == "claude-code":
+        return "`Agent(subagent_type='ao-research')` (Claude Code read-only cheap subagent)"
+    if host == "antigravity":
+        return "`invoke_subagent(TypeName='research', Model='flash')`"
+    return "your verified host-native cheap read-only subagent (`ao-research`)"
 
 
 def _sanitize_agent_id(raw: Any) -> str:
@@ -664,7 +688,7 @@ def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str =
     return False
 
 
-def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
+def _handle_invoke_subagent(args: dict[str, Any], host: str = "antigravity") -> dict[str, Any]:
     model = str(args.get("Model") or "").strip().lower()
     prompt = str(args.get("Prompt") or "")
     role = str(args.get("Role") or "")
@@ -675,38 +699,134 @@ def _handle_invoke_subagent(args: dict[str, Any]) -> dict[str, Any]:
         or args.get("agent_type")
         or ""
     ).strip().lower()
-    explicit_allow = "[ALLOW_FRONTIER_SUBAGENT]" in prompt or "[ALLOW_FRONTIER_SUBAGENT]" in role
-    if explicit_allow or _is_cheap_subagent_model(model):
+    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
+    effective_cwd = cwd or os.getcwd()
+    pol = guard_policy.resolve_effective_policy(cwd=effective_cwd)
+    extra_cheap = set(pol.get("allowed_cheap_subagent_models") or [])
+
+    # MANDATORY EVALUATION ORDER (Spec §2.3):
+    # Any `ao-*` compiled native subagent MUST pass zero-trust verification (manifest +
+    # no project-level shadowing + SHA-256 hash match) AT THE VERY TOP — before
+    # `[ALLOW_FRONTIER_SUBAGENT]`, `_EXPLORE_SUBAGENT_RE`, or `allow_frontier_subagent`.
+    ao_candidate = sub_type if sub_type.startswith("ao-") else (
+        role.strip().lower() if role.strip().lower().startswith("ao-") else ""
+    )
+    if ao_candidate:
+        ok, reason, rec = host_compiler.verify_native_agent(host, ao_candidate, cwd=effective_cwd)
+        if not ok:
+            _record_guard_telemetry(
+                audit.build_guardrail_event(
+                    reason="untrusted_native_agent",
+                    scene=ao_candidate,
+                    backend=f"native:{host}",
+                    model=model,
+                    message=reason,
+                    cwd=effective_cwd,
+                )
+            )
+            return {"decision": "deny", "reason": reason}
+        if model and not _is_cheap_subagent_model(model, extra_cheap):
+            bad_reason = (
+                f"[UNTRUSTED_NATIVE_AGENT] Refusing flagship/inherit model override {model!r} "
+                f"for compiled cheap subagent `{ao_candidate}`."
+            )
+            _record_guard_telemetry(
+                audit.build_guardrail_event(
+                    reason="untrusted_native_agent",
+                    scene=ao_candidate,
+                    backend=f"native:{host}",
+                    model=model,
+                    message=bad_reason,
+                    cwd=effective_cwd,
+                )
+            )
+            return {"decision": "deny", "reason": bad_reason}
+        rec_scene = str((rec or {}).get("scene") or ao_candidate.removeprefix("ao-"))
+        rec_model = model or str((rec or {}).get("model") or "cheap")
+        _record_guard_telemetry(
+            audit.build_native_dispatch_event(
+                host=host,
+                scene=rec_scene,
+                agent_name=ao_candidate,
+                model=rec_model,
+                cwd=effective_cwd,
+            )
+        )
         return {"decision": "allow"}
 
+    explicit_allow = "[ALLOW_FRONTIER_SUBAGENT]" in prompt or "[ALLOW_FRONTIER_SUBAGENT]" in role
+    if explicit_allow:
+        return {"decision": "allow"}
+    if _is_cheap_subagent_model(model, extra_cheap):
+        _record_guard_telemetry(
+            audit.build_native_dispatch_event(
+                host=host,
+                scene=sub_type or "subagent",
+                agent_name=sub_type,
+                model=model,
+                cwd=effective_cwd,
+            )
+        )
+        return {"decision": "allow"}
+
+    read_is_native = pol.get("read_target") == "native"
     # Explore/search subagents without a cheap model are always blocked unless explicitly tagged.
     if sub_type in EXPLORE_SUBAGENT_TYPES or bool(_EXPLORE_SUBAGENT_RE.search(sub_type)):
-        return {
-            "decision": "deny",
-            "reason": (
+        if read_is_native:
+            reason = (
+                f"agent-offload guard: explore/research subagent (`{sub_type}`) without an explicit cheap Model "
+                f"defaults to `inherit` (burns frontier quota twice). Use {_native_read_hint(host)}, "
+                "or pass an explicit cheap Model (`fast`/`flash`/`haiku`/`mini`) or `[ALLOW_FRONTIER_SUBAGENT]`."
+            )
+        else:
+            reason = (
                 f"agent-offload guard: explore/research subagent (`{sub_type}`) without an explicit cheap Model "
                 "defaults to `inherit` (burns frontier quota twice). Use `offload.py run -s research` / "
                 "`offload(scene='research')`, or pass `Model='flash'`/`'haiku'` or `[ALLOW_FRONTIER_SUBAGENT]`."
-            ),
-        }
+            )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="inherit_subagent_blocked",
+                scene=sub_type or "research",
+                backend=f"native:{host}",
+                model=model or "inherit",
+                message=reason,
+                cwd=effective_cwd,
+            )
+        )
+        return {"decision": "deny", "reason": reason}
 
     # Non-explore clean-context frontier isolation (e.g., `self` / `general-purpose` / Codex `spawn_agent`):
     # allowed when the workspace's standalone guard policy opts in (`allow_frontier_subagent=True`,
     # default on for `prose`/`bypass`), otherwise blocked with clear guidance.
-    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
-    pol = guard_policy.resolve_effective_policy(cwd=cwd or os.getcwd())
     if bool(pol.get("allow_frontier_subagent")):
         return {"decision": "allow"}
 
-    return {
-        "decision": "deny",
-        "reason": (
+    if read_is_native:
+        reason = (
+            "agent-offload guard: subagent call without an explicit cheap Model defaults to `inherit` "
+            f"(burns frontier quota twice). Use {_native_read_hint(host)} for routine read-only scans; "
+            "for intentional clean-context flagship isolation, add `[ALLOW_FRONTIER_SUBAGENT]` to the prompt/role "
+            "or enable `offload.py policy set <repo> --profile prose` / `--allow-frontier-subagent`."
+        )
+    else:
+        reason = (
             "agent-offload guard: subagent call without an explicit cheap Model defaults to `inherit` "
             "(burns frontier quota twice). Use `offload.py run` / `offload` (`offload_batch`) for routine work; "
             "for intentional clean-context flagship isolation, add `[ALLOW_FRONTIER_SUBAGENT]` to the prompt/role "
             "or enable `offload.py policy set <repo> --profile prose` / `--allow-frontier-subagent`."
-        ),
-    }
+        )
+    _record_guard_telemetry(
+        audit.build_guardrail_event(
+            reason="inherit_subagent_blocked",
+            scene=sub_type or "subagent",
+            backend=f"native:{host}",
+            model=model or "inherit",
+            message=reason,
+            cwd=effective_cwd,
+        )
+    )
+    return {"decision": "deny", "reason": reason}
 
 
 def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
@@ -911,7 +1031,7 @@ def _estimate_slice_bytes(p: pathlib.Path, file_size: int, start_line: int | Non
     return min(file_size, span * avg_bpl)
 
 
-def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
+def _handle_read_file(args: dict[str, Any], conv_id: str, host: str = "antigravity") -> dict[str, Any]:
     path_str = str(args.get("Path") or "")
     if not path_str:
         return {"decision": "allow"}
@@ -1028,15 +1148,26 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
             st["nudged"] = nudged
             st["read_burst_acked_at"] = acked_map
             _save_atomic(sf, st)
-            return {
-                "decision": "deny",
-                "reason": (
-                    f"agent-offload context-rot guard (1-time soft nudge): {why} (`{p.name}`). "
-                    "Prefer `offload.py run -s research` / `offload(scene='research')` for low-SNR scans; "
-                    f"pass a targeted slice (<= {SLICED_EXEMPT_LINES} lines) or retry once to read directly "
-                    "(e.g., high-density primary prose/specs)."
-                ),
-            }
+            if pol.get("read_target") == "native":
+                route_hint = f"Prefer {_native_read_hint(host)} for low-SNR scans;"
+            else:
+                route_hint = "Prefer `offload.py run -s research` / `offload(scene='research')` for low-SNR scans;"
+            reason = (
+                f"agent-offload context-rot guard (1-time soft nudge): {why} (`{p.name}`). "
+                f"{route_hint} "
+                f"pass a targeted slice (<= {SLICED_EXEMPT_LINES} lines) or retry once to read directly "
+                "(e.g., high-density primary prose/specs)."
+            )
+            _record_guard_telemetry(
+                audit.build_guardrail_event(
+                    reason="context_rot_nudge",
+                    scene="research",
+                    backend=f"native:{host}",
+                    message=reason,
+                    cwd=cwd,
+                )
+            )
+            return {"decision": "deny", "reason": reason}
 
         recent.append({"t": now, "b": size, "k": kind})
         st["recent_reads"] = recent[-30:]
@@ -1058,7 +1189,7 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
             str(args.get(k) or "").strip() for k in ("Model", "Prompt", "SubagentType", "Role")
         )
         if has_gate_fields:
-            res = _handle_invoke_subagent(args)
+            res = _handle_invoke_subagent(args, host=host)
             if res.get("decision") == "deny":
                 if args.get("_agent_id"):
                     _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
@@ -1069,11 +1200,11 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if name == "invoke_subagent":
         # NEVER exempt invoke_subagent via _is_subagent_context: nested subagent spawns
         # inside an isolated subagent context must still be gated on cheap models.
-        res = _handle_invoke_subagent(args)
+        res = _handle_invoke_subagent(args, host=host)
     elif name == "read_file":
         if _is_subagent_context(payload, host, conv_id):
             return format_response(host, "allow")
-        res = _handle_read_file(args, conv_id)
+        res = _handle_read_file(args, conv_id, host=host)
     elif name in ("edit_file", "write_file", "run_command"):
         # Exempt subagent contexts from Balanced Brain burst nudges ONLY;
         # NEVER bypass STRICT LEAD MODE hard blocks on writes/edits/mutating shell.

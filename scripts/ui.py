@@ -291,6 +291,7 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.workerSpent": "Worker spent",
         "kpi.wasted": "Wasted",
         "kpi.unmetered": "unmetered",
+        "kpi.native": "Native",
         "kpi.fallbacks": "Fallbacks",
         "kpi.clean": "clean",
         "kpi.tokens": "tok",
@@ -412,6 +413,7 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.workerSpent": "Worker 花费",
         "kpi.wasted": "失败损耗",
         "kpi.unmetered": "无遥测",
+        "kpi.native": "原生子代理",
         "kpi.fallbacks": "回退次数",
         "kpi.clean": "无",
         "kpi.tokens": "token",
@@ -792,8 +794,10 @@ function renderKPIs() {
   const wastedSub = wastedUsd > 0 ? (' · <span class="warn">' + esc(t('kpi.wasted')) + ': ' + fmtUsd(wastedUsd) + '</span>') : '';
   const unmDaily = Number(daily.unmetered_runs || 0);
   const unmSub = unmDaily > 0 ? (' · <span class="pill st-unmetered">' + unmDaily + ' ' + esc(t('kpi.unmetered')) + '</span>') : '';
+  const nativeRuns = Number(st.native_runs || 0);
+  const nativeSub = nativeRuns > 0 ? (' · <span class="pill st-working">' + nativeRuns + ' ' + esc(t('kpi.native')) + '</span>') : '';
   document.getElementById('kpiStrip').innerHTML =
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')' + nativeSub + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub">' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + esc(gSub) + '</div></div>' +
@@ -893,10 +897,12 @@ function renderEvents() {
     const costCell = isUnmetered
       ? '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>'
       : (fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
+    const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
+    const nativePill = isNative ? ' <span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
     return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +
       '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
       '<td>' + esc(e.cwd_name || '-') + '</td>' +
-      '<td><span class="pill">' + esc(e.scene || '-') + '</span></td>' +
+      '<td><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</td>' +
       '<td class="mono">' + esc(e.backend || '-') + ' / ' + esc(e.model || '-') + '</td>' +
       '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
       '<td class="mono num">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +

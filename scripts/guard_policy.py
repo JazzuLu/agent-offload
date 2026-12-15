@@ -27,6 +27,13 @@ import platform_io
 
 POLICY_SCHEMA_VERSION = 1
 VALID_PROFILES: tuple[str, ...] = ("balanced", "prose", "bypass", "permissive-read")
+VALID_DISPATCH_MODES: tuple[str, ...] = ("external", "native", "hybrid")
+_DISPATCH_CAPABILITY_MATRIX: dict[str, dict[str, str]] = {
+    "external": {"read_target": "external", "write_target": "external", "council_target": "external"},
+    "native": {"read_target": "native", "write_target": "brain", "council_target": "none"},
+    "hybrid": {"read_target": "native", "write_target": "external", "council_target": "external"},
+}
+_FLAGSHIP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:opus|sonnet|pro)(?:$|[-_./:\s0-9])", re.IGNORECASE)
 _DEFAULT_ALLOW_FRONTIER_BY_PROFILE: dict[str, bool] = {
     "balanced": False,
     "prose": True,
@@ -34,6 +41,42 @@ _DEFAULT_ALLOW_FRONTIER_BY_PROFILE: dict[str, bool] = {
     "permissive-read": False,
 }
 DEFAULT_POLICY_PATH = pathlib.Path.home() / ".config" / "agent-offload" / "guard_policy.json"
+
+
+def normalize_dispatch_mode(mode: Any, default: str = "external") -> str:
+    val = str(mode or "").strip().lower()
+    if not val:
+        return default
+    if val not in VALID_DISPATCH_MODES:
+        raise ValueError(f"Unsupported dispatch mode {mode!r}; expected one of {', '.join(VALID_DISPATCH_MODES)}.")
+    return val
+
+
+def resolve_capability_targets(dispatch_mode: str) -> dict[str, str]:
+    mode = normalize_dispatch_mode(dispatch_mode, default="external")
+    return dict(_DISPATCH_CAPABILITY_MATRIX[mode])
+
+
+def is_flagship_model_token(model: str) -> bool:
+    norm = str(model or "").strip().lower()
+    if not norm or norm == "inherit":
+        return True
+    return bool(_FLAGSHIP_MODEL_TOKEN_RE.search(norm))
+
+
+def normalize_cheap_subagent_models(raw: Any) -> list[str]:
+    if not isinstance(raw, list):
+        return []
+    out: list[str] = []
+    for item in raw:
+        if not isinstance(item, str):
+            continue
+        cleaned = item.strip().lower()
+        if not cleaned or len(cleaned) > 120 or is_flagship_model_token(cleaned):
+            continue
+        if cleaned not in out:
+            out.append(cleaned)
+    return out
 
 
 def resolve_policy_path(policy_path: str | pathlib.Path | None = None) -> pathlib.Path:
@@ -184,6 +227,12 @@ def _sanitize_rule_block(raw: Any) -> dict[str, Any]:
     raw_frontier = raw.get("allow_frontier_subagent")
     if isinstance(raw_frontier, bool):
         out["allow_frontier_subagent"] = raw_frontier
+    raw_dispatch = raw.get("dispatch_mode")
+    if isinstance(raw_dispatch, str) and raw_dispatch.strip().lower() in VALID_DISPATCH_MODES:
+        out["dispatch_mode"] = raw_dispatch.strip().lower()
+    raw_cheap = normalize_cheap_subagent_models(raw.get("allowed_cheap_subagent_models"))
+    if raw_cheap:
+        out["allowed_cheap_subagent_models"] = raw_cheap
     return out
 
 
@@ -325,6 +374,14 @@ def resolve_effective_policy(
                 eff_edit.append(g)
         effective["exempt_read_globs"] = eff_read
         effective["exempt_edit_globs"] = eff_edit
+        if "dispatch_mode" not in matched_rule and "dispatch_mode" in default_rule:
+            effective["dispatch_mode"] = default_rule["dispatch_mode"]
+        eff_cheap = list(default_rule.get("allowed_cheap_subagent_models") or [])
+        for m in matched_rule.get("allowed_cheap_subagent_models") or []:
+            if m not in eff_cheap:
+                eff_cheap.append(m)
+        if eff_cheap:
+            effective["allowed_cheap_subagent_models"] = eff_cheap
         source = "workspace"
     else:
         effective = dict(default_rule)
@@ -349,6 +406,17 @@ def resolve_effective_policy(
             str(effective.get("profile") or "balanced"), False
         )
 
+    env_dispatch = os.environ.get("AGENT_OFFLOAD_DISPATCH_MODE", "").strip().lower()
+    if env_dispatch in VALID_DISPATCH_MODES:
+        dispatch_mode = env_dispatch
+    else:
+        dispatch_mode = normalize_dispatch_mode(effective.get("dispatch_mode"), default="external")
+    effective["dispatch_mode"] = dispatch_mode
+    effective.update(resolve_capability_targets(dispatch_mode))
+    effective["allowed_cheap_subagent_models"] = normalize_cheap_subagent_models(
+        effective.get("allowed_cheap_subagent_models")
+    )
+
     effective["matched_workspace"] = matched_ws
     effective["relative_path"] = rel_path
     effective["source"] = source
@@ -363,6 +431,8 @@ def set_workspace_policy(
     exempt_read_globs: list[str] | None = None,
     exempt_edit_globs: list[str] | None = None,
     allow_frontier_subagent: bool | None = None,
+    dispatch_mode: str | None = None,
+    allowed_cheap_subagent_models: list[str] | None = None,
     is_default: bool = False,
     policy_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
@@ -378,6 +448,14 @@ def set_workspace_policy(
             cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
         if allow_frontier_subagent is not None:
             cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
+        if dispatch_mode is not None:
+            cur["dispatch_mode"] = normalize_dispatch_mode(dispatch_mode)
+        if allowed_cheap_subagent_models is not None:
+            cleaned_models = normalize_cheap_subagent_models(allowed_cheap_subagent_models)
+            if cleaned_models:
+                cur["allowed_cheap_subagent_models"] = cleaned_models
+            else:
+                cur.pop("allowed_cheap_subagent_models", None)
         data["default"] = cur
         saved = save_guard_policy(data, policy_path)
         return {"scope": "default", "rule": cur, "policy_path": str(saved)}
@@ -395,6 +473,14 @@ def set_workspace_policy(
         cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
     if allow_frontier_subagent is not None:
         cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
+    if dispatch_mode is not None:
+        cur["dispatch_mode"] = normalize_dispatch_mode(dispatch_mode)
+    if allowed_cheap_subagent_models is not None:
+        cleaned_models = normalize_cheap_subagent_models(allowed_cheap_subagent_models)
+        if cleaned_models:
+            cur["allowed_cheap_subagent_models"] = cleaned_models
+        else:
+            cur.pop("allowed_cheap_subagent_models", None)
     ws_map[canon] = cur
     data["workspaces"] = ws_map
     saved = save_guard_policy(data, policy_path)

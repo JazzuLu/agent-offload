@@ -3937,7 +3937,9 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
         sc["when"] = hints.get("en", "")
     trust_status = list_project_scene_trust_status(work_dir, config=cfg)
     import guard_policy as _guard_policy
+    import host_compiler as _host_compiler
     eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
+    native_manifest = _host_compiler.load_native_manifest()
     bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
     return {
         "script": script_path,
@@ -3945,12 +3947,21 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
         "ready_backends": ready,
         "pools": pools,
         "scenes": scenes_list,
+        "native_subagents": {
+            "dispatch_mode": eff_policy.get("dispatch_mode", "external"),
+            "read_target": eff_policy.get("read_target", "external"),
+            "write_target": eff_policy.get("write_target", "external"),
+            "council_target": eff_policy.get("council_target", "external"),
+            "hosts": sorted(native_manifest.get("hosts", {}).keys()),
+            "agents": sorted(native_manifest.get("agents", {}).keys()),
+        },
         "guardrails": {
             "flagship_blocked": True,
             "project_scene_zero_trust": True,
             "trusted_project_scenes_in_cwd": trust_status["trusted_files"],
             "untrusted_project_scenes_in_cwd": trust_status["untrusted_or_modified"],
             "guard_policy_profile": eff_policy["profile"],
+            "guard_policy_dispatch_mode": eff_policy.get("dispatch_mode", "external"),
             "guard_policy_allow_frontier_subagent": eff_policy["allow_frontier_subagent"],
             "guard_policy_source": eff_policy["source"],
             "guard_policy_workspace": eff_policy["matched_workspace"],
@@ -3965,6 +3976,7 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "result": f'python3 "{script_path}" result <job_id>',
             "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
             "policy": f'python3 "{script_path}" policy show --cwd "{work_dir}"',
+            "init_host": f'python3 "{script_path}" init-host <cursor|claude-code|antigravity> --mode native',
             "setup": f'python3 "{script_path}" setup -i --write --smoke',
             "ui": f'python3 "{script_path}" ui',
         },
