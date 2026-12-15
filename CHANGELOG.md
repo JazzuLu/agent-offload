@@ -3,6 +3,27 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.7.0] — 2026-12-15
+
+**Minor Release — Native Windows Substrate & Stdlib ACP Worker Runtime**
+
+### Added
+- **Native Windows substrate & 4-platform CI (`scripts/platform_io.py`, `tests/test_platform_io.py`, `.github/workflows/test.yml`, `#26`, PR #69)**:
+  - Extracted 100% stdlib leaf `scripts/platform_io.py` (enforced by AST architecture gate in `tests/test_architecture.py` to have 0 sibling imports and forbid `selectors`/`fcntl`/`msvcrt` leaks in other modules).
+  - Replaced `selectors.DefaultSelector()` on subprocess pipes with cross-platform threaded `PipeStreamPump` (`os.read` + `queue.Queue`, incremental UTF-8 decoding, orphan-pipe non-hang).
+  - Added cross-platform `file_lock()` (`fcntl.flock` on POSIX, `msvcrt.locking` byte-0 non-blocking retry loop with offset-0 seeks on Windows, optional `fail_open=True`) and retry-backoff `atomic_replace()` for transient Windows sharing/AV locks.
+  - Replaced Windows-lethal `os.kill(pid, 0)`, `signal.SIGKILL`, and `start_new_session=True` in `jobs.py`/`job_store.py`/`runner.py`/`snapshot.py` with explicit 64-bit Win32 `OpenProcess`/`GetExitCodeProcess`/`GetProcessTimes`, `CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS` detached workers, cooperative `<job_id>.cancel` sentinels, and `taskkill /T /F` process-tree cleanup.
+  - Added automatic private temp-file prompt spill (`prepare_cli_prompt()`) for Windows `.cmd`/`.bat` metacharacters and argv length limits, UTF-8 stdio reconfiguration (`configure_utf8_stdio()`) preventing `cp1252` CLI/git crashes, Windows `list2cmdline` snippet quoting + backslash-preserving `split_cli_command()`, and `pi_guard_ext.ts` win32 path parity.
+  - Enabled native `windows-latest` (Python 3.12) in GitHub Actions CI alongside `ubuntu-latest` (3.11/3.12) and `macos-latest` (3.12).
+- **Stdlib ACP (Agent Client Protocol) worker adapter (`docs/specs/acp-adapter.md`, `agents.json`, `scripts/acp_client.py`, `tests/test_acp_client.py`, `#9`, PR #70)**:
+  - Added 1-page design spec `docs/specs/acp-adapter.md`, declarative `agents.json` registry (`opencode`, `kimi`, `gemini` with explicit `model_control: "acp_set_model" | "cli_flag" | "none"`), and 100% stdlib leaf `scripts/acp_client.py` built on `platform_io`.
+  - Implemented strict fail-closed cheap-model read-back verification supporting both ACP v1 `session/set_config_option` and `session/set_model` fallback + `cli_flag`, aborting BEFORE Turn 1 on `[ACP_MODEL_UNVERIFIED]`, `[ACP_MODEL_MISMATCH]`, or `[ACP_FLAGSHIP_MODEL_BLOCKED]`, and re-checking post-Turn-1 `usage`/`_meta`.
+  - Excluded `model_control="none"` agents from auto-selection and `role_pool`, and blocked unmetered + `model_control="none"` runs under active hard budget caps (`[ACP_UNMETERED_BUDGET_BLOCK]`).
+  - Added Layer-2 Defense-in-Depth `session/request_permission` interception (`read`, `scoped-write`, `external`) wired into `runner.py`'s unified pipeline so ACP automatically inherits `--worktree`, mandatory Layer-3 post-run workspace snapshots, `--verify-cmd`, audit/budget/breaker, and `session/cancel` propagation.
+  - Verified with cross-platform mock stdio ACP tests across Ubuntu/macOS/Windows and live `opencode acp` smoke test (`session/set_config_option` read-back verified).
+
+---
+
 ## [1.6.2] — 2026-12-14
 
 **Patch Release — Fallback Accounting, Job Cancel Race, Timeout Diagnostics, Glob & Budget Safety**
