@@ -135,6 +135,7 @@
 
 - [ ] **Multi-Registry Manifests & Namespace Decision (`#13`, `p1`)**: resolve global registry slug (avoiding `igorxmel/agent-offload` collision) and standardize `SKILL.md`, `.claude-plugin/marketplace.json`, and Official MCP Registry `server.json`
 - [ ] **Focused Skill & MCP Launches (`#14`, `p1`; `#15`, `p2`)**: launch on `skills.sh`, Official MCP Registry, and Claude Code Marketplace first
+- [ ] **Auto Update Check & Per-Invocation Update/Restart Reminder (`#82`, `p2`)**: automatic stdlib cached update check across both **MCP** and **plugin/CLI** modes (zero daemon, fail-open offline, opt-out env var) — whenever a newer release exists or on-disk files are newer than the running process, append a concise 1-line update or restart reminder at the end of every invocation/reply until resolved
 
 ---
 
