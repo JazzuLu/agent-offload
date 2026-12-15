@@ -145,6 +145,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
             ],
             env=env,
             text=True,
+            encoding="utf-8",
         )
         set_data = json.loads(set_out)
         self.assertEqual(set_data["rule"]["profile"], "prose")
@@ -155,6 +156,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "policy", "show", "--cwd", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertEqual(show_pol["effective"]["profile"], "prose")
@@ -164,6 +166,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "show", "--cwd", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertEqual(show_main["guardrails"]["guard_policy_profile"], "prose")
@@ -174,6 +177,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "policy", "clear", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertTrue(clear_out["removed"])
