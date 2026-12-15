@@ -23,7 +23,7 @@ Single source of truth for external contributors, maintainers, and local AI agen
 - **PR-First & Dual ReviewLoop (Every Issue / Feature Gets Its Own PR)**:
   - Develop every ticket in an isolated worktree (`fix/<issue>-<slug>`, `feat/<issue>-<slug>`, `chore/release-vX.Y.Z`) and run local unit tests.
   - Before opening/updating a PR, run a local **ReviewLoop** (`review-diff` -> Brain verifies real findings -> targeted fix + regression test -> re-verify, hard-capped at **2 rounds**).
-  - Push the branch and open a dedicated GitHub PR (`gh pr create`) referencing `Fixes #N` plus the ReviewLoop summary and `⚡ AO` receipt. Wait for the 3-platform CI matrix (`ubuntu-latest` 3.11/3.12 + `macos-latest` 3.12) to pass before merging.
+  - Push the branch and open a dedicated GitHub PR (`gh pr create`) referencing `Fixes #N` plus the ReviewLoop summary and `⚡ AO` receipt. Wait for the 4-platform CI matrix (`ubuntu-latest` 3.11/3.12 + `macos-latest` 3.12 + `windows-latest` 3.12) to pass before merging.
 - **Parallel Branches**: Keep changes modular (independent stdlib modules + thin `offload.py` wiring). Rebase onto `origin/main` before merging if needed (`git fetch origin && git rebase origin/main`). Never bump `plugin.json`, `scripts/mcp_server.py`, or `CHANGELOG.md` versions inside `fix/` or `feat/` branches.
 - **Cleanup**: Merge via **Squash and Merge** with `--delete-branch` (Conventional Commit title + `Fixes #N`), then remove the local worktree (`git worktree remove <path>`), sync `main` (`git fetch origin && git merge --ff-only origin/main`), and periodically run `git worktree prune`.
 
@@ -31,7 +31,7 @@ Single source of truth for external contributors, maintainers, and local AI agen
 
 - **Fork -> PR**: External contributors fork, branch from `main`, and open a PR against `main`.
 - **AI Disclosure & Proof of Understanding**: Disclose any AI tools used, explain *why* the fix works, and paste the exact local test command + output.
-- **Hard Guardrails**: Zero third-party Python/Node runtime dependencies (100% stdlib). External PRs must not bump release versions, weaken `pre_tool_guard.py`/sandbox checks, or modify `.github/workflows/` without explicit discussion.
+- **Hard Guardrails**: Zero third-party Python/Node runtime dependencies (100% stdlib). Maintain strict zero-trust boundaries against untrusted target repositories (never auto-trust repo-local scenes, guard policies, or shadowing native agent files without user-owned SHA-256 pinning). Preserve architecture & standing-prompt CI gates (`tests/test_architecture.py` leaf-module boundaries, zero `import offload` in siblings, `rules/AGENTS.md <= 2,200` chars). External PRs must not bump release versions, weaken `pre_tool_guard.py`/sandbox checks, or modify `.github/workflows/` without explicit discussion.
 - **Maintainer Approval Gate**: **External PRs are NEVER merged without explicit maintainer approval.**
 - **Safe Local Verification of External PRs**: Never run `gh pr checkout` in `main`. Inspect `.github/workflows/` and guard diffs first, then test in a disposable hook-disabled worktree with isolated state and stripped tokens:
   ```bash
@@ -39,7 +39,7 @@ Single source of truth for external contributors, maintainers, and local AI agen
   git -c core.hooksPath=/dev/null worktree add --detach ../agent-offload-pr-<PR> FETCH_HEAD
   env -u GH_TOKEN -u GITHUB_TOKEN AGENT_OFFLOAD_STATE_DIR="$(mktemp -d)" python3 -m unittest discover -s tests -q
   ```
-- **Merge Strategy**: All changes (maintainer/local agents and external contributors alike) land via **Pull Request** + **Squash and Merge** after 3-platform CI passes (Conventional Commit title `feat(scope): ... (#PR)` + `Fixes #N`). Internal/maintainer PRs auto-merge once ReviewLoop and CI are green; external PRs strictly require explicit maintainer approval.
+- **Merge Strategy**: All changes (maintainer/local agents and external contributors alike) land via **Pull Request** + **Squash and Merge** after 4-platform CI passes (Conventional Commit title `feat(scope): ... (#PR)` + `Fixes #N`). Internal/maintainer PRs auto-merge once ReviewLoop and CI are green; external PRs strictly require explicit maintainer approval.
 
 ## 4. Agent Claim & Close Protocol
 

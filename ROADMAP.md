@@ -107,30 +107,43 @@
 
 ---
 
-## Shipped · v1.7.0 — "Native Windows & ACP Runtime" ✅
+## Shipped · v1.7 — "Native Windows & ACP Runtime" ✅
 
 *Goal: Land both OS/protocol substrate upgrades cleanly on top of v1.6.0's decoupled `runner.py` with dedicated platform & live-agent validation.*
 
 - [x] **Native Windows Substrate & CI (`#26`, PR #69)**: `scripts/platform_io.py` (`fcntl`/`msvcrt` locks, retry `atomic_replace`, thread+queue `PipeStreamPump` replacing `selectors`, Windows-safe `jobs.py` liveness/detach/cooperative-cancel/`taskkill /T /F` eliminating `os.kill(pid,0)` / `SIGKILL` / `start_new_session=True`, `.cmd`/`.bat` prompt spill, UTF-8 stdio/git, `pi_guard_ext.ts` win32 parity) + AST leak gate + `windows-latest` CI
 - [x] **Stdlib ACP Worker Adapter (`#9`, PR #70)**: `docs/specs/acp-adapter.md` + `scripts/acp_client.py` + declarative `agents.json` (`model_control: "acp_set_model" | "cli_flag" | "none"`) with **fail-closed read-back model verification** (`session/set_config_option` + `session/set_model`), hard-cap unmetered gate, Layer-2 `session/request_permission` interception + Layer-3 snapshots, cross-platform mock stdio tests, and live `opencode acp` smoke verification
+- [x] **v1.7.1 — MCP 2025-03-26 Tool Annotations (PR #72)**: explicit boolean tool annotations on all 3 slim MCP tools
+- [x] **v1.7.2 — Sliced `read_file` Context-Rot Hardening (`#74`, PR #75)**: bounded `<=120`-line slices remain exempt while wide/unbounded/malformed slices track estimated bytes under 1-time soft-nudge contracts; aligned `offset`/`limit` semantics across hosts
 
 ---
 
-## Next · v1.8.0 — "Focused Distribution & Cursor Hook"
+## Next · v1.8.0 — "Windows UX, Cursor Hook & Native Cheap Subagent Core"
 
-*Goal: Publish the stabilized v1.6/v1.7 interface to the top 3 high-ROI channels after resolving global registry naming.*
+*Goal: Close remaining native Windows onboarding/guard UX gaps, ship first-class Cursor hook support, and launch `agent-offload`'s second core pillar — **Zero-External-CLI Host-Native Cheap Subagent Offload** (`docs/specs/native-subagent-offload.md`).*
+
+- [ ] **Cursor Hook Adapter & Subagent Recursion Foundation (`#28`, `p1`)**: Cursor `PreToolUse` / `SubagentStart` payload & response normalization (`permission`, `agent_message`, `user_message`), `hooks/cursor.json`, `backends.py` Cursor snippets, `doctor` validation, and subagent recursion isolation foundation
+- [ ] **Native Windows Installer & Host UX Closure (`#77`, `p1`)**: zero-dep PowerShell `scripts/install.ps1` (auto `py -3`/`python`, copy-install fallback), Windows strict shell allowlist & `python`/`py` offload exemptions in `pre_tool_guard.py`, `%APPDATA%\npm` & `nvm-windows` discovery/hints in `backends.py`/`doctor.py`, and removal of stale WSL-only troubleshooting docs
+- [ ] **Host-Native Cheap Subagent MVP (`#78`, `p1`)**: `docs/specs/native-subagent-offload.md` + leaf `scripts/host_compiler.py` (`offload.py init-host <cursor|claude-code|antigravity>`) compiling user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`; `fast` banned), zero-trust SHA-256 `native_agents.json` anti-shadowing verification (`[UNTRUSTED_NATIVE_AGENT]`), subagent recursion isolation, `guard_policy.json` capability routing (`external`/`native`/`hybrid`), `--uninstall` + `doctor` drift checks, and hook-driven native telemetry in `audit.jsonl`/`stats`/`ui`
+- [ ] **Codex Native Subagents & Native `max_rounds=2` Guard (`#79`, `p2`)**: extend `host_compiler.py` to compile `~/.codex/agents/ao-*.toml` (`sandbox_mode = "read-only"`), add Codex `multi_agent = true` doctor check, and enforce lock-protected `max_rounds=2` (`[MAX_ROUNDS_EXCEEDED]`) on native `ao-review-diff`
+
+---
+
+## Next · v1.9.0 — "Focused Distribution & Multi-Registry Launch"
+
+*Goal: Publish the dual-core (External CLI/ACP + Host-Native Cheap Subagent) v1.8 release to the top 3 high-ROI channels after resolving global registry naming.*
 
 - [ ] **Multi-Registry Manifests & Namespace Decision (`#13`, `p1`)**: resolve global registry slug (avoiding `igorxmel/agent-offload` collision) and standardize `SKILL.md`, `.claude-plugin/marketplace.json`, and Official MCP Registry `server.json`
 - [ ] **Focused Skill & MCP Launches (`#14`, `p1`; `#15`, `p2`)**: launch on `skills.sh`, Official MCP Registry, and Claude Code Marketplace first
-- [ ] **Cursor Hook Adapter (`#28`, `p2`)**: add Cursor `PreToolUse` payload normalization and `hooks/cursor.json` (keeping Balanced fail-open default)
 
 ---
 
-## Backlog · v2.0.0 — "Scene Ecosystem, MCP Tasks & Signal-Gated Portal"
+## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write, MCP Tasks & Signal-Gated Portal"
 
-*Goal: Expand user-level composable scene workflows, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
+*Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
 
 - [ ] **Composable Scene Packs (`#10`, `p1`)**: one-command install of curated Markdown scene packs into user-level `~/.config/agent-offload/scenes/` (or SHA-256-trusted repos)
+- [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
 - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 - [ ] **External Bilingual Portal & CI Sync (`#17`, `#18`, `p2`, Signal-Gated)**: build & automate external portal **only after `>= 100 GitHub stars` OR `>= 10 external issues/PRs`** (bilingual READMEs remain SSOT until then)
 
