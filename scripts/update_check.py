@@ -1,0 +1,575 @@
+#!/usr/bin/env python3
+r"""Zero-dependency, cache-first auto update check & restart detector (agent-offload #82).
+
+Leaf module invariants (enforced by tests/test_architecture.py):
+- Only stdlib + sibling leaf modules ``backends`` and ``platform_io``.
+- NEVER imported by ``scripts/pre_tool_guard.py`` (PreToolUse hot path excluded).
+- Hot-path checks read ONLY local cache + on-disk ``plugin.json`` (<2ms, zero network).
+- Remote check resolves ONLY the GitHub ``/releases/latest`` ``Location`` redirect header
+  against strict 3-part SemVer ``^v?(\d+)\.(\d+)\.(\d+)$`` — zero remote body parsing,
+  zero untrusted strings interpolated into Brain-visible output.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import pathlib
+import re
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Mapping
+
+SCRIPTS_DIR = pathlib.Path(__file__).resolve().parent
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+import backends  # noqa: E402
+import platform_io  # noqa: E402
+
+# Capture UNRESOLVED launch root at import time so symlink flips
+# (e.g. ~/.gemini/config/plugins/agent-offload -> newer release) are detected on disk.
+DEFAULT_LAUNCH_ROOT = pathlib.Path(__file__).parent.parent
+
+RELEASE_LATEST_URL = "https://github.com/JazzuLu/agent-offload/releases/latest"
+RELEASE_TAG_PREFIX = "https://github.com/JazzuLu/agent-offload/releases/tag/"
+SEMVER_RE = re.compile(r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)$")
+
+CACHE_SCHEMA_VERSION = 1
+CACHE_FILENAME = "update_check.json"
+LOCK_FILENAME = "update_check.lock"
+DEBOUNCE_FILENAME = "update_check.debounce"
+
+SUCCESS_TTL_SEC = 12 * 3600
+ERROR_BACKOFF_SEC = 3600
+REFRESH_DEBOUNCE_SEC = 60
+HTTP_TIMEOUT_SEC = 3.0
+
+EXPLICIT_OPT_OUT_VARS = ("AGENT_OFFLOAD_NO_UPDATE_CHECK",)
+AUTO_NO_NETWORK_VARS = ("DO_NOT_TRACK", "CI", "GITHUB_ACTIONS", "PYTEST_CURRENT_TEST")
+
+_THREAD_LOCK = threading.Lock()
+_LAST_THREAD_SPAWN: dict[str, float] = {}
+
+
+def _is_truthy(val: str | None) -> bool:
+    if val is None:
+        return False
+    low = val.strip().lower()
+    return low not in ("", "0", "false", "no", "off")
+
+
+def parse_semver(raw: str | None) -> tuple[int, int, int] | None:
+    """Strictly parse 3-part SemVer ``vX.Y.Z`` or ``X.Y.Z`` (rejects prereleases/garbage)."""
+    if not isinstance(raw, str):
+        return None
+    m = SEMVER_RE.match(raw.strip())
+    if not m:
+        return None
+    return int(m.group(1)), int(m.group(2)), int(m.group(3))
+
+
+def normalize_semver(raw: str | None) -> str | None:
+    parsed = parse_semver(raw)
+    if parsed is None:
+        return None
+    return f"{parsed[0]}.{parsed[1]}.{parsed[2]}"
+
+
+def is_newer(candidate: str | None, current: str | None) -> bool:
+    """Return True iff both are valid strict 3-part SemVer and candidate > current."""
+    c_ver = parse_semver(candidate)
+    cur_ver = parse_semver(current)
+    if c_ver is None or cur_ver is None:
+        return False
+    return c_ver > cur_ver
+
+
+def resolve_state_dir(state_dir: str | pathlib.Path | None = None) -> pathlib.Path:
+    if state_dir is not None:
+        return pathlib.Path(state_dir).expanduser()
+    env_override = os.environ.get("AGENT_OFFLOAD_STATE_DIR")
+    if env_override:
+        return pathlib.Path(env_override).expanduser()
+    return backends.default_state_root() / "state"
+
+
+def read_disk_plugin_version(launch_root: str | pathlib.Path | None = None) -> str | None:
+    """Read ``plugin.json`` from the un-resolved launch root (symlink-flip safe)."""
+    root = pathlib.Path(launch_root) if launch_root is not None else DEFAULT_LAUNCH_ROOT
+    p = root / "plugin.json"
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        return normalize_semver(str(data.get("version") or ""))
+    except Exception:
+        return None
+
+
+def is_git_checkout(launch_root: str | pathlib.Path | None = None) -> bool:
+    root = pathlib.Path(launch_root) if launch_root is not None else DEFAULT_LAUNCH_ROOT
+    try:
+        return (root / ".git").exists()
+    except OSError:
+        return False
+
+
+def _load_config_safe(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    if config is not None:
+        return config
+    try:
+        loaded = backends.load_user_config()
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def is_explicitly_disabled(
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """True when user explicitly disabled update reminders via env var or config.json."""
+    e = env if env is not None else os.environ
+    for var in EXPLICIT_OPT_OUT_VARS:
+        if _is_truthy(e.get(var)):
+            return True
+    cfg = _load_config_safe(config)
+    uc = cfg.get("update_check")
+    if isinstance(uc, dict) and uc.get("enabled") is False:
+        return True
+    return False
+
+
+def is_remote_check_disabled(
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """True when remote network probing is disabled (explicit opt-out, CI, DO_NOT_TRACK, pytest)."""
+    if is_explicitly_disabled(config=config, env=env):
+        return True
+    e = env if env is not None else os.environ
+    for var in AUTO_NO_NETWORK_VARS:
+        if _is_truthy(e.get(var)):
+            return True
+    return False
+
+
+def is_version_snoozed(
+    version: str,
+    config: dict[str, Any] | None = None,
+) -> bool:
+    norm = normalize_semver(version)
+    if not norm:
+        return False
+    cfg = _load_config_safe(config)
+    uc = cfg.get("update_check")
+    if not isinstance(uc, dict):
+        return False
+    if normalize_semver(str(uc.get("snooze_version") or "")) == norm:
+        return True
+    snoozed = uc.get("snoozed_versions")
+    if isinstance(snoozed, list):
+        return any(normalize_semver(str(v or "")) == norm for v in snoozed)
+    return False
+
+
+def _atomic_write_json(path: pathlib.Path, payload: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        if os.name == "posix":
+            try:
+                os.fchmod(fd, 0o600)
+            except OSError:
+                pass
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
+        platform_io.atomic_replace(tmp_name, path)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+def load_cache(state_dir: str | pathlib.Path | None = None) -> dict[str, Any] | None:
+    st_dir = resolve_state_dir(state_dir)
+    cache_path = st_dir / CACHE_FILENAME
+    if not cache_path.is_file():
+        return None
+    try:
+        raw = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return None
+        return raw
+    except Exception:
+        return None
+
+
+def save_cache(
+    payload: dict[str, Any],
+    *,
+    state_dir: str | pathlib.Path | None = None,
+) -> pathlib.Path:
+    st_dir = resolve_state_dir(state_dir)
+    st_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = st_dir / LOCK_FILENAME
+    cache_path = st_dir / CACHE_FILENAME
+    with platform_io.file_lock(lock_path, fail_open=True):
+        _atomic_write_json(cache_path, payload)
+    return cache_path
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Capture HTTP 3xx Location header without following redirect or reading HTML body."""
+
+    def __init__(self) -> None:
+        self.location: str | None = None
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
+        loc = headers.get("Location") or headers.get("location") or newurl
+        self.location = str(loc) if loc else None
+        return None
+
+
+def parse_release_tag_from_location(location: str | None) -> str | None:
+    """Strictly extract ``X.Y.Z`` from a GitHub release redirect ``Location`` header."""
+    if not isinstance(location, str):
+        return None
+    loc = location.strip()
+    if not loc.startswith(RELEASE_TAG_PREFIX):
+        return None
+    tail = loc[len(RELEASE_TAG_PREFIX):]
+    if "/" in tail or "?" in tail or "#" in tail:
+        return None
+    return normalize_semver(tail)
+
+
+def fetch_latest_release_version(
+    *,
+    url: str = RELEASE_LATEST_URL,
+    timeout: float = HTTP_TIMEOUT_SEC,
+) -> tuple[str | None, str | None]:
+    """Fetch latest SemVer tag via ``Location`` redirect only (no GitHub REST API, no body parse).
+
+    Returns ``(version_or_none, error_or_none)``.
+    """
+    headers = {
+        "User-Agent": "agent-offload-update-check",
+        "Accept": "text/html",
+    }
+    for method in ("HEAD", "GET"):
+        handler = _NoRedirectHandler()
+        opener = urllib.request.build_opener(handler)
+        req = urllib.request.Request(url, headers=headers, method=method)
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                loc = handler.location or resp.headers.get("Location") or resp.geturl()
+        except urllib.error.HTTPError as exc:
+            try:
+                if exc.code == 405 and method == "HEAD":
+                    continue
+                loc = handler.location
+                if not loc and exc.headers:
+                    loc = exc.headers.get("Location") or exc.headers.get("location")
+                if not loc:
+                    return None, f"http_{exc.code}"
+            finally:
+                try:
+                    exc.close()
+                except Exception:
+                    pass
+        except Exception as exc:
+            return None, f"network_error:{type(exc).__name__}"
+
+        ver = parse_release_tag_from_location(loc)
+        if ver:
+            return ver, None
+        return None, "invalid_redirect_tag"
+
+    return None, "method_not_allowed"
+
+
+def refresh_cache(
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    url: str = RELEASE_LATEST_URL,
+    timeout: float = HTTP_TIMEOUT_SEC,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Synchronously probe GitHub latest release redirect and persist result to cache."""
+    ts = float(now if now is not None else time.time())
+    ver, err = fetch_latest_release_version(url=url, timeout=timeout)
+    payload: dict[str, Any] = {
+        "schema_version": CACHE_SCHEMA_VERSION,
+        "checked_at": round(ts, 3),
+        "ok": ver is not None,
+        "latest_version": ver,
+        "error": err,
+    }
+    try:
+        save_cache(payload, state_dir=state_dir)
+    except Exception:
+        pass
+    return payload
+
+
+def _is_cache_fresh(cache: dict[str, Any] | None, *, now: float) -> bool:
+    if not isinstance(cache, dict):
+        return False
+    try:
+        checked_at = float(cache.get("checked_at") or 0.0)
+    except (TypeError, ValueError):
+        return False
+    if checked_at <= 0:
+        return False
+    ttl = SUCCESS_TTL_SEC if cache.get("ok") else ERROR_BACKOFF_SEC
+    return (now - checked_at) < ttl
+
+
+def _claim_refresh_debounce_ts(state_dir: pathlib.Path, *, now: float) -> bool:
+    """File-locked debounce returning True iff we should spawn a background refresh now."""
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = state_dir / LOCK_FILENAME
+        stamp_path = state_dir / DEBOUNCE_FILENAME
+        with platform_io.file_lock(lock_path, fail_open=True):
+            if stamp_path.is_file():
+                try:
+                    raw = json.loads(stamp_path.read_text(encoding="utf-8"))
+                    prev = float(raw.get("ts") or 0.0) if isinstance(raw, dict) else 0.0
+                    if (now - prev) < REFRESH_DEBOUNCE_SEC:
+                        return False
+                except Exception:
+                    pass
+            _atomic_write_json(stamp_path, {"ts": round(now, 3)})
+            return True
+    except Exception:
+        return False
+
+
+def _trigger_async_refresh(mode: str, state_dir: pathlib.Path, *, now: float) -> bool:
+    if mode == "thread":
+        key = str(state_dir)
+        mono = time.monotonic()
+        with _THREAD_LOCK:
+            last = _LAST_THREAD_SPAWN.get(key, 0.0)
+            if (mono - last) < REFRESH_DEBOUNCE_SEC:
+                return False
+            _LAST_THREAD_SPAWN[key] = mono
+
+        def _worker() -> None:
+            try:
+                refresh_cache(state_dir=state_dir)
+            except Exception:
+                pass
+
+        t = threading.Thread(target=_worker, name="ao-update-check", daemon=True)
+        t.start()
+        return True
+
+    if mode == "subprocess":
+        if not _claim_refresh_debounce_ts(state_dir, now=now):
+            return False
+        try:
+            cmd = [
+                sys.executable,
+                str(pathlib.Path(__file__).resolve()),
+                "--refresh",
+                "--state-dir",
+                str(state_dir),
+            ]
+            platform_io.spawn_detached_worker(
+                cmd,
+                cwd=str(state_dir),
+                env=os.environ.copy(),
+                timeout=5.0,
+            )
+            return True
+        except Exception:
+            return False
+
+    return False
+
+
+def _upgrade_hint(launch_root: pathlib.Path, *, lang: str = "en") -> str:
+    if is_git_checkout(launch_root):
+        cmd = f'git -C "{launch_root}" pull --ff-only'
+        if lang == "zh":
+            return f"执行 `{cmd}` 更新，然后重启宿主/MCP 会话"
+        return f"Run `{cmd}`, then restart your host/MCP session"
+    if platform_io.is_windows():
+        cmd = "irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1 | iex"
+    else:
+        cmd = "curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash"
+    if lang == "zh":
+        return f"重新运行安装脚本 `{cmd}`，然后重启宿主/MCP 会话"
+    return f"Re-run `{cmd}`, then restart your host/MCP session"
+
+
+def check_update_status(
+    *,
+    running_version: str | None = None,
+    launch_root: str | pathlib.Path | None = None,
+    state_dir: str | pathlib.Path | None = None,
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+    trigger_async: str | None = None,
+    lang: str = "en",
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Cache-only (<2ms) update & restart status check.
+
+    Precedence:
+    1. Explicit opt-out (``AGENT_OFFLOAD_NO_UPDATE_CHECK=1`` or ``config.update_check.enabled=false``) -> ``disabled``.
+    2. Local disk ``plugin.json`` version > ``running_version`` -> ``restart_required`` (highest priority).
+    3. Cached remote ``latest_version`` > ``running_version`` (not snoozed) -> ``update_available``.
+    4. Otherwise -> ``up_to_date`` (or ``snoozed``).
+    """
+    ts = float(now if now is not None else time.time())
+    root = pathlib.Path(launch_root) if launch_root is not None else DEFAULT_LAUNCH_ROOT
+    st_dir = resolve_state_dir(state_dir)
+    disk_ver = read_disk_plugin_version(root)
+    cur_ver = normalize_semver(running_version) or disk_ver or "0.0.0"
+
+    base: dict[str, Any] = {
+        "status": "up_to_date",
+        "running_version": cur_ver,
+        "disk_version": disk_ver,
+        "latest_version": None,
+        "receipt_segment": None,
+        "action_hint": "",
+        "refresh_triggered": False,
+        "checked_at": None,
+        "remote_disabled": False,
+    }
+
+    cfg = _load_config_safe(config)
+    if is_explicitly_disabled(config=cfg, env=env):
+        base["status"] = "disabled"
+        base["remote_disabled"] = True
+        return base
+
+    # 1) Restart required (local disk plugin.json newer than running process; zero network)
+    if disk_ver and is_newer(disk_ver, cur_ver):
+        base["status"] = "restart_required"
+        base["latest_version"] = disk_ver
+        base["receipt_segment"] = f"↻ v{disk_ver} on disk (restart MCP)"
+        if lang == "zh":
+            base["action_hint"] = (
+                f"磁盘已更新到 v{disk_ver}（当前运行 v{cur_ver}），请重启宿主 / MCP Server 以加载新版本。"
+            )
+        else:
+            base["action_hint"] = (
+                f"v{disk_ver} is installed on disk (running v{cur_ver}); restart your host / MCP server to load it."
+            )
+        return base
+
+    # 2) Remote release check (cache-only on hot path; optional async refresh if stale)
+    remote_off = is_remote_check_disabled(config=cfg, env=env)
+    base["remote_disabled"] = remote_off
+    cache = load_cache(st_dir)
+    if isinstance(cache, dict):
+        base["checked_at"] = cache.get("checked_at")
+
+    if not remote_off and trigger_async in ("thread", "subprocess") and not _is_cache_fresh(cache, now=ts):
+        base["refresh_triggered"] = _trigger_async_refresh(trigger_async, st_dir, now=ts)
+
+    cached_ver = normalize_semver(str(cache.get("latest_version") or "")) if isinstance(cache, dict) else None
+    if cached_ver:
+        base["latest_version"] = cached_ver
+        if is_newer(cached_ver, cur_ver):
+            if is_version_snoozed(cached_ver, config=cfg):
+                base["status"] = "snoozed"
+                return base
+            base["status"] = "update_available"
+            base["receipt_segment"] = f"⬆ v{cached_ver} available"
+            hint = _upgrade_hint(root, lang=lang)
+            if lang == "zh":
+                base["action_hint"] = f"发现新版本 v{cached_ver}（当前 v{cur_ver}）：{hint}。"
+            else:
+                base["action_hint"] = f"Update available: v{cached_ver} (current v{cur_ver}). {hint}."
+            return base
+
+    return base
+
+
+def update_config_prefs(
+    *,
+    enabled: bool | None = None,
+    snooze_version: str | None = None,
+    clear_snooze: bool = False,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Persist ``update_check`` preferences in user ``config.json`` atomically."""
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    data: dict[str, Any] = {}
+    if cfg_p.is_file():
+        try:
+            loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    uc = data.get("update_check")
+    if not isinstance(uc, dict):
+        uc = {}
+        data["update_check"] = uc
+    if enabled is not None:
+        uc["enabled"] = bool(enabled)
+    if clear_snooze:
+        uc.pop("snooze_version", None)
+        uc.pop("snoozed_versions", None)
+    if snooze_version is not None:
+        norm = normalize_semver(snooze_version)
+        if not norm:
+            raise ValueError(f"Invalid SemVer version to snooze: {snooze_version!r} (expected X.Y.Z)")
+        uc["snooze_version"] = norm
+    _atomic_write_json(cfg_p, data)
+    return {"ok": True, "config_path": str(cfg_p), "update_check": dict(uc)}
+
+
+def format_update_notice_line(status: dict[str, Any], *, lang: str = "en") -> str:
+    """Render a concise 1-line human notice for CLI/show/update views (empty when none)."""
+    st = status.get("status")
+    if st == "restart_required":
+        seg = status.get("receipt_segment") or ""
+        hint = status.get("action_hint") or ""
+        return f"⚡ Update: {seg} — {hint}" if hint else f"⚡ Update: {seg}"
+    if st == "update_available":
+        seg = status.get("receipt_segment") or ""
+        hint = status.get("action_hint") or ""
+        return f"⚡ Update: {seg} — {hint}" if hint else f"⚡ Update: {seg}"
+    return ""
+
+
+def _cli_main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="agent-offload background update-check helper")
+    parser.add_argument("--refresh", action="store_true", help="Probe GitHub latest release redirect and update cache")
+    parser.add_argument("--state-dir", default=None, help="Override state directory")
+    parser.add_argument("--timeout", type=float, default=HTTP_TIMEOUT_SEC)
+    args = parser.parse_args(argv)
+    if args.refresh:
+        if is_remote_check_disabled():
+            return 0
+        refresh_cache(state_dir=args.state_dir, timeout=args.timeout)
+        return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_cli_main())

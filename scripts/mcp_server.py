@@ -14,6 +14,7 @@ import concurrent.futures
 import json
 import math
 import os
+import pathlib
 import sys
 import threading
 import time
@@ -23,6 +24,7 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import jobs  # noqa: E402
+import update_check  # noqa: E402
 from runner import (  # noqa: E402
     OffloadCancelledError,
     OffloadPolicyError,
@@ -32,6 +34,8 @@ from runner import (  # noqa: E402
 )
 
 SERVER_INFO = {"name": "agent-offload", "version": "1.8.0"}
+# Capture UNRESOLVED launch root so plugin symlink flips trigger restart detection.
+LAUNCH_ROOT = pathlib.Path(__file__).parent.parent
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
 MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
@@ -315,6 +319,35 @@ def _clamp_batch_tasks(tasks: list[dict[str, Any]], max_concurrency: int) -> lis
     return out
 
 
+def _current_update_status() -> dict[str, Any]:
+    """Cache-only (<2ms) update/restart check; refreshes stale cache lazily on a daemon thread."""
+    try:
+        return update_check.check_update_status(
+            running_version=SERVER_INFO["version"],
+            launch_root=LAUNCH_ROOT,
+            trigger_async="thread",
+        )
+    except Exception:
+        return {"status": "up_to_date", "receipt_segment": None}
+
+
+def _attach_json_update_notice(payload: Any, upd: dict[str, Any]) -> Any:
+    """Attach structured update_notice to JSON dict payloads ONLY when an update/restart is active."""
+    if not isinstance(payload, dict):
+        return payload
+    if upd.get("status") not in ("update_available", "restart_required"):
+        return payload
+    out = dict(payload)
+    out["update_notice"] = {
+        "status": upd.get("status"),
+        "running_version": upd.get("running_version"),
+        "latest_version": upd.get("latest_version"),
+        "receipt": upd.get("receipt_segment"),
+        "action_hint": upd.get("action_hint"),
+    }
+    return out
+
+
 def _handle_tool_call(
     name: str,
     args: dict[str, Any],
@@ -322,6 +355,8 @@ def _handle_tool_call(
     cancel_event: threading.Event | None = None,
 ) -> dict[str, Any]:
     try:
+        upd = _current_update_status()
+        upd_seg = upd.get("receipt_segment")
         if name == "offload":
             scene = str(args.get("scene") or "research")
             is_fast = scene.strip().lower() == "fast"
@@ -354,7 +389,10 @@ def _handle_tool_call(
                     worktree=bool(args.get("worktree", False)),
                     verify_cmd=args.get("verify_cmd"),
                 )
-                return {"content": [{"type": "text", "text": json.dumps(info, ensure_ascii=False)}], "isError": False}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(info, upd), ensure_ascii=False)}],
+                    "isError": False,
+                }
 
             timeout_val, warn = _clamp_mcp_timeout(args.get("timeout"))
             emitter = ProgressEmitter(
@@ -385,7 +423,10 @@ def _handle_tool_call(
                         allow_cross_repo=bool(args.get("allow_cross_repo", False)),
                         on_progress=emitter.update if progress_token is not None else None,
                     )
-                    return {"content": [{"type": "text", "text": cres.format_for_brain()}], "isError": not cres.ok}
+                    return {
+                        "content": [{"type": "text", "text": cres.format_for_brain(update_notice=upd_seg)}],
+                        "isError": not cres.ok,
+                    }
 
                 run_kwargs: dict[str, Any] = {
                     "prompt": args["prompt"],
@@ -418,7 +459,7 @@ def _handle_tool_call(
                     run_kwargs["cancel_event"] = cancel_event
                 res = run_offload(**run_kwargs)
                 return {
-                    "content": [{"type": "text", "text": res.format_for_brain()}],
+                    "content": [{"type": "text", "text": res.format_for_brain(update_notice=upd_seg)}],
                     "isError": not (res.ok or res.partial),
                 }
             finally:
@@ -449,7 +490,12 @@ def _handle_tool_call(
                 items = run_batch(**batch_kwargs)
                 wall_ms = int(round((time.monotonic() - t0) * 1000))
                 return {
-                    "content": [{"type": "text", "text": format_batch_for_brain(items, wall_ms=wall_ms)}],
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": format_batch_for_brain(items, wall_ms=wall_ms, update_notice=upd_seg),
+                        }
+                    ],
                     "isError": all(not (r.ok or r.partial) for _, r in items),
                 }
             finally:
@@ -460,17 +506,26 @@ def _handle_tool_call(
             job_id = args.get("job_id")
             if action == "status":
                 view = jobs.job_status(str(job_id) if job_id else None)
-                return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(view, upd), ensure_ascii=False)}],
+                    "isError": False,
+                }
             if action == "result":
                 if not job_id:
                     raise OffloadPolicyError("`job_id` is required for offload_job(action='result').")
                 payload = jobs.job_result(str(job_id))
-                return {"content": [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}], "isError": False}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(payload, upd), ensure_ascii=False)}],
+                    "isError": False,
+                }
             if action == "cancel":
                 if not job_id:
                     raise OffloadPolicyError("`job_id` is required for offload_job(action='cancel').")
                 view = jobs.cancel_job(str(job_id))
-                return {"content": [{"type": "text", "text": json.dumps(view, ensure_ascii=False)}], "isError": False}
+                return {
+                    "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(view, upd), ensure_ascii=False)}],
+                    "isError": False,
+                }
             raise OffloadPolicyError(f"Unknown offload_job action: {action!r} (expected status|result|cancel).")
 
         return {"content": [{"type": "text", "text": f"Unknown tool: {name}"}], "isError": True}

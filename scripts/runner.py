@@ -183,7 +183,7 @@ class OffloadResult:
     round_num: int = 0
     worktree_path: str | None = None
 
-    def format_for_brain(self) -> str:
+    def format_for_brain(self, *, update_notice: str | None = None) -> str:
         parts: list[str] = []
         if self.circuit_breaker_tripped:
             parts.append("[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]")
@@ -298,6 +298,7 @@ class OffloadResult:
                 cost_usd=self.cost_usd,
                 label="worker",
                 status_note=status_note,
+                update_notice=update_notice,
             )
         )
         return "\n".join(parts)
@@ -3273,6 +3274,7 @@ def format_ao_receipt(
     cost_usd: float = 0.0,
     label: str = "worker",
     status_note: str = "",
+    update_notice: str | None = None,
 ) -> str:
     """Format a copy-ready 1-line user-facing ⚡ AO receipt."""
     unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
@@ -3297,6 +3299,9 @@ def format_ao_receipt(
         segments.append(f"${cost_usd:.2f}" if cost_usd >= 0.01 else f"${cost_usd:.4f}")
     if status_note:
         segments.append(status_note)
+    clean_notice = (update_notice or "").strip()
+    if clean_notice:
+        segments.append(clean_notice)
     return " · ".join(segments)
 
 
@@ -3304,6 +3309,7 @@ def format_batch_for_brain(
     items: list[tuple[str, OffloadResult]],
     *,
     wall_ms: int | None = None,
+    update_notice: str | None = None,
 ) -> str:
     esc_count = sum(1 for _, r in items if r.ok and r.needs_brain_decision)
     ok_count = sum(1 for _, r in items if r.ok and not r.needs_brain_decision)
@@ -3332,6 +3338,7 @@ def format_batch_for_brain(
                 cost_usd=total_cost,
                 label="worker",
                 status_note=status_note,
+                update_notice=update_notice,
             )
         )
     return "\n".join(sections)
@@ -3983,7 +3990,12 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
     }
 
 
-def format_show_report(cwd: str | None = None, *, lang: str = "en") -> str:
+def format_show_report(
+    cwd: str | None = None,
+    *,
+    lang: str = "en",
+    update_notice_line: str | None = None,
+) -> str:
     """Render compact self-describing `offload.py show` summary (en|zh)."""
     from i18n import resolve_lang, t
 
@@ -4049,6 +4061,9 @@ def format_show_report(cwd: str | None = None, *, lang: str = "en") -> str:
     lines.append(t("show.cmd_long", loc, script=script))
     lines.append(t("show.cmd_trust", loc, script=script))
     lines.append(t("show.cmd_policy", loc, script=script))
+    if update_notice_line:
+        lines.append("")
+        lines.append(update_notice_line)
     return "\n".join(lines)
 
 

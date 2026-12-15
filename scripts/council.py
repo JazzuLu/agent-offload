@@ -263,7 +263,12 @@ class CouncilResult:
             "reviewers": self.reviewers,
         }
 
-    def format_for_brain(self, *, max_per_reviewer_chars: int = DEFAULT_MAX_PER_REVIEWER_CHARS) -> str:
+    def format_for_brain(
+        self,
+        *,
+        max_per_reviewer_chars: int = DEFAULT_MAX_PER_REVIEWER_CHARS,
+        update_notice: str | None = None,
+    ) -> str:
         if self.error == "max_rounds_exceeded":
             return (
                 f"[MAX_ROUNDS_EXCEEDED] Scene '{self.scene}' (--council) reached its hard round limit "
@@ -329,6 +334,7 @@ class CouncilResult:
                     cost_usd=self.total_cost_usd,
                     label="council",
                     status_note=status_note,
+                    update_notice=update_notice,
                 )
             )
         return "\n".join(lines)

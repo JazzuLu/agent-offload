@@ -312,12 +312,67 @@ def _cli() -> int:
     pinit.add_argument("--uninstall", action="store_true", help="Remove compiled ao-* agents & manifest entries for this host")
     pinit.add_argument("--json", action="store_true")
 
+    pupd = sub.add_parser(
+        "update",
+        help="Check release update status or configure version snooze / opt-out preferences",
+    )
+    pupd.add_argument("--check", action="store_true", help="Force a live redirect check against GitHub releases/latest")
+    pupd.add_argument("--snooze", default=None, metavar="X.Y.Z", help="Snooze update reminder for a specific SemVer version")
+    pupd.add_argument("--clear-snooze", action="store_true", help="Clear any snoozed version")
+    pupd.add_argument("--disable", action="store_true", help="Disable automatic update checks in config.json")
+    pupd.add_argument("--enable", action="store_true", help="Re-enable automatic update checks in config.json")
+    pupd.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
+    import update_check as _update_check
 
     lang = resolve_lang(getattr(args, "lang", None))
     import jobs
+
+    def _cli_update_status(*, allow_refresh: bool = True) -> dict[str, Any]:
+        return _update_check.check_update_status(
+            state_dir=job_store.STATE_DIR,
+            trigger_async="subprocess" if allow_refresh else None,
+            lang=lang,
+        )
+
     try:
+        if args.cmd == "update":
+            if args.disable or args.enable or args.snooze or args.clear_snooze:
+                enabled_arg = False if args.disable else (True if args.enable else None)
+                try:
+                    pref_res = _update_check.update_config_prefs(
+                        enabled=enabled_arg,
+                        snooze_version=args.snooze,
+                        clear_snooze=args.clear_snooze,
+                    )
+                except ValueError as exc:
+                    raise OffloadPolicyError(str(exc)) from exc
+                if args.json:
+                    print(json.dumps(pref_res, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Updated update_check preferences in {pref_res['config_path']}: {pref_res['update_check']}")
+                return 0
+            if args.check:
+                _update_check.refresh_cache(state_dir=job_store.STATE_DIR)
+            st = _update_check.check_update_status(
+                state_dir=job_store.STATE_DIR,
+                trigger_async=None,
+                lang=lang,
+            )
+            if args.json:
+                print(json.dumps(st, ensure_ascii=False, indent=2))
+            else:
+                line = _update_check.format_update_notice_line(st, lang=lang)
+                if line:
+                    print(line)
+                else:
+                    cur = st.get("running_version")
+                    latest = st.get("latest_version")
+                    suffix = f" (latest cached: v{latest})" if latest else ""
+                    print(f"agent-offload v{cur} — {st.get('status')}{suffix}")
+            return 0
         if args.cmd == "discover":
             if args.json:
                 print(json.dumps({
@@ -331,7 +386,9 @@ def _cli() -> int:
             if args.json:
                 print(json.dumps(build_show_payload(args.cwd), ensure_ascii=False, indent=2))
             else:
-                print(format_show_report(args.cwd, lang=lang))
+                upd = _cli_update_status()
+                notice_line = _update_check.format_update_notice_line(upd, lang=lang) or None
+                print(format_show_report(args.cwd, lang=lang, update_notice_line=notice_line))
             return 0
         if args.cmd == "trust-repo":
             target_repo = args.path or os.getcwd()
@@ -515,7 +572,11 @@ def _cli() -> int:
                     handoff_from=args.handoff_from,
                     allow_cross_repo=args.allow_cross_repo,
                 )
-                print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2) if args.json else cres.format_for_brain())
+                if args.json:
+                    print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2))
+                else:
+                    upd_seg = _cli_update_status().get("receipt_segment")
+                    print(cres.format_for_brain(update_notice=upd_seg))
                 return 0 if cres.ok else 1
             res = run_offload(
                 prompt=args.prompt,
@@ -541,7 +602,11 @@ def _cli() -> int:
                 worktree=args.worktree,
                 verify_cmd=args.verify_cmd,
             )
-            print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2) if args.json else res.format_for_brain())
+            if args.json:
+                print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+            else:
+                upd_seg = _cli_update_status().get("receipt_segment")
+                print(res.format_for_brain(update_notice=upd_seg))
             return 0 if res.ok else 1
         if args.cmd == "batch":
             raw = sys.stdin.read() if args.tasks_json == "-" else pathlib.Path(args.tasks_json).read_text(encoding="utf-8")
@@ -550,17 +615,28 @@ def _cli() -> int:
             if args.json:
                 print(json.dumps({lbl: r.to_dict() for lbl, r in items}, ensure_ascii=False, indent=2))
             else:
-                print(format_batch_for_brain(items))
+                upd_seg = _cli_update_status().get("receipt_segment")
+                print(format_batch_for_brain(items, update_notice=upd_seg))
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")
             summary = compute_stats(resolve_audit_path(job_store.STATE_DIR), window=win)
-            print(json.dumps(summary, ensure_ascii=False, indent=2) if args.json else format_stats_report(summary, lang=lang))
+            if args.json:
+                print(json.dumps(summary, ensure_ascii=False, indent=2))
+            else:
+                print(format_stats_report(summary, lang=lang))
+                notice_line = _update_check.format_update_notice_line(_cli_update_status(), lang=lang)
+                if notice_line:
+                    print("\n" + notice_line)
             return 0
         if args.cmd == "doctor":
             import doctor as _doctor
             rep = _doctor.run_doctor(cwd=args.cwd, mcp_self_test=not args.no_mcp, timeout=args.timeout)
-            print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else _doctor.format_doctor_report(rep, lang=lang))
+            if args.json:
+                print(json.dumps(rep, ensure_ascii=False, indent=2))
+            else:
+                _cli_update_status()
+                print(_doctor.format_doctor_report(rep, lang=lang))
             return 0 if rep.get("ok") else 1
         if args.cmd == "budget":
             import budget as _budget
@@ -610,7 +686,13 @@ def _cli() -> int:
                 return 0
             if args.cmd == "result":
                 payload = jobs.job_result(args.job_id)
-                print(json.dumps(payload, ensure_ascii=False, indent=2) if args.json else jobs.format_result(payload))
+                if args.json:
+                    print(json.dumps(payload, ensure_ascii=False, indent=2))
+                else:
+                    print(jobs.format_result(payload))
+                    notice_line = _update_check.format_update_notice_line(_cli_update_status(), lang=lang)
+                    if notice_line:
+                        print("\n" + notice_line)
                 return 0 if payload.get("ready") else 3
             if args.cmd == "cancel":
                 view = jobs.cancel_job(args.job_id)
