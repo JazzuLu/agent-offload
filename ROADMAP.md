@@ -118,14 +118,14 @@
 
 ---
 
-## Next · v1.8.0 — "Windows UX, Cursor Hook & Native Cheap Subagent Core"
+## Shipped · v1.8.0 — "Windows UX, Cursor Hook & Native Cheap Subagent Core" ✅
 
 *Goal: Close remaining native Windows onboarding/guard UX gaps, ship first-class Cursor hook support, and launch `agent-offload`'s second core pillar — **Zero-External-CLI Host-Native Cheap Subagent Offload** (`docs/specs/native-subagent-offload.md`).*
 
-- [ ] **Cursor Hook Adapter & Subagent Recursion Foundation (`#28`, `p1`)**: Cursor `PreToolUse` / `SubagentStart` payload & response normalization (`permission`, `agent_message`, `user_message`), `hooks/cursor.json`, `backends.py` Cursor snippets, `doctor` validation, and subagent recursion isolation foundation
-- [ ] **Native Windows Installer & Host UX Closure (`#77`, `p1`)**: zero-dep PowerShell `scripts/install.ps1` (auto `py -3`/`python`, copy-install fallback), Windows strict shell allowlist & `python`/`py` offload exemptions in `pre_tool_guard.py`, `%APPDATA%\npm` & `nvm-windows` discovery/hints in `backends.py`/`doctor.py`, and removal of stale WSL-only troubleshooting docs
-- [ ] **Host-Native Cheap Subagent MVP (`#78`, `p1`)**: `docs/specs/native-subagent-offload.md` + leaf `scripts/host_compiler.py` (`offload.py init-host <cursor|claude-code|antigravity>`) compiling user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`; `fast` banned), zero-trust SHA-256 `native_agents.json` anti-shadowing verification (`[UNTRUSTED_NATIVE_AGENT]`), subagent recursion isolation, `guard_policy.json` capability routing (`external`/`native`/`hybrid`), `--uninstall` + `doctor` drift checks, and hook-driven native telemetry in `audit.jsonl`/`stats`/`ui`
-- [ ] **Codex Native Subagents & Native `max_rounds=2` Guard (`#79`, `p2`)**: extend `host_compiler.py` to compile `~/.codex/agents/ao-*.toml` (`sandbox_mode = "read-only"`), add Codex `multi_agent = true` doctor check, and enforce lock-protected `max_rounds=2` (`[MAX_ROUNDS_EXCEEDED]`) on native `ao-review-diff`
+- [x] **Cursor Hook Adapter & Subagent Recursion Foundation (`#28`, PR #84)**: Cursor `PreToolUse` / `SubagentStart` payload & response normalization (`permission`, `agent_message`, `user_message`), `hooks/cursor.json`, `backends.py` Cursor snippets, `doctor` validation, and Tier-1/Tier-2 subagent recursion isolation scoped by `(host, conv_id, agent_id)`
+- [x] **Native Windows Installer & Host UX Closure (`#77`, PR #85)**: zero-dep PowerShell `scripts/install.ps1` (auto `python`/`py -3`, copy-install fallback + live `windows-latest` CI test), Windows strict shell allowlist & `python`/`py` offload exemptions in `pre_tool_guard.py`, `%APPDATA%\npm` & `nvm-windows` discovery/hints in `backends.py`/`doctor.py`, and removal of stale WSL-only troubleshooting docs
+- [x] **Host-Native Cheap Subagent MVP (`#78`, PR #86)**: `docs/specs/native-subagent-offload.md` + leaf `scripts/host_compiler.py` (`offload.py init-host <cursor|claude-code|antigravity>`) compiling user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`; `fast` banned), zero-trust SHA-256 `native_agents.json` anti-shadowing verification (`[UNTRUSTED_NATIVE_AGENT]`), `guard_policy.json` capability routing (`external`/`native`/`hybrid`), `--uninstall` + `doctor` drift checks, and unmetered hook-driven native telemetry in `audit.jsonl`/`stats`/`ui`
+- [x] **Codex Native Subagents & Native `max_rounds=2` Guard (`#79`, PR #87)**: extend `host_compiler.py` to compile `~/.codex/agents/ao-*.toml` (`sandbox_mode = "read-only"`, TOML 1.0 escaping, idempotent `~/.codex/hooks.json` merge), add Codex `[features] multi_agent = true` doctor check, and enforce fail-closed lock-protected `max_rounds=2` (`[MAX_ROUNDS_EXCEEDED]`) on native `ao-review-diff` with `pending_starts` deduplication
 
 ---
 

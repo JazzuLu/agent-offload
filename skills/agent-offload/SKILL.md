@@ -1,7 +1,7 @@
 ---
 name: agent-offload
 description: >-
-  CLI-First & optional-MCP Brain-Hands task offloading playbook (v1.7): keep
+  CLI-First, Host-Native Subagent & optional-MCP Brain-Hands task offloading playbook (v1.8): keep
   your flagship Brain pinned with an unbroken KV cache while offloading heavy
   reads, blind plans, plan audits, adversarial diff reviews, fact-checks, and
   scoped edits to cheap local CLIs, ACP agents, or <1s HTTP APIs under
@@ -48,6 +48,11 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 
 ## 4. Setup, Cheap Model Pools & Zero-Trust Project Scenes
 
+- **Host-Native Cheap Subagents (Zero External CLI, v1.8):** Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) with SHA-256 anti-shadowing & fail-closed `max_rounds=2`:
+  ```bash
+  python3 <ao>/scripts/offload.py init-host <cursor|claude-code|codex|antigravity> --mode native
+  python3 <ao>/scripts/offload.py init-host <host> --uninstall
+  ```
 - **Choice-first setup:** `python3 <ao>/scripts/offload.py setup -i --write --smoke` (for non-listable CLIs: `--bind claude=haiku --write`). Bare CLI defaults and frontier models are blocked in code.
 - **Outage-only fallback:** `role_pool` (`worker`, `fast`, `review_pool`) falls back strictly on external outage (`429`/5xx/quota/CLI missing) for read scenes, tagged `[FALLBACK: A -> B]` — never on write scenes, timeouts, task failures, or flagship escalation.
 - **Zero-trust project scenes (SHA-256 pinned):** `<cwd>/.agent-offload/scenes/*.md` is **never loaded** by default. To opt in for a trusted repo, pin per-file SHA-256 hashes:

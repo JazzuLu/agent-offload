@@ -3,6 +3,29 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.8.0] — 2026-12-15
+
+**Minor Release — Windows UX Closure, Cursor Hook & Host-Native Cheap Subagent Offload (Zero External CLI Mode)**
+
+### Added
+- **Host-Native Cheap Subagent Offload — Zero External CLI Mode (`docs/specs/native-subagent-offload.md`, `scripts/host_compiler.py`, `scripts/guard_policy.py`, `scripts/pre_tool_guard.py`, `scripts/audit.py`, `scripts/ui.py`, `tests/test_host_compiler.py`, `#78` PR #86, `#79` PR #87)**:
+  - New stdlib leaf `scripts/host_compiler.py` (`offload.py init-host <cursor|claude-code|codex|antigravity> --mode native|hybrid|external [--cheap-model <tier>] [--include-plan] [--uninstall]`) compiling read-only scenes (`ao-research`, `ao-review-diff`, opt-in `ao-plan`; `fast` banned & `exec` deferred to `#80`) into user-scope host-native definitions (`~/.cursor/agents/ao-*.md` + `.cursor/rules/agent-offload.mdc`, `~/.claude/agents/ao-*.md`, `~/.codex/agents/ao-*.toml` with `sandbox_mode = "read-only"` & TOML 1.0 escaping, and Antigravity runtime guardrails).
+  - Automatic `.bak` backups before modifying unmanaged user agent files or host hook configs (`~/.cursor/hooks.json`, `~/.claude/settings.json`, `~/.codex/hooks.json`).
+  - Zero-trust SHA-256 verification (`native_agents.json`) with monorepo ancestor, case-insensitive, and symlink anti-shadowing enforcement (`[UNTRUSTED_NATIVE_AGENT]` fail-closed even under `prose` profile) plus `offload.py doctor` drift & Codex `[features] multi_agent = true` checks.
+  - Fail-closed `NATIVE_REVIEW_MAX_ROUNDS = 2` guard (`native_rounds.json` under `platform_io.file_lock(fail_open=False)`) emitting `[MAX_ROUNDS_EXCEEDED]` + audit telemetry, with `pending_starts` deduplication across paired `preToolUse(Task)` + `subagentStart` and standalone `subagentStart` events.
+  - Honest unmetered hook-driven native telemetry (`native_runs` / `kpi.native` in `audit.jsonl`, `stats`, and bilingual Web UI — zero fabricated USD savings).
+- **Cursor Hook Adapter & Subagent Recursion Isolation (`hooks/cursor.json`, `scripts/pre_tool_guard.py`, `scripts/backends.py`, `scripts/doctor.py`, `scripts/ui.py`, `#28` PR #84)**:
+  - Unified Cursor hook normalization (`Read`/`Write`/`StrReplace`/`Edit`/`Shell`/`Task`, `beforeReadFile`, `beforeShellExecution`, `subagentStart`, `subagentStop`) and Cursor response rendering (`permission`/`agent_message`/`user_message`).
+  - Tier-1/Tier-2 subagent recursion isolation scoped by `(host, conv_id, agent_id)` (never bypassing `STRICT LEAD MODE` or nested `invoke_subagent` cheap-model checks), plus ready-to-drop `hooks/cursor.json` and `doctor` validation.
+- **Native Windows Installer & Host UX Closure (`scripts/install.ps1`, `scripts/pre_tool_guard.py`, `scripts/backends.py`, `scripts/doctor.py`, `.github/workflows/test.yml`, `#77` PR #85)**:
+  - Zero-dependency PowerShell installer `scripts/install.ps1` with `python`/`py -3` auto-detection, copy-install fallback, and live `windows-latest` AST + `-NoSetup` CI validation.
+  - Windows strict-mode shell support in `pre_tool_guard.py` (backslash tokenization, `python`/`py -3`/`python.exe` offload invocations, safe Windows read-only inspection commands, `del`/`Remove-Item` flag cleanup), `%APPDATA%\npm` `.cmd` discovery in `backends.py`, `nvm-windows` & PowerShell hints in `doctor.py`, and removal of stale WSL-only claims from docs.
+
+### Docs
+- **Roadmap & Engineering Specs (`ROADMAP.md`, `CONTRIBUTING.md`, `docs/specs/native-subagent-offload.md`, PR #81, PR #83)**: documented Host-Native Cheap Subagent architecture & deferred `v1.9.0` (`#82` auto update check & reminder, `#13`–`#15` registry launch) and `v2.0.0` (`#80` opt-in native `ao-exec` scoped-write) milestones.
+
+---
+
 ## [1.7.2] — 2026-12-15
 
 **Patch Release — Wide/Unbounded Sliced `read_file` Context-Rot Guard & Release-on-Fix Workflow**
