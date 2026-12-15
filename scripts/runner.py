@@ -3984,6 +3984,7 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
             "policy": f'python3 "{script_path}" policy show --cwd "{work_dir}"',
             "init_host": f'python3 "{script_path}" init-host <cursor|claude-code|codex|antigravity> --mode native',
+            "update": f'python3 "{script_path}" update --check',
             "setup": f'python3 "{script_path}" setup -i --write --smoke',
             "ui": f'python3 "{script_path}" ui',
         },
@@ -4051,6 +4052,17 @@ def format_show_report(
             source=g.get("guard_policy_source") or "default",
         )
     )
+    ns = data.get("native_subagents") or {}
+    ns_hosts = ", ".join(ns.get("hosts") or []) or none_lbl
+    lines.append(
+        t(
+            "show.guardrail_dispatch",
+            loc,
+            mode=ns.get("dispatch_mode") or "external",
+            hosts=ns_hosts,
+            agent_count=len(ns.get("agents") or []),
+        )
+    )
     daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
     sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
     lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
@@ -4061,6 +4073,8 @@ def format_show_report(
     lines.append(t("show.cmd_long", loc, script=script))
     lines.append(t("show.cmd_trust", loc, script=script))
     lines.append(t("show.cmd_policy", loc, script=script))
+    lines.append(t("show.cmd_init_host", loc, script=script))
+    lines.append(t("show.cmd_update", loc, script=script))
     if update_notice_line:
         lines.append("")
         lines.append(update_notice_line)

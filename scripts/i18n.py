@@ -190,12 +190,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.guardrail_flagship": "- Flagship protection: bare CLI defaults & frontier models blocked in code",
         "show.guardrail_trust": "- Project scenes (`.agent-offload/scenes/`): zero-trust default-deny unless SHA-256 pinned via `trust-repo` ({trusted_count} pinned for cwd)",
         "show.guardrail_policy": "- Standalone guard policy: profile={profile} (source={source})",
+        "show.guardrail_dispatch": "- Dispatch mode: {mode} (native hosts: {hosts}; compiled agents: {agent_count})",
         "show.guardrail_budget": "- Budget caps: daily={daily}, session={session}",
         "show.commands_header": "## Quick CLI Commands (CLI-First · 0 MCP schema tokens)",
         "show.cmd_run": "- Sync task:  `python3 {script} run -s <scene> -p \"<brief>\" --cwd <dir> [--files ...]`",
         "show.cmd_long": "- Long task (>host shell timeout): `python3 {script} start -s <scene> -p \"<brief>\"` -> `status <id>` -> `result <id>`",
         "show.cmd_trust": "- Pin repo scenes / inspect UI: `python3 {script} trust-repo [<dir>]` | `python3 {script} ui`",
         "show.cmd_policy": "- Standalone guard policy: `python3 {script} policy show|set|clear`",
+        "show.cmd_init_host": "- Host-native cheap subagents (zero external CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
+        "show.cmd_update": "- Check updates / snooze: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
     },
     "zh": {
         # ---- doctor -------------------------------------------------------
@@ -358,12 +361,15 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.guardrail_flagship": "- 防烧旗舰: 代码级拦截裸默认模型与旗舰模型",
         "show.guardrail_trust": "- 项目场景 (`.agent-offload/scenes/`): 默认零信任禁载，需经 `trust-repo` 按 SHA-256 钉死 (当前目录已钉死 {trusted_count} 个)",
         "show.guardrail_policy": "- 独立护栏策略: 档位={profile} (来源={source})",
+        "show.guardrail_dispatch": "- 派工模式: {mode} (原生宿主: {hosts}; 已编译子代理: {agent_count} 个)",
         "show.guardrail_budget": "- 预算上限: 每日={daily}, 单会话={session}",
         "show.commands_header": "## 常用 CLI 命令 (CLI-First · 0 MCP Schema 税)",
         "show.cmd_run": "- 同步派工:  `python3 {script} run -s <scene> -p \"<任务简报>\" --cwd <dir> [--files ...]`",
         "show.cmd_long": "- 长任务 (超宿主 Shell 超时): `python3 {script} start -s <scene> -p \"<任务简报>\"` -> `status <id>` -> `result <id>`",
         "show.cmd_trust": "- 信任项目场景 / 看板: `python3 {script} trust-repo [<dir>]` | `python3 {script} ui`",
         "show.cmd_policy": "- 独立护栏策略: `python3 {script} policy show|set|clear`",
+        "show.cmd_init_host": "- 宿主原生便宜子代理 (零外部 CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
+        "show.cmd_update": "- 检查更新 / 静音提醒: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
     },
 }
 
