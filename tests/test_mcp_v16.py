@@ -32,6 +32,20 @@ class TestMcpV16ConcurrencyAndSlimdown(unittest.TestCase):
         raw = json.dumps({"tools": mcp_server.TOOLS}, ensure_ascii=False, separators=(",", ":"))
         self.assertLess(len(raw), 3600, f"MCP tools/list schema exceeded 3600 chars: {len(raw)}")
 
+        # Every MCP tool must declare all 4 MCP 2025-03-26 boolean annotations
+        required_hints = ("readOnlyHint", "destructiveHint", "idempotentHint", "openWorldHint")
+        by_name = {t["name"]: t for t in mcp_server.TOOLS}
+        for name, tool in by_name.items():
+            ann = tool.get("annotations")
+            self.assertIsInstance(ann, dict, f"{name} missing annotations")
+            for hint in required_hints:
+                self.assertIn(hint, ann, f"{name} missing annotation {hint}")
+                self.assertIsInstance(ann[hint], bool, f"{name}.annotations.{hint} must be bool")
+        self.assertEqual(
+            by_name["offload_job"]["annotations"],
+            {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
+        )
+
         # Legacy 9-tool names cleanly rejected (no dual-schema dead code)
         for old_name in ("offload_discover", "offload_setup", "offload_run", "offload_fast", "offload_start", "offload_status", "offload_result", "offload_cancel"):
             res = mcp_server._handle_tool_call(old_name, {})

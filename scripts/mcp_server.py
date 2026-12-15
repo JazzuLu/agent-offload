@@ -79,6 +79,12 @@ TOOLS: list[dict[str, Any]] = [
             },
             "required": ["prompt"],
         },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
     },
     {
         "name": "offload_batch",
@@ -124,6 +130,12 @@ TOOLS: list[dict[str, Any]] = [
             },
             "required": ["tasks"],
         },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": True,
+            "idempotentHint": False,
+            "openWorldHint": True,
+        },
     },
     {
         "name": "offload_job",
@@ -135,6 +147,12 @@ TOOLS: list[dict[str, Any]] = [
                 "job_id": {"type": "string", "description": "Job id (required for result/cancel; optional for status)."},
             },
             "required": ["action"],
+        },
+        "annotations": {
+            "readOnlyHint": False,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
         },
     },
 ]
