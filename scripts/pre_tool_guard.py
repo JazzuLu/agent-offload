@@ -6,9 +6,9 @@ and Codex (`Bash`/`shell`/`apply_patch`) in one zero-dependency script.
 
 Balanced Mode (default):
 - Blocks accidental inherit-model subagent calls (`invoke_subagent` / Claude Code `Agent`/`Task`).
-- Soft-nudges (1-time, bucketed with burst-ack) on unsliced large files, rapid multi-file reads,
-  or multi-file edits — with separate prose (`.md/.markdown/.mdx/.rst`) and code/log (`.py`/`.txt`)
-  budgets so high-density primary prose reads do not falsely trip code context-rot limits.
+- Soft-nudges (1-time, bucketed with burst-ack) on unsliced or wide-sliced (>120 lines / unbounded)
+  large files, rapid multi-file reads, or multi-file edits — with separate prose (`.md/.markdown/.mdx/.rst`)
+  and code/log (`.py`/`.txt`) budgets so high-density primary prose reads do not falsely trip code context-rot limits.
 - Respects standalone user-owned `guard_policy.json` (`offload.py policy`) and
   `AGENT_OFFLOAD_GUARD_PROFILE` without ever weakening subagent, credential, or strict blocks.
 - Auto-relaxes for 10m after recent offload read/write failures so Brain can take over cleanly.
@@ -41,6 +41,10 @@ LARGE_FILE_BYTES = 40_000
 LARGE_PROSE_BYTES = 80_000
 PROSE_PROFILE_LARGE_BYTES = 160_000
 SMALL_TRACKED_BYTES = 4_000
+SLICED_EXEMPT_LINES = 120
+SLICE_EXACT_SCAN_MAX_BYTES = 262_144
+SLICE_SAMPLE_BYTES = 8_192
+SLICE_DEFAULT_BYTES_PER_LINE = 64
 BURST_TOTAL_BYTES = 25_000
 BURST_WINDOW_SEC = 90
 BURST_THRESHOLD = 4
@@ -103,6 +107,58 @@ def _stringify_command(cmd: Any) -> str:
     return str(cmd or "")
 
 
+def _parse_positive_int(val: Any) -> int | None:
+    """Parse a positive integer (>= 1); reject bools, floats, negatives, and non-numeric strings."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        return val if val >= 1 else None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isascii() and s.isdigit():
+            parsed = int(s)
+            return parsed if parsed >= 1 else None
+    return None
+
+
+def _parse_offset_start(val: Any) -> int | None:
+    """Parse a 1-based line offset (normalizing 0 -> 1); reject invalid values."""
+    if isinstance(val, bool) or val is None:
+        return None
+    if isinstance(val, int):
+        if val == 0:
+            return 1
+        return val if val >= 1 else None
+    if isinstance(val, str):
+        s = val.strip()
+        if s.isascii() and s.isdigit():
+            parsed = int(s)
+            return 1 if parsed == 0 else parsed
+    return None
+
+
+def _apply_slice_fields(canon: dict[str, Any], raw_input: dict[str, Any], *, prefer_end_line: bool) -> None:
+    """Normalize StartLine/EndLine or offset/limit into canonical inclusive 1-based StartLine/EndLine."""
+    use_start_line = prefer_end_line and raw_input.get("StartLine") is not None
+    raw_start = raw_input.get("StartLine") if use_start_line else raw_input.get("offset")
+    start_line = _parse_positive_int(raw_start) if use_start_line else _parse_offset_start(raw_start)
+    invalid_start = raw_start is not None and start_line is None
+    if start_line is not None:
+        canon["StartLine"] = start_line
+    elif invalid_start:
+        canon["StartLine"] = raw_start
+
+    if prefer_end_line and raw_input.get("EndLine") is not None:
+        end_line = _parse_positive_int(raw_input.get("EndLine"))
+        canon["EndLine"] = end_line if end_line is not None else raw_input.get("EndLine")
+    elif raw_input.get("limit") is not None and not invalid_start:
+        limit = _parse_positive_int(raw_input.get("limit"))
+        if limit is not None:
+            canon["EndLine"] = (start_line or 1) + limit - 1
+        else:
+            canon["EndLine"] = raw_input.get("limit")
+
+
 def _attach_cwd(args: dict[str, Any], payload: dict[str, Any]) -> dict[str, Any]:
     raw_cwd = payload.get("cwd") or payload.get("workspace") or ""
     if isinstance(raw_cwd, str) and raw_cwd.strip():
@@ -162,10 +218,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
 
     if raw_name == "Read":
         canon: dict[str, Any] = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or "")}
-        if raw_input.get("offset") is not None:
-            canon["StartLine"] = raw_input.get("offset")
-        if raw_input.get("limit") is not None:
-            canon["EndLine"] = raw_input.get("limit")
+        _apply_slice_fields(canon, raw_input, prefer_end_line=False)
         return host, "read_file", _attach_cwd(canon, payload), session_key
 
     if raw_name in ("Edit", "MultiEdit"):
@@ -215,10 +268,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         canon = {
             "Path": str(raw_input.get("Path") or raw_input.get("file_path") or raw_input.get("path") or ""),
         }
-        if raw_input.get("StartLine") is not None or raw_input.get("offset") is not None:
-            canon["StartLine"] = raw_input.get("StartLine", raw_input.get("offset"))
-        if raw_input.get("EndLine") is not None or raw_input.get("limit") is not None:
-            canon["EndLine"] = raw_input.get("EndLine", raw_input.get("limit"))
+        _apply_slice_fields(canon, raw_input, prefer_end_line=True)
         return host, "read_file", _attach_cwd(canon, payload), session_key
 
     return host, raw_name, _attach_cwd(raw_input, payload), session_key
@@ -533,9 +583,81 @@ def _parse_nudged_entry(val: Any) -> tuple[float, str]:
     return float(val or 0), "burst"
 
 
+def _resolve_slice_bounds(args: dict[str, Any]) -> tuple[bool, bool, int | None, int | None]:
+    """Return (is_sliced, is_small_exempt, start_line, end_line).
+
+    Only explicit bounded slices of ``1..SLICED_EXEMPT_LINES`` lines are exempt.
+    Wider slices, unbounded slices (StartLine/offset without EndLine/limit), and
+    malformed or inverted ranges stay subject to context-rot tracking.
+    """
+    raw_start = args.get("StartLine")
+    raw_end = args.get("EndLine")
+    if raw_start is None and raw_end is None:
+        return False, False, None, None
+
+    start = _parse_positive_int(raw_start) if raw_start is not None else None
+    end = _parse_positive_int(raw_end) if raw_end is not None else None
+    if (raw_start is not None and start is None) or (raw_end is not None and end is None):
+        return True, False, None, None
+
+    eff_start = start if start is not None else 1
+    if end is not None:
+        if end < eff_start:
+            return True, False, None, None
+        span = end - eff_start + 1
+        if span <= SLICED_EXEMPT_LINES:
+            return True, True, eff_start, end
+        return True, False, eff_start, end
+
+    return True, False, eff_start, None
+
+
+def _estimate_slice_bytes(p: pathlib.Path, file_size: int, start_line: int | None, end_line: int | None) -> int:
+    """Estimate bytes read by a non-exempt slice (exact for <=256 KiB files, O(1) sampled above)."""
+    if start_line is None and end_line is None:
+        return file_size
+
+    eff_start = start_line if start_line is not None else 1
+    if file_size <= SLICE_EXACT_SCAN_MAX_BYTES:
+        total = 0
+        try:
+            with p.open("rb") as fh:
+                for lineno, raw_line in enumerate(fh, 1):
+                    if lineno < eff_start:
+                        continue
+                    if end_line is not None and lineno > end_line:
+                        break
+                    total += len(raw_line)
+        except OSError:
+            return file_size
+        return min(file_size, total)
+
+    if end_line is None:
+        return file_size
+    span = max(0, end_line - eff_start + 1)
+    if span == 0:
+        return 0
+    avg_bpl = SLICE_DEFAULT_BYTES_PER_LINE
+    try:
+        with p.open("rb") as fh:
+            sample = fh.read(SLICE_SAMPLE_BYTES)
+        if sample:
+            nl = sample.count(b"\n")
+            if nl > 0:
+                avg_bpl = max(32, min(512, int(round(len(sample) / nl))))
+            else:
+                avg_bpl = 512
+    except OSError:
+        avg_bpl = SLICE_DEFAULT_BYTES_PER_LINE
+    return min(file_size, span * avg_bpl)
+
+
 def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     path_str = str(args.get("Path") or "")
-    if not path_str or args.get("StartLine") is not None or args.get("EndLine") is not None:
+    if not path_str:
+        return {"decision": "allow"}
+    is_sliced, is_small_exempt, start_line, end_line = _resolve_slice_bounds(args)
+    if is_small_exempt:
         return {"decision": "allow"}
     cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
     p = _resolve_target_path(path_str, cwd)
@@ -550,7 +672,10 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     if guard_policy.matches_any_glob(rel_or_name, pol.get("exempt_read_globs") or []):
         return {"decision": "allow"}
 
-    size = p.stat().st_size
+    file_size = p.stat().st_size
+    if file_size < SMALL_TRACKED_BYTES:
+        return {"decision": "allow"}
+    size = _estimate_slice_bytes(p, file_size, start_line, end_line) if is_sliced else file_size
     if size < SMALL_TRACKED_BYTES:
         return {"decision": "allow"}
     now = time.time()
@@ -628,14 +753,16 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
         )
 
         if is_large or is_burst:
+            read_label = "wide-slice/unsliced" if is_sliced else "unsliced"
             if is_large:
-                why = f"single {kind} file {size // 1024}KB >= {large_cap // 1024}KB limit"
+                target_label = "slice" if is_sliced else "file"
+                why = f"single {kind} {target_label} {size // 1024}KB >= {large_cap // 1024}KB limit"
                 nudge_kind = "large"
             elif len(bucket_recent) >= burst_count:
-                why = f"{len(bucket_recent) + 1} unsliced {kind} files read within {BURST_WINDOW_SEC}s"
+                why = f"{len(bucket_recent) + 1} {read_label} {kind} files read within {BURST_WINDOW_SEC}s"
                 nudge_kind = "burst"
             else:
-                why = f"{len(bucket_recent) + 1} unsliced {kind} files totaling {bucket_cum // 1024}KB within {BURST_WINDOW_SEC}s"
+                why = f"{len(bucket_recent) + 1} {read_label} {kind} files totaling {bucket_cum // 1024}KB within {BURST_WINDOW_SEC}s"
                 nudge_kind = "burst"
             nudged[path_key] = {"t": now, "r": nudge_kind}
             st["recent_reads"] = recent[-30:]
@@ -647,7 +774,8 @@ def _handle_read_file(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
                 "reason": (
                     f"agent-offload context-rot guard (1-time soft nudge): {why} (`{p.name}`). "
                     "Prefer `offload.py run -s research` / `offload(scene='research')` for low-SNR scans; "
-                    "pass StartLine/EndLine or retry once to read directly (e.g., high-density primary prose/specs)."
+                    f"pass a targeted slice (<= {SLICED_EXEMPT_LINES} lines) or retry once to read directly "
+                    "(e.g., high-density primary prose/specs)."
                 ),
             }
 
