@@ -268,6 +268,65 @@ def build_run_event(
     return evt
 
 
+def build_native_dispatch_event(
+    *,
+    host: str,
+    scene: str,
+    agent_name: str = "",
+    model: str = "",
+    duration_ms: int = 0,
+    cwd: str | None = None,
+) -> dict[str, Any]:
+    """Build an honest unmetered audit event for a verified host-native cheap subagent run."""
+    ts = time.time()
+    host_clean = str(host or "unknown").strip().lower()
+    return {
+        "v": AUDIT_SCHEMA_VERSION,
+        "ts": round(ts, 3),
+        "ts_iso": _utc_iso(ts),
+        "run_id": uuid.uuid4().hex[:12],
+        "event": "run",
+        "execution_mode": "host_native",
+        "meter_status": "unmetered",
+        "outcome": "ok",
+        "scene": scene or "research",
+        "access": "read",
+        "backend": f"native:{host_clean}",
+        "model": model or "cheap",
+        "agent_name": agent_name,
+        "thinking": "",
+        "duration_ms": max(0, int(duration_ms or 0)),
+        "turns": 0,
+        "tool_calls": 0,
+        "worker_tokens": {"input": 0, "output": 0, "cache_read": 0, "cache_write": 0, "total": 0},
+        "brief_tokens_est": 0,
+        "shielded_tokens": 0,
+        "worker_cost_usd": 0.0,
+        "worker_cost_estimated": False,
+        "ref_brain_model": "",
+        "est_brain_cost_usd": 0.0,
+        "est_saved_usd": 0.0,
+        "wasted_usd": 0.0,
+        "metered": False,
+        "guardrail_reason": None,
+        "catalog_version": CATALOG_VERSION,
+        "cwd_name": pathlib.Path(cwd).name if cwd else "",
+    }
+
+
+def record_native_telemetry(
+    event: dict[str, Any],
+    *,
+    audit_path: pathlib.Path | None = None,
+) -> None:
+    """Fail-open best-effort append of a native/guardrail telemetry record to audit.jsonl."""
+    try:
+        target = audit_path or default_audit_path()
+        append_audit_event(event, audit_path=target)
+    except Exception:
+        pass
+
+
 def build_guardrail_event(
     *,
     reason: str,
@@ -409,6 +468,7 @@ def compute_stats_from_events(
     total_est_saved_usd = 0.0
     total_wasted_usd = 0.0
     unmetered_runs = 0
+    native_runs = 0
     ref_brains: set[str] = set()
     guardrail_catches: dict[str, int] = {}
     by_scene: dict[str, dict[str, Any]] = {}
@@ -478,6 +538,8 @@ def compute_stats_from_events(
             guardrail_catches[gr] = guardrail_catches.get(gr, 0) + 1
 
         runs_total += 1
+        if ev.get("execution_mode") == "host_native" or str(ev.get("backend") or "").startswith("native:"):
+            native_runs += 1
         if ev.get("fallback_from") and ev.get("fallback_to"):
             fallback_runs += 1
         outcome = str(ev.get("outcome") or "error")
@@ -592,6 +654,7 @@ def compute_stats_from_events(
         "total_est_saved_usd": round(total_est_saved_usd, 6),
         "total_wasted_usd": round(total_wasted_usd, 6),
         "unmetered_runs": unmetered_runs,
+        "native_runs": native_runs,
         "ref_brain_models": sorted(ref_brains),
         "guardrail_catches": dict(sorted(guardrail_catches.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_scene": dict(sorted(by_scene.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
@@ -663,6 +726,11 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
     )
     if summary.get("total_wasted_usd", 0.0) > 0:
         lines.append(t("stats.wasted_line", lang, wasted=summary["total_wasted_usd"]))
+    if summary.get("native_runs", 0) > 0:
+        lines.append(
+            f"- Native cheap subagent dispatches: **{summary['native_runs']}** "
+            "(unmetered, uses host subscription quota)"
+        )
     if summary.get("unmetered_runs", 0) > 0:
         lines.append(t("stats.unmetered_line", lang, count=summary["unmetered_runs"]))
 

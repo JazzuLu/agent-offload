@@ -20,6 +20,7 @@ import tempfile
 from typing import Any
 
 import backends
+import host_compiler
 import platform_io
 import role_pool
 from i18n import CATALOG, t
@@ -518,11 +519,60 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
     host_summary = (
         f"host manifests valid ({', '.join(valid_host_manifests)}); " if valid_host_manifests else ""
     )
+    native_drift = host_compiler.check_native_agents_drift(cwd=os.getcwd(), plugin_root=root)
+    if native_drift["configured"] and native_drift["issues"]:
+        return _check(
+            "guardrails_and_hooks",
+            "Guardrails & hooks",
+            "WARN",
+            f"hooks.json valid; {host_summary}native subagent drift: {'; '.join(native_drift['issues'])}",
+            "Re-run `offload.py init-host <host>` (or remove untrusted repo-local `ao-*` shadowing files).",
+        )
+    native_summary = (
+        f"native agents verified ({native_drift['agent_count']} across {', '.join(native_drift['hosts'])}); "
+        if native_drift["configured"]
+        else ""
+    )
     return _check(
         "guardrails_and_hooks",
         "Guardrails & hooks",
         "PASS",
-        f"hooks.json valid; {host_summary}pre_tool_guard.py compiles; pi_guard_ext.ts present.",
+        f"hooks.json valid; {host_summary}{native_summary}pre_tool_guard.py compiles; pi_guard_ext.ts present.",
+    )
+
+
+def check_native_agents(
+    *,
+    cwd: str | pathlib.Path | None = None,
+    manifest_path: str | pathlib.Path | None = None,
+    plugin_root: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Standalone zero-trust drift & anti-shadowing check for compiled host-native subagents."""
+    res = host_compiler.check_native_agents_drift(
+        cwd=cwd or os.getcwd(),
+        manifest_path=manifest_path,
+        plugin_root=plugin_root or PLUGIN_ROOT,
+    )
+    if not res["configured"]:
+        return _check(
+            "native_agents",
+            "Native cheap subagents",
+            "PASS",
+            "No host-native subagents registered (using external CLI/ACP dispatch).",
+        )
+    if res["issues"]:
+        return _check(
+            "native_agents",
+            "Native cheap subagents",
+            "WARN",
+            "; ".join(res["issues"]),
+            "Re-run `offload.py init-host <host>` or remove untrusted project-level `ao-*` agent files.",
+        )
+    return _check(
+        "native_agents",
+        "Native cheap subagents",
+        "PASS",
+        f"{res['agent_count']} native agent(s) verified across {', '.join(res['hosts'])}.",
     )
 
 

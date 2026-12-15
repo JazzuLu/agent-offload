@@ -31,6 +31,7 @@ LEAF_MODULES = frozenset({
     "catalog.py",
     "guard_policy.py",
     "handoff.py",
+    "host_compiler.py",
     "i18n.py",
     "job_store.py",
     "platform_io.py",
@@ -86,6 +87,15 @@ class ArchitectureGateTests(unittest.TestCase):
             [],
             "Layer boundary violation detected:\n" + "\n".join(violations),
         )
+
+    def test_host_compiler_strict_leaf_import_allowlist(self) -> None:
+        allowed_local = {"backends", "guard_policy", "platform_io", "scenes"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "host_compiler.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/host_compiler.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
 
     def test_zero_stale_patch_object_offload_in_tests(self) -> None:
         violations: list[str] = []

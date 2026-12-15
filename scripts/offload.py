@@ -271,12 +271,42 @@ def _cli() -> int:
         default=None,
         help="Workspace-relative glob pattern to exempt from edit soft-nudges (repeatable)",
     )
+    ppol_set.add_argument(
+        "--dispatch-mode",
+        choices=["external", "native", "hybrid"],
+        default=None,
+        help="Dispatch routing preset: external (default CLI/ACP/API) | native (host-native cheap subagents) | hybrid",
+    )
+    ppol_set.add_argument(
+        "--cheap-subagent-model",
+        action="append",
+        dest="cheap_subagent_models",
+        default=None,
+        help="Allow an extra non-flagship cheap model ID for host-native subagents (repeatable)",
+    )
     ppol_set.add_argument("--json", action="store_true")
 
     ppol_clear = ppol_sub.add_parser("clear", help="Remove a workspace guard policy or reset default to balanced")
     ppol_clear.add_argument("workspace", nargs="?", default=None, help="Workspace path (defaults to cwd unless --default)")
     ppol_clear.add_argument("--default", action="store_true", dest="is_default", help="Reset global default policy")
     ppol_clear.add_argument("--json", action="store_true")
+
+    pinit = sub.add_parser(
+        "init-host",
+        help="Compile user-scope host-native cheap subagents, rules, hooks, and zero-trust SHA-256 manifest",
+    )
+    pinit.add_argument("host", choices=["cursor", "claude-code", "antigravity"], help="Target host IDE/CLI")
+    pinit.add_argument(
+        "--mode",
+        choices=["native", "hybrid", "external"],
+        default="native",
+        help="Dispatch mode preset (default: native)",
+    )
+    pinit.add_argument("--cheap-model", default=None, help="Explicit cheap model tier/ID (e.g. fast, haiku, flash, mini)")
+    pinit.add_argument("--include-plan", action="store_true", help="Also compile optional read-only ao-plan agent")
+    pinit.add_argument("--no-hooks", action="store_true", help="Compile agents/manifest without editing host hook config")
+    pinit.add_argument("--uninstall", action="store_true", help="Remove compiled ao-* agents & manifest entries for this host")
+    pinit.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     from i18n import resolve_lang
@@ -334,6 +364,34 @@ def _cli() -> int:
                     print(f"  Skipped escaping symlinks: {', '.join(rep['skipped_symlinks'])}")
                 print(f"Saved: {rep['config_path']}")
             return 0
+        if args.cmd == "init-host":
+            import host_compiler as _host_compiler
+
+            if args.uninstall:
+                rep = _host_compiler.uninstall_host(args.host)
+                if args.json:
+                    print(json.dumps(rep, ensure_ascii=False, indent=2))
+                else:
+                    print(
+                        f"Uninstalled host-native agents for {rep['host']} "
+                        f"({len(rep['removed_files'])} files removed; manifest: {rep['manifest_path']})"
+                    )
+                return 0
+            try:
+                rep = _host_compiler.init_host(
+                    args.host,
+                    mode=args.mode,
+                    cheap_model=args.cheap_model,
+                    include_plan=args.include_plan,
+                    wire_hooks=not args.no_hooks,
+                )
+            except ValueError as exc:
+                raise OffloadPolicyError(str(exc)) from exc
+            if args.json:
+                print(json.dumps(rep, ensure_ascii=False, indent=2))
+            else:
+                print(_host_compiler.format_init_host_report(rep))
+            return 0
         if args.cmd == "policy":
             import guard_policy as _guard_policy
 
@@ -348,6 +406,7 @@ def _cli() -> int:
                     print(f"Policy file: {eff['policy_path']}")
                     print(
                         f"Effective ({os.path.abspath(target_cwd)}): profile={eff['profile']} "
+                        f"dispatch_mode={eff.get('dispatch_mode', 'external')} "
                         f"allow_frontier_subagent={eff['allow_frontier_subagent']} (source={eff['source']})"
                     )
                     if eff["matched_workspace"]:
@@ -367,9 +426,12 @@ def _cli() -> int:
                     and args.exempt_read is None
                     and args.exempt_edit is None
                     and args.allow_frontier_subagent is None
+                    and args.dispatch_mode is None
+                    and args.cheap_subagent_models is None
                 ):
                     raise OffloadPolicyError(
-                        "Specify at least one of --profile, --exempt-read, --exempt-edit, or --[no-]allow-frontier-subagent."
+                        "Specify at least one of --profile, --dispatch-mode, --cheap-subagent-model, "
+                        "--exempt-read, --exempt-edit, or --[no-]allow-frontier-subagent."
                     )
                 target_ws = None if args.is_default else (args.workspace or os.getcwd())
                 rep = _guard_policy.set_workspace_policy(
@@ -378,6 +440,8 @@ def _cli() -> int:
                     exempt_read_globs=args.exempt_read,
                     exempt_edit_globs=args.exempt_edit,
                     allow_frontier_subagent=args.allow_frontier_subagent,
+                    dispatch_mode=args.dispatch_mode,
+                    allowed_cheap_subagent_models=args.cheap_subagent_models,
                     is_default=args.is_default,
                 )
                 if args.json:
