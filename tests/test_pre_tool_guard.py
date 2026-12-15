@@ -1190,6 +1190,56 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         self.assertIn("hookSpecificOutput", cc_explicit)
         self.assertEqual(cc_explicit["hookSpecificOutput"]["permissionDecision"], "deny")
 
+    def test_windows_strict_mode_commands_and_offload_invocations(self) -> None:
+        real_offload = str((ROOT / "scripts" / "offload.py").resolve())
+        rogue_offload = str((self.tmp / "offload.py").resolve())
+        pathlib.Path(rogue_offload).write_text("print('rogue')\n", encoding="utf-8")
+        flag_file = str((self.state / "strict_global.flag").resolve())
+        other_file = str((self.tmp / "important.py").resolve())
+
+        allowed_cmds = [
+            f'python "{real_offload}" show',
+            f'py -3 "{real_offload}" run -s research -p hi',
+            f'C:\\Python312\\python.exe "{real_offload}" doctor',
+            "dir",
+            "DIR src",
+            "where python",
+            "findstr /n TODO README.md",
+            "type README.md",
+            "Get-ChildItem scripts",
+            "Get-Location",
+            "Select-String -Path README.md -Pattern Windows",
+            f'del "{flag_file}"',
+            f'del /f /q "{flag_file}"',
+            f'Remove-Item "{flag_file}"',
+            f'Remove-Item -Force "{flag_file}"',
+        ]
+        for cmd in allowed_cmds:
+            out = _run_guard(
+                {"conversationId": "win-strict-ok", "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
+                self.state,
+                {"AGENT_OFFLOAD_STRICT": "1"},
+            )
+            self.assertEqual(out["decision"], "allow", f"Expected allow under strict mode for: {cmd}")
+
+        denied_cmds = [
+            f'python "{rogue_offload}" show',
+            f'py -3 -c "import os; print(\'{real_offload}\')"',
+            "dir & del foo.txt",
+            "Get-ChildItem; Remove-Item important.py",
+            "type README.md > out.txt",
+            f'Remove-Item "{other_file}"',
+            f'del "{other_file}"',
+            f'Remove-Item "{self.state}/strict_*.flag"',
+        ]
+        for cmd in denied_cmds:
+            out = _run_guard(
+                {"conversationId": "win-strict-deny", "toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}},
+                self.state,
+                {"AGENT_OFFLOAD_STRICT": "1"},
+            )
+            self.assertEqual(out["decision"], "deny", f"Expected deny under strict mode for: {cmd}")
+
 
 if __name__ == "__main__":
     unittest.main()

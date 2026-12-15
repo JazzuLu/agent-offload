@@ -516,6 +516,58 @@ class PromptSpillAndQuotingTests(unittest.TestCase):
             ag_posix = json.loads(snips_posix["antigravity"])
             self.assertEqual(ag_posix["mcpServers"]["agent-offload"]["command"], "python3")
 
+    def test_windows_appdata_npm_discovery_and_doctor_hints(self) -> None:
+        import doctor
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            appdata = root / "AppData" / "Roaming"
+            npm_dir = appdata / "npm"
+            npm_dir.mkdir(parents=True)
+            pi_cmd = npm_dir / "pi.cmd"
+            pi_cmd.write_text("@echo off\r\n", encoding="utf-8")
+            os.chmod(pi_cmd, 0o755)
+
+            nvm_home = root / "nvm"
+            (nvm_home / "v22.0.0").mkdir(parents=True)
+            win_sys = root / "System32"
+            win_sys.mkdir()
+
+            with (
+                mock.patch.object(platform_io, "is_windows", return_value=True),
+                mock.patch.dict(
+                    os.environ,
+                    {
+                        "APPDATA": str(appdata),
+                        "NVM_HOME": str(nvm_home),
+                        "NVM_SYMLINK": str(root / "nodejs"),
+                    },
+                    clear=False,
+                ),
+            ):
+                # backends._windows_npm_fallback + _which_with_fallbacks finds pi.cmd even when PATH is empty
+                with mock.patch.object(backends.shutil, "which", return_value=None):
+                    found = backends._which_with_fallbacks("pi", backends._windows_npm_fallback("pi"))
+                self.assertIsNotNone(found)
+                self.assertEqual(pathlib.Path(found).resolve(), pi_cmd.resolve())
+
+                # doctor: empty PATH -> FAIL with Windows `;` hint
+                empty_chk = doctor.check_path_and_nvm(env_path="")
+                self.assertEqual(empty_chk["status"], "FAIL")
+                self.assertIn("%APPDATA%\\npm", empty_chk["fix"])
+
+                # doctor: missing %APPDATA%\npm and missing node for nvm-windows -> WARN
+                with mock.patch.object(doctor.shutil, "which", return_value=None):
+                    warn_chk = doctor.check_path_and_nvm(env_path=str(win_sys))
+                self.assertEqual(warn_chk["status"], "WARN")
+                self.assertIn("%APPDATA%\\npm", warn_chk["detail"])
+                self.assertIn("nvm-windows", warn_chk["detail"])
+
+                # doctor: healthy Windows PATH with npm_dir + node found -> PASS
+                with mock.patch.object(doctor.shutil, "which", return_value=str(root / "nodejs" / "node.exe")):
+                    ok_chk = doctor.check_path_and_nvm(env_path=f"{win_sys};{npm_dir}")
+                self.assertEqual(ok_chk["status"], "PASS")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -73,8 +73,10 @@ MEDIA_SUFFIXES = {
 STRICT_SAFE_CMD_RE = re.compile(
     r"^\s*(?:"
     r"git\s+(?:status|diff|log|branch|show)\b|"
-    r"ls\b|pwd\b|wc\b|head\b|tail\b|cat\b|rg\b|grep\b|find\b"
-    r")"
+    r"ls\b|pwd\b|wc\b|head\b|tail\b|cat\b|rg\b|grep\b|find\b|"
+    r"dir\b|where\b|findstr\b|type\b|Get-ChildItem\b|Get-Location\b|Select-String\b"
+    r")",
+    re.IGNORECASE,
 )
 _STRICT_FLAG_NAME_RE = re.compile(r"^strict_[A-Za-z0-9_-]+\.flag$")
 STRICT_FORBIDDEN_CMD_RE = re.compile(r"[\n\r|&;><`]|\$\(")
@@ -83,7 +85,8 @@ STRICT_FORBIDDEN_ARG_RE = re.compile(
     r"(?:^|\s)(?:--pre(?:-glob)?(?:=|\s|$)|--output(?:=|\s|$)|--ext-diff\b|-o(?:\s|$))"
 )
 _REAL_OFFLOAD_SCRIPT = pathlib.Path(__file__).resolve().with_name("offload.py")
-_OFFLOAD_CMD_RE = re.compile(r"^\s*python3\s+(\S*offload\.py)(?:\s|$)")
+_PYTHON_BIN_NAME_RE = re.compile(r"^(?:python(?:3(?:\.\d+)?)?|py)(?:\.exe)?$", re.IGNORECASE)
+_PY_LAUNCHER_VER_RE = re.compile(r"^-3(?:\.\d+)?$")
 PATCH_FILE_RE = re.compile(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+?)\s*$", re.MULTILINE)
 CLAUDE_CODE_TOOLS = {"Read", "Edit", "MultiEdit", "Write", "Bash", "Agent", "Task"}
 CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command", "spawn_agent", "subagent"}
@@ -395,11 +398,36 @@ def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any
     return {"decision": "deny", "reason": reason}
 
 
+def _split_guard_command(cmd: str) -> list[str]:
+    """Split a shell command while preserving Windows backslashes in drive/UNC paths."""
+    if platform_io.is_windows() or re.search(r"[A-Za-z]:\\", cmd):
+        raw_tokens = shlex.split(cmd, posix=False)
+        cleaned: list[str] = []
+        for tok in raw_tokens:
+            if len(tok) >= 2 and tok[0] == tok[-1] and tok[0] in ('"', "'"):
+                cleaned.append(tok[1:-1])
+            else:
+                cleaned.append(tok)
+        return cleaned
+    return platform_io.split_cli_command(cmd)
+
+
 def _is_safe_offload_invocation(cmd: str) -> bool:
-    m = _OFFLOAD_CMD_RE.match(cmd)
-    if not m:
+    try:
+        tokens = _split_guard_command(cmd)
+    except ValueError:
         return False
-    target = m.group(1).strip().strip('"').strip("'")
+    if len(tokens) < 2:
+        return False
+    exe_name = tokens[0].replace("\\", "/").rsplit("/", 1)[-1]
+    if not _PYTHON_BIN_NAME_RE.match(exe_name):
+        return False
+    script_idx = 1
+    if exe_name.lower() in ("py", "py.exe") and len(tokens) >= 3 and _PY_LAUNCHER_VER_RE.match(tokens[1]):
+        script_idx = 2
+    target = tokens[script_idx]
+    if not target.replace("\\", "/").endswith("offload.py"):
+        return False
     try:
         return pathlib.Path(target).expanduser().resolve() == _REAL_OFFLOAD_SCRIPT
     except OSError:
@@ -407,18 +435,34 @@ def _is_safe_offload_invocation(cmd: str) -> bool:
 
 
 def _is_safe_strict_flag_cmd(cmd: str) -> bool:
-    """Allow ONLY `touch <STATE_DIR>/strict_*.flag` or `rm -f <STATE_DIR>/strict_*.flag`."""
+    """Allow ONLY safe strict_*.flag creation/removal under STATE_DIR (POSIX + Windows)."""
     try:
-        tokens = platform_io.split_cli_command(cmd)
+        tokens = _split_guard_command(cmd)
     except ValueError:
         return False
+    if not tokens:
+        return False
+    verb = tokens[0].lower()
+    raw_target = ""
     if len(tokens) == 2 and tokens[0] == "touch":
         raw_target = tokens[1]
     elif len(tokens) == 3 and tokens[0] == "rm" and tokens[1] == "-f":
         raw_target = tokens[2]
+    elif verb == "del":
+        flags = [t.lower() for t in tokens[1:-1]]
+        if len(tokens) >= 2 and all(f in ("/f", "/q") for f in flags):
+            raw_target = tokens[-1]
+        else:
+            return False
+    elif verb == "remove-item":
+        rest = [t for t in tokens[1:] if t.lower() != "-force"]
+        if len(rest) == 1 and len(tokens) - len(rest) <= 2:
+            raw_target = rest[0]
+        else:
+            return False
     else:
         return False
-    if any(ch in raw_target for ch in ("*", "?", "[")):
+    if not raw_target or any(ch in raw_target for ch in ("*", "?", "[")):
         return False
     try:
         state_root = STATE_DIR.expanduser().resolve()
@@ -765,7 +809,14 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
 def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     if not _is_strict_mode(conv_id):
         return _handle_balanced_edit_burst(args, conv_id) if tool_name in ("edit_file", "write_file") else {"decision": "allow"}
-    flag_hint = f"{STATE_DIR}/strict_{_safe_conv(conv_id)}.flag (disable via `rm -f {STATE_DIR}/strict_*.flag` or unset AGENT_OFFLOAD_STRICT)"
+    if platform_io.is_windows():
+        flag_hint = (
+            f"{STATE_DIR}\\strict_{_safe_conv(conv_id)}.flag "
+            f"(disable via `Remove-Item {STATE_DIR}\\strict_{_safe_conv(conv_id)}.flag` "
+            "or `Remove-Item Env:AGENT_OFFLOAD_STRICT`)"
+        )
+    else:
+        flag_hint = f"{STATE_DIR}/strict_{_safe_conv(conv_id)}.flag (disable via `rm -f {STATE_DIR}/strict_*.flag` or unset AGENT_OFFLOAD_STRICT)"
     if tool_name == "run_command":
         if _is_strict_safe_command(str(args.get("CommandLine") or "")):
             return {"decision": "allow"}

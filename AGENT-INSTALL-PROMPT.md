@@ -18,14 +18,18 @@
 ## Step-by-Step Execution Protocol
 
 ### Step 1 — Preflight Check
-Run:
+Run (macOS / Linux / WSL):
 ```bash
 python3 --version && git --version
 ```
-- Require Python **3.10+**. If missing or `< 3.10`, stop and tell the user how to install Python 3.10+.
+Or on **native Windows (PowerShell)**:
+```powershell
+py -3 --version; if ($LASTEXITCODE -ne 0) { python --version }; git --version
+```
+- Require Python **3.10+** (use `py -3` or `python` on Windows when `python3` is unavailable). If missing or `< 3.10`, stop and tell the user how to install Python 3.10+.
 - Choose the install directory `AO_DIR`:
   - If the user is already inside an `agent-offload` checkout (`scripts/offload.py` exists), reuse it.
-  - Otherwise default to `AO_DIR="${AGENT_OFFLOAD_HOME:-$HOME/.local/share/agent-offload}"`.
+  - Otherwise default to `~/.local/share/agent-offload` (`$env:AGENT_OFFLOAD_HOME` or `$HOME\.local\share\agent-offload` on Windows).
 
 ### Step 2 — Clone or Fast-Forward Update
 ```bash
@@ -47,7 +51,7 @@ python3 "$AO_DIR/scripts/offload.py" setup --json
 Parse the JSON output:
 - `installed_backends`, `ready_backends`, `needs_manual_bind`, `flagship_only_backends`
 - `choices` (`brain_reference`, `worker`, `fast`, `review_pool`, `detected_flagships`)
-- `mcp_snippets` (`antigravity`, `claude_code`, `claude_code_hook`, `codex`)
+- `mcp_snippets` (`antigravity`, `claude_code`, `claude_code_hook`, `codex`, `cursor`, `cursor_hook`)
 
 ### Step 4 — Ask the User ONE Concise Confirmation Question
 Before writing config or wiring host files, present the scanned findings in a short summary and ask the user to confirm:
@@ -67,11 +71,12 @@ Before writing config or wiring host files, present the scanned findings in a sh
    ```
    *(If the user prefers a custom `role_pool` from Step 4, pass the matching `--worker-pool` / `--fast-pool` / `--review-pool` / `--brain` CLI flags.)*
 2. Wire the confirmed host(s) based on the chosen mode (making a `.bak` backup before editing any existing JSON/TOML config):
-   - **CLI-First mode (zero MCP):** Link/install `rules/AGENTS.md` (`<=2,200 chars`) and `skills/agent-offload/SKILL.md`, run `python3 "$AO_DIR/scripts/offload.py" show` to confirm live scenes/workers, and optionally add a host shell allowlist rule for `python3 "$AO_DIR/scripts/offload.py"` + optional `PreToolUse` hook.
+   - **CLI-First mode (zero MCP):** Link (or copy on Windows without symlink privileges) `rules/AGENTS.md` (`<=2,200 chars`) and `skills/agent-offload/SKILL.md`, run `offload.py show` to confirm live scenes/workers, and optionally add a host shell allowlist rule for `offload.py` + optional `PreToolUse` hook (`mcp_snippets.claude_code_hook` / `mcp_snippets.cursor_hook`).
    - **Optional MCP mode:** Apply the exact absolute-path snippets from `mcp_snippets`:
-     - **Antigravity:** Add `mcp_snippets.antigravity` to MCP config; optionally install `hooks/antigravity.json` and link `rules/AGENTS.md`.
+     - **Antigravity:** Add `mcp_snippets.antigravity` to MCP config; optionally install `hooks/antigravity.json` and link/copy `rules/AGENTS.md`.
      - **Claude Code:** Run `mcp_snippets.claude_code` (or register stdio MCP), and merge `mcp_snippets.claude_code_hook` into `~/.claude/settings.json` if the user opted into `PreToolUse` guardrails.
-     - **Codex / Cursor:** Apply `mcp_snippets.codex` or standard stdio MCP entry pointing to `"$AO_DIR/scripts/mcp_server.py"`.
+     - **Codex:** Apply `mcp_snippets.codex` to `~/.codex/config.toml`.
+     - **Cursor:** Add `mcp_snippets.cursor` to `~/.cursor/mcp.json` and merge `mcp_snippets.cursor_hook` into `~/.cursor/hooks.json` if the user opted into `PreToolUse` guardrails.
 
 ### Step 6 — Verify with `doctor` & Hand Off
 Run:

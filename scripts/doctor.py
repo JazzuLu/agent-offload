@@ -12,6 +12,7 @@ import os
 import pathlib
 import platform
 import py_compile
+import shutil
 import stat
 import subprocess
 import sys
@@ -19,6 +20,7 @@ import tempfile
 from typing import Any
 
 import backends
+import platform_io
 import role_pool
 from i18n import CATALOG, t
 
@@ -55,12 +57,84 @@ def check_python_version(version_info: tuple[int, ...] | None = None) -> dict[st
     )
 
 
+def _norm_win_path(p: str) -> str:
+    return p.strip().strip('"').replace("/", "\\").rstrip("\\").lower()
+
+
 def check_path_and_nvm(
     env_path: str | None = None,
     home: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     raw_path = os.environ.get("PATH", "") if env_path is None else env_path
     home_dir = pathlib.Path.home() if home is None else pathlib.Path(home)
+
+    if platform_io.is_windows():
+        entries = [p for p in raw_path.split(";") if p.strip()]
+        if not entries:
+            return _check(
+                "path_and_nvm",
+                "PATH & nvm environment",
+                "FAIL",
+                "PATH is empty; worker CLIs will not be found.",
+                'Set PATH in your shell/MCP env (e.g. "C:\\Windows\\System32;%APPDATA%\\npm").',
+            )
+
+        warnings: list[str] = []
+        fixes: list[str] = []
+        norm_entries = {_norm_win_path(e) for e in entries}
+        for e in entries:
+            try:
+                norm_entries.add(_norm_win_path(str(pathlib.Path(e).expanduser().resolve())))
+            except OSError:
+                pass
+
+        appdata = os.environ.get("APPDATA", "").strip()
+        if appdata:
+            npm_dir = pathlib.Path(appdata) / "npm"
+            if npm_dir.is_dir():
+                try:
+                    has_shims = any(
+                        p.is_file() and p.suffix.lower() in (".cmd", ".exe", ".bat", ".ps1")
+                        for p in npm_dir.iterdir()
+                    )
+                    npm_norms = {_norm_win_path(str(npm_dir)), _norm_win_path(str(npm_dir.resolve()))}
+                except OSError:
+                    has_shims = False
+                    npm_norms = {_norm_win_path(str(npm_dir))}
+                if has_shims and not (npm_norms & norm_entries):
+                    warnings.append("%APPDATA%\\npm has CLI shims but is missing from PATH")
+                    fixes.append(f'Add "{npm_dir}" to User PATH (or MCP server env PATH).')
+
+        nvm_home = os.environ.get("NVM_HOME", "").strip()
+        nvm_symlink = os.environ.get("NVM_SYMLINK", "").strip()
+        has_nvm_windows = False
+        if nvm_home and pathlib.Path(nvm_home).is_dir():
+            try:
+                has_nvm_windows = any(p.is_dir() for p in pathlib.Path(nvm_home).iterdir())
+            except OSError:
+                has_nvm_windows = False
+        if nvm_symlink and pathlib.Path(nvm_symlink).exists():
+            has_nvm_windows = True
+        if has_nvm_windows and not shutil.which("node", path=raw_path):
+            target_hint = nvm_symlink or nvm_home
+            warnings.append("nvm-windows is installed on disk but `node` is missing from PATH")
+            fixes.append(f'Add "{target_hint}" to PATH (or run `nvm use <version>`).')
+
+        if warnings:
+            return _check(
+                "path_and_nvm",
+                "PATH & nvm environment",
+                "WARN",
+                "; ".join(warnings),
+                " ".join(fixes),
+            )
+        return _check(
+            "path_and_nvm",
+            "PATH & nvm environment",
+            "PASS",
+            f"{len(entries)} PATH entries; no %APPDATA%\\npm or nvm-windows pitfalls detected.",
+        )
+
     entries = [p for p in raw_path.split(os.pathsep) if p]
 
     if not entries:
@@ -202,7 +276,10 @@ def check_config_and_state_perms(
     except OSError as exc:
         fatal = True
         issues.append(f"state dir {st_dir} is not writable ({exc})")
-        fixes.append(f'Fix directory ownership/permissions: `mkdir -p "{st_dir}" && chmod 700 "{st_dir}"`')
+        if platform_io.is_windows():
+            fixes.append(f'Fix directory ownership/permissions: `New-Item -ItemType Directory -Force "{st_dir}"`')
+        else:
+            fixes.append(f'Fix directory ownership/permissions: `mkdir -p "{st_dir}" && chmod 700 "{st_dir}"`')
 
     # POSIX permission hygiene on existing config and state dir
     if os.name == "posix":

@@ -33,14 +33,22 @@ Install and configure agent-offload by following https://raw.githubusercontent.c
 
 ### Option B — 👤 Install Manually (1 Command or 3 Steps)
 
-**One-command zero-dep installer** (macOS / Linux / WSL — defaults to **CLI-First**, zero MCP schema tax; pass `--mode mcp` for optional MCP hosts):
+**One-command zero-dep installer** (defaults to **CLI-First**, zero MCP schema tax; pass `--mode mcp` / `-Mode mcp` for optional MCP hosts):
 
 ```bash
-# CLI-First (default · 0 MCP schema tokens):
+# macOS / Linux / WSL — CLI-First (default · 0 MCP schema tokens):
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash
 
-# Optional MCP mode (desktop / strict-Bash hosts):
+# macOS / Linux / WSL — Optional MCP mode (desktop / strict-Bash hosts):
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --mode mcp
+```
+
+```powershell
+# Native Windows (PowerShell 5.1+ / 7+) — CLI-First:
+irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1 | iex
+
+# Native Windows — Optional MCP mode (or pass -Lang zh):
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1))) -Mode mcp
 ```
 
 Or run the **3 steps directly**:
@@ -283,10 +291,10 @@ python3 scripts/offload.py cancel <job_id> --json
 ### 4. Register as an MCP Server or Plugin
 
 `python3 scripts/offload.py setup` prints copy-paste snippets with your exact local absolute path (works from any clone location) for:
-- **Antigravity**: paste the printed `mcpServers` block into `~/.gemini/config/mcp_config.json`, or symlink this directory into `~/.gemini/config/plugins/agent-offload` to also enable the `PreToolUse` guard hook and rules.
+- **Antigravity**: paste the printed `mcpServers` block into `~/.gemini/config/mcp_config.json`, or symlink (on Windows without Developer Mode/Admin, copy) this directory into `~/.gemini/config/plugins/agent-offload` to also enable the `PreToolUse` guard hook and rules.
 - **Claude Code**: `claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_server.py`. For the native `PreToolUse` guard, paste the resolved absolute-path `Claude Code PreToolUse Hook` JSON printed by `python3 scripts/offload.py setup` into `~/.claude/settings.json` (the bundled `hooks/claude-code.json` is only a reference template — its `./scripts/pre_tool_guard.py` command must be an absolute path for global settings).
 - **Codex**: add the printed `[mcp_servers.agent-offload]` block to `~/.codex/config.toml`.
-- **Cursor / Other MCP Clients**: paste the printed stdio `command`/`args` JSON block.
+- **Cursor**: paste the printed `Cursor MCP` block into `~/.cursor/mcp.json`, and paste the resolved absolute-path `Cursor PreToolUse Hook` (`hooks/cursor.json` reference template) into `~/.cursor/hooks.json`.
 
 Exposed MCP tools (3 · **concurrent threaded stdio**, `tools/list` = 3,215 chars):
 - **`offload`**: single-task dispatch covering `run`, `scene="fast"`, `council`, `worktree`, `verify_cmd`, and non-blocking `async=true` (returns `{job_id}` in `<50ms`, exempt from the 165s sync cap).
@@ -318,7 +326,7 @@ Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or pin trus
 - **Node-based CLIs (`pi`, `claude`, `codex`) fail with `env: 'node': No such file or directory` over non-interactive SSH / MCP**: On Linux hosts using `nvm`, non-interactive shells don't source `~/.bashrc`. Ensure your nvm bin directory (e.g. `$HOME/.nvm/versions/node/<ver>/bin`) is in `PATH` or symlink `node` and your CLIs into `/usr/local/bin` / `~/.local/bin`.
 - **Worker times out `mid-thinking` on a huge edit brief**: Split the work into smaller single-file or incremental briefs, list exact `--files`, or lower `--thinking medium`.
 - **Non-git workspaces**: `agent-offload` automatically falls back to an `os.walk` + SHA-256 snapshot (v1.6) to catch read-only and scoped-write mutations even outside git repos (only emitting `[READ_ONLY_UNVERIFIED]` if snapshot collection fails). Use `pi` for runtime pre-execution blocking.
-- **Windows**: Supported via **WSL** (macOS and Linux are natively supported for POSIX `flock` and process-group kill).
+- **Windows**: **Natively supported** (PowerShell `scripts/install.ps1`, `msvcrt` locking, `PipeStreamPump` streaming, Win32 process lifecycle, `.cmd`/`.bat` prompt spill, `%APPDATA%\npm` & `nvm-windows` discovery) as well as **WSL**. Config/state remain under `%USERPROFILE%\.config\agent-offload\` and `%USERPROFILE%\.local\state\agent-offload\`. If `python3` is not on PATH, use `py -3` or `python`; for plugin folders without Admin/Developer Mode symlinks, copy the directory instead of symlinking.
 
 ---
 
