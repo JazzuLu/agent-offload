@@ -276,6 +276,8 @@ def check_mcp_boot_self_test(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
         )
         try:
             stdout, stderr = proc.communicate(input=stdin_payload, timeout=max(1.0, float(timeout)))

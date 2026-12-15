@@ -230,6 +230,10 @@ def verify_release(*, tag: str | None = None, root: pathlib.Path = REPO_ROOT) ->
 
 
 def main() -> int:
+    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+    import platform_io as _platform_io
+
+    _platform_io.configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="Verify agent-offload release version, changelog & docs sync")
     parser.add_argument("--tag", default=None, help="Git tag to verify against (e.g. v1.6.0)")
     parser.add_argument(

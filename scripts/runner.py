@@ -18,7 +18,6 @@ Design:
 
 from __future__ import annotations
 
-import codecs
 import concurrent.futures
 import contextlib
 import hashlib
@@ -26,8 +25,6 @@ import json
 import os
 import pathlib
 import re
-import selectors
-import signal
 import subprocess
 import sys
 import threading
@@ -36,11 +33,6 @@ import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -108,6 +100,7 @@ from snapshot import (  # noqa: E402
     snapshot_workspace,
 )
 
+import platform_io  # noqa: E402
 import job_store  # noqa: E402
 from job_store import (  # noqa: E402
     PLUGIN_ROOT,
@@ -129,8 +122,6 @@ GIT_HASH_MAX_BYTES = 2 * 1024 * 1024
 DEFAULT_TIMEOUTS = {"read": 150, "write": 150, "fast": 60}
 BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
-
-_BREAKER_THREAD_LOCK = threading.Lock()
 
 
 class OffloadPolicyError(ValueError):
@@ -445,34 +436,9 @@ def _breaker_path() -> pathlib.Path:
 
 @contextlib.contextmanager
 def _breaker_lock():
-    with _BREAKER_THREAD_LOCK:
-        _ensure_private_dir(job_store.STATE_DIR)
-        lock_file = job_store.STATE_DIR / "breaker.lock"
-        fh = None
-        try:
-            fh = lock_file.open("a+", encoding="utf-8")
-            if fcntl is not None:
-                fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-        except Exception:
-            if fh is not None:
-                try:
-                    fh.close()
-                except Exception:
-                    pass
-                fh = None
-        try:
-            yield
-        finally:
-            if fh is not None:
-                try:
-                    if fcntl is not None:
-                        fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-                except Exception:
-                    pass
-                try:
-                    fh.close()
-                except Exception:
-                    pass
+    _ensure_private_dir(job_store.STATE_DIR)
+    with platform_io.file_lock(job_store.STATE_DIR / "breaker.lock", fail_open=True):
+        yield
 
 
 def _load_breaker_state() -> dict[str, Any]:
@@ -1094,7 +1060,7 @@ def _compute_wrapup_budget(timeout_sec: int, max_chars: int) -> dict[str, int]:
 
 
 class _StreamHarvester:
-    """Continuously drains subprocess stdout/stderr on daemon threads so timeout/cancel never drops streamed output."""
+    """Continuously drains subprocess stdout/stderr via cross-platform PipeStreamPump threads."""
 
     def __init__(
         self,
@@ -1104,145 +1070,101 @@ class _StreamHarvester:
     ) -> None:
         self._proc = proc
         self._use_pg = use_pg
-        self._lock = threading.Lock()
-        self._stop = threading.Event()
-        self._out_chunks: list[str] = []
-        self._err_chunks: list[str] = []
-        self._out_eof = False
-        self._err_eof = False
-        self._threads: list[threading.Thread] = []
+        self._out_pump: platform_io.PipeStreamPump | None = None
+        self._err_pump: platform_io.PipeStreamPump | None = None
+        self._pumps: list[platform_io.PipeStreamPump] = []
         if proc.stdout is not None:
-            t_out = threading.Thread(
-                target=self._drain_stream,
-                args=(proc.stdout, self._out_chunks, True, on_stdout_chunk),
-                daemon=True,
+            self._out_pump = platform_io.PipeStreamPump(
+                proc.stdout,
                 name=f"offload-stdout-{proc.pid}",
+                on_chunk=on_stdout_chunk,
             )
-            t_out.start()
-            self._threads.append(t_out)
+            self._pumps.append(self._out_pump)
         if proc.stderr is not None:
-            t_err = threading.Thread(
-                target=self._drain_stream,
-                args=(proc.stderr, self._err_chunks, False, None),
-                daemon=True,
+            self._err_pump = platform_io.PipeStreamPump(
+                proc.stderr,
                 name=f"offload-stderr-{proc.pid}",
             )
-            t_err.start()
-            self._threads.append(t_err)
-
-    def _drain_stream(
-        self,
-        stream: Any,
-        chunks: list[str],
-        is_stdout: bool,
-        on_chunk: Callable[[str], None] | None,
-    ) -> None:
-        decoder = codecs.getincrementaldecoder("utf-8")("replace")
-        try:
-            fd = stream.fileno()
-        except (OSError, ValueError):
-            return
-        sel = selectors.DefaultSelector()
-        try:
-            sel.register(fd, selectors.EVENT_READ)
-            post_stop_reads = 0
-            while True:
-                stopping = self._stop.is_set()
-                if stopping and post_stop_reads >= 8:
-                    break
-                wait_sec = 0.0 if stopping else 0.05
-                events = sel.select(timeout=wait_sec)
-                if not events:
-                    if stopping:
-                        break
-                    continue
-                if stopping:
-                    post_stop_reads += 1
-                try:
-                    data = os.read(fd, 8192)
-                except OSError:
-                    break
-                if not data:
-                    tail = decoder.decode(b"", final=True)
-                    if tail:
-                        with self._lock:
-                            chunks.append(tail)
-                        if on_chunk is not None:
-                            try:
-                                on_chunk(tail)
-                            except Exception:
-                                pass
-                    with self._lock:
-                        if is_stdout:
-                            self._out_eof = True
-                        else:
-                            self._err_eof = True
-                    break
-                text = decoder.decode(data, final=False)
-                if text:
-                    with self._lock:
-                        chunks.append(text)
-                    if on_chunk is not None:
-                        try:
-                            on_chunk(text)
-                        except Exception:
-                            pass
-        finally:
-            sel.close()
+            self._pumps.append(self._err_pump)
 
     def snapshot(self) -> tuple[str, str]:
-        with self._lock:
-            return "".join(self._out_chunks), "".join(self._err_chunks)
+        out = self._out_pump.snapshot() if self._out_pump is not None else ""
+        err = self._err_pump.snapshot() if self._err_pump is not None else ""
+        return out, err
 
     def terminate(self, grace: float = 1.0) -> None:
         proc = self._proc
-        if proc.poll() is None:
-            try:
-                if self._use_pg:
-                    os.killpg(proc.pid, signal.SIGTERM)
-                else:
-                    proc.terminate()
-            except (ProcessLookupError, PermissionError, OSError):
-                try:
-                    proc.terminate()
-                except Exception:
-                    pass
-            try:
-                proc.wait(timeout=grace)
-            except subprocess.TimeoutExpired:
-                try:
-                    if self._use_pg:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    else:
-                        proc.kill()
-                except (ProcessLookupError, PermissionError, OSError):
-                    try:
-                        proc.kill()
-                    except Exception:
-                        pass
-                try:
-                    proc.wait(timeout=2.0)
-                except subprocess.TimeoutExpired:
-                    pass
+        platform_io.terminate_process_tree(
+            proc.pid,
+            pgid=proc.pid if self._use_pg else None,
+            proc=proc,
+            grace=grace,
+        )
 
     def finalize(self, drain_timeout: float = 0.5, *, stop_immediately: bool = False) -> tuple[str, str]:
         if stop_immediately:
-            self._stop.set()
+            for pump in self._pumps:
+                pump.stop()
         deadline = time.monotonic() + max(0.05, drain_timeout)
-        for t in self._threads:
+        for pump in self._pumps:
             rem = max(0.0, deadline - time.monotonic())
-            t.join(timeout=rem)
-        if any(t.is_alive() for t in self._threads):
-            self._stop.set()
-            for t in self._threads:
-                t.join(timeout=0.3)
-        for stream in (self._proc.stdout, self._proc.stderr):
-            if stream is not None:
-                try:
-                    stream.close()
-                except OSError:
-                    pass
+            pump.join(timeout=rem)
+        unfinished = [pump for pump in self._pumps if not pump.eof]
+        if unfinished:
+            for pump in unfinished:
+                pump.stop()
+            for pump in unfinished:
+                pump.join(timeout=0.3)
+        for pump in self._pumps:
+            pump.close_stream()
         return self.snapshot()
+
+
+def _prepare_cli_prompt(
+    backend_info: BackendInfo,
+    *,
+    sys_prompt: str,
+    final_prompt: str,
+    at_files: list[str],
+    spill_dir: pathlib.Path,
+) -> tuple[str, str, list[str], platform_io.SpilledPrompt]:
+    """Spill combined instructions to a private temp file when argv limits/batch shims require it.
+
+    Returns ``(sys_prompt, final_prompt, at_files, spilled_prompt)``. On POSIX with normal-sized
+    prompts and non-.cmd/.bat binaries nothing spills and inputs are returned unchanged.
+    """
+    combined = f"[SYSTEM INSTRUCTIONS]\n{sys_prompt}\n\n[TASK]\n{final_prompt}"
+    spill = platform_io.prepare_cli_prompt(
+        combined,
+        binary=backend_info.binary,
+        spill_dir=spill_dir,
+    )
+    if not spill.spilled or spill.spill_path is None:
+        return sys_prompt, final_prompt, list(at_files), spill
+
+    pointer = spill.argv_prompt
+    if backend_info.name == "pi":
+        # Pi attaches files via ``@path`` positional args and takes a separate system prompt.
+        return (
+            "Follow the complete task instructions in the attached instructions file verbatim.",
+            "Read and follow the complete task instructions in the attached file verbatim.",
+            list(at_files) + [f"@{spill.spill_path}"],
+            spill,
+        )
+    if backend_info.name == "claude":
+        return (
+            "Follow the complete task instructions in the file referenced by the user prompt verbatim.",
+            pointer,
+            list(at_files),
+            spill,
+        )
+    # opencode / kimi / codex / gemini / custom embed the combined sys+task prompt in argv.
+    return (
+        "Follow the complete task instructions in the file referenced by the task prompt verbatim.",
+        pointer,
+        list(at_files),
+        spill,
+    )
 
 
 def _run_subprocess_pgkill(
@@ -1254,7 +1176,7 @@ def _run_subprocess_pgkill(
     on_stdout_chunk: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
 ) -> subprocess.CompletedProcess[str]:
-    use_pg = hasattr(os, "killpg")
+    use_pg = "start_new_session" in platform_io.subprocess_group_kwargs()
     proc: subprocess.Popen[bytes] = subprocess.Popen(
         cmd,
         cwd=cwd,
@@ -1263,7 +1185,7 @@ def _run_subprocess_pgkill(
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=False,
-        start_new_session=use_pg,
+        **platform_io.subprocess_group_kwargs(),
     )
     harvester = _StreamHarvester(proc, use_pg=use_pg, on_stdout_chunk=on_stdout_chunk)
     try:
@@ -2409,22 +2331,33 @@ def _run_offload_impl_body(
                 final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
 
     use_fff = (scene_spec.access == "read" and scene_spec.tier != "fast") if fff is None else bool(fff)
-    cmd, use_guard_ext, build_warns = build_backend_command(
+    sys_prompt, final_prompt, at_files, prompt_spill = _prepare_cli_prompt(
         backend_info,
-        access=scene_spec.access,
-        tier=scene_spec.tier,
         sys_prompt=sys_prompt,
         final_prompt=final_prompt,
-        model=resolved_model,
-        thinking=resolved_thinking,
-        session_dir=job_store.SESSION_DIR,
-        session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
-        allow_read=allow_read,
-        web=web,
-        fff=use_fff,
-        context_files=context_files,
         at_files=at_files,
+        spill_dir=job_store.STATE_DIR / "prompts",
     )
+    try:
+        cmd, use_guard_ext, build_warns = build_backend_command(
+            backend_info,
+            access=scene_spec.access,
+            tier=scene_spec.tier,
+            sys_prompt=sys_prompt,
+            final_prompt=final_prompt,
+            model=resolved_model,
+            thinking=resolved_thinking,
+            session_dir=job_store.SESSION_DIR,
+            session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
+            allow_read=allow_read,
+            web=web,
+            fff=use_fff,
+            context_files=context_files,
+            at_files=at_files,
+        )
+    except BaseException:
+        prompt_spill.cleanup()
+        raise
     warnings.extend(build_warns)
 
     env = os.environ.copy()
@@ -2438,6 +2371,8 @@ def _run_offload_impl_body(
                 resolved_p, reject_reason = _resolve_safe_workspace_file(str(f))
                 if reject_reason is None and resolved_p is not None:
                     allowed_paths.append(str(resolved_p))
+        if prompt_spill.spill_path is not None:
+            allowed_paths.append(str(prompt_spill.spill_path.resolve()))
         budget = _compute_wrapup_budget(effective_timeout, effective_max_chars)
         env["PI_GUARD_MODE"] = "exec" if scene_spec.access == "write" else ("fast" if scene_spec.tier == "fast" else "research")
         env["PI_GUARD_CWD"] = exec_cwd
@@ -2606,14 +2541,17 @@ def _run_offload_impl_body(
 
     t0 = time.monotonic()
     try:
-        if cancel_event is not None and cancel_event.is_set():
-            raise OffloadCancelledError("Offload request cancelled by client.")
-        sub_kwargs: dict[str, Any] = {}
-        if chunk_cb is not None:
-            sub_kwargs["on_stdout_chunk"] = chunk_cb
-        if cancel_event is not None:
-            sub_kwargs["cancel_event"] = cancel_event
-        proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
+        try:
+            if cancel_event is not None and cancel_event.is_set():
+                raise OffloadCancelledError("Offload request cancelled by client.")
+            sub_kwargs: dict[str, Any] = {}
+            if chunk_cb is not None:
+                sub_kwargs["on_stdout_chunk"] = chunk_cb
+            if cancel_event is not None:
+                sub_kwargs["cancel_event"] = cancel_event
+            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
+        finally:
+            prompt_spill.cleanup()
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         partial = _decode_stream(exc.stdout)
@@ -3384,12 +3322,19 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
             "error": api_res.get("config_error") or api_res.get("error"),
         }
 
+    smoke_sys_prompt, smoke_final_prompt, smoke_at_files, prompt_spill = _prepare_cli_prompt(
+        binfo,
+        sys_prompt="Connectivity check. Reply with exactly: OK",
+        final_prompt="Reply with exactly: OK",
+        at_files=[],
+        spill_dir=job_store.STATE_DIR / "prompts",
+    )
     cmd, _, _ = build_backend_command(
         binfo,
         access="read",
         tier="fast",
-        sys_prompt="Connectivity check. Reply with exactly: OK",
-        final_prompt="Reply with exactly: OK",
+        sys_prompt=smoke_sys_prompt,
+        final_prompt=smoke_final_prompt,
         model=model,
         thinking="low",
         session_dir=job_store.SESSION_DIR,
@@ -3398,7 +3343,7 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
         web=False,
         fff=False,
         context_files=False,
-        at_files=[],
+        at_files=smoke_at_files,
     )
     env = os.environ.copy()
     env["AGENT_OFFLOAD_DEPTH"] = "1"
@@ -3416,6 +3361,8 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
         }
     except OSError as exc:
         return {"ok": False, "backend": binfo.name, "model": model, "error": str(exc)}
+    finally:
+        prompt_spill.cleanup()
 
     dur_ms = int((time.monotonic() - t0) * 1000)
     parsed = parse_pi_ndjson(proc.stdout) if binfo.name == "pi" else parse_generic_output(binfo.name, proc.stdout)

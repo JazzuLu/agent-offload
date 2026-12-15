@@ -29,14 +29,10 @@ import sys
 import time
 from typing import Any
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from backends import default_state_root  # noqa: E402
 import guard_policy  # noqa: E402
+import platform_io  # noqa: E402
 
 _DEFAULT_ROOT = default_state_root()
 STATE_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_STATE_DIR", str(_DEFAULT_ROOT / "state")))
@@ -258,7 +254,7 @@ def _is_safe_offload_invocation(cmd: str) -> bool:
 def _is_safe_strict_flag_cmd(cmd: str) -> bool:
     """Allow ONLY `touch <STATE_DIR>/strict_*.flag` or `rm -f <STATE_DIR>/strict_*.flag`."""
     try:
-        tokens = shlex.split(cmd)
+        tokens = platform_io.split_cli_command(cmd)
     except ValueError:
         return False
     if len(tokens) == 2 and tokens[0] == "touch":
@@ -301,31 +297,8 @@ def _guard_lock(conv_id: str):
     except OSError:
         pass
     lock_file = STATE_DIR / f"guard_{_safe_conv(conv_id)}.lock"
-    fh = None
-    try:
-        fh = lock_file.open("a+", encoding="utf-8")
-        if fcntl is not None:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    except Exception:
-        if fh is not None:
-            try:
-                fh.close()
-            except Exception:
-                pass
-            fh = None
-    try:
+    with platform_io.file_lock(lock_file, fail_open=True):
         yield
-    finally:
-        if fh is not None:
-            try:
-                if fcntl is not None:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except Exception:
-                pass
-            try:
-                fh.close()
-            except Exception:
-                pass
 
 
 def _out(payload: dict[str, Any]) -> int:
@@ -365,7 +338,7 @@ def _is_prose_file(p: pathlib.Path, profile: str) -> bool:
 def _save_atomic(sf: pathlib.Path, st: dict[str, Any]) -> None:
     tmp = sf.with_name(f"{sf.name}.{os.getpid()}.tmp")
     tmp.write_text(json.dumps(st), encoding="utf-8")
-    os.replace(tmp, sf)
+    platform_io.atomic_replace(tmp, sf)
 
 
 def _has_recent_failure(key: str, now: float) -> bool:
@@ -701,6 +674,7 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def main() -> int:
+    platform_io.configure_utf8_stdio()
     try:
         raw = sys.stdin.read()
         if not raw.strip():

@@ -32,6 +32,7 @@ LEAF_MODULES = frozenset({
     "handoff.py",
     "i18n.py",
     "job_store.py",
+    "platform_io.py",
     "role_pool.py",
     "scenes.py",
     "snapshot.py",
@@ -115,6 +116,21 @@ class ArchitectureGateTests(unittest.TestCase):
             self.assertEqual(ui_sn[key], canonical[key], f"Snippet mismatch for {key}")
         ui_src = (SCRIPTS_DIR / "ui.py").read_text(encoding="utf-8")
         self.assertNotIn('"mcpServers"', ui_src, "ui.py should delegate MCP snippets to backends.generate_mcp_snippets")
+
+    def test_platform_io_is_pure_stdlib_and_centralizes_posix_primitives(self) -> None:
+        sibling_names = {py.stem for py in SCRIPTS_DIR.glob("*.py") if py.name != "platform_io.py"}
+        pio_imports = _collect_imported_modules(SCRIPTS_DIR / "platform_io.py")
+        bad_pio = [f"scripts/platform_io.py:{ln} imports sibling '{mod}'" for ln, mod in pio_imports if mod in sibling_names]
+        self.assertEqual(bad_pio, [], "platform_io.py must have zero sibling imports:\n" + "\n".join(bad_pio))
+
+        leaked: list[str] = []
+        for py in sorted(SCRIPTS_DIR.glob("*.py")):
+            if py.name == "platform_io.py":
+                continue
+            for ln, mod in _collect_imported_modules(py):
+                if mod in ("selectors", "fcntl", "msvcrt"):
+                    leaked.append(f"scripts/{py.name}:{ln} imports '{mod}' directly (use platform_io)")
+        self.assertEqual(leaked, [], "Platform-specific I/O imports leaked outside platform_io.py:\n" + "\n".join(leaked))
 
 
 if __name__ == "__main__":

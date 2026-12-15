@@ -326,12 +326,17 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         (fake_home / ".local" / "bin").mkdir(parents=True)
         (fake_home / ".local" / "bin" / "pi").write_text("#!/bin/sh\n", encoding="utf-8")
 
-        warn_res = doctor.check_path_and_nvm(env_path="/usr/bin:/bin", home=fake_home)
+        warn_res = doctor.check_path_and_nvm(env_path=os.pathsep.join(["/usr/bin", "/bin"]), home=fake_home)
         self.assertEqual(warn_res["status"], "WARN")
         self.assertIn(".nvm", warn_res["detail"])
         self.assertIn(".local/bin", warn_res["detail"])
 
-        ok_path = f"{fake_home}/.nvm/versions/node/v22.1.0/bin:{fake_home}/.local/bin:/usr/bin:/bin"
+        ok_path = os.pathsep.join([
+            str(fake_home / ".nvm" / "versions" / "node" / "v22.1.0" / "bin"),
+            str(fake_home / ".local" / "bin"),
+            "/usr/bin",
+            "/bin",
+        ])
         ok_res = doctor.check_path_and_nvm(env_path=ok_path, home=fake_home)
         self.assertEqual(ok_res["status"], "PASS")
 

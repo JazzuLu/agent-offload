@@ -42,6 +42,10 @@ function isWindowsAbs(normPath: string): boolean {
   return /^[a-z]:(?:\/|$)/i.test(normPath) || normPath.startsWith("//");
 }
 
+function isPosixRootOnly(normPath: string): boolean {
+  return normPath.startsWith("/") && !normPath.startsWith("//");
+}
+
 function isAnyAbs(raw: string): boolean {
   const norm = normalizeSlashPath(raw);
   return path.isAbsolute(raw) || norm.startsWith("/") || isWindowsAbs(norm);
@@ -49,8 +53,11 @@ function isAnyAbs(raw: string): boolean {
 
 function safeRealpath(p: string): string {
   const norm = normalizeSlashPath(p);
-  // Avoid calling POSIX path.resolve on foreign Windows drive paths when unit-tested on POSIX
+  // Avoid calling host path.resolve on foreign-OS absolute paths in cross-platform unit tests
   if (isWindowsAbs(norm) && process.platform !== "win32") {
+    return path.posix.normalize(norm);
+  }
+  if (isPosixRootOnly(norm) && process.platform === "win32") {
     return path.posix.normalize(norm);
   }
   try {
@@ -67,6 +74,12 @@ export function resolveAgainstCwd(rawPath: string, guardCwd: string): string {
     return path.posix.normalize(normRaw);
   }
   if (isWindowsAbs(normCwd) && !isAnyAbs(rawPath) && process.platform !== "win32") {
+    return path.posix.normalize(normCwd + "/" + normRaw);
+  }
+  if (isPosixRootOnly(normRaw) && process.platform === "win32") {
+    return path.posix.normalize(normRaw);
+  }
+  if (isPosixRootOnly(normCwd) && !isAnyAbs(rawPath) && process.platform === "win32") {
     return path.posix.normalize(normCwd + "/" + normRaw);
   }
   return safeRealpath(path.isAbsolute(rawPath) ? rawPath : path.resolve(guardCwd, rawPath));

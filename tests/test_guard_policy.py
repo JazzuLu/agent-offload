@@ -19,6 +19,14 @@ import guard_policy  # noqa: E402
 
 
 class StandaloneGuardPolicyTests(unittest.TestCase):
+    def _symlink_or_skip(self, link: pathlib.Path, target: pathlib.Path) -> None:
+        try:
+            link.symlink_to(target)
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("Windows symlink privilege not available")
+            raise
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmp.name)
@@ -100,7 +108,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
         ext_py = outside / "secret_code.py"
         ext_py.write_text("x = 1\n", encoding="utf-8")
         sym = ws / "brief_link.md"
-        sym.symlink_to(ext_py)
+        self._symlink_or_skip(sym, ext_py)
 
         guard_policy.set_workspace_policy(ws, profile="prose", exempt_read_globs=["**"])
         eff = guard_policy.resolve_effective_policy(sym, cwd=ws)
@@ -137,6 +145,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
             ],
             env=env,
             text=True,
+            encoding="utf-8",
         )
         set_data = json.loads(set_out)
         self.assertEqual(set_data["rule"]["profile"], "prose")
@@ -147,6 +156,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "policy", "show", "--cwd", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertEqual(show_pol["effective"]["profile"], "prose")
@@ -156,6 +166,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "show", "--cwd", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertEqual(show_main["guardrails"]["guard_policy_profile"], "prose")
@@ -166,6 +177,7 @@ class StandaloneGuardPolicyTests(unittest.TestCase):
                 [sys.executable, str(SCRIPTS / "offload.py"), "policy", "clear", str(ws), "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
         )
         self.assertTrue(clear_out["removed"])

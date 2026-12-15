@@ -21,15 +21,11 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from backends import default_state_root  # noqa: E402
 from i18n import t  # noqa: E402
+import platform_io  # noqa: E402
 
 BUDGET_SCHEMA_VERSION = 1
 BUDGET_KEEP_DAYS = 90
@@ -242,35 +238,8 @@ def _budget_lock(path: pathlib.Path):
     except OSError:
         pass
     lock_path = path.with_name(f"{path.name}.lock")
-    fh = None
-    try:
-        fh = lock_path.open("a+", encoding="utf-8")
-        try:
-            os.chmod(lock_path, 0o600)
-        except OSError:
-            pass
-        if fcntl is not None:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
-    except OSError:
-        if fh is not None:
-            try:
-                fh.close()
-            except OSError:
-                pass
-            fh = None
-    try:
+    with platform_io.file_lock(lock_path, fail_open=True):
         yield
-    finally:
-        if fh is not None:
-            try:
-                if fcntl is not None:
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
-            except OSError:
-                pass
-            try:
-                fh.close()
-            except OSError:
-                pass
 
 
 def _write_ledger(path: pathlib.Path, ledger: dict[str, Any]) -> None:
@@ -287,7 +256,7 @@ def _write_ledger(path: pathlib.Path, ledger: dict[str, Any]) -> None:
             handle.write(payload)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(tmp_name, path)
+        platform_io.atomic_replace(tmp_name, path)
         try:
             os.chmod(path, 0o600)
         except OSError:

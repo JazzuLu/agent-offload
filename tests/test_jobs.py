@@ -137,7 +137,7 @@ class JobsHardeningTests(unittest.TestCase):
 
         def _capture_and_sigterm(**kwargs):
             kwargs["_capture_stream"].append(ndjson_payload)
-            os.kill(os.getpid(), signal.SIGTERM)
+            signal.raise_signal(signal.SIGTERM)
             raise AssertionError("SIGTERM did not interrupt execute_job")
 
         with mock.patch("jobs.run_offload", side_effect=_capture_and_sigterm):

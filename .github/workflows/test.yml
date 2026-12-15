@@ -24,6 +24,8 @@ jobs:
             python-version: "3.12"
           - os: macos-latest
             python-version: "3.12"
+          - os: windows-latest
+            python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -32,11 +34,11 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Compile all Python modules & check version consistency
         run: |
-          python3 -m compileall -q scripts tests
-          python3 scripts/check_release.py
+          python -m compileall -q scripts tests
+          python scripts/check_release.py
       - name: Run full unit test suite
         run: |
-          python3 -m unittest discover -s tests -v
+          python -m unittest discover -s tests -v
       - name: MCP boot & guardrails self-test
         run: |
-          python3 -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"
+          python -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"

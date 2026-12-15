@@ -16,6 +16,7 @@ README_ZH = ROOT / "README.zh-CN.md"
 
 
 class TestOnboardingArtifacts(unittest.TestCase):
+    @unittest.skipIf(os.name == "nt", "POSIX shell installer test")
     def test_install_sh_syntax_permissions_and_strict_mode(self) -> None:
         self.assertTrue(INSTALL_SH.is_file(), "scripts/install.sh must exist")
         mode = INSTALL_SH.stat().st_mode
@@ -23,9 +24,10 @@ class TestOnboardingArtifacts(unittest.TestCase):
         text = INSTALL_SH.read_text(encoding="utf-8")
         self.assertIn("set -euo pipefail", text)
 
-        res = subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True, text=True)
+        res = subprocess.run(["bash", "-n", str(INSTALL_SH)], capture_output=True, text=True, encoding="utf-8")
         self.assertEqual(res.returncode, 0, f"bash -n failed: {res.stderr}")
 
+    @unittest.skipIf(os.name == "nt", "POSIX shell installer test")
     def test_install_sh_dry_run_interactive_and_non_interactive(self) -> None:
         target = "/tmp/ao-install-dry-run-nonexistent"
         env = dict(os.environ)
@@ -35,6 +37,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             ["bash", str(INSTALL_SH), "--dry-run", "--dir", target, "--lang", "zh"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
         )
         self.assertEqual(res_zh.returncode, 0, res_zh.stderr)
@@ -47,6 +50,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             ["bash", str(INSTALL_SH), "--dry-run", "--non-interactive", "--skip-doctor", "--dir", target, "--lang", "en"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
         )
         self.assertEqual(res_ni.returncode, 0, res_ni.stderr)
@@ -67,6 +71,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             self.assertIn("scripts/install.sh", txt, f"{readme.name} must reference scripts/install.sh")
             self.assertIn("CLI-First", txt, f"{readme.name} must document CLI-First mode")
 
+    @unittest.skipIf(os.name == "nt", "POSIX shell installer test")
     def test_install_sh_mode_cli_mcp_and_invalid_rejected(self) -> None:
         target = "/tmp/ao-install-mode-test"
         env = dict(os.environ)
@@ -76,6 +81,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             ["bash", str(INSTALL_SH), "--dry-run", "--mode", "cli", "--dir", target, "--lang", "en"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
         )
         self.assertEqual(res_cli.returncode, 0, res_cli.stderr)
@@ -87,6 +93,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             ["bash", str(INSTALL_SH), "--dry-run", "--mode", "mcp", "--dir", target, "--lang", "zh"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
         )
         self.assertEqual(res_mcp.returncode, 0, res_mcp.stderr)
@@ -97,6 +104,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
             ["bash", str(INSTALL_SH), "--dry-run", "--mode", "bogus", "--dir", target],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             env=env,
         )
         self.assertEqual(res_bad.returncode, 2)
@@ -124,6 +132,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
                 [sys.executable, str(offload_py), "show", "--cwd", td, "--json"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
             payload = json.loads(out_json)
             scene_names = {s["name"] for s in payload["scenes"]}
@@ -137,6 +146,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
                 [sys.executable, str(offload_py), "show", "--cwd", td, "--lang", "en"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
             self.assertIn("Runtime Summary", out_en)
             self.assertIn("check-plan", out_en)
@@ -145,6 +155,7 @@ class TestOnboardingArtifacts(unittest.TestCase):
                 [sys.executable, str(offload_py), "show", "--cwd", td, "--lang", "zh"],
                 env=env,
                 text=True,
+                encoding="utf-8",
             )
             self.assertIn("运行时概览", out_zh)
             self.assertIn("可用场景", out_zh)

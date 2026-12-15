@@ -557,4 +557,7 @@ def _cli() -> int:
 
 
 if __name__ == "__main__":
+    import platform_io as _platform_io
+
+    _platform_io.configure_utf8_stdio()
     raise SystemExit(_cli())

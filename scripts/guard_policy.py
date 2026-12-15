@@ -23,6 +23,8 @@ import pathlib
 import re
 from typing import Any
 
+import platform_io
+
 POLICY_SCHEMA_VERSION = 1
 VALID_PROFILES: tuple[str, ...] = ("balanced", "prose", "bypass", "permissive-read")
 _DEFAULT_ALLOW_FRONTIER_BY_PROFILE: dict[str, bool] = {
@@ -244,7 +246,7 @@ def save_guard_policy(
         os.chmod(tmp, 0o600)
     except OSError:
         pass
-    os.replace(tmp, path)
+    platform_io.atomic_replace(tmp, path)
     return path
 
 

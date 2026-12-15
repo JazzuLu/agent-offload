@@ -14,13 +14,9 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover
-    fcntl = None  # type: ignore[assignment]
-
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import platform_io  # noqa: E402
 from i18n import t  # noqa: E402
 
 from catalog import (  # noqa: E402
@@ -63,18 +59,15 @@ def append_audit_event(
     except OSError:
         pass
     payload = (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode("utf-8")
-    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY
+    flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | getattr(os, "O_BINARY", 0)
     lock_path = audit_path.with_name(f"{audit_path.name}.lock")
     with _AUDIT_THREAD_LOCK:
-        lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-        try:
-            if fcntl is not None:
-                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        with platform_io.file_lock(lock_path):
             if max_bytes and max_bytes > 0:
                 try:
                     if audit_path.is_file() and audit_path.stat().st_size >= max_bytes:
                         rotated = audit_path.with_name(f"{audit_path.name}.1")
-                        os.replace(audit_path, rotated)
+                        platform_io.atomic_replace(audit_path, rotated)
                 except OSError:
                     pass
             fd = os.open(str(audit_path), flags, 0o600)
@@ -92,13 +85,6 @@ def append_audit_event(
                 os.chmod(audit_path, 0o600)
             except OSError:
                 pass
-        finally:
-            if fcntl is not None:
-                try:
-                    fcntl.flock(lock_fd, fcntl.LOCK_UN)
-                except OSError:
-                    pass
-            os.close(lock_fd)
 
 
 def _utc_iso(ts: float) -> str:
