@@ -33,14 +33,22 @@
 
 ### 方式 B — 👤 手动安装（一行脚本或 3 步命令）
 
-**零依赖一键脚本**（macOS / Linux / WSL — 默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp`）：
+**零依赖一键脚本**（默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp` / `-Mode mcp`）：
 
 ```bash
-# CLI-First（默认 · 0 MCP Schema 税）：
+# macOS / Linux / WSL — CLI-First（默认 · 0 MCP Schema 税）：
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --lang zh
 
-# 可选 MCP 模式（桌面端 / 严格 Bash 审批宿主）：
+# macOS / Linux / WSL — 可选 MCP 模式（桌面端 / 严格 Bash 审批宿主）：
 curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash -s -- --lang zh --mode mcp
+```
+
+```powershell
+# 原生 Windows（PowerShell 5.1+ / 7+）— CLI-First：
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1))) -Lang zh
+
+# 原生 Windows — 可选 MCP 模式：
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1))) -Mode mcp -Lang zh
 ```
 
 或者直接跑 **3 步命令**：
@@ -291,7 +299,7 @@ python3 scripts/offload.py cancel <job_id> --json
 
 `python3 scripts/offload.py setup` 会按你的克隆位置打印可粘贴片段（本地绝对路径，换目录也能用）：
 
-- **Antigravity：** 把打印出的 `mcpServers` 块贴进 `~/.gemini/config/mcp_config.json`；或把本目录软链到 `~/.gemini/config/plugins/agent-offload`，一并启用 `PreToolUse` 护栏和规则。
+- **Antigravity：** 把打印出的 `mcpServers` 块贴进 `~/.gemini/config/mcp_config.json`；或把本目录软链（Windows 无管理员/开发者模式时直接复制目录）到 `~/.gemini/config/plugins/agent-offload`，一并启用 `PreToolUse` 护栏和规则。
 - **Claude Code MCP 与 Hook：**
 
 ```bash
@@ -301,7 +309,7 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 把 `python3 scripts/offload.py setup` 打印的、已解析为**绝对路径**的 `Claude Code PreToolUse Hook` JSON 粘贴进 `~/.claude/settings.json`，即可启用原生 `PreToolUse` 护栏（v1.4 已上线）。仓库自带的 `hooks/claude-code.json` 只是参考模板，其中的 `./scripts/pre_tool_guard.py` 在全局设置里必须改成绝对路径。
 
 - **Codex：** 把打印出的 `[mcp_servers.agent-offload]` 块加进 `~/.codex/config.toml`。Codex 的 `Bash` / `shell` / `apply_patch` 由 `scripts/pre_tool_guard.py` 归一化（v1.4 已上线）。
-- **Cursor / 其他 MCP 客户端：** 粘贴打印出的 stdio `command` / `args` JSON。
+- **Cursor：** 把打印出的 `Cursor MCP` 块贴进 `~/.cursor/mcp.json`，把已解析为绝对路径的 `Cursor PreToolUse Hook` JSON（仓库 `hooks/cursor.json` 为参考模板）贴进 `~/.cursor/hooks.json`。
 
 对外 MCP 工具（3 个 · **并发线程池 stdio**，`tools/list` 仅 3,215 字符）：
 - **`offload`**：单任务派发，统一覆盖同步 `run`、`scene="fast"`、`council`、`worktree`、`verify_cmd` 与非阻塞 `async=true`（`<50ms` 返回 `{job_id}`，不受 165 秒同步预算限制）。
@@ -335,7 +343,7 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 - **基于 Node 的 CLI（`pi`、`claude`、`codex`）在非交互 SSH / MCP 里报 `env: 'node': No such file or directory`：** Linux 上用 `nvm` 时，非交互 shell 不会 source `~/.bashrc`。把 nvm 的 bin 目录（例如 `$HOME/.nvm/versions/node/<ver>/bin`）放进 `PATH`，或把 `node` 和这些 CLI 软链到 `/usr/local/bin` / `~/.local/bin`。
 - **Worker 在超大修改 brief 上 `mid-thinking` 超时：** 拆成更小的单文件或增量 brief，写明 `--files`，或把 `--thinking` 降到 `medium`。
 - **非 git 工作区：** `v1.6` 起自动回退到 `os.walk` + SHA-256 快照（仅快照不可用时才告警 `[READ_ONLY_UNVERIFIED]`），在非 git 目录也能检出只读/越界修改；如需执行前硬阻断请优先用 `pi`。
-- **Windows：** 通过 **WSL** 支持（macOS 与 Linux 原生支持 POSIX `flock` 和进程组 kill）。
+- **Windows：** 已**原生支持 Windows 10/11**（PowerShell `scripts/install.ps1`、`msvcrt` 锁、`PipeStreamPump` 流式传输、Win32 进程生命周期、`.cmd`/`.bat` 长 prompt 自动落盘、`%APPDATA%\npm` 与 `nvm-windows` 发现），同时也支持 **WSL**。配置与状态路径统一保留在 `%USERPROFILE%\.config\agent-offload\` 与 `%USERPROFILE%\.local\state\agent-offload\`；若无 `python3` 可用 `py -3` 或 `python`，无管理员软链权限时直接复制目录即可。
 
 ---
 

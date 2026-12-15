@@ -42,3 +42,22 @@ jobs:
       - name: MCP boot & guardrails self-test
         run: |
           python -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"
+      - name: Validate PowerShell installer syntax & dry-run (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "scripts/install.ps1").Path, [ref]$null, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "scripts/install.ps1 AST syntax OK"
+          $tmpState = Join-Path ([System.IO.Path]::GetTempPath()) ("ao-ps1-test-" + [guid]::NewGuid().ToString("N"))
+          $env:AGENT_OFFLOAD_STATE_DIR = $tmpState
+          try {
+            & .\scripts\install.ps1 -Dir (Get-Location).Path -NoSetup
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Recurse -Force $tmpState -ErrorAction SilentlyContinue
+          }

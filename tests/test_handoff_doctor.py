@@ -320,25 +320,26 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         self.assertEqual(doctor.check_python_version((3, 12, 1))["status"], "PASS")
         self.assertEqual(doctor.check_python_version((3, 9, 18))["status"], "FAIL")
 
-        # PATH & nvm pitfall detection
+        # PATH & nvm pitfall detection (POSIX branch verified deterministically across OSes)
         fake_home = self.tmp_path / "home"
         (fake_home / ".nvm" / "versions" / "node" / "v22.1.0" / "bin").mkdir(parents=True)
         (fake_home / ".local" / "bin").mkdir(parents=True)
         (fake_home / ".local" / "bin" / "pi").write_text("#!/bin/sh\n", encoding="utf-8")
 
-        warn_res = doctor.check_path_and_nvm(env_path=os.pathsep.join(["/usr/bin", "/bin"]), home=fake_home)
-        self.assertEqual(warn_res["status"], "WARN")
-        self.assertIn(".nvm", warn_res["detail"])
-        self.assertIn(".local/bin", warn_res["detail"])
+        with mock.patch.object(doctor.platform_io, "is_windows", return_value=False):
+            warn_res = doctor.check_path_and_nvm(env_path=os.pathsep.join(["/usr/bin", "/bin"]), home=fake_home)
+            self.assertEqual(warn_res["status"], "WARN")
+            self.assertIn(".nvm", warn_res["detail"])
+            self.assertIn(".local/bin", warn_res["detail"])
 
-        ok_path = os.pathsep.join([
-            str(fake_home / ".nvm" / "versions" / "node" / "v22.1.0" / "bin"),
-            str(fake_home / ".local" / "bin"),
-            "/usr/bin",
-            "/bin",
-        ])
-        ok_res = doctor.check_path_and_nvm(env_path=ok_path, home=fake_home)
-        self.assertEqual(ok_res["status"], "PASS")
+            ok_path = os.pathsep.join([
+                str(fake_home / ".nvm" / "versions" / "node" / "v22.1.0" / "bin"),
+                str(fake_home / ".local" / "bin"),
+                "/usr/bin",
+                "/bin",
+            ])
+            ok_res = doctor.check_path_and_nvm(env_path=ok_path, home=fake_home)
+            self.assertEqual(ok_res["status"], "PASS")
 
         # Broad permissions warning on config file
         self.cfg_path.write_text("{}", encoding="utf-8")

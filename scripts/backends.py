@@ -723,10 +723,22 @@ def _cfg_model(backend: str, tier: str) -> str | None:
     return None
 
 
+def _windows_npm_fallback(binary: str) -> tuple[str, ...]:
+    """Return Windows global npm shim path (`%APPDATA%\\npm\\<binary>`) when available."""
+    if not platform_io.is_windows():
+        return ()
+    appdata = os.environ.get("APPDATA", "").strip()
+    if not appdata:
+        return ()
+    return (os.path.join(appdata, "npm", binary),)
+
+
 def detect_backend(name: str) -> BackendInfo:
     key = name.strip().lower()
     if key == "pi":
-        bin_p = os.environ.get("OFFLOAD_PI_BIN") or _which_with_fallbacks("pi", ("~/.local/bin/pi",))
+        bin_p = os.environ.get("OFFLOAD_PI_BIN") or _which_with_fallbacks(
+            "pi", ("~/.local/bin/pi", *_windows_npm_fallback("pi"))
+        )
         return BackendInfo(
             name="pi",
             available=bool(bin_p),
@@ -740,7 +752,7 @@ def detect_backend(name: str) -> BackendInfo:
         )
     if key == "opencode":
         bin_p = os.environ.get("OFFLOAD_OPENCODE_BIN") or _which_with_fallbacks(
-            "opencode", ("~/.opencode/bin/opencode", "~/.local/bin/opencode")
+            "opencode", ("~/.opencode/bin/opencode", "~/.local/bin/opencode", *_windows_npm_fallback("opencode"))
         )
         return BackendInfo(
             name="opencode",
@@ -755,7 +767,7 @@ def detect_backend(name: str) -> BackendInfo:
         )
     if key == "kimi":
         bin_p = os.environ.get("OFFLOAD_KIMI_BIN") or _which_with_fallbacks(
-            "kimi", ("~/.kimi-code/bin/kimi", "~/.local/bin/kimi")
+            "kimi", ("~/.kimi-code/bin/kimi", "~/.local/bin/kimi", *_windows_npm_fallback("kimi"))
         )
         return BackendInfo(
             name="kimi",
@@ -769,7 +781,9 @@ def detect_backend(name: str) -> BackendInfo:
             notes="Headless `kimi -p --output-format stream-json` (omits `--auto` on read-only scenes).",
         )
     if key == "claude":
-        bin_p = os.environ.get("OFFLOAD_CLAUDE_BIN") or _which_with_fallbacks("claude", ("~/.local/bin/claude",))
+        bin_p = os.environ.get("OFFLOAD_CLAUDE_BIN") or _which_with_fallbacks(
+            "claude", ("~/.local/bin/claude", *_windows_npm_fallback("claude"))
+        )
         return BackendInfo(
             name="claude",
             available=bool(bin_p),
@@ -782,7 +796,9 @@ def detect_backend(name: str) -> BackendInfo:
             notes="Headless `claude -p --output-format json` with `--permission-mode plan` for read-only scenes.",
         )
     if key == "codex":
-        bin_p = os.environ.get("OFFLOAD_CODEX_BIN") or _which_with_fallbacks("codex", ("~/.local/bin/codex",))
+        bin_p = os.environ.get("OFFLOAD_CODEX_BIN") or _which_with_fallbacks(
+            "codex", ("~/.local/bin/codex", *_windows_npm_fallback("codex"))
+        )
         return BackendInfo(
             name="codex",
             available=bool(bin_p),
@@ -796,7 +812,7 @@ def detect_backend(name: str) -> BackendInfo:
         )
     if key == "gemini":
         bin_p = os.environ.get("OFFLOAD_GEMINI_BIN") or _which_with_fallbacks(
-            "gemini", ("~/.local/bin/gemini", "/opt/homebrew/bin/gemini")
+            "gemini", ("~/.local/bin/gemini", "/opt/homebrew/bin/gemini", *_windows_npm_fallback("gemini"))
         )
         return BackendInfo(
             name="gemini",
