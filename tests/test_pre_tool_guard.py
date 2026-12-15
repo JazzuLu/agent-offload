@@ -560,6 +560,230 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
                 "allow",
             )
 
+    def test_sliced_read_small_exempt_not_tracked(self) -> None:
+        # Targeted slices <= 120 lines across multiple large code files stay completely exempt and unrecorded.
+        for idx in range(6):
+            fp = self.tmp / f"mod_{idx}.py"
+            fp.write_text(("value = 'abcdefghij0123456789abcdefghij0123456789'\n") * 1200, encoding="utf-8")
+            args_variants = (
+                {"Path": str(fp), "StartLine": 1, "EndLine": 80},
+                {"Path": str(fp), "StartLine": 100, "EndLine": 219},  # exact 120-line boundary
+                {"Path": str(fp), "EndLine": 120},  # implicit StartLine=1
+            )
+            args = args_variants[idx % len(args_variants)]
+            out = _run_guard(
+                {"conversationId": "small-slice", "toolCall": {"name": "read_file", "args": args}},
+                self.state,
+            )
+            self.assertEqual(out["decision"], "allow", f"small slice #{idx} should be exempt: {out}")
+
+        state_files = list(self.state.glob("*small-slice*.json"))
+        self.assertEqual(state_files, [], "small exempt slices must not pollute recent_reads state")
+
+    def test_sliced_read_wide_burst_single_large_and_ack(self) -> None:
+        # Issue #74 repro: wide slices (350 lines, ~14KB each) across code files accumulate and trigger 1-time soft nudge.
+        line = "result = compute_value(alpha, beta, gamma)\n"  # 43 bytes/line
+        files = []
+        for idx in range(4):
+            fp = self.tmp / f"wide_{idx}.py"
+            fp.write_text(line * 500, encoding="utf-8")  # ~21.5KB total, lines 1..350 ~= 15KB
+            files.append(fp)
+
+        r0 = _run_guard(
+            {"conversationId": "wide-burst", "toolCall": {"name": "read_file", "args": {"Path": str(files[0]), "StartLine": 1, "EndLine": 350}}},
+            self.state,
+        )
+        self.assertEqual(r0["decision"], "allow")
+
+        # 2nd wide slice pushes cumulative tracked slice bytes to ~30KB >= 25KB -> 1-time soft nudge
+        r1 = _run_guard(
+            {"conversationId": "wide-burst", "toolCall": {"name": "read_file", "args": {"Path": str(files[1]), "StartLine": 1, "EndLine": 350}}},
+            self.state,
+        )
+        self.assertEqual(r1["decision"], "deny")
+        self.assertIn("context-rot guard", r1["reason"])
+        self.assertIn("<= 120 lines", r1["reason"])
+
+        # Retry allows and acks the code burst bucket for the window
+        r1_retry = _run_guard(
+            {"conversationId": "wide-burst", "toolCall": {"name": "read_file", "args": {"Path": str(files[1]), "StartLine": 1, "EndLine": 350}}},
+            self.state,
+        )
+        self.assertEqual(r1_retry["decision"], "allow")
+        for idx in (2, 3):
+            out = _run_guard(
+                {"conversationId": "wide-burst", "toolCall": {"name": "read_file", "args": {"Path": str(files[idx]), "StartLine": 1, "EndLine": 350}}},
+                self.state,
+            )
+            self.assertEqual(out["decision"], "allow", f"acked burst should allow wide slice #{idx}")
+
+        # Single wide slice on a 100KB file: 150 lines (~6.4KB) must use slice bytes (allow), not full file bytes
+        dense = self.tmp / "dense_100k.py"
+        dense.write_text(("payload = '" + "x" * 50 + "'\n") * 1600, encoding="utf-8")  # ~100KB (~63B/line)
+        ok_medium = _run_guard(
+            {"conversationId": "wide-single-ok", "toolCall": {"name": "read_file", "args": {"Path": str(dense), "StartLine": 1, "EndLine": 150}}},
+            self.state,
+        )
+        self.assertEqual(ok_medium["decision"], "allow")
+
+        # Single wide slice >= 40KB (lines 1..700 ~= 44KB) triggers single-slice large nudge
+        too_large = _run_guard(
+            {"conversationId": "wide-single-large", "toolCall": {"name": "read_file", "args": {"Path": str(dense), "StartLine": 1, "EndLine": 700}}},
+            self.state,
+        )
+        self.assertEqual(too_large["decision"], "deny")
+        self.assertIn("single code slice", too_large["reason"])
+
+    def test_sliced_read_unbounded_eof_and_malformed_bounds(self) -> None:
+        fp = self.tmp / "unbounded.py"
+        fp.write_text(("val = '" + "y" * 40 + "'\n") * 1200, encoding="utf-8")  # ~60KB (~50B/line)
+
+        # StartLine without EndLine near top -> unbounded >= 40KB -> deny
+        top_unbounded = _run_guard(
+            {"conversationId": "unb-1", "toolCall": {"name": "read_file", "args": {"Path": str(fp), "StartLine": 1}}},
+            self.state,
+        )
+        self.assertEqual(top_unbounded["decision"], "deny")
+
+        # StartLine near EOF (only ~20 lines / ~1KB left) -> allow without false positive
+        tail_unbounded = _run_guard(
+            {"conversationId": "unb-2", "toolCall": {"name": "read_file", "args": {"Path": str(fp), "StartLine": 1181}}},
+            self.state,
+        )
+        self.assertEqual(tail_unbounded["decision"], "allow")
+
+        # Inverted or malformed bounds (including Unicode superscript digits) must fail closed (never exempt)
+        for idx, bad_args in enumerate((
+            {"Path": str(fp), "StartLine": 300, "EndLine": 100},
+            {"Path": str(fp), "StartLine": "abc", "EndLine": 50},
+            {"Path": str(fp), "StartLine": "1", "EndLine": "²"},
+            {"Path": str(fp), "StartLine": 1, "EndLine": True},
+        )):
+            res = _run_guard(
+                {"conversationId": f"bad-slice-{idx}", "toolCall": {"name": "read_file", "args": bad_args}},
+                self.state,
+            )
+            self.assertEqual(res["decision"], "deny", f"malformed slice {bad_args} must fail closed")
+
+        # Count-based burst: 5 wide slices each ~4.4KB (total ~22KB < 25KB) still trips BURST_THRESHOLD=4 on 5th read
+        short_line = "x = compute(123456)\n"  # 20 bytes/line -> 220 lines = 4.4KB >= SMALL_TRACKED_BYTES
+        for idx in range(5):
+            sf = self.tmp / f"cnt_wide_{idx}.py"
+            sf.write_text(short_line * 260, encoding="utf-8")
+            res = _run_guard(
+                {"conversationId": "cnt-burst", "toolCall": {"name": "read_file", "args": {"Path": str(sf), "StartLine": 1, "EndLine": 220}}},
+                self.state,
+            )
+            expected = "deny" if idx == 4 else "allow"
+            self.assertEqual(res["decision"], expected, f"count burst wide slice #{idx}: {res}")
+
+    def test_cross_host_offset_limit_semantics_and_huge_file_sampling(self) -> None:
+        # 1) Claude Code Read: offset + limit means start + count (NOT start + end_line!)
+        fp = self.tmp / "cc_target.py"
+        fp.write_text(("item = '" + "z" * 50 + "'\n") * 1200, encoding="utf-8")  # ~72KB (~60B/line)
+
+        # offset=500, limit=50 -> 50 lines (500..549) <= 120 -> allow (previously mapped to EndLine=50!)
+        cc_small = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-slice-small",
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(fp), "offset": 500, "limit": 50},
+            },
+            self.state,
+        )
+        self.assertEqual(cc_small["hookSpecificOutput"]["permissionDecision"], "allow")
+
+        # offset=0, limit=80 and limit-only=100 -> small slices -> allow
+        for sid, ti in (
+            ("cc-zero", {"file_path": str(fp), "offset": 0, "limit": 80}),
+            ("cc-lim-only", {"file_path": str(fp), "limit": 100}),
+        ):
+            res = _run_guard(
+                {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": "Read", "tool_input": ti},
+                self.state,
+            )
+            self.assertEqual(res["hookSpecificOutput"]["permissionDecision"], "allow")
+
+        # offset=100, limit=750 -> ~45KB >= 40KB -> deny
+        cc_wide = _run_guard(
+            {
+                "hook_event_name": "PreToolUse",
+                "session_id": "cc-slice-wide",
+                "tool_name": "Read",
+                "tool_input": {"file_path": str(fp), "offset": 100, "limit": 750},
+            },
+            self.state,
+        )
+        self.assertEqual(cc_wide["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        # offset without limit (unbounded) and invalid limit=0 / negative offset -> fail closed (deny)
+        for sid, ti in (
+            ("cc-unb", {"file_path": str(fp), "offset": 1}),
+            ("cc-bad-lim", {"file_path": str(fp), "offset": 1, "limit": 0}),
+            ("cc-bad-off", {"file_path": str(fp), "offset": -5, "limit": 50}),
+        ):
+            res = _run_guard(
+                {"hook_event_name": "PreToolUse", "session_id": sid, "tool_name": "Read", "tool_input": ti},
+                self.state,
+            )
+            self.assertEqual(res["hookSpecificOutput"]["permissionDecision"], "deny", f"{sid} should deny: {res}")
+
+        # Codex / generic snake_case read_file with offset/limit
+        cx_small = _run_guard(
+            {"thread_id": "cx-sl", "tool_name": "read_file", "tool_input": {"file_path": str(fp), "offset": 500, "limit": 50}},
+            self.state,
+        )
+        self.assertEqual(cx_small["decision"], "allow")
+        cx_wide = _run_guard(
+            {"thread_id": "cx-wide", "tool_name": "read_file", "tool_input": {"file_path": str(fp), "offset": 1, "limit": 750}},
+            self.state,
+        )
+        self.assertEqual(cx_wide["decision"], "deny")
+
+        # 2) Huge file (> 256 KiB) uses O(1) sampled byte estimation
+        huge_a = self.tmp / "huge_a.py"
+        huge_b = self.tmp / "huge_b.py"
+        line50 = "data = '" + "k" * 40 + "'\n"  # 50 bytes/line
+        huge_a.write_text(line50 * 6000, encoding="utf-8")  # 300KB > 256KiB
+        huge_b.write_text(line50 * 6000, encoding="utf-8")
+
+        # Small slice on huge file -> allow without scanning
+        self.assertEqual(
+            _run_guard({"conversationId": "huge-s", "toolCall": {"name": "read_file", "args": {"Path": str(huge_a), "StartLine": 1, "EndLine": 120}}}, self.state)["decision"],
+            "allow",
+        )
+        # Wide 300-line slice (~15KB sampled) -> 1st allow, 2nd triggers 25KB burst deny
+        self.assertEqual(
+            _run_guard({"conversationId": "huge-b", "toolCall": {"name": "read_file", "args": {"Path": str(huge_a), "StartLine": 1, "EndLine": 300}}}, self.state)["decision"],
+            "allow",
+        )
+        self.assertEqual(
+            _run_guard({"conversationId": "huge-b", "toolCall": {"name": "read_file", "args": {"Path": str(huge_b), "StartLine": 1, "EndLine": 300}}}, self.state)["decision"],
+            "deny",
+        )
+        # Unbounded slice on huge file -> deny
+        self.assertEqual(
+            _run_guard({"conversationId": "huge-u", "toolCall": {"name": "read_file", "args": {"Path": str(huge_a), "StartLine": 100}}}, self.state)["decision"],
+            "deny",
+        )
+
+        # 3) Profiles & prose bucket remain intact for wide slices
+        prose_doc = self.tmp / "spec.md"
+        prose_doc.write_text(("This is high-density specification prose line.\n") * 1200, encoding="utf-8")  # ~56KB < 80KB prose cap
+        self.assertEqual(
+            _run_guard({"conversationId": "prose-wide", "toolCall": {"name": "read_file", "args": {"Path": str(prose_doc), "StartLine": 1, "EndLine": 900}}}, self.state)["decision"],
+            "allow",
+        )
+        self.assertEqual(
+            _run_guard(
+                {"conversationId": "perm-wide", "toolCall": {"name": "read_file", "args": {"Path": str(huge_a), "StartLine": 1, "EndLine": 900}}},
+                self.state,
+                {"AGENT_OFFLOAD_GUARD_PROFILE": "permissive-read"},
+            )["decision"],
+            "allow",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
