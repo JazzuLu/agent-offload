@@ -13,7 +13,6 @@ import json
 import os
 import pathlib
 import re
-import shlex
 import shutil
 import subprocess
 import sys
@@ -24,6 +23,7 @@ from typing import Any
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from api_client import api_backend_configured  # noqa: E402
+import platform_io  # noqa: E402
 
 USER_CONFIG_PATH = pathlib.Path(
     os.environ.get("AGENT_OFFLOAD_CONFIG", str(pathlib.Path.home() / ".config/agent-offload/config.json"))
@@ -206,7 +206,7 @@ def save_user_config(cfg: dict[str, Any]) -> pathlib.Path:
             os.chmod(tmp_name, 0o600)
         except OSError:
             pass
-        os.replace(tmp_name, path)
+        platform_io.atomic_replace(tmp_name, path)
     except Exception:
         try:
             os.unlink(tmp_name)
@@ -549,11 +549,12 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
     root = pathlib.Path(plugin_dir).resolve()
     server_script = str(root / "scripts" / "mcp_server.py")
     guard_path = str(root / "scripts" / "pre_tool_guard.py")
+    py_cmd = platform_io.python_command()
     ag_json = json.dumps(
         {
             "mcpServers": {
                 "agent-offload": {
-                    "command": "python3",
+                    "command": py_cmd,
                     "args": [server_script],
                 }
             }
@@ -561,7 +562,9 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
         ensure_ascii=False,
         indent=2,
     )
-    cc_cmd = f"claude mcp add agent-offload -- python3 {shlex.quote(server_script)}"
+    cc_cmd = platform_io.format_cli_command(
+        ["claude", "mcp", "add", "agent-offload", "--", py_cmd, server_script]
+    )
     cc_hook_json = json.dumps(
         {
             "hooks": {
@@ -571,7 +574,7 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
                         "hooks": [
                             {
                                 "type": "command",
-                                "command": f"python3 {shlex.quote(guard_path)}",
+                                "command": platform_io.format_cli_command([py_cmd, guard_path]),
                                 "timeout": 5,
                             }
                         ],
@@ -584,7 +587,7 @@ def generate_mcp_snippets(plugin_dir: str | pathlib.Path) -> dict[str, str]:
     )
     codex_toml = (
         "[mcp_servers.agent-offload]\n"
-        'command = "python3"\n'
+        f"command = {json.dumps(py_cmd)}\n"
         f"args = [{json.dumps(server_script)}]\n"
     )
     return {
@@ -602,8 +605,17 @@ def _which_with_fallbacks(name: str, extra_paths: tuple[str, ...] = ()) -> str |
         return found
     for p in extra_paths:
         expanded = os.path.expanduser(p)
-        if os.path.isfile(expanded) and os.access(expanded, os.X_OK):
-            return expanded
+        candidates = [expanded]
+        if platform_io.is_windows() and not os.path.splitext(expanded)[1]:
+            pathext = os.environ.get("PATHEXT", ".COM;.EXE;.BAT;.CMD")
+            candidates.extend(
+                expanded + ext.lower()
+                for ext in pathext.split(";")
+                if ext.strip() and ext.lower() in (".exe", ".cmd", ".bat", ".com")
+            )
+        for candidate in candidates:
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
     return None
 
 
@@ -955,7 +967,7 @@ def build_backend_command(
         raise ValueError("Backend 'api' runs via stdlib HTTP (`api_client.call_api_backend`), not subprocess CLI.")
 
     if bname == "custom":
-        parts = shlex.split(backend.binary)
+        parts = platform_io.split_cli_command(backend.binary)
         expanded = [
             p.replace("{prompt}", combined_prompt)
             .replace("{access}", access)

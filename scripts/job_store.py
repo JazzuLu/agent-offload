@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Leaf runtime paths, atomic private file helpers & file-backed job store (#38).
+"""Leaf runtime paths, atomic private file helpers & file-backed job store (#38, #26).
 
 Zero `import offload`, `import runner`, or `import jobs` — shared cleanly by
 `runner.py`, `jobs.py`, `handoff.py`, and `ui.py` without import cycles.
+
+Cross-platform (native Windows + POSIX) via the leaf `platform_io` module:
+exclusive locking, atomic replace, PID liveness/identity.
 """
 
 from __future__ import annotations
@@ -11,16 +14,11 @@ import contextlib
 import json
 import os
 import pathlib
-import subprocess
 import threading
 import time
 from typing import Any
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows / exotic platforms
-    fcntl = None  # type: ignore[assignment]
-
+import platform_io  # noqa: E402
 from backends import default_state_root  # noqa: E402
 
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -43,14 +41,12 @@ class JobError(ValueError):
 
 
 def ensure_private_dir(path: pathlib.Path) -> None:
-    path.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path, 0o700)
-    except OSError:
-        pass
+    """Create ``path`` (parents included); 0o700 mode applied best-effort on POSIX only."""
+    platform_io.ensure_private_dir(path)
 
 
 def atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
+    """Atomic JSON write via retry-backoff ``platform_io.atomic_replace`` (Windows AV safe)."""
     ensure_private_dir(path.parent)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -58,7 +54,7 @@ def atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
         os.chmod(tmp, 0o600)
     except OSError:
         pass
-    os.replace(tmp, path)
+    platform_io.atomic_replace(tmp, path)
 
 
 def now_iso() -> str:
@@ -83,27 +79,21 @@ def job_path(job_id: str) -> pathlib.Path:
     return jobs_dir() / f"{safe}.json"
 
 
+def cancel_flag_path(job_id: str) -> pathlib.Path:
+    """Cooperative cancel sentinel watched by the detached worker (``<job_id>.cancel``)."""
+    safe = validate_job_id(job_id)
+    return jobs_dir() / f"{safe}.cancel"
+
+
 def _lock_path(path: pathlib.Path) -> pathlib.Path:
     return path.with_suffix(path.suffix + ".lock")
 
 
 @contextlib.contextmanager
 def job_lock(path: pathlib.Path):
-    """Exclusive lock on ``<job>.json.lock``. No-op where ``fcntl`` is absent."""
-    if fcntl is None:
+    """Exclusive lock on ``<job>.json.lock`` (``flock`` on POSIX, ``msvcrt`` on Windows)."""
+    with platform_io.file_lock(_lock_path(path)):
         yield
-        return
-    lock_file = _lock_path(path)
-    ensure_private_dir(lock_file.parent)
-    fd = os.open(lock_file, os.O_CREAT | os.O_RDWR, 0o600)
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX)
-        yield
-    finally:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        finally:
-            os.close(fd)
 
 
 def read_job(path: pathlib.Path) -> dict[str, Any]:
@@ -133,66 +123,13 @@ def update_job(path: pathlib.Path, mutator) -> dict[str, Any]:
 
 
 def pid_alive(pid: int | None) -> bool:
-    """True when ``pid`` refers to a live process (never signals it)."""
-    if not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True  # exists, but owned by another user
-    except OSError:
-        return False
-    return True
+    """True when ``pid`` refers to a live process (never kills or signals it)."""
+    return platform_io.pid_alive(pid)
 
 
 def read_proc_identity(pid: int) -> tuple[str | None, str | None]:
-    """Return ``(proc_start, proc_cmdline)`` for a live POSIX pid, or ``(None, None)``."""
-    if not isinstance(pid, int) or pid <= 0:
-        return None, None
-    proc_start: str | None = None
-    proc_cmdline: str | None = None
-
-    proc_dir = pathlib.Path(f"/proc/{pid}")
-    if proc_dir.is_dir():
-        try:
-            raw_cmd = (proc_dir / "cmdline").read_bytes()
-            if raw_cmd:
-                proc_cmdline = " ".join(
-                    part.decode("utf-8", errors="replace") for part in raw_cmd.split(b"\x00") if part
-                ).strip() or None
-        except OSError:
-            pass
-        try:
-            stat_text = (proc_dir / "stat").read_text(encoding="utf-8", errors="replace")
-            rparen = stat_text.rfind(")")
-            if rparen != -1:
-                fields = stat_text[rparen + 2 :].split()
-                if len(fields) > 19:
-                    proc_start = fields[19]
-        except OSError:
-            pass
-        return proc_start, proc_cmdline
-
-    if os.name == "posix":
-        try:
-            res = subprocess.run(
-                ["ps", "-o", "lstart=,args=", "-p", str(pid)],
-                capture_output=True,
-                text=True,
-                timeout=2,
-            )
-            out = (res.stdout or "").strip()
-            if res.returncode == 0 and out:
-                parts = out.split(None, 5)
-                if len(parts) >= 5:
-                    proc_start = " ".join(parts[:5])
-                if len(parts) == 6:
-                    proc_cmdline = parts[5].strip() or None
-        except Exception:
-            pass
-    return proc_start, proc_cmdline
+    """Return ``(proc_start, proc_cmdline)`` for a live pid, or ``(None, None)``."""
+    return platform_io.read_proc_identity(pid)
 
 
 def process_matches_job(pid: int | None, job_id: str, record: dict[str, Any] | None = None) -> bool:
@@ -345,11 +282,13 @@ _atomic_write_json = atomic_write_json
 _now = now_iso
 _validate_job_id = validate_job_id
 _job_path = job_path
+_cancel_flag_path = cancel_flag_path
 _job_lock = job_lock
 _read_job = read_job
 _write_job = write_job
 _update_job = update_job
 _read_proc_identity = read_proc_identity
+_pid_alive = pid_alive
 _process_matches_job = process_matches_job
 _public_view = public_view
 _self_heal = self_heal

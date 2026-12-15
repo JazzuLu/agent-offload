@@ -31,6 +31,7 @@ import jobs  # noqa: E402
 import mcp_server  # noqa: E402
 import offload  # noqa: E402
 import job_store  # noqa: E402
+import platform_io  # noqa: E402
 import runner  # noqa: E402
 import scenes  # noqa: E402
 
@@ -263,19 +264,17 @@ class TestOffloadPoliciesAndSafety(unittest.TestCase):
             pid_file = pathlib.Path(td) / "gc.pid"
             script = (
                 "import pathlib, subprocess, time; "
-                "gc = subprocess.Popen(['python3', '-c', 'import time; time.sleep(30)']); "
+                f"gc = subprocess.Popen([{sys.executable!r}, '-c', 'import time; time.sleep(30)']); "
                 f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8'); "
                 "time.sleep(30)"
             )
             with self.assertRaises(subprocess.TimeoutExpired):
-                offload._run_subprocess_pgkill(["python3", "-c", script], cwd=td, env=os.environ.copy(), timeout=1)
+                offload._run_subprocess_pgkill([sys.executable, "-c", script], cwd=td, env=os.environ.copy(), timeout=1)
             gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
             import time as _t
             alive = True
-            for _ in range(15):
-                try:
-                    os.kill(gc_pid, 0)
-                except ProcessLookupError:
+            for _ in range(30):
+                if not platform_io.pid_alive(gc_pid):
                     alive = False
                     break
                 _t.sleep(0.05)
@@ -290,9 +289,9 @@ class TestMcpAndHooks(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "offload_job", "arguments": {"action": "status"}}},
         ]
         proc = subprocess.run(
-            ["python3", str(SCRIPTS / "mcp_server.py")],
+            [sys.executable, str(SCRIPTS / "mcp_server.py")],
             input="\n".join(json.dumps(m) for m in msgs) + "\n",
-            text=True, capture_output=True, timeout=10, check=True,
+            text=True, encoding="utf-8", capture_output=True, timeout=10, check=True,
         )
         lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
@@ -328,8 +327,8 @@ class TestMcpAndHooks(unittest.TestCase):
 
             def hook(payload: dict) -> dict:
                 p = subprocess.run(
-                    ["python3", str(SCRIPTS / "pre_tool_guard.py")],
-                    input=json.dumps(payload), text=True, capture_output=True, env=env, timeout=5, check=True,
+                    [sys.executable, str(SCRIPTS / "pre_tool_guard.py")],
+                    input=json.dumps(payload), text=True, encoding="utf-8", capture_output=True, env=env, timeout=5, check=True,
                 )
                 return json.loads(p.stdout.strip())
 
@@ -496,7 +495,7 @@ class TestV11Upgrades(unittest.TestCase):
                 rep_a2 = offload.run_setup(write=True, bind=["claude=haiku"])
             self.assertTrue(rep_a2["ready"])
             self.assertTrue(rep_a2["written"])
-            self.assertEqual(json.loads(cfg_path.read_text())["backends"]["claude"]["worker_model"], "haiku")
+            self.assertEqual(json.loads(cfg_path.read_text(encoding="utf-8"))["backends"]["claude"]["worker_model"], "haiku")
 
             # Persona C1: single unclassified local model (ollama/llama3.1:8b) -> binds with only_non_flagship_model notice
             recs_single = backends.recommend_models(["ollama/llama3.1:8b"])
@@ -704,8 +703,9 @@ class TestV11Upgrades(unittest.TestCase):
             cfg_file = foreign_dir / "custom-offload.json"
             with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_file)}):
                 backends.save_user_config({"default_backend": "pi"})
-            self.assertEqual(os.stat(foreign_dir).st_mode & 0o777, 0o755)
-            self.assertEqual(os.stat(cfg_file).st_mode & 0o777, 0o600)
+            if os.name != "nt":
+                self.assertEqual(os.stat(foreign_dir).st_mode & 0o777, 0o755)
+                self.assertEqual(os.stat(cfg_file).st_mode & 0o777, 0o600)
 
         # fast scene falls back to bound worker_model when fast_model is None
         oc_worker_only = backends.BackendInfo("opencode", True, "/usr/bin/opencode", False, True, True, "ds/chat", None)
@@ -786,9 +786,10 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
     def test_harvest_not_blocked_by_escaping_grandchild(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             pid_file = pathlib.Path(td) / "grandchild.pid"
+            gc_kwargs = "creationflags=subprocess.CREATE_NEW_PROCESS_GROUP" if os.name == "nt" else "start_new_session=True"
             script = (
                 "import pathlib, subprocess, sys, time\n"
-                "gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], start_new_session=True)\n"
+                f"gc = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)'], {gc_kwargs})\n"
                 f"pathlib.Path({str(pid_file)!r}).write_text(str(gc.pid), encoding='utf-8')\n"
                 "print('HARVESTED_BEFORE_TIMEOUT', flush=True)\n"
                 "time.sleep(20)\n"
@@ -808,8 +809,9 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
             finally:
                 if pid_file.exists():
                     try:
-                        os.kill(int(pid_file.read_text(encoding="utf-8").strip()), signal.SIGKILL)
-                    except (ProcessLookupError, ValueError):
+                        gc_pid = int(pid_file.read_text(encoding="utf-8").strip())
+                        platform_io.terminate_process_tree(gc_pid, pgid=gc_pid, force_only=True)
+                    except (OSError, ValueError):
                         pass
 
     def test_parse_pi_ndjson_prefers_in_progress_deltas_over_stale_preamble(self) -> None:
@@ -1242,7 +1244,7 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
             env.pop("AGENT_OFFLOAD_DEPTH", None)
             proc_json = subprocess.run(
                 [sys.executable, str(SCRIPTS / "offload.py"), "stats", "--all", "--json"],
-                env=env, capture_output=True, text=True, check=True,
+                env=env, capture_output=True, text=True, encoding="utf-8", check=True,
             )
             parsed = json.loads(proc_json.stdout)
             self.assertEqual(parsed["runs_total"], 2)
@@ -1250,7 +1252,7 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
 
             proc_txt = subprocess.run(
                 [sys.executable, str(SCRIPTS / "offload.py"), "stats", "--7d"],
-                env=env, capture_output=True, text=True, check=True,
+                env=env, capture_output=True, text=True, encoding="utf-8", check=True,
             )
             self.assertIn("Brain context shielded (est.)", proc_txt.stdout)
             self.assertIn("KV cache hit rate", proc_txt.stdout)
@@ -1727,7 +1729,10 @@ class TestV13AsyncJobs(unittest.TestCase):
 
             def _fast_popen(cmd, **kwargs):
                 self.assertIn("_job-worker", cmd)
-                self.assertTrue(kwargs.get("start_new_session"))
+                if os.name == "nt":
+                    self.assertTrue(kwargs.get("creationflags"))
+                else:
+                    self.assertTrue(kwargs.get("start_new_session"))
                 self.assertIs(kwargs.get("stdout"), subprocess.PIPE)
                 return _detach_proc(dead_pid)
 
@@ -1742,7 +1747,8 @@ class TestV13AsyncJobs(unittest.TestCase):
             job_file = pathlib.Path(info["job_file"])
             self.assertEqual(job_file.parent, job_store.STATE_DIR / "jobs")
             self.assertTrue(job_file.parent.stat().st_mode & stat.S_IRWXU)
-            self.assertEqual(stat.S_IMODE(job_file.stat().st_mode) & 0o077, 0)
+            if os.name != "nt":
+                self.assertEqual(stat.S_IMODE(job_file.stat().st_mode) & 0o077, 0)
             record = json.loads(job_file.read_text(encoding="utf-8"))
             self.assertEqual(record["status"], "working")
             self.assertEqual(record["request"]["prompt"], "map the auth module")
@@ -1790,20 +1796,21 @@ class TestV13AsyncJobs(unittest.TestCase):
             # terminal states are never rewritten
             self.assertEqual(jobs.job_status(info["job_id"])["status"], "interrupted")
 
+    @unittest.skipIf(os.name == "nt", "POSIX cross-process SIGTERM handler test")
     def test_cancel_sigterm_lets_worker_keep_partial_summary(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self._patch_dirs(td)
             script = (
                 "import signal, time\n"
                 "def stop(s, f):\n"
-                "    open('partial.txt','w').write('harvested partial summary')\n"
+                "    open('partial.txt','w', encoding='utf-8').write('harvested partial summary')\n"
                 "    raise SystemExit(0)\n"
                 "signal.signal(signal.SIGTERM, stop)\n"
-                "open('ready','w').write('1')\n"
+                "open('ready','w', encoding='utf-8').write('1')\n"
                 "time.sleep(30)\n"
             )
             pid = _spawn_detached(script, td)
-            self.addCleanup(lambda: os.kill(pid, signal.SIGKILL) if _alive(pid) else None)
+            self.addCleanup(lambda: platform_io.terminate_process_tree(pid, pgid=pid, force_only=True) if _alive(pid) else None)
             _wait_file(pathlib.Path(td) / "ready")
             with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(pid)):
                 info = jobs.start_job("slow synthesis", cwd=td)
@@ -1814,6 +1821,7 @@ class TestV13AsyncJobs(unittest.TestCase):
             self.assertFalse(_alive(pid))
             self.assertEqual((pathlib.Path(td) / "partial.txt").read_text(encoding="utf-8"), "harvested partial summary")
 
+    @unittest.skipIf(os.name == "nt", "POSIX SIG_IGN + SIGKILL escalation test")
     def test_cancel_sigkill_fallback_preserves_existing_partial(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             self._patch_dirs(td)
@@ -1821,11 +1829,11 @@ class TestV13AsyncJobs(unittest.TestCase):
             script = (
                 "import signal, time\n"
                 "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-                "open('ready','w').write('1')\n"
+                "open('ready','w', encoding='utf-8').write('1')\n"
                 "time.sleep(30)\n"
             )
             pid = _spawn_detached(script, td)
-            self.addCleanup(lambda: os.kill(pid, signal.SIGKILL) if _alive(pid) else None)
+            self.addCleanup(lambda: platform_io.terminate_process_tree(pid, pgid=pid, force_only=True) if _alive(pid) else None)
             _wait_file(pathlib.Path(td) / "ready")
             os.kill(pid, signal.SIGTERM)
             time.sleep(0.2)
@@ -1854,7 +1862,7 @@ class TestV13AsyncJobs(unittest.TestCase):
             def _capture_then_signal(**kwargs):
                 buf = kwargs["_capture_stream"]
                 buf.append('{"type": "text", "text": "partial synthesis so far"}\n')
-                os.kill(os.getpid(), signal.SIGTERM)
+                signal.raise_signal(signal.SIGTERM)
                 raise AssertionError("SIGTERM handler did not stop the worker")
 
             with mock.patch("jobs.run_offload", side_effect=_capture_then_signal):
@@ -1952,24 +1960,27 @@ class TestV13AsyncJobs(unittest.TestCase):
             script = pathlib.Path(td) / "stub_cli.py"
             script.write_text(
                 "import os, sys, time\n"
-                "open(sys.argv[1], 'w').write(str(os.getpid()))\n"
+                "open(sys.argv[1], 'w', encoding='utf-8').write(str(os.getpid()))\n"
                 "print('partial from inner', flush=True)\n"
                 "time.sleep(60)\n",
                 encoding="utf-8",
             )
-            cmd = f"{shlex.quote(sys.executable)} {shlex.quote(str(script))} {shlex.quote(str(pid_file))}"
+            cmd = platform_io.format_cli_command([sys.executable, str(script), str(pid_file)])
             with mock.patch.dict(os.environ, {"OFFLOAD_CUSTOM_CMD": cmd}, clear=False):
                 with mock.patch("jobs.subprocess.Popen", side_effect=lambda *a, **k: _detach_proc(os.getpid())):
                     info = jobs.start_job("cancel me", cwd=td, scene="fact-check", backend="custom", web=True)
 
                 def _cancel_soon() -> None:
                     # Let the worker get as far as blocking on the inner CLI in its
-                    # own session, then deliver the same SIGTERM `cancel` sends.
+                    # own session, then deliver the same cancel trigger `cancel_job` sends.
                     deadline = time.monotonic() + 15
                     while time.monotonic() < deadline and not pid_file.exists():
                         time.sleep(0.02)
                     time.sleep(0.2)
-                    os.kill(os.getpid(), signal.SIGTERM)
+                    if os.name == "nt":
+                        job_store.cancel_flag_path(info["job_id"]).write_text("1", encoding="utf-8")
+                    else:
+                        os.kill(os.getpid(), signal.SIGTERM)
 
                 watchdog = threading.Thread(target=_cancel_soon, daemon=True)
                 watchdog.start()
@@ -2007,17 +2018,11 @@ class TestV13AsyncJobs(unittest.TestCase):
 
 
 def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    return True
+    return platform_io.pid_alive(pid)
 
 
 def _detach_proc(pid: int) -> mock.Mock:
-    """Stand-in for the short-lived double-fork launcher: prints ``pid`` and exits."""
+    """Stand-in for the short-lived detach launcher: prints ``pid`` and exits."""
     proc = mock.Mock()
     proc.pid = pid
     proc.stdout = io.BytesIO(f"{pid}\n".encode())
@@ -2026,22 +2031,12 @@ def _detach_proc(pid: int) -> mock.Mock:
 
 
 def _spawn_detached(script: str, cwd: str) -> int:
-    """Run ``script`` reparented to init via the production detach launcher."""
-    proc = subprocess.Popen(
-        [sys.executable, "-c", jobs._DETACH_LAUNCHER, sys.executable, "-c", script],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
+    """Run ``script`` detached via the production detach launcher."""
+    return platform_io.spawn_detached_worker(
+        [sys.executable, "-c", script],
         cwd=cwd,
+        env=os.environ.copy(),
     )
-    assert proc.stdout is not None
-    line = proc.stdout.readline()
-    rc = proc.wait(timeout=5)
-    proc.stdout.close()
-    if rc != 0 or not line.strip().isdigit():
-        raise RuntimeError(f"detach failed rc={rc} line={line!r}")
-    return int(line.strip())
 
 
 def _wait_file(path: pathlib.Path, timeout: float = 5) -> None:

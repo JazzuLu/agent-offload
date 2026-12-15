@@ -14,11 +14,12 @@ import hashlib
 import os
 import pathlib
 import shutil
-import signal
 import subprocess
 import tempfile
 import time
 from typing import Any
+
+import platform_io
 
 GIT_HASH_MAX_FILES = 200
 GIT_HASH_MAX_BYTES = 2 * 1024 * 1024
@@ -364,40 +365,12 @@ def remove_isolated_worktree(wt_info: dict[str, Any]) -> None:
 
 def _kill_process_tree(proc: subprocess.Popen[str]) -> None:
     """Terminate a subprocess and its entire process group/tree cleanly."""
-    if proc.poll() is not None:
-        return
-    if os.name == "nt":
-        try:
-            subprocess.run(
-                ["taskkill", "/T", "/F", "/PID", str(proc.pid)],
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                timeout=5,
-            )
-        except Exception:
-            try:
-                proc.kill()
-            except OSError:
-                pass
-        return
-    try:
-        os.killpg(proc.pid, signal.SIGTERM)
-    except OSError:
-        try:
-            proc.terminate()
-        except OSError:
-            pass
-    deadline = time.monotonic() + 0.3
-    while proc.poll() is None and time.monotonic() < deadline:
-        time.sleep(0.05)
-    if proc.poll() is None:
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except OSError:
-            try:
-                proc.kill()
-            except OSError:
-                pass
+    platform_io.terminate_process_tree(
+        proc.pid,
+        pgid=proc.pid if not platform_io.is_windows() else None,
+        proc=proc,
+        grace=0.3,
+    )
 
 
 def run_verify_cmd(
@@ -421,8 +394,10 @@ def run_verify_cmd(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             env=env,
-            start_new_session=(os.name != "nt"),
+            **platform_io.subprocess_group_kwargs(),
         )
     except OSError as exc:
         return {

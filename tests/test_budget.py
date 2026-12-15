@@ -116,8 +116,9 @@ class BudgetLedgerTests(unittest.TestCase):
         backup = self.ledger_path.with_name(self.ledger_path.name + ".corrupt")
         self.assertTrue(backup.exists())
         self.assertEqual(backup.read_bytes(), corrupt_bytes)
-        mode = backup.stat().st_mode & 0o777
-        self.assertEqual(mode, 0o600)
+        if os.name != "nt":
+            mode = backup.stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600)
 
         # record_spend() after corruption must not destroy the trace.
         budget.record_spend(

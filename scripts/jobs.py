@@ -11,16 +11,21 @@ reuses ``run_offload(...)`` and writes its own terminal state.
 / ``interrupted`` / ``stopped``.
 
 - ``start_job(...)`` writes the initial ``working`` record and returns
-  ``{job_id, status, job_file, pid}`` immediately (<50ms); the worker
-  process group is detached (``start_new_session=True``).
+  ``{job_id, status, job_file, pid}`` immediately (<50ms); the worker is
+  spawned fully detached via ``platform_io.spawn_detached_worker``
+  (``double-fork/setsid`` on POSIX, ``CREATE_NEW_PROCESS_GROUP |
+  DETACHED_PROCESS`` on native Windows).
 - Terminal classification: worker output containing
   ``[NEEDS_BRAIN_DECISION]`` ends as ``needs_input``.
 - ``job_status(...)`` self-heals: a record still marked ``working`` whose
   PID no longer exists is rewritten to ``interrupted`` (partial summary and
   log paths preserved).
-- ``cancel_job(...)`` signals ``SIGTERM`` to the worker process group, waits
-  for the worker to harvest its streamed partial output and write
-  ``stopped``, then falls back to ``SIGKILL`` while still preserving any
+- ``cancel_job(...)`` writes a cooperative cancel sentinel
+  (``<job_id>.cancel``) watched by the worker, signals ``SIGTERM`` to the
+  worker process group on POSIX, waits for the worker to harvest its
+  streamed partial output and write ``stopped``, then force-terminates the
+  process tree via ``platform_io.terminate_process_tree`` (``taskkill /T /F``
+  on Windows, ``SIGKILL`` fallback on POSIX) while still preserving any
   partial summary.
 """
 
@@ -33,15 +38,12 @@ import pathlib
 import signal
 import subprocess
 import sys
+import threading
 import time
 import uuid
 from typing import Any
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows / exotic platforms
-    fcntl = None  # type: ignore[assignment]
-
+import platform_io  # noqa: E402
 import job_store  # noqa: E402
 from job_store import (  # noqa: E402
     ACTIVE_STATES,
@@ -52,6 +54,7 @@ from job_store import (  # noqa: E402
     TERMINAL_STATES,
     JobError,
     _atomic_write_json,
+    _cancel_flag_path,
     _ensure_private_dir,
     _job_lock,
     _job_path,
@@ -73,15 +76,17 @@ from job_store import (  # noqa: E402
     pid_alive,
 )
 from runner import (  # noqa: E402
+    OffloadCancelledError,
     OffloadPolicyError,
     parse_pi_ndjson,
     run_offload,
 )
 
 # How long cancel waits for the worker to harvest its partial output and
-# write the terminal record before the SIGKILL fallback.
+# write the terminal record before the force-terminate fallback.
 CANCEL_GRACE_SEC = 8.0
 CANCEL_POLL_SEC = 0.05
+CANCEL_WATCH_SEC = 0.05
 PROGRESS_THROTTLE_SEC = 1.0
 
 _PI_NDJSON_TYPES = frozenset({
@@ -128,65 +133,29 @@ def _new_job_id() -> str:
 
 
 # Prints the grandchild pid and exits so the caller can reap this intermediate
-# process. The grandchild setsid()s and execs the worker, so a long-lived MCP
-# server does not keep zombies and a dead worker fails os.kill(pid, 0).
-_DETACH_LAUNCHER = """\
-import os, sys
-cmd = sys.argv[1:]
-pid = os.fork()
-if pid > 0:
-    os.write(1, b"%d\\n" % pid)
-    os._exit(0)
-try:
-    os.setsid()
-except OSError:
-    pass
-dn = os.open(os.devnull, os.O_RDWR)
-for fd in (0, 1, 2):
-    try:
-        os.dup2(dn, fd)
-    except OSError:
-        pass
-os.execv(cmd[0], cmd)
-"""
+# process. Retained for backward compatibility; ``_spawn_worker`` now delegates
+# to ``platform_io.spawn_detached_worker`` (which owns both platform launchers).
+_DETACH_LAUNCHER = platform_io._POSIX_DETACH_LAUNCHER
 
 
 def _spawn_worker(job_id: str) -> int:
     """Detach ``offload.py _job-worker`` and return the worker pid.
 
-    ``Popen(..., start_new_session=True)`` only covers the short-lived
-    launcher. That launcher forks the real worker and exits so ``wait()``
-    reaps it inside ``start_job`` (<50ms, no resident daemon).
+    Delegates to ``platform_io.spawn_detached_worker`` (POSIX double-fork/
+    ``setsid``; Windows ``CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS``). Only
+    the short-lived launcher is reaped here, so ``start_job`` stays <50ms and
+    a long-lived MCP server keeps no zombies on either platform.
     """
     offload_py = str(pathlib.Path(__file__).resolve().parent / "offload.py")
     worker_argv = [sys.executable, offload_py, "_job-worker", job_id]
-    proc = subprocess.Popen(  # noqa: S603 - fixed argv, no shell
-        [sys.executable, "-c", _DETACH_LAUNCHER, *worker_argv],
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.DEVNULL,
-        start_new_session=True,
-        cwd=str(pathlib.Path(__file__).resolve().parent.parent),
-        env=os.environ.copy(),
-    )
-    assert proc.stdout is not None
     try:
-        try:
-            line = proc.stdout.readline()
-            rc = proc.wait(timeout=5)
-        except subprocess.TimeoutExpired as exc:
-            proc.kill()
-            try:
-                proc.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                pass
-            raise JobError("Failed to detach worker: launcher did not exit within 5s") from exc
-    finally:
-        proc.stdout.close()
-    text = line.strip()
-    if rc != 0 or not text.isdigit():
-        raise JobError(f"Failed to detach worker (rc={rc}, pid_line={line!r})")
-    return int(text)
+        return platform_io.spawn_detached_worker(
+            worker_argv,
+            cwd=str(pathlib.Path(__file__).resolve().parent.parent),
+            env=os.environ.copy(),
+        )
+    except RuntimeError as exc:
+        raise JobError(str(exc)) from exc
 
 
 # ---------------------------------------------------------------------------
@@ -331,7 +300,15 @@ def start_job(
 # ---------------------------------------------------------------------------
 
 def _signal_group(pgid: int, sig: int, *, pid: int | None = None) -> None:
-    """Signal ``pgid`` (the worker session). Fall back to ``pid`` only if it is still alive."""
+    """Signal ``pgid`` (the worker session) on POSIX; force-terminate the tree on Windows.
+
+    Never references ``signal.SIGKILL`` or ``os.killpg`` unconditionally, so this
+    is safe on native Windows where neither exists.
+    """
+    if platform_io.is_windows() or not hasattr(os, "killpg"):
+        target = pid if isinstance(pid, int) and pid > 0 else pgid
+        platform_io.terminate_process_tree(target, pgid=pgid if pgid > 0 else None, grace=1.0)
+        return
     try:
         os.killpg(pgid, sig)
         return
@@ -344,16 +321,43 @@ def _signal_group(pgid: int, sig: int, *, pid: int | None = None) -> None:
             pass
 
 
+def _write_cancel_flag(job_id: str) -> None:
+    """Best-effort cooperative cancel sentinel polled by the detached worker."""
+    try:
+        flag = job_store.cancel_flag_path(job_id)
+        flag.write_text(_now(), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def _cleanup_cancel_flag(job_id: str) -> None:
+    try:
+        job_store.cancel_flag_path(job_id).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def _force_terminate(pid: int, pgid: int) -> None:
+    """Force-terminate a worker process tree (``taskkill /T /F`` on Windows, ``SIGKILL`` on POSIX)."""
+    platform_io.terminate_process_tree(pid, pgid=pgid, grace=1.0, force_only=True)
+    kill_deadline = time.monotonic() + 2.0
+    while pid_alive(pid) and time.monotonic() < kill_deadline:
+        time.sleep(CANCEL_POLL_SEC)
+
+
 def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str, Any]:
     """Stop a running job, preserving any partial summary already produced.
 
-    1. Send ``SIGTERM`` to the recorded process group (only if the worker pid
-       is still alive, so a recycled pid is never signaled) so the worker can
-       harvest its streamed partial output and write a ``stopped`` record.
-    2. Poll until the record leaves ``working`` or ``grace_sec`` elapses.
-    3. On timeout, ``SIGKILL`` the group and (only if the worker died before
-       writing) record ``stopped`` ourselves, keeping whatever partial summary
-       and log paths the record already holds.
+    1. Write the cooperative cancel sentinel ``<job_id>.cancel`` (best-effort) so
+       a Windows-fallback worker can stop on its own.
+    2. On POSIX, send ``SIGTERM`` to the recorded process group (only if the
+       worker pid is still alive, so a recycled pid is never signaled) so the
+       worker can harvest its streamed partial output and write ``stopped``.
+    3. Poll until the record leaves ``working`` or ``grace_sec`` elapses.
+    4. On timeout, force-terminate the process tree
+       (``platform_io.terminate_process_tree(..., force_only=True)``) and (only if
+       the worker died before writing) record ``stopped`` ourselves, keeping
+       whatever partial summary and log paths the record already holds.
     """
     path = _job_path(job_id)
     record = _read_job(path)
@@ -369,7 +373,9 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
         and pgid > 0
         and _process_matches_job(pid, job_id, record)
     ):
-        _signal_group(pgid, signal.SIGTERM, pid=pid)
+        _write_cancel_flag(job_id)
+        if not platform_io.is_windows():
+            _signal_group(pgid, signal.SIGTERM, pid=pid)
 
         deadline = time.monotonic() + max(0.0, grace_sec)
         while time.monotonic() < deadline:
@@ -381,10 +387,9 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
             time.sleep(CANCEL_POLL_SEC)
 
         if _process_matches_job(pid, job_id, record):
-            _signal_group(pgid, signal.SIGKILL, pid=pid)
-            kill_deadline = time.monotonic() + 2.0
-            while pid_alive(pid) and time.monotonic() < kill_deadline:
-                time.sleep(CANCEL_POLL_SEC)
+            _force_terminate(pid, pgid)
+    else:
+        _write_cancel_flag(job_id)
 
     def _mark_stopped(current: dict[str, Any]) -> None:
         if current.get("status") not in ACTIVE_STATES:
@@ -406,12 +411,17 @@ def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str,
         and _process_matches_job(late_pid, job_id, record)
     ):
         late_pgid = record.get("pgid") if isinstance(record.get("pgid"), int) and record.get("pgid") > 0 else late_pid
-        _signal_group(late_pgid, signal.SIGTERM, pid=late_pid)
+        _write_cancel_flag(job_id)
+        if not platform_io.is_windows():
+            _signal_group(late_pgid, signal.SIGTERM, pid=late_pid)
         late_deadline = time.monotonic() + min(max(0.0, grace_sec), 2.0)
         while pid_alive(late_pid) and time.monotonic() < late_deadline:
             time.sleep(CANCEL_POLL_SEC)
         if _process_matches_job(late_pid, job_id, record):
-            _signal_group(late_pgid, signal.SIGKILL, pid=late_pid)
+            _force_terminate(late_pid, late_pgid)
+    final_pid = record.get("pid")
+    if not (isinstance(final_pid, int) and final_pid > 0 and pid_alive(final_pid)):
+        _cleanup_cancel_flag(job_id)
     return _public_view(record)
 
 
@@ -537,9 +547,12 @@ def harvest_stream_text(raw: str, *, backend: str | None = None, max_chars: int 
 def execute_job(job_id: str) -> dict[str, Any]:
     """Worker entrypoint: run the stored request and write the terminal state.
 
-    Installs async-signal-safe ``SIGTERM``/``SIGINT`` handlers that unwind via
+    Installs async-signal-safe ``SIGTERM``/``SIGINT`` handlers (POSIX only; guards
+    ``hasattr(signal, 'SIGTERM')`` for native Windows) that unwind via
     ``_JobCancelled`` so partial output is harvested and written under the job
-    lock outside the signal handler.
+    lock outside the signal handler. A tiny daemon watcher thread polls the
+    cooperative cancel sentinel ``<job_id>.cancel`` and sets ``cancel_event`` so
+    the worker can be stopped cross-platform without signals.
     """
     path = _job_path(job_id)
     my_pid = os.getpid()
@@ -598,25 +611,51 @@ def execute_job(job_id: str) -> dict[str, Any]:
         # Strictly async-signal-safe: no file I/O, JSON, or flock here.
         raise _JobCancelled(signum)
 
-    prev_term = signal.getsignal(signal.SIGTERM)
-    prev_int = signal.getsignal(signal.SIGINT)
-    signal.signal(signal.SIGTERM, _handle_cancel_signal)
-    signal.signal(signal.SIGINT, _handle_cancel_signal)
+    # Cooperative, cross-platform cancel: a daemon thread watches the sentinel file.
+    cancel_event = threading.Event()
+    cancel_flag = job_store.cancel_flag_path(job_id)
+
+    def _watch_cancel_flag() -> None:
+        while not cancel_event.is_set():
+            try:
+                if cancel_flag.exists():
+                    cancel_event.set()
+                    return
+            except OSError:
+                pass
+            time.sleep(CANCEL_WATCH_SEC)
+
+    watcher = threading.Thread(
+        target=_watch_cancel_flag,
+        daemon=True,
+        name=f"job-cancel-watch-{job_id}",
+    )
+    watcher.start()
+
+    install_signals = hasattr(signal, "SIGTERM") and hasattr(signal, "SIGINT")
+    prev_term = signal.getsignal(signal.SIGTERM) if install_signals else None
+    prev_int = signal.getsignal(signal.SIGINT) if install_signals else None
+    if install_signals:
+        signal.signal(signal.SIGTERM, _handle_cancel_signal)
+        signal.signal(signal.SIGINT, _handle_cancel_signal)
     try:
         kwargs = {k: request.get(k) for k in _RUN_KEYS}
         kwargs["on_progress"] = _on_progress
         kwargs["_capture_stream"] = stream_chunks
+        kwargs["cancel_event"] = cancel_event
         try:
             result = run_offload(**kwargs)
-        except _JobCancelled as exc:
+        except (_JobCancelled, OffloadCancelledError) as exc:
             text = _harvested_text()
+            signum = getattr(exc, "signum", None)
+            reason = f"cancelled by user (signal {signum})" if signum is not None else "cancelled by user"
 
             def _mark_stopped(current: dict[str, Any]) -> None:
                 if current.get("status") not in ACTIVE_STATES:
                     return
                 current["status"] = "stopped"
                 current["finished_at"] = current.get("finished_at") or _now()
-                current["error"] = f"cancelled by user (signal {exc.signum})"
+                current["error"] = reason
                 current["partial"] = bool(text)
                 if text:
                     current["partial_text"] = text
@@ -675,5 +714,11 @@ def execute_job(job_id: str) -> dict[str, Any]:
 
         return _update_job(path, _mark_done)
     finally:
-        signal.signal(signal.SIGTERM, prev_term)
-        signal.signal(signal.SIGINT, prev_int)
+        cancel_event.set()
+        try:
+            cancel_flag.unlink(missing_ok=True)
+        except OSError:
+            pass
+        if install_signals:
+            signal.signal(signal.SIGTERM, prev_term)
+            signal.signal(signal.SIGINT, prev_int)

@@ -30,6 +30,14 @@ import scenes  # noqa: E402
 
 
 class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
+    def _symlink_or_skip(self, link: pathlib.Path, target: pathlib.Path) -> None:
+        try:
+            link.symlink_to(target)
+        except OSError:
+            if os.name == "nt":
+                self.skipTest("Windows symlink privilege not available")
+            raise
+
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.tmp = pathlib.Path(self._tmp.name)
@@ -196,7 +204,7 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         good = sdir / "team-audit.md"
         good.write_text("---\nname: team-audit\naccess: read\ntrust: read\nafter: Check team rules.\n---\nAudit.\n", encoding="utf-8")
         esc_link = sdir / "escaped.md"
-        esc_link.symlink_to(outside)
+        self._symlink_or_skip(esc_link, outside)
 
         # Before trust-repo -> zero project scenes loaded
         self.assertNotIn("team-audit", scenes.load_all_scenes(str(repo)))
@@ -236,7 +244,7 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         (ext_dir / "pwn.md").write_text("---\nname: pwn\n---\nEvil\n", encoding="utf-8")
         sym_repo = self.tmp / "sym_repo"
         (sym_repo / ".agent-offload").mkdir(parents=True)
-        (sym_repo / ".agent-offload" / "scenes").symlink_to(ext_dir)
+        self._symlink_or_skip(sym_repo / ".agent-offload" / "scenes", ext_dir)
         rep_sym = scenes.trust_project_repo(str(sym_repo))
         self.assertEqual(rep_sym["pinned"], {})
         self.assertEqual(rep_sym["skipped_symlinks"], ["pwn.md"])

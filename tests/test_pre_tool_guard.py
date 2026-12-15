@@ -18,6 +18,7 @@ sys.path.insert(0, str(SCRIPTS))
 import pre_tool_guard  # noqa: E402
 import backends  # noqa: E402
 import doctor  # noqa: E402
+import platform_io  # noqa: E402
 
 
 def _run_guard(payload: dict | str, state_dir: pathlib.Path, extra_env: dict[str, str] | None = None) -> dict:
@@ -31,6 +32,7 @@ def _run_guard(payload: dict | str, state_dir: pathlib.Path, extra_env: dict[str
         [sys.executable, str(SCRIPTS / "pre_tool_guard.py")],
         input=stdin_text,
         text=True,
+        encoding="utf-8",
         capture_output=True,
         env=env,
         check=False,
@@ -53,9 +55,11 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         parsed = json.loads(snippet)
         command = parsed["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
         self.assertNotIn("./scripts/", command)
-        guard_path = command.split("python3 ", 1)[1]
+        parts = platform_io.split_cli_command(command)
+        self.assertEqual(parts[0], platform_io.python_command())
+        guard_path = parts[1]
         self.assertTrue(os.path.isabs(guard_path), guard_path)
-        self.assertTrue(guard_path.endswith("scripts/pre_tool_guard.py"), guard_path)
+        self.assertTrue(guard_path.replace("\\", "/").endswith("scripts/pre_tool_guard.py"), guard_path)
         self.assertEqual(doctor.check_guardrails_and_hooks(ROOT)["status"], "PASS")
 
     def test_hook_manifests_valid_json(self) -> None:
