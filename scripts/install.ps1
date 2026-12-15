@@ -46,32 +46,39 @@ function Write-Err([string]$Msg)  { Write-Host "[agent-offload] ERROR: $Msg" -Fo
 
 function Resolve-Python310 {
     $candidates = @(
-        @{ Exe = "py";      Prefix = @("-3") },
         @{ Exe = "python";  Prefix = @() },
+        @{ Exe = "py";      Prefix = @("-3") },
         @{ Exe = "python3"; Prefix = @() }
     )
     foreach ($cand in $candidates) {
         $cmd = Get-Command $cand.Exe -ErrorAction SilentlyContinue
         if (-not $cmd) { continue }
+        $prevEap = $ErrorActionPreference
         try {
-            $probeArgs = @($cand.Prefix) + @("-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')")
-            $verText = (& $cmd.Source @probeArgs 2>$null | Select-Object -First 1)
-            if ($LASTEXITCODE -ne 0 -or -not $verText) { continue }
-            $parts = $verText.Trim().Split(".")
-            if ($parts.Count -ge 2) {
-                $maj = [int]$parts[0]
-                $min = [int]$parts[1]
+            $ErrorActionPreference = "Continue"
+            $probeArgs = @()
+            foreach ($p in $cand.Prefix) { $probeArgs += $p }
+            $probeArgs += "--version"
+            $global:LASTEXITCODE = 0
+            $verOut = (& $cmd.Source @probeArgs 2>&1 | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or -not $verOut) { continue }
+            if ($verOut -match 'Python\s+(\d+)\.(\d+)') {
+                $maj = [int]$Matches[1]
+                $min = [int]$Matches[2]
                 if ($maj -gt 3 -or ($maj -eq 3 -and $min -ge 10)) {
+                    $disp = if ($cand.Prefix.Count -gt 0) { "$($cand.Exe) $($cand.Prefix -join ' ')" } else { $cand.Exe }
                     return @{
-                        Exe = $cmd.Source
-                        Prefix = $cand.Prefix
-                        Version = $verText.Trim()
-                        Display = if ($cand.Prefix.Count -gt 0) { "$($cand.Exe) $($cand.Prefix -join ' ')" } else { $cand.Exe }
+                        Exe     = $cmd.Source
+                        Prefix  = $cand.Prefix
+                        Version = "$maj.$min"
+                        Display = $disp
                     }
                 }
             }
         } catch {
             continue
+        } finally {
+            $ErrorActionPreference = $prevEap
         }
     }
     return $null
