@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.7.1] — 2026-12-15
+
+**Patch Release — MCP 2025-03-26 Tool Annotations**
+
+### Added
+- **Explicit MCP 2025-03-26 boolean tool annotations (`scripts/mcp_server.py`, `tests/test_mcp_v16.py`, PR #72)**: declared all four boolean hints (`readOnlyHint`, `destructiveHint`, `idempotentHint`, `openWorldHint`) on `offload`, `offload_batch`, and `offload_job` while keeping the `tools/list` schema under the hard budget (**3,540 chars < 3,600 chars**) and enforcing full boolean annotation coverage via unit tests.
+
+---
+
 ## [1.7.0] — 2026-12-15
 
 **Minor Release — Native Windows Substrate & Stdlib ACP Worker Runtime**
