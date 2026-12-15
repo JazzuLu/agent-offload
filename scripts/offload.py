@@ -295,7 +295,11 @@ def _cli() -> int:
         "init-host",
         help="Compile user-scope host-native cheap subagents, rules, hooks, and zero-trust SHA-256 manifest",
     )
-    pinit.add_argument("host", choices=["cursor", "claude-code", "antigravity"], help="Target host IDE/CLI")
+    pinit.add_argument(
+        "host",
+        choices=["cursor", "claude-code", "codex", "antigravity"],
+        help="Target host IDE/CLI",
+    )
     pinit.add_argument(
         "--mode",
         choices=["native", "hybrid", "external"],

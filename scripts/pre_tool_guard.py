@@ -100,6 +100,8 @@ CURSOR_EVENTS = {"preToolUse", "subagentStart", "subagentStop", "beforeReadFile"
 SUBAGENT_START_EVENTS = {"subagentStart", "SubagentStart"}
 SUBAGENT_STOP_EVENTS = {"subagentStop", "SubagentStop"}
 SUBAGENT_LEASE_TTL_SEC = 1800
+NATIVE_REVIEW_MAX_ROUNDS = 2
+NATIVE_ROUNDS_WINDOW_SEC = 7200
 
 # Cheap-model token matching: token must be delimited by start/end or [-_./:\s] and may be
 # followed by a version digit (e.g. `gpt-5.4-mini`, `grok-code-fast-1`, `flash_lite`, `haiku-3.5`).
@@ -587,9 +589,81 @@ def _native_read_hint(host: str) -> str:
         return "`@ao-research` (Cursor read-only cheap subagent)"
     if host == "claude-code":
         return "`Agent(subagent_type='ao-research')` (Claude Code read-only cheap subagent)"
+    if host == "codex":
+        return "`spawn_agent(agent_type='ao-research')` (Codex read-only cheap subagent)"
     if host == "antigravity":
         return "`invoke_subagent(TypeName='research', Model='flash')`"
     return "your verified host-native cheap read-only subagent (`ao-research`)"
+
+
+def _check_and_increment_native_review_round(
+    host: str,
+    conv_id: str,
+    agent_name: str,
+    *,
+    max_rounds: int = NATIVE_REVIEW_MAX_ROUNDS,
+    source: str = "pre_tool",
+) -> tuple[bool, int]:
+    """Fail-closed round counter for native `ao-review-diff` invocations (aligned with rounds.json).
+
+    Tracks ``pending_starts`` so paired ``preToolUse(Task)`` + ``subagentStart`` events never
+    double-count, while standalone ``subagentStart`` events (e.g. direct ``@ao-review-diff``)
+    are still enforced strictly against ``max_rounds``.
+    """
+    key = f"review-diff|{host}|{_safe_conv(conv_id)}|{agent_name}"
+    lock_path = STATE_DIR / "native_rounds.lock"
+    rounds_path = STATE_DIR / "native_rounds.json"
+    now = time.time()
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        with platform_io.file_lock(lock_path, fail_open=False):
+            data: dict[str, Any] = {}
+            if rounds_path.exists():
+                raw = json.loads(rounds_path.read_text(encoding="utf-8"))
+                if not isinstance(raw, dict):
+                    return False, max_rounds + 1
+                data = raw
+            # Prune stale entries older than NATIVE_ROUNDS_WINDOW_SEC
+            cleaned: dict[str, Any] = {}
+            for k, v in data.items():
+                if isinstance(v, dict):
+                    ts = float(v.get("ts") or 0)
+                    if now - ts < NATIVE_ROUNDS_WINDOW_SEC:
+                        cleaned[k] = v
+            cur = cleaned.get(key)
+            prev_count = int(cur.get("count") or 0) if isinstance(cur, dict) else 0
+            prev_ts = float(cur.get("ts") or 0) if isinstance(cur, dict) else 0.0
+            pending_starts = int(cur.get("pending_starts") or 0) if isinstance(cur, dict) else 0
+            if now - prev_ts >= 30:
+                pending_starts = 0
+
+            if source == "subagent_start" and pending_starts > 0:
+                cleaned[key] = {
+                    "count": prev_count,
+                    "ts": now,
+                    "pending_starts": pending_starts - 1,
+                }
+                _save_atomic(rounds_path, cleaned)
+                try:
+                    os.chmod(rounds_path, 0o600)
+                except OSError:
+                    pass
+                return True, prev_count
+
+            next_count = prev_count + 1
+            if next_count > max_rounds:
+                return False, next_count
+            next_pending = pending_starts + 1 if source == "pre_tool" else pending_starts
+            cleaned[key] = {"count": next_count, "ts": now, "pending_starts": next_pending}
+            _save_atomic(rounds_path, cleaned)
+            try:
+                os.chmod(rounds_path, 0o600)
+            except OSError:
+                pass
+            return True, next_count
+    except Exception:
+        # Fail-closed per Spec §2.3: never silently permit Round 3+ on lock/store errors.
+        return False, max_rounds + 1
 
 
 def _sanitize_agent_id(raw: Any) -> str:
@@ -688,7 +762,13 @@ def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str =
     return False
 
 
-def _handle_invoke_subagent(args: dict[str, Any], host: str = "antigravity") -> dict[str, Any]:
+def _handle_invoke_subagent(
+    args: dict[str, Any],
+    host: str = "antigravity",
+    conv_id: str = "default",
+    *,
+    round_source: str = "pre_tool",
+) -> dict[str, Any]:
     model = str(args.get("Model") or "").strip().lower()
     prompt = str(args.get("Prompt") or "")
     role = str(args.get("Role") or "")
@@ -743,6 +823,31 @@ def _handle_invoke_subagent(args: dict[str, Any], host: str = "antigravity") -> 
             return {"decision": "deny", "reason": bad_reason}
         rec_scene = str((rec or {}).get("scene") or ao_candidate.removeprefix("ao-"))
         rec_model = model or str((rec or {}).get("model") or "cheap")
+        if rec_scene == "review-diff" or ao_candidate == "ao-review-diff":
+            allowed_round, round_num = _check_and_increment_native_review_round(
+                host,
+                conv_id,
+                ao_candidate,
+                max_rounds=NATIVE_REVIEW_MAX_ROUNDS,
+                source=round_source,
+            )
+            if not allowed_round:
+                cap_reason = (
+                    f"[MAX_ROUNDS_EXCEEDED] Native `{ao_candidate}` reached the hard cap "
+                    f"({NATIVE_REVIEW_MAX_ROUNDS} rounds per session; attempted round {round_num}). "
+                    "Escalate remaining adjudication directly to Brain."
+                )
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="max_rounds_exceeded",
+                        scene=rec_scene,
+                        backend=f"native:{host}",
+                        model=rec_model,
+                        message=cap_reason,
+                        cwd=effective_cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": cap_reason}
         _record_guard_telemetry(
             audit.build_native_dispatch_event(
                 host=host,
@@ -1189,7 +1294,9 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
             str(args.get(k) or "").strip() for k in ("Model", "Prompt", "SubagentType", "Role")
         )
         if has_gate_fields:
-            res = _handle_invoke_subagent(args, host=host)
+            # Paired preToolUse(Task) + subagentStart deduplicates via pending_starts,
+            # while standalone subagentStart (e.g. direct @ao-review-diff) is still capped.
+            res = _handle_invoke_subagent(args, host=host, conv_id=conv_id, round_source="subagent_start")
             if res.get("decision") == "deny":
                 if args.get("_agent_id"):
                     _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
@@ -1200,7 +1307,7 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
     if name == "invoke_subagent":
         # NEVER exempt invoke_subagent via _is_subagent_context: nested subagent spawns
         # inside an isolated subagent context must still be gated on cheap models.
-        res = _handle_invoke_subagent(args, host=host)
+        res = _handle_invoke_subagent(args, host=host, conv_id=conv_id, round_source="pre_tool")
     elif name == "read_file":
         if _is_subagent_context(payload, host, conv_id):
             return format_response(host, "allow")

@@ -3976,7 +3976,7 @@ def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
             "result": f'python3 "{script_path}" result <job_id>',
             "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
             "policy": f'python3 "{script_path}" policy show --cwd "{work_dir}"',
-            "init_host": f'python3 "{script_path}" init-host <cursor|claude-code|antigravity> --mode native',
+            "init_host": f'python3 "{script_path}" init-host <cursor|claude-code|codex|antigravity> --mode native',
             "setup": f'python3 "{script_path}" setup -i --write --smoke',
             "ui": f'python3 "{script_path}" ui',
         },
