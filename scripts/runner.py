@@ -53,6 +53,12 @@ from backends import (  # noqa: E402
     scan_all_backends,
     user_config_path,
 )
+from acp_client import (  # noqa: E402
+    AcpPolicyError,
+    call_acp_backend,
+    check_acp_budget_and_control_gate,
+    resolve_acp_agent,
+)
 from api_client import (  # noqa: E402
     API_INLINE_MAX_BYTES,
     ApiPolicyError,
@@ -2039,6 +2045,20 @@ def _run_offload_impl_body(
             f"Backend 'gemini' headless write requires --yolo which bypasses safety guardrails; "
             f"cannot execute write scene '{scene_spec.name}'. Use pi, opencode, claude, or codex for write scenes."
         )
+    has_hard_budget = _budget.has_hard_budget_cap(_budget.load_budget_limits(load_user_config()))
+    if backend_info.name == "acp":
+        acp_cfg = load_user_config()
+        acp_spec, _acp_exe = resolve_acp_agent(user_config=acp_cfg)
+        if acp_spec is not None:
+            try:
+                check_acp_budget_and_control_gate(
+                    acp_spec,
+                    model=resolved_model,
+                    has_hard_budget=has_hard_budget,
+                    user_config=acp_cfg,
+                )
+            except AcpPolicyError as exc:
+                raise OffloadPolicyError(str(exc)) from exc
     clean_session = _sanitize_session_id(session_id)
     if clean_session:
         if not backend_info.supports_resume:
@@ -2331,33 +2351,39 @@ def _run_offload_impl_body(
                 final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
 
     use_fff = (scene_spec.access == "read" and scene_spec.tier != "fast") if fff is None else bool(fff)
-    sys_prompt, final_prompt, at_files, prompt_spill = _prepare_cli_prompt(
-        backend_info,
-        sys_prompt=sys_prompt,
-        final_prompt=final_prompt,
-        at_files=at_files,
-        spill_dir=job_store.STATE_DIR / "prompts",
-    )
-    try:
-        cmd, use_guard_ext, build_warns = build_backend_command(
+    if backend_info.name == "acp":
+        cmd = []
+        use_guard_ext = False
+        build_warns = []
+        prompt_spill = platform_io.SpilledPrompt(argv_prompt="", spilled=False)
+    else:
+        sys_prompt, final_prompt, at_files, prompt_spill = _prepare_cli_prompt(
             backend_info,
-            access=scene_spec.access,
-            tier=scene_spec.tier,
             sys_prompt=sys_prompt,
             final_prompt=final_prompt,
-            model=resolved_model,
-            thinking=resolved_thinking,
-            session_dir=job_store.SESSION_DIR,
-            session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
-            allow_read=allow_read,
-            web=web,
-            fff=use_fff,
-            context_files=context_files,
             at_files=at_files,
+            spill_dir=job_store.STATE_DIR / "prompts",
         )
-    except BaseException:
-        prompt_spill.cleanup()
-        raise
+        try:
+            cmd, use_guard_ext, build_warns = build_backend_command(
+                backend_info,
+                access=scene_spec.access,
+                tier=scene_spec.tier,
+                sys_prompt=sys_prompt,
+                final_prompt=final_prompt,
+                model=resolved_model,
+                thinking=resolved_thinking,
+                session_dir=job_store.SESSION_DIR,
+                session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
+                allow_read=allow_read,
+                web=web,
+                fff=use_fff,
+                context_files=context_files,
+                at_files=at_files,
+            )
+        except BaseException:
+            prompt_spill.cleanup()
+            raise
     warnings.extend(build_warns)
 
     env = os.environ.copy()
@@ -2390,7 +2416,11 @@ def _run_offload_impl_body(
         env["PI_GUARD_BRIEF_MAX_CHARS"] = str(budget["brief_max_chars"])
         env["PI_GUARD_MAX_TURNS"] = str(scene_spec.max_turns)
 
+    acp_parsed_holder: list[dict[str, Any]] = []
+
     def _parse(out: str) -> dict[str, Any]:
+        if acp_parsed_holder:
+            return acp_parsed_holder[-1]
         return parse_pi_ndjson(out) if backend_info.name == "pi" else parse_generic_output(backend_info.name, out)
 
     internal_paths = _internal_offload_paths()
@@ -2544,12 +2574,74 @@ def _run_offload_impl_body(
         try:
             if cancel_event is not None and cancel_event.is_set():
                 raise OffloadCancelledError("Offload request cancelled by client.")
-            sub_kwargs: dict[str, Any] = {}
-            if chunk_cb is not None:
-                sub_kwargs["on_stdout_chunk"] = chunk_cb
-            if cancel_event is not None:
-                sub_kwargs["cancel_event"] = cancel_event
-            proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
+            if backend_info.name == "acp":
+                try:
+                    acp_res = call_acp_backend(
+                        sys_prompt=sys_prompt,
+                        user_prompt=final_prompt,
+                        model=resolved_model,
+                        cwd=exec_cwd,
+                        trust=scene_spec.trust,
+                        access=scene_spec.access,
+                        declared_scope=declared_scope,
+                        allow_external=bool(allow_external or web),
+                        allow_brain=allow_brain,
+                        has_hard_budget=has_hard_budget,
+                        timeout=effective_timeout,
+                        user_config=load_user_config(),
+                        is_forbidden_fn=is_forbidden_model,
+                        on_stdout_chunk=(_capture_stream.append if _capture_stream is not None else None),
+                        on_progress=on_progress,
+                        cancel_event=cancel_event,
+                        scene_name=scene_spec.name,
+                    )
+                except AcpPolicyError as exc:
+                    if round_key:
+                        decrement_round(round_key)
+                    raise OffloadPolicyError(str(exc)) from exc
+                warnings.extend(acp_res.get("warnings") or [])
+                if acp_res.get("cancelled"):
+                    raise OffloadCancelledError("Offload request cancelled by client.")
+                if acp_res.get("timed_out"):
+                    acp_parsed_holder.append(acp_res["parsed"])
+                    raise subprocess.TimeoutExpired(
+                        cmd=["acp"],
+                        timeout=effective_timeout,
+                        output=acp_res["parsed"].get("text", ""),
+                        stderr=acp_res.get("stderr", ""),
+                    )
+                if acp_res.get("config_error"):
+                    if round_key:
+                        decrement_round(round_key)
+                    cfg_msg = f"Non-retryable configuration/auth error on backend 'acp': {acp_res['config_error']}."
+                    return OffloadResult(
+                        ok=False,
+                        scene=scene_spec.name,
+                        access=scene_spec.access,
+                        backend="acp",
+                        model=resolved_model or "default",
+                        thinking=resolved_thinking,
+                        text=cfg_msg,
+                        duration_ms=int(acp_res.get("duration_ms") or 0),
+                        session_id=clean_session,
+                        config_error=True,
+                        error="config_error",
+                        warnings=warnings,
+                    )
+                acp_parsed_holder.append(acp_res["parsed"])
+                proc = subprocess.CompletedProcess(
+                    ["acp"],
+                    0 if acp_res.get("ok") else 1,
+                    acp_res.get("stdout", ""),
+                    acp_res.get("stderr", "") or acp_res.get("error", ""),
+                )
+            else:
+                sub_kwargs: dict[str, Any] = {}
+                if chunk_cb is not None:
+                    sub_kwargs["on_stdout_chunk"] = chunk_cb
+                if cancel_event is not None:
+                    sub_kwargs["cancel_event"] = cancel_event
+                proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
         finally:
             prompt_spill.cleanup()
     except subprocess.TimeoutExpired as exc:
@@ -3320,6 +3412,30 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
             "duration_ms": int(api_res.get("duration_ms") or 0),
             "reply": (api_res["parsed"].get("text") or "")[:120],
             "error": api_res.get("config_error") or api_res.get("error"),
+        }
+
+    if binfo.name == "acp":
+        try:
+            acp_res = call_acp_backend(
+                sys_prompt="Connectivity check. Reply with exactly: OK",
+                user_prompt="Reply with exactly: OK",
+                model=model,
+                cwd=os.getcwd(),
+                trust="read",
+                access="read",
+                timeout=timeout,
+                user_config=load_user_config(),
+                is_forbidden_fn=is_forbidden_model,
+            )
+        except AcpPolicyError as exc:
+            return {"ok": False, "backend": "acp", "model": model, "error": str(exc)}
+        return {
+            "ok": bool(acp_res.get("ok")),
+            "backend": "acp",
+            "model": acp_res.get("verified_model") or model,
+            "duration_ms": int(acp_res.get("duration_ms") or 0),
+            "reply": (acp_res["parsed"].get("text") or "")[:120],
+            "error": acp_res.get("config_error") or acp_res.get("error"),
         }
 
     smoke_sys_prompt, smoke_final_prompt, smoke_at_files, prompt_spill = _prepare_cli_prompt(
