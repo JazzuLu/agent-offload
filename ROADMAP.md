@@ -107,16 +107,16 @@
 
 ---
 
-## Next · v1.7.0 — "Native Windows & ACP Runtime"
+## Shipped · v1.7.0 — "Native Windows & ACP Runtime" ✅
 
 *Goal: Land both OS/protocol substrate upgrades cleanly on top of v1.6.0's decoupled `runner.py` with dedicated platform & live-agent validation.*
 
-- [ ] **Native Windows Substrate & CI (`#26`, `p1`)**: `scripts/platform_io.py` (`fcntl`/`msvcrt` locks, retry `atomic_replace`, thread+queue pipe pump replacing `selectors`, Windows-safe `jobs.py` liveness/detach/tree-kill eliminating `os.kill(pid,0)` / `SIGKILL` / `start_new_session=True`, `.cmd`/`.bat` long-prompt temp-file spill) + `windows-latest` CI
-- [ ] **Stdlib ACP Worker Adapter (`#9`, `p1`)**: `docs/specs/acp-adapter.md` + `scripts/acp_client.py` + declarative `agents.json` (`model_control: "acp_set_model" | "cli_flag" | "none"`) with **read-back model ID verification**, hard-cap fail-closed enforcement, Layer-2 `session/request_permission` interception, and live smoke tests against 1–2 real ACP agents
+- [x] **Native Windows Substrate & CI (`#26`, PR #69)**: `scripts/platform_io.py` (`fcntl`/`msvcrt` locks, retry `atomic_replace`, thread+queue `PipeStreamPump` replacing `selectors`, Windows-safe `jobs.py` liveness/detach/cooperative-cancel/`taskkill /T /F` eliminating `os.kill(pid,0)` / `SIGKILL` / `start_new_session=True`, `.cmd`/`.bat` prompt spill, UTF-8 stdio/git, `pi_guard_ext.ts` win32 parity) + AST leak gate + `windows-latest` CI
+- [x] **Stdlib ACP Worker Adapter (`#9`, PR #70)**: `docs/specs/acp-adapter.md` + `scripts/acp_client.py` + declarative `agents.json` (`model_control: "acp_set_model" | "cli_flag" | "none"`) with **fail-closed read-back model verification** (`session/set_config_option` + `session/set_model`), hard-cap unmetered gate, Layer-2 `session/request_permission` interception + Layer-3 snapshots, cross-platform mock stdio tests, and live `opencode acp` smoke verification
 
 ---
 
-## Planned · v1.8.0 — "Focused Distribution & Cursor Hook"
+## Next · v1.8.0 — "Focused Distribution & Cursor Hook"
 
 *Goal: Publish the stabilized v1.6/v1.7 interface to the top 3 high-ROI channels after resolving global registry naming.*
 

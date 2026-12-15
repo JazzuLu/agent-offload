@@ -3,15 +3,15 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.6.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.7.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 [English](README.md) | **简体中文**
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.6.2**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server 与 CLI，附带统一的多宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.7.0**。
 
-- **MCP Server + CLI：** 覆盖 Antigravity、Claude Code、Codex、Cursor，以及任意 stdio MCP 客户端；**macOS 与 Linux** 原生支持，Windows 走 WSL。Worker 含 **`gemini` CLI**，以及零冷启动的 HTTP **`api`** 后端。
+- **MCP Server + CLI（原生支持 macOS / Linux / Windows）：** 覆盖 Antigravity、Claude Code、Codex、Cursor 及任意 stdio MCP 客户端（含 `windows-latest` 四平台原生 CI）。Worker 覆盖 `pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP **`api`** 以及标准库 **`acp`**（Agent Client Protocol）适配器。
 - **统一多宿主 `PreToolUse` 护栏与独立策略：** `hooks/antigravity.json`、`hooks/claude-code.json` 以及 Codex `apply_patch` / `Bash` / `spawn_agent` 归一化收进 `scripts/pre_tool_guard.py`，支持独立 `offload.py policy`（`balanced` / `prose` / `bypass`）与三宿主干净旗舰子代理（`[ALLOW_FRONTIER_SUBAGENT]`）。
 - **本地 Web 看板（`offload.py ui`）：** 零依赖、仅本机回环，内置右侧 Detail Drawer、深浅双主题、`中文 / EN` 实时切换、URL 筛选同步、异步任务板、审计 Trace 和护栏。
 - **中文 CLI 报告与 1 行 `⚡ AO` 回执：** 支持 `AGENT_OFFLOAD_LANG=zh|en` / `--lang zh|en`（覆盖 `doctor` / `stats` / `budget` / `discover` / `setup -i`），每次派工自动附 1 行 `⚡ AO:` 省 Token 透明回执与 `⚡ [agent-offload]` MCP 进度前缀。
@@ -117,9 +117,9 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 | **`kimi`** | ✅ 已上线 | **事后审计**（仅 `git porcelain` + SHA-256） | 手动（`--bind kimi=<model>`） | 只读省去 `--auto` + `config_error` 快失败；事后检出突变 |
 | **`gemini` CLI** | ✅ 已上线 (v1.3) | **事后审计**（不传 `--yolo`，写场景禁跑） | 手动 | 直接调 Gemini CLI 廉价模型（`gemini-2.5-flash`） |
 | **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | **事后审计**（取决于被包装命令） | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
-| **`acp`**（Universal Agent Client Protocol） | 🔜 v1.7 | **二层权限拦截** + 事后审计 | 协议发现 | 标准库 JSON-RPC 适配 + 回读便宜模型门禁（`#9`） |
+| **`acp`**（Universal Agent Client Protocol） | ✅ 已上线 (v1.7) | **二层权限拦截** + 事后审计 | 声明式 `agents.json` | 标准库 JSON-RPC stdio 适配（`scripts/acp_client.py`）+ fail-closed 回读便宜模型门禁（`#9`） |
 
-完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.6.2`；下一站 `v1.7` 原生 Windows & ACP）。非目标也写在同一份路线图里。
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.7.0`；下一站 `v1.8` 渠道分发与 Cursor Hook）。非目标也写在同一份路线图里。
 
 ---
 

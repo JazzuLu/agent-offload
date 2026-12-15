@@ -1,12 +1,12 @@
 ---
 name: agent-offload
 description: >-
-  CLI-First & optional-MCP Brain-Hands task offloading playbook (v1.6): keep
+  CLI-First & optional-MCP Brain-Hands task offloading playbook (v1.7): keep
   your flagship Brain pinned with an unbroken KV cache while offloading heavy
   reads, blind plans, plan audits, adversarial diff reviews, fact-checks, and
-  scoped edits to cheap local CLIs or <1s HTTP APIs under code-enforced
-  guardrails. Load on demand for CLI/MCP syntax, brief templates, SHA-256
-  project scene trust, long-task async jobs, breaker/round resets, and
+  scoped edits to cheap local CLIs, ACP agents, or <1s HTTP APIs under
+  code-enforced guardrails. Load on demand for CLI/MCP syntax, brief templates,
+  SHA-256 project scene trust, long-task async jobs, breaker/round resets, and
   troubleshooting.
 ---
 
