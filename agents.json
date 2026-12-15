@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "agents": [
+    {
+      "id": "opencode",
+      "command": ["opencode", "acp"],
+      "model_control": "acp_set_model",
+      "read_back_support": "config_option",
+      "notes": "OpenCode ACP stdio server (session/set_config_option model switching with read-back)"
+    },
+    {
+      "id": "kimi",
+      "command": ["kimi", "acp"],
+      "model_control": "acp_set_model",
+      "read_back_support": "session_model",
+      "notes": "Kimi Code ACP stdio server"
+    },
+    {
+      "id": "gemini",
+      "command": ["gemini", "--acp"],
+      "model_control": "cli_flag",
+      "model_flag": ["--model", "{model}"],
+      "read_back_support": "session_model",
+      "notes": "Gemini CLI ACP stdio server"
+    }
+  ]
+}

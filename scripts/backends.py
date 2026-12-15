@@ -22,6 +22,7 @@ from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import acp_client  # noqa: E402
 from api_client import api_backend_configured  # noqa: E402
 import platform_io  # noqa: E402
 
@@ -124,6 +125,7 @@ COLD_START_NOTES: dict[str, str] = {
 READ_ONLY_GUARD_TIERS: dict[str, str] = {
     "codex": "os_sandbox",
     "pi": "runtime_hook",
+    "acp": "acp_permission",
     "claude": "cli_plan",
     "api": "toolless_api",
     "opencode": "post_run_audit",
@@ -774,6 +776,26 @@ def detect_backend(name: str) -> BackendInfo:
             default_fast_model=_cfg_model("api", "fast"),
             notes="Zero-cold-start stdlib HTTP adapter (OpenAI-compat / Anthropic / Gemini / Ollama); read-only pure-text.",
         )
+    if key == "acp":
+        cfg = load_user_config()
+        avail, spec, exe = acp_client.acp_backend_available(user_config=cfg)
+        note = (
+            f"Stdlib ACP stdio adapter (agent={spec.id}, model_control={spec.model_control}); "
+            "fail-closed read-back model gate + Layer-2 permission interception + Layer-3 snapshots."
+            if spec is not None
+            else "Stdlib ACP stdio adapter (configure agents.json or OFFLOAD_ACP_AGENT)."
+        )
+        return BackendInfo(
+            name="acp",
+            available=avail,
+            binary=exe,
+            supports_runtime_guard=True,
+            supports_resume=False,
+            supports_json_telemetry=True,
+            default_worker_model=_cfg_model("acp", "worker"),
+            default_fast_model=_cfg_model("acp", "fast"),
+            notes=note,
+        )
     if key == "custom":
         tmpl = os.environ.get("OFFLOAD_CUSTOM_CMD", "").strip()
         if not tmpl:
@@ -791,11 +813,11 @@ def detect_backend(name: str) -> BackendInfo:
             notes="Generic CLI / ACP bridge configured via OFFLOAD_CUSTOM_CMD.",
         )
     raise ValueError(
-        f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, codex, gemini, api, custom."
+        f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, codex, gemini, api, acp, custom."
     )
 
 
-KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "custom")
+KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "acp", "custom")
 AUTO_PICK_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "custom")
 
 
@@ -967,6 +989,9 @@ def build_backend_command(
 
     if bname == "api":
         raise ValueError("Backend 'api' runs via stdlib HTTP (`api_client.call_api_backend`), not subprocess CLI.")
+
+    if bname == "acp":
+        raise ValueError("Backend 'acp' runs via stdlib JSON-RPC stdio (`acp_client.call_acp_backend`), not one-shot argv CLI.")
 
     if bname == "custom":
         parts = platform_io.split_cli_command(backend.binary)

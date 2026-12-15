@@ -15,6 +15,7 @@ from typing import Any, Callable
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+import acp_client  # noqa: E402
 import backends  # noqa: E402
 import catalog  # noqa: E402
 from i18n import t  # noqa: E402
@@ -128,16 +129,25 @@ def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
 def filter_safe_pool_entries(
     entries, *, forbidden=None
 ) -> tuple[list[dict[str, str]], list[str]]:
-    """Strip forbidden/flagship entries. Fallback can NEVER escalate to a flagship."""
+    """Strip forbidden/flagship entries and uncontrolled (`model_control='none'`) ACP agents."""
     safe: list[dict[str, str]] = []
     skipped: list[str] = []
+    cfg_cache: dict[str, Any] | None = None
     for entry in parse_pool_spec(entries) if not _looks_parsed(entries) else entries:
+        backend_name = str(entry["backend"])
         model = str(entry.get("model") or "")
         forbidden_hit, _rule = backends.is_forbidden_model(model, forbidden)
         if forbidden_hit:
             skipped.append(_label(entry))
             continue
-        safe.append({"backend": str(entry["backend"]), "model": model})
+        if backend_name == "acp":
+            if cfg_cache is None:
+                cfg_cache = backends.load_user_config()
+            spec, _exe = acp_client.resolve_acp_agent(user_config=cfg_cache, allow_none_control=False)
+            if spec is None or spec.model_control == "none":
+                skipped.append(_label(entry))
+                continue
+        safe.append({"backend": backend_name, "model": model})
     return safe, skipped
 
 
@@ -216,6 +226,23 @@ def probe_candidate_latency(
                     "ok": bool(api_res.get("ok")),
                     "duration_ms": int(api_res.get("duration_ms") or 0),
                     "error": api_res.get("config_error") or api_res.get("error"),
+                }
+            elif binfo.name == "acp":
+                acp_res = acp_client.call_acp_backend(
+                    sys_prompt="Connectivity check. Reply with exactly: OK",
+                    user_prompt="Reply with exactly: OK",
+                    model=model,
+                    cwd=os.getcwd(),
+                    trust="read",
+                    access="read",
+                    timeout=sec,
+                    user_config=backends.load_user_config(),
+                    is_forbidden_fn=backends.is_forbidden_model,
+                )
+                result = {
+                    "ok": bool(acp_res.get("ok")),
+                    "duration_ms": int(acp_res.get("duration_ms") or 0),
+                    "error": acp_res.get("config_error") or acp_res.get("error"),
                 }
             else:
                 import subprocess

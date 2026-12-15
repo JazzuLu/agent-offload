@@ -23,6 +23,7 @@ import job_store  # noqa: E402
 import ui  # noqa: E402
 
 LEAF_MODULES = frozenset({
+    "acp_client.py",
     "api_client.py",
     "audit.py",
     "backends.py",
