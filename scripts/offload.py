@@ -306,7 +306,14 @@ def _cli() -> int:
         default="native",
         help="Dispatch mode preset (default: native)",
     )
-    pinit.add_argument("--cheap-model", default=None, help="Explicit cheap model tier/ID (e.g. fast, haiku, flash, mini)")
+    pinit.add_argument("--cheap-model", default=None, help="Default cheap model tier/ID (e.g. fast, haiku, flash, mini)")
+    pinit.add_argument(
+        "--scene-model",
+        action="append",
+        default=None,
+        metavar="SCENE=MODEL",
+        help="Repeatable per-scene cheap model override (e.g. research=claude-haiku-5-5-thinking-high)",
+    )
     pinit.add_argument("--include-plan", action="store_true", help="Also compile optional read-only ao-plan agent")
     pinit.add_argument("--no-hooks", action="store_true", help="Compile agents/manifest without editing host hook config")
     pinit.add_argument(
@@ -449,6 +456,7 @@ def _cli() -> int:
                         mode=args.mode,
                         model=args.cheap_model,
                         include_plan=args.include_plan,
+                        scene_models=args.scene_model,
                     )
                 except ValueError as exc:
                     raise OffloadPolicyError(str(exc)) from exc
@@ -474,6 +482,7 @@ def _cli() -> int:
                     args.host,
                     mode=args.mode,
                     cheap_model=args.cheap_model,
+                    scene_models=args.scene_model,
                     include_plan=args.include_plan,
                     wire_hooks=not args.no_hooks,
                     project_rules_dir=args.project_rules,

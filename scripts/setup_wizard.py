@@ -675,6 +675,11 @@ def build_show_payload(
     import host_compiler as _host_compiler
     eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
     native_manifest = _host_compiler.load_native_manifest()
+    native_agent_models = {
+        k: str(rec.get("model") or "")
+        for k, rec in sorted((native_manifest.get("agents") or {}).items())
+        if isinstance(rec, dict) and rec.get("model")
+    }
     bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
     return {
         "script": script_path,
@@ -689,6 +694,7 @@ def build_show_payload(
             "council_target": eff_policy.get("council_target", "external"),
             "hosts": sorted(native_manifest.get("hosts", {}).keys()),
             "agents": sorted(native_manifest.get("agents", {}).keys()),
+            "agent_models": native_agent_models,
         },
         "guardrails": {
             "flagship_blocked": True,
@@ -782,15 +788,18 @@ def format_show_report(
     )
     ns = data.get("native_subagents") or {}
     ns_hosts = ", ".join(ns.get("hosts") or []) or none_lbl
-    lines.append(
-        t(
-            "show.guardrail_dispatch",
-            loc,
-            mode=ns.get("dispatch_mode") or "external",
-            hosts=ns_hosts,
-            agent_count=len(ns.get("agents") or []),
-        )
+    ns_agent_models = ns.get("agent_models") or {}
+    dispatch_line = t(
+        "show.guardrail_dispatch",
+        loc,
+        mode=ns.get("dispatch_mode") or "external",
+        hosts=ns_hosts,
+        agent_count=len(ns.get("agents") or []),
     )
+    if ns_agent_models:
+        models_str = ", ".join(f"`{k}`=`{v}`" for k, v in sorted(ns_agent_models.items()))
+        dispatch_line += f" · {models_str}"
+    lines.append(dispatch_line)
     daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
     sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
     lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
