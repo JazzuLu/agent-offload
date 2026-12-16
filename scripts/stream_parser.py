@@ -348,13 +348,18 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         elif etype == "tool_execution_end":
             in_flight_tool = None
             res_obj = ev.get("result")
+            ev_is_err = bool(ev.get("isError") or (isinstance(res_obj, dict) and res_obj.get("isError")))
             if isinstance(res_obj, dict):
                 for item in res_obj.get("content") or []:
                     if isinstance(item, dict):
                         item_txt = str(item.get("text") or "")
-                        if "WRAP_UP_NOW" in item_txt:
+                        if "WRAP_UP_NOW: Time/turn budget reached" in item_txt or (
+                            ev_is_err and "WRAP_UP_NOW" in item_txt
+                        ):
                             wrapup_triggered = True
-                        if STALL_MARKER in item_txt:
+                        if (ev_is_err and item_txt.lstrip().startswith(STALL_MARKER)) or (
+                            f"\n\n{STALL_MARKER} " in item_txt and "Tools are now disabled" in item_txt
+                        ):
                             stall_detected = True
         elif etype == "turn_end":
             turns += 1
@@ -449,7 +454,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "in_flight_tool": in_flight_tool,
         "thinking_chars": thinking_chars,
         "wrapup_triggered": wrapup_triggered,
-        "stall_detected": stall_detected or (STALL_MARKER in last_text),
+        "stall_detected": stall_detected or bool(re.search(r"(?m)^\s*\[STALL_DETECTED:\s*ESCALATE_TO_BRAIN\]", last_text or "")),
         "backend_session_id": None,
     }
 

@@ -318,12 +318,31 @@ export function buildToolCallSignature(toolName: string, input: Record<string, u
     return `bash:${input.command.replace(/\s+/g, " ").trim().slice(0, 160)}`;
   }
   const paths = extractCandidatePaths(input).map((p) => normalizeSlashPath(p));
-  if (paths.length > 0) {
-    return `${name}:${paths.join(",")}`;
+  const extras: string[] = [];
+  if (typeof input.pattern === "string" && input.pattern.trim()) {
+    extras.push(`pat=${input.pattern.trim().slice(0, 80)}`);
   }
-  const pattern = typeof input.pattern === "string" ? input.pattern.trim() : "";
-  if (pattern) {
-    return `${name}:${pattern.slice(0, 120)}`;
+  if (typeof input.query === "string" && input.query.trim()) {
+    extras.push(`q=${input.query.trim().slice(0, 80)}`);
+  }
+  if (input.offset !== undefined && input.offset !== null) {
+    extras.push(`off=${String(input.offset)}`);
+  }
+  if (input.limit !== undefined && input.limit !== null) {
+    extras.push(`lim=${String(input.limit)}`);
+  }
+  if (input.start_line !== undefined && input.start_line !== null) {
+    extras.push(`s=${String(input.start_line)}`);
+  }
+  if (input.end_line !== undefined && input.end_line !== null) {
+    extras.push(`e=${String(input.end_line)}`);
+  }
+  const suffix = extras.length > 0 ? `|${extras.join("&")}` : "";
+  if (paths.length > 0) {
+    return `${name}:${paths.join(",")}${suffix}`;
+  }
+  if (extras.length > 0) {
+    return `${name}:${extras.join("&")}`;
   }
   return name;
 }
@@ -345,19 +364,26 @@ function extractResultText(event: any): string {
 const TOOL_ERROR_RE =
   /(?:^|\n)\s*(?:error:|traceback \(most recent call last\):|command exited with code [1-9]\d*|exit code:?\s*[1-9]\d*|failed|exception:|syntaxerror|typeerror|assertionerror|permission denied|no such file or directory)/i;
 
-function isToolResultFailure(event: any, text: string): boolean {
+function isToolResultFailure(event: any, text: string, toolName: string = ""): boolean {
   if (!event) return false;
   if (event.isError === true || event.is_error === true || event.ok === false) {
     return true;
   }
-  if (typeof event.exitCode === "number" && event.exitCode !== 0) {
-    return true;
+  if (typeof event.exitCode === "number") {
+    return event.exitCode !== 0;
   }
-  if (typeof event.exit_code === "number" && event.exit_code !== 0) {
-    return true;
+  if (typeof event.exit_code === "number") {
+    return event.exit_code !== 0;
   }
   if (typeof event.error === "string" && event.error.trim().length > 0) {
     return true;
+  }
+  if (event.isError === false || event.is_error === false || event.ok === true) {
+    return false;
+  }
+  // Never regex-match source/log contents returned by read/search tools as tool failures.
+  if (toolName && PATH_TOOLS.has(toolName.toLowerCase())) {
+    return false;
   }
   return Boolean(text && TOOL_ERROR_RE.test(text));
 }
@@ -548,7 +574,7 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       if (event && !stallDetected && stallRepeatFailThreshold > 0) {
         const resText = extractResultText(event);
         const toolName = String(event?.toolName || lastCallSig.split(":", 1)[0] || "tool").toLowerCase();
-        if (isToolResultFailure(event, resText)) {
+        if (isToolResultFailure(event, resText, toolName)) {
           const normErr = normalizeStallError(resText || "tool_error");
           const failSig = `${toolName}|${normErr}`;
           lastErrorExcerpt = (resText || "tool error").replace(/\s+/g, " ").trim().slice(0, 180);
@@ -576,8 +602,9 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       if (isHardWrap(nowMs)) {
         if (!toolWrapNotified) {
           toolWrapNotified = true;
+          const wrapText = stallDetected ? `\n\n${buildWrapReason()}` : `\n\n[${buildWrapReason()}]`;
           return {
-            content: [...event.content, { type: "text", text: `\n\n[${buildWrapReason()}]` }],
+            content: [...event.content, { type: "text", text: wrapText }],
           };
         }
         return undefined;

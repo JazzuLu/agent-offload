@@ -2503,7 +2503,10 @@ def _run_offload_impl_body(
     if stall_monitor is not None:
         stall_monitor.flush()
     needs_decision = "[NEEDS_BRAIN_DECISION]" in text
-    stall_detected = bool(parsed.get("stall_detected")) or (STALL_MARKER in text) or bool(
+    stall_marker_in_text = bool(
+        re.search(r"(?m)^\s*\[STALL_DETECTED:\s*ESCALATE_TO_BRAIN\]", text or "")
+    )
+    stall_detected = bool(parsed.get("stall_detected")) or stall_marker_in_text or bool(
         stall_monitor is not None and stall_monitor.tripped
     )
     if stall_detected and STALL_MARKER not in text and stall_monitor is not None and stall_monitor.tripped:

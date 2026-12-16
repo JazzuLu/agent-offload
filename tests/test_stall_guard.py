@@ -218,6 +218,19 @@ const slowCall = h3.onToolCall({{ toolName: "bash", input: {{ command: "pytest" 
 if (slowCall) throw new Error("slow call should not be blocked");
 h3.onToolResult({{ toolName: "bash", isError: false, content: [{{ type: "text", text: "250 passed in 600s" }}] }}, 601000);
 if (h3.getState().stallDetected) throw new Error("single slow command must NEVER trigger stallDetected");
+
+// 4) Negative test: reading 5 different slices of the same file or grepping 5 patterns on the same dir NEVER trips loop
+for (let i = 0; i < 5; i++) {{
+  const r = h3.onToolCall({{ toolName: "read", input: {{ path: "scripts/runner.py", offset: i * 100, limit: 100 }} }}, 602000 + i * 100);
+  if (r) throw new Error("distinct read slices must not be blocked");
+  h3.onToolResult({{ toolName: "read", content: [{{ type: "text", text: "Error: example text inside file" }}] }}, 602050 + i * 100);
+}}
+for (let i = 0; i < 5; i++) {{
+  const g = h3.onToolCall({{ toolName: "ffgrep", input: {{ path: "scripts", pattern: "pat_" + i }} }}, 604000 + i * 100);
+  if (g) throw new Error("distinct ffgrep patterns must not be blocked");
+  h3.onToolResult({{ toolName: "ffgrep", content: [{{ type: "text", text: "scripts/foo.py:1: Error: literal" }}] }}, 604050 + i * 100);
+}}
+if (h3.getState().stallDetected) throw new Error("legitimate multi-slice reads/greps must NEVER trigger stallDetected");
 console.log("PI_GUARD_STALL_OK");
 """
         proc = subprocess.run(
@@ -230,6 +243,63 @@ console.log("PI_GUARD_STALL_OK");
             self.skipTest("Node version does not support --experimental-strip-types")
         self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
         self.assertIn("PI_GUARD_STALL_OK", proc.stdout)
+
+    def test_parse_pi_ndjson_ignores_literal_stall_marker_inside_file_reads(self) -> None:
+        """Reading source files mentioning STALL_MARKER must not falsely set stall_detected."""
+        ndjson = "\n".join(
+            [
+                json.dumps(
+                    {
+                        "type": "tool_execution_end",
+                        "isError": False,
+                        "result": {
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": 'const STALL_MARKER = "[STALL_DETECTED: ESCALATE_TO_BRAIN]";',
+                                }
+                            ]
+                        },
+                    }
+                ),
+                json.dumps(
+                    {
+                        "type": "turn_end",
+                        "message": {
+                            "role": "assistant",
+                            "content": [
+                                {
+                                    "type": "text",
+                                    "text": "Reviewed `[STALL_DETECTED: ESCALATE_TO_BRAIN]` handling: looks good.",
+                                }
+                            ],
+                            "usage": {"input": 100, "output": 20},
+                        },
+                        "toolResults": [],
+                    }
+                ),
+            ]
+        )
+        parsed = stream_parser.parse_pi_ndjson(ndjson)
+        self.assertFalse(parsed["stall_detected"])
+
+        # True guard-injected stall MUST still set stall_detected=True
+        ndjson_real = json.dumps(
+            {
+                "type": "tool_execution_end",
+                "isError": True,
+                "result": {
+                    "content": [
+                        {
+                            "type": "text",
+                            "text": "[STALL_DETECTED: ESCALATE_TO_BRAIN] Repeated tool failure. Tools are now disabled.",
+                        }
+                    ]
+                },
+            }
+        )
+        parsed_real = stream_parser.parse_pi_ndjson(ndjson_real)
+        self.assertTrue(parsed_real["stall_detected"])
 
 
 if __name__ == "__main__":
