@@ -848,7 +848,7 @@ function renderKPIs() {
   const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
   const wbCounts = st.worker_billing_counts || {};
   const hasApiWorkers = Number(wbCounts.api || 0) > 0;
-  const offloadedCalls = Number(st.flagship_calls_offloaded != null ? st.flagship_calls_offloaded : ((st.runs_ok || 0) + (st.runs_escalated || 0)));
+  const offloadedCalls = Number(st.flagship_calls_offloaded != null ? st.flagship_calls_offloaded : (st.runs_ok || 0));
   const card2Html = isQuotaFirst
     ? ('<div class="kpi"><div class="lbl">' + esc(t('kpi.quotaProtected')) + '</div><div class="val ok">' + offloadedCalls + '</div><div class="sub">' + esc(t('kpi.billing')) + ': ' + esc(brainBill) + (hasApiWorkers && Number(st.total_est_saved_usd || 0) > 0 ? (' · ' + esc(t('kpi.refSaved')) + ' ' + fmtUsd(st.total_est_saved_usd)) : '') + wastedSub + '</div></div>')
     : ('<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>');
@@ -950,12 +950,12 @@ function renderEvents() {
     const preExecBlock = e.outcome === 'circuit_breaker_tripped' || e.outcome === 'config_error' || e.outcome === 'max_rounds_exceeded';
     const isUnmetered = e.event === 'run' && (e.metered === false || (e.metered === undefined && !preExecBlock && !(Number(tok.total) > 0) && !(Number(e.worker_cost_usd) > 0)));
     const wastedRow = Number(e.wasted_usd || 0);
-    const wBill = e.worker_billing || '';
+    const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
+    const wBill = e.worker_billing || (isNative ? 'subscription' : '');
     const billTag = (wBill === 'subscription' || wBill === 'free') ? ('<span class="pill">' + esc(wBill) + '</span> ') : '';
     const costCell = isUnmetered
       ? (billTag + '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>')
       : (billTag + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
-    const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
     const nativePill = isNative ? ' <span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
     const lowRoiPill = e.low_roi ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
     return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +

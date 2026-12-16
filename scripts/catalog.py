@@ -382,24 +382,37 @@ def get_worker_billing(
     mod = str(model or "").strip().lower()
     if isinstance(user_config, dict):
         rp = user_config.get("role_pool")
-        if isinstance(rp, dict) and bk:
+        if isinstance(rp, dict) and bk and mod:
+            # Pass 1: exact (backend, model) match in role_pool takes top precedence.
             for role in ("worker", "fast", "review_pool"):
                 entries = rp.get(role)
                 if not isinstance(entries, list):
                     continue
                 for entry in entries:
-                    if not isinstance(entry, dict):
+                    if not isinstance(entry, dict) or not entry.get("billing"):
                         continue
                     ebk = str(entry.get("backend") or "").strip().lower()
                     emod = str(entry.get("model") or "").strip().lower()
-                    if ebk == bk and (not mod or not emod or emod == mod):
-                        if entry.get("billing"):
-                            return normalize_billing_mode(entry.get("billing"))
+                    if ebk == bk and emod and emod == mod:
+                        return normalize_billing_mode(entry.get("billing"))
         bmap = user_config.get("backends")
         if isinstance(bmap, dict) and bk:
             bcfg = bmap.get(bk) or bmap.get(str(backend or "").strip())
             if isinstance(bcfg, dict) and bcfg.get("billing"):
                 return normalize_billing_mode(bcfg.get("billing"))
+        if isinstance(rp, dict) and bk:
+            # Pass 2: backend-level wildcard fallback in role_pool (if backends.<bk>.billing absent).
+            for role in ("worker", "fast", "review_pool"):
+                entries = rp.get(role)
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict) or not entry.get("billing"):
+                        continue
+                    ebk = str(entry.get("backend") or "").strip().lower()
+                    emod = str(entry.get("model") or "").strip().lower()
+                    if ebk == bk and (not mod or not emod):
+                        return normalize_billing_mode(entry.get("billing"))
         if user_config.get("worker_billing"):
             return normalize_billing_mode(user_config.get("worker_billing"))
     if bk.startswith("native:"):

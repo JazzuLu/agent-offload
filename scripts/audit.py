@@ -721,7 +721,7 @@ def compute_stats_from_events(
         "runs_measured_tokens": runs_measured_tokens,
         "runs_unmeasured_tokens": runs_unmeasured_tokens,
         "fallback_runs": fallback_runs,
-        "flagship_calls_offloaded": runs_ok + runs_escalated,
+        "flagship_calls_offloaded": runs_ok,
         "low_roi_runs": low_roi_runs,
         "brain_billing": effective_brain_billing,
         "worker_billing_counts": worker_billing_counts,
@@ -802,13 +802,13 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
     wb_counts = summary.get("worker_billing_counts") or {}
     if brain_bill in ("subscription", "free"):
         mix_bits = [f"{k}={v}" for k, v in wb_counts.items() if v]
-        worker_mix = f" (workers: {', '.join(mix_bits)})" if mix_bits else ""
+        worker_mix = t("stats.worker_mix", lang, mix=", ".join(mix_bits)) if mix_bits else ""
         lines.append(
             t(
                 "stats.quota_primary",
                 lang,
                 brain_billing=brain_bill,
-                calls=summary.get("flagship_calls_offloaded", summary["runs_ok"] + summary["runs_escalated"]),
+                calls=summary.get("flagship_calls_offloaded", summary["runs_ok"]),
                 tokens=_fmt_tokens(summary["total_shielded_tokens"]),
                 worker_mix=worker_mix,
             )

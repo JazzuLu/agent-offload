@@ -71,6 +71,7 @@ CATALOG: dict[str, dict[str, str]] = {
             "- Quota protection (`brain={brain_billing}`): **{calls}** flagship call(s) offloaded · "
             "**~{tokens} tok** shielded{worker_mix}"
         ),
+        "stats.worker_mix": " (workers: {mix})",
         "stats.cost_ref": (
             "- API cost reference (vs `{refs}`): worker `${worker:.4f}` · ref saved `${saved:.4f}`"
         ),
@@ -271,6 +272,7 @@ CATALOG: dict[str, dict[str, str]] = {
             "- 额度保护 (`brain={brain_billing}`): 已替旗舰分担 **{calls}** 次调用 · "
             "屏蔽 **~{tokens} tok**{worker_mix}"
         ),
+        "stats.worker_mix": "（Worker：{mix}）",
         "stats.cost_ref": (
             "- API 费用参考 (对比 `{refs}`): Worker `${worker:.4f}` · 参考节省 `${saved:.4f}`"
         ),

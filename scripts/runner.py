@@ -1305,6 +1305,7 @@ def run_offload(
                 worker_cost_usd=0.0,
                 returned_text="",
                 cwd=cwd,
+                user_config=load_user_config(),
             )
             _record_audit_safe(cancel_evt)
             _record_budget_safe(cancel_evt, session_key=session_id, cwd=cwd)
