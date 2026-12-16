@@ -28,6 +28,11 @@ import sys
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 MCP_TOOL_NAME_RE = re.compile(r'"name"\s*:\s*"(offload(?:_[a-z]+)?)"')
+SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
+SKILL_META_VERSION_RE = re.compile(r'^\s*version:\s*["\']?([^"\'\s]+)["\']?\s*$', re.MULTILINE)
+EXPECTED_MCP_SERVER_NAME = "io.github.JazzuLu/agent-offload"
+EXPECTED_MARKETPLACE_NAME = "jazzulu-agent-offload"
+EXPECTED_MCP_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
 LEGACY_MCP_TOOLS = (
     "offload_discover",
     "offload_setup",
@@ -151,6 +156,14 @@ def verify_docs_sync(version: str, root: pathlib.Path = REPO_ROOT) -> list[str]:
             raise ValueError(
                 f"skills/agent-offload/SKILL.md is out of date: expected 'v{major_minor}' for version {version!r}"
             )
+        if stxt.startswith("---\n") or stxt.startswith("---\r\n"):
+            fm_parts = stxt.split("---", 2)
+            if len(fm_parts) >= 3:
+                fm_ver_match = SKILL_META_VERSION_RE.search(fm_parts[1])
+                if fm_ver_match and fm_ver_match.group(1).strip() != version:
+                    raise ValueError(
+                        f"skills/agent-offload/SKILL.md metadata.version={fm_ver_match.group(1)!r} != plugin.json={version!r}"
+                    )
         for old_tool in removed_tools:
             if re.search(rf"\b{re.escape(old_tool)}\b", stxt):
                 raise ValueError(
@@ -165,6 +178,87 @@ def verify_docs_sync(version: str, root: pathlib.Path = REPO_ROOT) -> list[str]:
             if re.search(rf"\b{re.escape(old_tool)}\b", itxt):
                 raise ValueError(
                     f"AGENT-INSTALL-PROMPT.md still references removed MCP tool {old_tool!r}"
+                )
+
+    return checked
+
+
+def verify_manifests_sync(
+    version: str,
+    root: pathlib.Path = REPO_ROOT,
+    *,
+    check_mcpb_sha256: bool = False,
+) -> list[str]:
+    """Verify multi-registry manifests (.claude-plugin/* and server.json) when present."""
+    checked: list[str] = []
+
+    cc_plugin = root / ".claude-plugin" / "plugin.json"
+    if cc_plugin.is_file():
+        checked.append(".claude-plugin/plugin.json")
+        pdata = json.loads(cc_plugin.read_text(encoding="utf-8"))
+        if str(pdata.get("version") or "").strip() != version:
+            raise ValueError(
+                f".claude-plugin/plugin.json version={pdata.get('version')!r} != plugin.json={version!r}"
+            )
+        if str(pdata.get("name") or "").strip() != "agent-offload":
+            raise ValueError(f".claude-plugin/plugin.json unexpected name={pdata.get('name')!r}")
+
+    cc_market = root / ".claude-plugin" / "marketplace.json"
+    if cc_market.is_file():
+        checked.append(".claude-plugin/marketplace.json")
+        mdata = json.loads(cc_market.read_text(encoding="utf-8"))
+        if str(mdata.get("name") or "").strip() != EXPECTED_MARKETPLACE_NAME:
+            raise ValueError(
+                f".claude-plugin/marketplace.json name={mdata.get('name')!r} != {EXPECTED_MARKETPLACE_NAME!r}"
+            )
+        meta_ver = str((mdata.get("metadata") or {}).get("version") or "").strip()
+        if meta_ver != version:
+            raise ValueError(
+                f".claude-plugin/marketplace.json metadata.version={meta_ver!r} != plugin.json={version!r}"
+            )
+        plugins = mdata.get("plugins") or []
+        if not plugins or str(plugins[0].get("version") or "").strip() != version:
+            raise ValueError(
+                f".claude-plugin/marketplace.json plugins[0].version mismatch against plugin.json={version!r}"
+            )
+
+    server_path = root / "server.json"
+    if server_path.is_file():
+        checked.append("server.json")
+        sdata = json.loads(server_path.read_text(encoding="utf-8"))
+        if sdata.get("$schema") != EXPECTED_MCP_SCHEMA:
+            raise ValueError(f"server.json $schema={sdata.get('$schema')!r} != {EXPECTED_MCP_SCHEMA!r}")
+        if sdata.get("name") != EXPECTED_MCP_SERVER_NAME:
+            raise ValueError(f"server.json name={sdata.get('name')!r} != {EXPECTED_MCP_SERVER_NAME!r}")
+        if str(sdata.get("version") or "").strip() != version:
+            raise ValueError(f"server.json version={sdata.get('version')!r} != plugin.json={version!r}")
+        desc = str(sdata.get("description") or "")
+        if not (1 <= len(desc) <= 100):
+            raise ValueError(f"server.json description length={len(desc)} exceeds MCP schema 1..100 limit")
+        packages = sdata.get("packages") or []
+        if not packages:
+            raise ValueError("server.json must declare at least one package entry")
+        pkg = packages[0]
+        if pkg.get("registryType") != "mcpb":
+            raise ValueError(f"server.json packages[0].registryType={pkg.get('registryType')!r} != 'mcpb'")
+        if str(pkg.get("version") or "").strip() != version:
+            raise ValueError(f"server.json packages[0].version={pkg.get('version')!r} != plugin.json={version!r}")
+        expected_suffix = f"/releases/download/v{version}/agent-offload-v{version}.mcpb"
+        ident = str(pkg.get("identifier") or "")
+        if not ident.endswith(expected_suffix):
+            raise ValueError(f"server.json packages[0].identifier={ident!r} must end with {expected_suffix!r}")
+        declared_sha = str(pkg.get("fileSha256") or "")
+        if not SHA256_HEX_RE.match(declared_sha):
+            raise ValueError(f"server.json packages[0].fileSha256={declared_sha!r} is not a 64-char lowercase hex SHA-256")
+        if check_mcpb_sha256:
+            sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+            import build_mcpb as _build_mcpb
+
+            actual_sha = _build_mcpb.compute_mcpb_sha256(root)
+            if declared_sha != actual_sha:
+                raise ValueError(
+                    f"server.json fileSha256={declared_sha} != live deterministic MCPB sha256={actual_sha} "
+                    "(run `python3 scripts/build_mcpb.py --sync-server-json`)"
                 )
 
     return checked
@@ -218,6 +312,8 @@ def verify_release(*, tag: str | None = None, root: pathlib.Path = REPO_ROOT) ->
     effective_tag = tag
     if effective_tag is None and os.environ.get("GITHUB_REF_TYPE") == "tag":
         effective_tag = os.environ.get("GITHUB_REF_NAME")
+
+    verify_manifests_sync(plugin_ver, root, check_mcpb_sha256=bool(effective_tag))
 
     if effective_tag:
         expected = f"v{plugin_ver}"

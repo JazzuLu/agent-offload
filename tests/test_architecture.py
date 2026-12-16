@@ -28,6 +28,7 @@ LEAF_MODULES = frozenset({
     "audit.py",
     "backends.py",
     "budget.py",
+    "build_mcpb.py",
     "catalog.py",
     "guard_policy.py",
     "handoff.py",

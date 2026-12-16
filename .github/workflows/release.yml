@@ -47,13 +47,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Extract release notes & build clean archive
+      - name: Extract release notes & build clean archive + deterministic MCPB
         run: |
           TAG="${GITHUB_REF_NAME}"
           python3 scripts/check_release.py --extract-notes "${TAG}" > release_notes.md
           mkdir -p dist
           git archive --format=tar.gz --prefix="agent-offload-${TAG}/" -o "dist/agent-offload-${TAG}.tar.gz" HEAD
-          (cd dist && sha256sum "agent-offload-${TAG}.tar.gz" > SHA256SUMS.txt)
+          python3 scripts/build_mcpb.py --output "dist/agent-offload-${TAG}.mcpb"
+          python3 -c 'import hashlib, json, pathlib, sys; expected = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))["packages"][0]["fileSha256"]; actual = hashlib.sha256(pathlib.Path(sys.argv[1]).read_bytes()).hexdigest(); assert actual == expected, f"MCPB sha256 mismatch: {actual} != {expected}"' "dist/agent-offload-${TAG}.mcpb"
+          (cd dist && sha256sum "agent-offload-${TAG}.tar.gz" "agent-offload-${TAG}.mcpb" > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
       - name: Create or update GitHub Release
         env:
@@ -66,9 +68,9 @@ jobs:
           fi
           if gh release view "${TAG}" >/dev/null 2>&1; then
             gh release edit "${TAG}" --title "agent-offload ${TAG}" --notes-file release_notes.md ${PRERELEASE_FLAG}
-            gh release upload "${TAG}" "dist/agent-offload-${TAG}.tar.gz" dist/SHA256SUMS.txt --clobber
+            gh release upload "${TAG}" "dist/agent-offload-${TAG}.tar.gz" "dist/agent-offload-${TAG}.mcpb" dist/SHA256SUMS.txt --clobber
           else
-            gh release create "${TAG}" "dist/agent-offload-${TAG}.tar.gz" dist/SHA256SUMS.txt \
+            gh release create "${TAG}" "dist/agent-offload-${TAG}.tar.gz" "dist/agent-offload-${TAG}.mcpb" dist/SHA256SUMS.txt \
               --title "agent-offload ${TAG}" \
               --notes-file release_notes.md \
               ${PRERELEASE_FLAG}
