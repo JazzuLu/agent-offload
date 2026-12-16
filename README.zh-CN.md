@@ -46,6 +46,8 @@ npx skills add JazzuLu/agent-offload
 /plugin install agent-offload@jazzulu-agent-offload
 ```
 
+**Official MCP Registry（官方 MCP 目录）**（3 工具 stdio MCPB 包，GitHub Release 附带 SHA-256 校验）：在 [`registry.modelcontextprotocol.io`](https://registry.modelcontextprotocol.io/v0/servers?search=agent-offload) 搜索 `io.github.JazzuLu/agent-offload`（或从 [GitHub Releases](https://github.com/JazzuLu/agent-offload/releases) 直接下载 `agent-offload-vX.Y.Z.mcpb`）。
+
 **零依赖一键脚本**（安装完整本机运行时与护栏 Hook；默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp` / `-Mode mcp`）：
 
 ```bash

@@ -46,6 +46,8 @@ npx skills add JazzuLu/agent-offload
 /plugin install agent-offload@jazzulu-agent-offload
 ```
 
+**Official MCP Registry** (3-tool stdio MCPB bundle verified by SHA-256 on GitHub Releases): search `io.github.JazzuLu/agent-offload` on [`registry.modelcontextprotocol.io`](https://registry.modelcontextprotocol.io/v0/servers?search=agent-offload) (or download `agent-offload-vX.Y.Z.mcpb` directly from [GitHub Releases](https://github.com/JazzuLu/agent-offload/releases)).
+
 **One-command zero-dep installer** (full local runtime + hooks; defaults to **CLI-First**, pass `--mode mcp` / `-Mode mcp` for optional 3-tool MCP hosts):
 
 ```bash
