@@ -31,9 +31,15 @@ Install and configure agent-offload by following https://raw.githubusercontent.c
 
 > Full machine-readable runbook (safety rules, flagship protection, backup-before-edit): **[AGENT-INSTALL-PROMPT.md](AGENT-INSTALL-PROMPT.md)**.
 
-### Option B — 👤 Install Manually (1 Command or 3 Steps)
+### Option B — 👤 Install Manually (Skill Registry, 1 Command, or 3 Steps)
 
-**One-command zero-dep installer** (defaults to **CLI-First**, zero MCP schema tax; pass `--mode mcp` / `-Mode mcp` for optional MCP hosts):
+**CLI-First Skill via [skills.sh](https://skills.sh/jazzulu/agent-offload/agent-offload)** (zero MCP schema tax; installs `skills/agent-offload/SKILL.md` for Claude Code, Cursor, Codex, Antigravity, and other Agent Skills hosts — pair with the zero-dep runtime installer below so `<ao>/scripts/offload.py` is available locally):
+
+```bash
+npx skills add JazzuLu/agent-offload
+```
+
+**One-command zero-dep installer** (full local runtime + hooks; defaults to **CLI-First**, pass `--mode mcp` / `-Mode mcp` for optional 3-tool MCP hosts):
 
 ```bash
 # macOS / Linux / WSL — CLI-First (default · 0 MCP schema tokens):

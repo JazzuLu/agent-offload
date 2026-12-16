@@ -31,9 +31,15 @@
 
 > 完整机读安装手册（含零第三方依赖、旗舰模型保护、改配置前备份约束）：**[AGENT-INSTALL-PROMPT.md](AGENT-INSTALL-PROMPT.md)**。
 
-### 方式 B — 👤 手动安装（一行脚本或 3 步命令）
+### 方式 B — 👤 手动安装（Skill 目录、一行脚本或 3 步命令）
 
-**零依赖一键脚本**（默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp` / `-Mode mcp`）：
+**通过 [skills.sh](https://skills.sh/jazzulu/agent-offload/agent-offload) 安装 CLI-First Skill**（0 MCP Schema 税；为 Claude Code、Cursor、Codex、Antigravity 等 Agent Skills 宿主安装 `skills/agent-offload/SKILL.md`——请配合下方一键运行时脚本，使 `<ao>/scripts/offload.py` 在本机可用）：
+
+```bash
+npx skills add JazzuLu/agent-offload
+```
+
+**零依赖一键脚本**（安装完整本机运行时与护栏 Hook；默认 **CLI-First 零 MCP 模式**，桌面/严审 Bash 宿主可加 `--mode mcp` / `-Mode mcp`）：
 
 ```bash
 # macOS / Linux / WSL — CLI-First（默认 · 0 MCP Schema 税）：
