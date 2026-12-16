@@ -309,6 +309,17 @@ def _cli() -> int:
     pinit.add_argument("--cheap-model", default=None, help="Explicit cheap model tier/ID (e.g. fast, haiku, flash, mini)")
     pinit.add_argument("--include-plan", action="store_true", help="Also compile optional read-only ao-plan agent")
     pinit.add_argument("--no-hooks", action="store_true", help="Compile agents/manifest without editing host hook config")
+    pinit.add_argument(
+        "--print-user-rules",
+        action="store_true",
+        help="Print ready-to-paste Cursor User Rules block without writing files (cursor only)",
+    )
+    pinit.add_argument(
+        "--project-rules",
+        default=None,
+        metavar="REPO",
+        help="Write workspace-level <REPO>/.cursor/rules/agent-offload.mdc instead of User Rules instructions (cursor only)",
+    )
     pinit.add_argument("--uninstall", action="store_true", help="Remove compiled ao-* agents & manifest entries for this host")
     pinit.add_argument("--json", action="store_true")
 
@@ -428,7 +439,27 @@ def _cli() -> int:
         if args.cmd == "init-host":
             import host_compiler as _host_compiler
 
+            if args.print_user_rules:
+                if args.host != "cursor":
+                    raise OffloadPolicyError("--print-user-rules is only supported for host 'cursor'.")
+                if args.uninstall or args.project_rules:
+                    raise OffloadPolicyError("--print-user-rules cannot be combined with --uninstall or --project-rules.")
+                try:
+                    rules_text = _host_compiler.render_cursor_user_rules(
+                        mode=args.mode,
+                        model=args.cheap_model,
+                        include_plan=args.include_plan,
+                    )
+                except ValueError as exc:
+                    raise OffloadPolicyError(str(exc)) from exc
+                if args.json:
+                    print(json.dumps({"host": "cursor", "mode": args.mode, "user_rules": rules_text}, ensure_ascii=False, indent=2))
+                else:
+                    print(rules_text, end="")
+                return 0
             if args.uninstall:
+                if args.project_rules:
+                    raise OffloadPolicyError("--uninstall cannot be combined with --project-rules.")
                 rep = _host_compiler.uninstall_host(args.host)
                 if args.json:
                     print(json.dumps(rep, ensure_ascii=False, indent=2))
@@ -445,6 +476,7 @@ def _cli() -> int:
                     cheap_model=args.cheap_model,
                     include_plan=args.include_plan,
                     wire_hooks=not args.no_hooks,
+                    project_rules_dir=args.project_rules,
                 )
             except ValueError as exc:
                 raise OffloadPolicyError(str(exc)) from exc
