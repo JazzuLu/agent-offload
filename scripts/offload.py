@@ -197,6 +197,7 @@ def _cli() -> int:
     win_grp.add_argument("--today", action="store_true", help="Filter events since local midnight today")
     win_grp.add_argument("--7d", dest="last_7d", action="store_true", help="Filter events from the last 7 days")
     win_grp.add_argument("--all", dest="all_time", action="store_true", help="Include all recorded events (default)")
+    pst.add_argument("--breakdown", action="store_true", help="Include per-scene time/token/waste attribution funnel and multi-step task chains")
     pst.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pst.add_argument("--json", action="store_true")
 
@@ -749,11 +750,12 @@ def _cli() -> int:
                 resolve_audit_path(job_store.STATE_DIR),
                 window=win,
                 user_config=load_user_config(),
+                breakdown=bool(args.breakdown),
             )
             if args.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2))
             else:
-                print(format_stats_report(summary, lang=lang))
+                print(format_stats_report(summary, lang=lang, breakdown=bool(args.breakdown)))
                 notice_line = _update_check.format_update_notice_line(_cli_update_status(), lang=lang)
                 if notice_line:
                     print("\n" + notice_line)

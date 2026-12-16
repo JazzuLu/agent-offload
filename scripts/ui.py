@@ -236,9 +236,11 @@ def collect_dashboard_snapshot(
         "review_pool": role_pool.get_role_pool("review_pool", cfg),
     }
 
+    attribution = audit.compute_attribution_from_events(raw_events, window=win)
     return {
         "window": win,
         "stats": stats,
+        "attribution": attribution,
         "billing": {
             "brain": _catalog.get_brain_billing(cfg),
             "workers": worker_billing_map,
@@ -335,6 +337,21 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.partial": "partial harvested",
         "jobs.detail": "Job detail",
         "audit.title": "3. Audit Timeline & Trace Inspector",
+        "audit.viewEvents": "Events",
+        "audit.viewChains": "Task Chains",
+        "audit.chainId": "Chain",
+        "audit.chainStages": "Stages",
+        "audit.chainSteps": "Steps",
+        "audit.chainsEmpty": "No multi-step task chains yet (link phases with --session-id or --handoff-from).",
+        "funnel.title": "2b. Scene Attribution Funnel",
+        "funnel.scene": "Scene",
+        "funnel.duration": "Duration Share",
+        "funnel.tokens": "Token / Shielded Share",
+        "funnel.waste": "Waste / Fail Share",
+        "funnel.median": "med",
+        "funnel.empty": "No scene attribution data in this window.",
+        "drawer.chainDetail": "Task chain",
+        "drawer.chainStages": "Stage breakdown",
         "audit.time": "Time (Local)",
         "audit.repo": "Repo",
         "audit.scene": "Scene",
@@ -416,6 +433,7 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "unbound",
         "status.missing": "missing",
         "status.ok": "ok",
+        "status.stall_detected": "stall escalated",
         "status.stall_escalated": "stall escalated",
         "status.guardrail": "guardrail",
     },
@@ -462,6 +480,21 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.partial": "已收集部分结果",
         "jobs.detail": "任务详情",
         "audit.title": "3. 审计时间线与 Trace 检查器",
+        "audit.viewEvents": "单次事件",
+        "audit.viewChains": "任务链",
+        "audit.chainId": "链路 ID",
+        "audit.chainStages": "阶段流转",
+        "audit.chainSteps": "步数",
+        "audit.chainsEmpty": "暂无多阶段任务链（通过 --session-id 或 --handoff-from 可串联阶段）。",
+        "funnel.title": "2b. 场景耗时与 Token 归因漏斗",
+        "funnel.scene": "场景",
+        "funnel.duration": "耗时占比",
+        "funnel.tokens": "Token / 屏蔽占比",
+        "funnel.waste": "失败/损耗占比",
+        "funnel.median": "中位",
+        "funnel.empty": "当前窗口暂无场景归因数据。",
+        "drawer.chainDetail": "任务链详情",
+        "drawer.chainStages": "分阶段明细",
         "audit.time": "时间（本地）",
         "audit.repo": "仓库",
         "audit.scene": "场景",
@@ -543,6 +576,7 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "未绑定",
         "status.missing": "缺失",
         "status.ok": "正常",
+        "status.stall_detected": "空转升级",
         "status.stall_escalated": "空转升级",
         "status.guardrail": "护栏",
     },
@@ -609,7 +643,10 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .st-working { color: var(--accent); border-color: var(--accent); }
   .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
   .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered { color: var(--warn); border-color: var(--warn); }
-  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail { color: var(--err); border-color: var(--err); }
+  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated { color: var(--err); border-color: var(--err); }
+  .funnel-svg { display: block; width: 100%; max-width: 180px; height: 10px; }
+  .funnel-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .chain-arrow { color: var(--muted); margin: 0 3px; }
   .bar-wrap { background: var(--panel2); border-radius: 6px; height: 6px; overflow: hidden; margin-top: 6px; }
   .bar-fill { height: 100%; background: var(--accent); transition: width .25s ease; }
   .bar-fill.warn { background: var(--warn); }
@@ -673,10 +710,20 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="jobsBody"></div>
   </section>
 
+  <section class="card" id="funnelCard">
+    <div class="card-head">
+      <h2 data-i18n="funnel.title">2b. Scene Attribution Funnel</h2>
+      <span class="muted mono num" id="funnelCount"></span>
+    </div>
+    <div id="funnelBody"></div>
+  </section>
+
   <section class="card">
     <div class="card-head">
       <h2 data-i18n="audit.title">3. Audit Timeline &amp; Trace Inspector</h2>
       <div class="filters">
+        <button id="view-events" class="active" data-i18n="audit.viewEvents" onclick="setTimelineMode('events')">Events</button>
+        <button id="view-chains" data-i18n="audit.viewChains" onclick="setTimelineMode('chains')">Task Chains</button>
         <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" oninput="onSearch()" />
         <select id="fRepo" onchange="onFilterChange()"><option value="" data-i18n="filters.allRepos">All repos</option></select>
         <select id="fScene" onchange="onFilterChange()"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
@@ -730,6 +777,8 @@ const state = { repo: '', scene: '', backend: '', outcome: '', q: '' };
 let curWin = 'all';
 let snap = null;
 let filteredEvents = [];
+let filteredChains = [];
+let timelineMode = 'events';
 let drawerState = null;
 let lang = 'en';
 let theme = 'dark';
@@ -779,7 +828,7 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
   const lb = document.getElementById('lang-toggle');
   if (lb) lb.title = t('header.lang');
-  if (snap) { renderKPIs(); renderJobs(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); }
+  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); }
   if (drawerState) renderDrawer();
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
@@ -796,6 +845,7 @@ async function refresh() {
     renderUpdateBadge();
     renderKPIs();
     renderJobs();
+    renderFunnel();
     populateFilters();
     renderEvents();
     renderBackends();
@@ -915,7 +965,101 @@ function populateFilters() {
   }
 }
 
+function svgBar(pct, fillVar) {
+  const w = clampPct(pct);
+  return '<svg class="funnel-svg" viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">' +
+    '<rect x="0" y="0" width="100" height="8" rx="4" fill="var(--panel2)"/>' +
+    '<rect x="0" y="0" width="' + w.toFixed(1) + '" height="8" rx="4" fill="var(' + fillVar + ')"/>' +
+    '</svg>';
+}
+
+function renderFunnel() {
+  const body = document.getElementById('funnelBody');
+  const cnt = document.getElementById('funnelCount');
+  if (!body) return;
+  const attr = (snap && snap.attribution) || {};
+  const list = attr.scene_funnel || [];
+  if (cnt) cnt.textContent = list.length + ' ' + t('funnel.scene').toLowerCase();
+  if (!list.length) {
+    body.innerHTML = '<div class="empty">' + esc(t('funnel.empty')) + '</div>';
+    return;
+  }
+  const billingCfg = (snap && snap.billing) || {};
+  const brainBill = ((snap && snap.stats) || {}).brain_billing || billingCfg.brain || 'api';
+  const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
+  const rows = list.map(function (item) {
+    const badges = (item.stall_runs ? ' <span class="pill st-stall_detected">stall:' + item.stall_runs + '</span>' : '') +
+      (item.low_roi_runs ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ':' + item.low_roi_runs + '</span>' : '');
+    const wasteMeta = isQuotaFirst
+      ? (item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)')
+      : (fmtUsd(item.wasted_usd) + ' · ' + item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)');
+    return '<tr>' +
+      '<td><span class="pill">' + esc(item.scene) + '</span>' + badges + '<div class="funnel-meta">' + item.runs + ' ' + esc(t('kpi.runs')) + ' · ' + item.ok + ' ok</div></td>' +
+      '<td>' + svgBar(item.duration_share_pct, '--accent') + '<div class="funnel-meta">' + fmtMs(item.duration_ms) + ' (' + clampPct(item.duration_share_pct).toFixed(1) + '%) · ' + esc(t('funnel.median')) + ' ' + fmtMs(item.median_duration_ms) + '</div></td>' +
+      '<td>' + svgBar(item.shielded_share_pct || item.token_share_pct, '--ok') + '<div class="funnel-meta">' + fmtTok(item.total_tokens) + ' tok (' + clampPct(item.token_share_pct).toFixed(1) + '%) · shielded ' + fmtTok(item.shielded_tokens) + ' (' + clampPct(item.shielded_share_pct).toFixed(1) + '%)</div></td>' +
+      '<td>' + svgBar(item.waste_share_pct, '--err') + '<div class="funnel-meta">' + esc(wasteMeta) + '</div></td>' +
+      '</tr>';
+  }).join('');
+  body.innerHTML = '<table><thead><tr><th>' + esc(t('funnel.scene')) + '</th><th>' + esc(t('funnel.duration')) + '</th><th>' + esc(t('funnel.tokens')) + '</th><th>' + esc(t('funnel.waste')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function setTimelineMode(mode) {
+  timelineMode = mode === 'chains' ? 'chains' : 'events';
+  const be = document.getElementById('view-events');
+  const bc = document.getElementById('view-chains');
+  if (be) be.classList.toggle('active', timelineMode === 'events');
+  if (bc) bc.classList.toggle('active', timelineMode === 'chains');
+  renderEvents();
+}
+
+function renderChains() {
+  const body = document.getElementById('eventsBody');
+  const q = (state.q || '').toLowerCase();
+  const chains = (((snap && snap.attribution) || {}).task_chains || []).filter(function (c) {
+    if (state.repo && c.cwd_name !== state.repo) return false;
+    if (state.scene && (c.stages || []).indexOf(state.scene) < 0) return false;
+    if (q) {
+      const hay = [c.chain_id, c.cwd_name].concat(c.stages || []).join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  filteredChains = chains;
+  if (!chains.length) {
+    body.innerHTML = '<div class="empty">' + esc(t('audit.chainsEmpty')) + '</div>';
+    return;
+  }
+  const billingCfg = (snap && snap.billing) || {};
+  const brainBill = ((snap && snap.stats) || {}).brain_billing || billingCfg.brain || 'api';
+  const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
+  const rows = chains.map(function (c, i) {
+    const flow = (c.stages || []).map(function (s) { return '<span class="pill">' + esc(s) + '</span>'; }).join('<span class="chain-arrow">→</span>');
+    const flags = (c.stall_steps ? ' <span class="pill st-stall_detected">stall:' + c.stall_steps + '</span>' : '') +
+      (c.low_roi_steps ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ':' + c.low_roi_steps + '</span>' : '');
+    const costTxt = isQuotaFirst ? (fmtTok(c.total_shielded_tokens) + ' shielded') : fmtUsd(c.total_cost_usd);
+    return '<tr class="row-click" data-cidx="' + i + '" onclick="openChainRow(this)">' +
+      '<td class="mono">' + esc(c.chain_id) + '</td>' +
+      '<td>' + esc(c.cwd_name || '-') + '</td>' +
+      '<td>' + flow + flags + '</td>' +
+      '<td class="mono num">' + (c.steps_count || 0) + '</td>' +
+      '<td class="mono num">' + fmtMs(c.total_duration_ms) + '</td>' +
+      '<td class="mono num">' + fmtTok(c.total_tokens) + ' · ' + fmtTok(c.total_shielded_tokens) + '</td>' +
+      '<td class="mono num">' + esc(costTxt) + '</td>' +
+      '</tr>';
+  }).join('');
+  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.chainId')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.chainStages')) + '</th><th>' + esc(t('audit.chainSteps')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
+
+function openChainRow(el) {
+  const i = Number(el.dataset.cidx);
+  const c = filteredChains[i];
+  if (!c) return;
+  drawerState = { kind: 'chain', data: c };
+  showDrawer();
+}
+
 function renderEvents() {
+  if (timelineMode === 'chains') { renderChains(); return; }
   const q = (state.q || '').toLowerCase();
   const evs = ((snap && snap.events) || []).filter(function (e) {
     if (state.repo && e.cwd_name !== state.repo) return false;
@@ -1064,11 +1208,32 @@ function traceDetailHtml(d) {
   return '<div class="drawer-sub mono muted">' + esc(t('drawer.traceCard')) + ' · ' + esc(d.name || '') + '</div>' + bars +
     '<pre class="mono">' + esc(d.content || d.error || '') + '</pre>';
 }
+function chainDetailHtml(c) {
+  const steps = Array.isArray(c.steps) ? c.steps : [];
+  const rows = steps.map(function (s, idx) {
+    return '<tr><td class="mono num">' + (idx + 1) + '</td>' +
+      '<td><span class="pill">' + esc(s.scene || '-') + '</span></td>' +
+      '<td class="mono">' + esc(s.backend || '-') + '/' + esc(s.model || '-') + '</td>' +
+      '<td><span class="pill st-' + esc(s.outcome) + '">' + esc(statusLabel(s.outcome)) + '</span></td>' +
+      '<td class="mono num">' + fmtMs(s.duration_ms) + '</td>' +
+      '<td class="mono num">' + fmtTok(s.shielded_tokens) + '</td></tr>';
+  }).join('');
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.chainDetail')) + ' · ' + esc(c.chain_id || '-') + '</div>' +
+    '<div class="kv-list">' +
+    kv(t('drawer.repo'), c.cwd_name || '-') +
+    kv(t('audit.chainSteps'), String(c.steps_count || steps.length)) +
+    kv(t('drawer.duration'), fmtMs(c.total_duration_ms)) +
+    kv(t('drawer.shielded'), fmtTok(c.total_shielded_tokens)) +
+    kv(t('drawer.cost'), fmtUsd(c.total_cost_usd)) +
+    '</div><h3>' + esc(t('drawer.chainStages')) + '</h3>' +
+    '<table><thead><tr><th>#</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+}
 function renderDrawer() {
   const box = document.getElementById('drawer-body');
   if (!drawerState) { box.innerHTML = '<div class="empty">' + esc(t('drawer.empty')) + '</div>'; return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(drawerState.data || {});
   else if (drawerState.kind === 'job') box.innerHTML = jobDetailHtml(drawerState.data || {});
+  else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(drawerState.data || {});
   else box.innerHTML = traceDetailHtml(drawerState.data || {});
 }
 

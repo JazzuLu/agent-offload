@@ -92,6 +92,19 @@ CATALOG: dict[str, dict[str, str]] = {
             "- `{name}`: {runs} runs ({ok} ok) | shielded≈{shielded} tok | "
             "worker=${worker:.4f} | saved(est.)=${saved:.4f}"
         ),
+        "stats.funnel_header": "\n## Scene Attribution Funnel",
+        "stats.funnel_line": (
+            "- `{scene}`: {runs} runs ({ok} ok, {failed} fail{extra}) | "
+            "time={dur_s:.1f}s ({dur_pct:.1f}%, med {med_s:.1f}s) | "
+            "tok={tokens} ({tok_pct:.1f}%) | shielded≈{shielded} ({sh_pct:.1f}%){cost_part}"
+        ),
+        "stats.funnel_empty": "- No scene runs recorded in this window.",
+        "stats.chains_header": "\n## Task Chains (session / handoff)",
+        "stats.chain_line": (
+            "- `{chain_id}` [{repo}]: {stages} ({steps} steps) | "
+            "time={dur_s:.1f}s | tok={tokens} | shielded≈{shielded}{extra}"
+        ),
+        "stats.chains_empty": "- No multi-step task chains recorded (pass `--session-id` or `--handoff-from` to link phases).",
         "stats.skipped_footer": "\n> Note: skipped {count} malformed JSONL line(s) in ledger.",
         "stats.default_refs": "default",
         # ---- budget -------------------------------------------------------
@@ -292,6 +305,19 @@ CATALOG: dict[str, dict[str, str]] = {
             "- `{name}`: {runs} 次运行 ({ok} 成功) | 屏蔽≈{shielded} tok | "
             "worker=${worker:.4f} | 节省(估算)=${saved:.4f}"
         ),
+        "stats.funnel_header": "\n## 场景耗时与 Token 归因漏斗",
+        "stats.funnel_line": (
+            "- `{scene}`: {runs} 次 ({ok} 成功, {failed} 失败{extra}) | "
+            "耗时={dur_s:.1f}s ({dur_pct:.1f}%, 中位 {med_s:.1f}s) | "
+            "Token={tokens} ({tok_pct:.1f}%) | 屏蔽≈{shielded} ({sh_pct:.1f}%){cost_part}"
+        ),
+        "stats.funnel_empty": "- 当前时间窗口暂无场景运行记录。",
+        "stats.chains_header": "\n## 多阶段任务链 (session / handoff)",
+        "stats.chain_line": (
+            "- `{chain_id}` [{repo}]: {stages} ({steps} 步) | "
+            "耗时={dur_s:.1f}s | Token={tokens} | 屏蔽≈{shielded}{extra}"
+        ),
+        "stats.chains_empty": "- 暂无多阶段任务链记录（使用 `--session-id` 或 `--handoff-from` 可自动串联阶段）。",
         "stats.skipped_footer": "\n> 注意: 账本中已跳过 {count} 行格式错误的 JSONL。",
         "stats.default_refs": "默认",
         # ---- budget -------------------------------------------------------

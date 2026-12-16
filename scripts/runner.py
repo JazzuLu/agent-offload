@@ -1306,6 +1306,7 @@ def run_offload(
                 returned_text="",
                 cwd=cwd,
                 user_config=load_user_config(),
+                session_key=session_id,
             )
             _record_audit_safe(cancel_evt)
             _record_budget_safe(cancel_evt, session_key=session_id, cwd=cwd)
@@ -1350,6 +1351,7 @@ def run_offload(
         fallback_to=res.fallback_to,
         fallback_reason=res.fallback_reason,
         handoff_from=res.handoff_from,
+        session_key=session_id or res.session_id,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
