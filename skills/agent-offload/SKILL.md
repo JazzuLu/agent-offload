@@ -61,6 +61,10 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 - **Scoped Exec:** `Goal: <1 line>. Owned files: <exact list>. Constraints: <invariants, zero extra deps>. Verify: <fast targeted test command>. Stop & output [NEEDS_BRAIN_DECISION] if assumptions conflict or check fails twice.`
 - **Independent Plan / Plan Audit:** Never paste Brain's draft into `independent-plan`. Pass your finished draft into `check-plan` before coding to catch repo mismatches early.
 - **Review-Diff:** Pass exact commit range / `git diff` scope; verify every reported `[HIGH]`/`[MEDIUM]` lead in code before fixing; on Round 2 list what was fixed and what was explicitly waived with rationale.
+- **Recommended Multi-Model Recipes & KV-Cache Hygiene:**
+  - **Keep Brain's model AND `effort` tier pinned:** Mid-session reasoning/`effort` switches on the same flagship model invalidate prefix KV cache; delegate low-SNR work via AO instead of toggling Brain's effort level.
+  - **Recipe A (Flagship Author + Cheap Heterogeneous `review-diff`):** Implement nuanced/architectural changes in Brain directly, then run cross-family `review-diff` (or `--council`) under `max_rounds=2` to catch regressions.
+  - **Recipe B (Cheap-First + Escalate on Failure):** Send well-scoped reads/edits to a cheap worker with goal, constraints, and file paths (avoid verbose step-by-step plans); escalate to Brain with structured error context on `[NEEDS_BRAIN_DECISION]` or `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]`.
 
 ## 5. Guardrails, Read-Only Diagnostics & Troubleshooting
 
