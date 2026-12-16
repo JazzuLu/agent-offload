@@ -112,6 +112,7 @@ def build_run_event(
     config_error: bool,
     read_only_violation: bool,
     circuit_breaker_tripped: bool,
+    stall_detected: bool = False,
     error: str | None,
     duration_ms: int,
     turns: int,
@@ -132,6 +133,9 @@ def build_run_event(
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
         guardrail_reason: str | None = "circuit_breaker_tripped"
+    elif stall_detected:
+        outcome = "stall_detected"
+        guardrail_reason = "stall_detected"
     elif read_only_violation:
         outcome = "read_only_violation"
         guardrail_reason = "read_only_violation"
@@ -193,6 +197,7 @@ def build_run_event(
         and not timed_out
         and not read_only_violation
         and not circuit_breaker_tripped
+        and not stall_detected
         and not config_error
     )
     if outcome in _PRE_EXEC_BLOCK_OUTCOMES and worker_total == 0 and raw_worker_cost == 0.0:

@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import threading
@@ -29,6 +30,151 @@ import platform_io  # noqa: E402
 
 LOG_RETENTION_DAYS = 7
 LOG_MAX_FILES = 200
+STALL_MARKER = "[STALL_DETECTED: ESCALATE_TO_BRAIN]"
+DEFAULT_STALL_REPEAT_FAIL_THRESHOLD = 3
+DEFAULT_STALL_ZERO_PROGRESS_THRESHOLD = 4
+
+_STALL_ERROR_LINE_RE = re.compile(
+    r"^(?:error:|traceback \(most recent call last\):|command exited with code [1-9]\d*|"
+    r"exit code:?\s*[1-9]\d*|fatal:|exception:|syntaxerror|typeerror|assertionerror|"
+    r"permission denied|no such file or directory|failed:)",
+    re.IGNORECASE,
+)
+
+
+def normalize_stall_error(text: str) -> str:
+    """Normalize volatile timestamps/PIDs/durations out of tool error text for repeat detection."""
+    s = str(text or "")
+    s = re.sub(r"\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b", "<ts>", s)
+    s = re.sub(r"\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b", "<time>", s)
+    s = re.sub(r"0x[0-9a-fA-F]+", "<hex>", s)
+    s = re.sub(r"\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b", "<dur>", s, flags=re.IGNORECASE)
+    s = re.sub(r"\bpid[=: ]+\d+\b", "pid=<n>", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s+", " ", s).strip().lower()
+    return s[:160]
+
+
+class InRunStallMonitor:
+    """Zero-dependency streaming fallback monitor for non-Pi backends (#108).
+
+    Detects consecutive identical tool/command error cycles without ever firing on
+    single legitimate long-running commands or wall-clock duration alone.
+    """
+
+    def __init__(self, *, repeat_fail_threshold: int = DEFAULT_STALL_REPEAT_FAIL_THRESHOLD) -> None:
+        self.repeat_fail_threshold = max(0, int(repeat_fail_threshold))
+        self._buf = ""
+        self._last_fail_sig = ""
+        self._repeat_count = 0
+        self.tripped = False
+        self.reason = ""
+        self.last_error = ""
+        self.attempted: list[str] = []
+
+    def _record_attempt(self, label: str) -> None:
+        clean = label.strip()[:120]
+        if clean and (not self.attempted or self.attempted[-1] != clean):
+            self.attempted.append(clean)
+            if len(self.attempted) > 6:
+                self.attempted.pop(0)
+
+    def _record_failure(self, tool_label: str, raw_err: str) -> bool:
+        if self.tripped or self.repeat_fail_threshold <= 0:
+            return self.tripped
+        norm = normalize_stall_error(raw_err)
+        if not norm:
+            return False
+        sig = f"{tool_label.lower()}|{norm}"
+        self.last_error = re.sub(r"\s+", " ", raw_err).strip()[:200]
+        self._record_attempt(tool_label)
+        if sig == self._last_fail_sig:
+            self._repeat_count += 1
+        else:
+            self._last_fail_sig = sig
+            self._repeat_count = 1
+        if self._repeat_count >= self.repeat_fail_threshold:
+            self.tripped = True
+            self.reason = (
+                f"Repeated failure in stream ({self._repeat_count} consecutive identical "
+                f"'{tool_label}' errors)"
+            )
+            return True
+        return False
+
+    def _record_success(self) -> None:
+        self._repeat_count = 0
+        self._last_fail_sig = ""
+
+    def feed_chunk(self, chunk: str) -> bool:
+        """Feed a streamed stdout/stderr chunk; return True once stall threshold trips."""
+        if self.tripped or self.repeat_fail_threshold <= 0 or not chunk:
+            return self.tripped
+        self._buf += chunk
+        while "\n" in self._buf:
+            line, self._buf = self._buf.split("\n", 1)
+            self._feed_line(line)
+            if self.tripped:
+                return True
+        return False
+
+    def flush(self) -> bool:
+        """Process any trailing partial line without a final newline."""
+        if self._buf:
+            rem, self._buf = self._buf, ""
+            self._feed_line(rem)
+        return self.tripped
+
+    def _feed_line(self, raw_line: str) -> None:
+        s = raw_line.strip()
+        if not s:
+            return
+        if s.startswith("{") and s.endswith("}"):
+            try:
+                ev = json.loads(s)
+            except json.JSONDecodeError:
+                ev = None
+            if isinstance(ev, dict):
+                et = str(ev.get("type") or "").lower()
+                if et in ("tool_execution_end", "tool_result"):
+                    tname = str(ev.get("toolName") or ev.get("tool_name") or ev.get("name") or "tool")
+                    is_err = bool(ev.get("isError") or ev.get("is_error") or ev.get("ok") is False)
+                    res_obj = ev.get("result") or ev
+                    err_txt = ""
+                    if isinstance(res_obj, dict):
+                        if isinstance(res_obj.get("error"), str) and res_obj["error"].strip():
+                            is_err = True
+                            err_txt = res_obj["error"]
+                        elif isinstance(res_obj.get("content"), list):
+                            err_txt = "\n".join(
+                                str(b.get("text") or "")
+                                for b in res_obj["content"]
+                                if isinstance(b, dict) and b.get("type") == "text"
+                            )
+                    if is_err:
+                        self._record_failure(tname, err_txt or "tool_error")
+                    else:
+                        self._record_success()
+                    return
+                if et == "error" and ev.get("message"):
+                    self._record_failure("worker", str(ev["message"]))
+                    return
+                if et in ("turn_end", "message_end") and not ev.get("error"):
+                    return
+        if _STALL_ERROR_LINE_RE.match(s):
+            self._record_failure("stream", s)
+
+    def format_escalation(self, partial_text: str = "") -> str:
+        lines = [
+            STALL_MARKER,
+            f"Worker stalled and was escalated to Brain: {self.reason}.",
+        ]
+        if self.last_error:
+            lines.append(f"Last repeated error: {self.last_error}")
+        if self.attempted:
+            lines.append(f"Attempted steps: {' -> '.join(self.attempted)}")
+        if partial_text.strip():
+            lines.append(f"\nPartial output before stall:\n{partial_text.strip()[-1200:]}")
+        return "\n".join(lines)
 
 
 def _fmt_k(n: int) -> str:
@@ -161,6 +307,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     current_turn_deltas: list[str] = []
     thinking_chars = 0
     wrapup_triggered = False
+    stall_detected = False
     trace_lines: list[str] = []
     last_tool: str | None = None
     in_flight_tool: str | None = None
@@ -203,9 +350,12 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
             res_obj = ev.get("result")
             if isinstance(res_obj, dict):
                 for item in res_obj.get("content") or []:
-                    if isinstance(item, dict) and "WRAP_UP_NOW" in str(item.get("text") or ""):
-                        wrapup_triggered = True
-                        break
+                    if isinstance(item, dict):
+                        item_txt = str(item.get("text") or "")
+                        if "WRAP_UP_NOW" in item_txt:
+                            wrapup_triggered = True
+                        if STALL_MARKER in item_txt:
+                            stall_detected = True
         elif etype == "turn_end":
             turns += 1
             pending_assistant_msg = None
@@ -299,6 +449,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "in_flight_tool": in_flight_tool,
         "thinking_chars": thinking_chars,
         "wrapup_triggered": wrapup_triggered,
+        "stall_detected": stall_detected or (STALL_MARKER in last_text),
         "backend_session_id": None,
     }
 

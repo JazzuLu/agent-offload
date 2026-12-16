@@ -21,6 +21,7 @@ from __future__ import annotations
 import concurrent.futures
 import contextlib
 import hashlib
+import inspect
 import json
 import os
 import pathlib
@@ -123,9 +124,13 @@ from setup_wizard import (  # noqa: E402
     format_show_report,
 )
 from stream_parser import (  # noqa: E402
+    DEFAULT_STALL_REPEAT_FAIL_THRESHOLD,
+    DEFAULT_STALL_ZERO_PROGRESS_THRESHOLD,
+    InRunStallMonitor,
     LOG_MAX_FILES,
     LOG_RETENTION_DAYS,
     PARTIAL_HARVEST_MIN_CHARS,
+    STALL_MARKER,
     TOOL_BATCH_BUFFER_SEC,
     _StreamHarvester,
     _apply_stop_reason_status,
@@ -140,6 +145,7 @@ from stream_parser import (  # noqa: E402
     _save_log,
     _write_trace_card,
     build_mid_thinking_diagnostic,
+    normalize_stall_error,
     parse_pi_ndjson,
     truncate_output,
 )
@@ -198,6 +204,7 @@ class OffloadResult:
     log_path: str | None = None
     trace_path: str | None = None
     circuit_breaker_tripped: bool = False
+    stall_detected: bool = False
     needs_brain_decision: bool = False
     config_error: bool = False
     read_only_violation: bool = False
@@ -219,6 +226,9 @@ class OffloadResult:
         parts: list[str] = []
         if self.circuit_breaker_tripped:
             parts.append("[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]")
+        elif self.stall_detected:
+            if STALL_MARKER not in (self.text or ""):
+                parts.append(STALL_MARKER)
         elif self.read_only_violation:
             parts.append("[READ_ONLY_VIOLATION]")
         elif self.config_error:
@@ -315,7 +325,9 @@ class OffloadResult:
         target_model = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
         target = f"{self.backend}/{target_model}"
         status_note = ""
-        if self.needs_brain_decision:
+        if self.stall_detected:
+            status_note = "stall_escalated"
+        elif self.needs_brain_decision:
             status_note = "escalated"
         elif self.partial:
             status_note = "partial"
@@ -363,6 +375,7 @@ class OffloadResult:
             "log_path": self.log_path,
             "trace_path": self.trace_path,
             "circuit_breaker_tripped": self.circuit_breaker_tripped,
+            "stall_detected": self.stall_detected,
             "needs_brain_decision": self.needs_brain_decision,
             "config_error": self.config_error,
             "read_only_violation": self.read_only_violation,
@@ -1309,6 +1322,7 @@ def run_offload(
         config_error=res.config_error,
         read_only_violation=res.read_only_violation,
         circuit_breaker_tripped=res.circuit_breaker_tripped,
+        stall_detected=res.stall_detected,
         error=res.error,
         duration_ms=res.duration_ms,
         turns=res.turns,
@@ -1891,6 +1905,14 @@ def _run_offload_impl_body(
         env["PI_GUARD_WARN_BEFORE_MS"] = str(budget["warn_before_ms"])
         env["PI_GUARD_BRIEF_MAX_CHARS"] = str(budget["brief_max_chars"])
         env["PI_GUARD_MAX_TURNS"] = str(scene_spec.max_turns)
+        stall_cfg = load_user_config().get("stall_guard")
+        if isinstance(stall_cfg, dict):
+            if stall_cfg.get("repeat_fail_threshold") is not None:
+                env["AO_STALL_REPEAT_FAIL_THRESHOLD"] = str(int(stall_cfg["repeat_fail_threshold"]))
+            if stall_cfg.get("zero_progress_threshold") is not None:
+                env["AO_STALL_ZERO_PROGRESS_THRESHOLD"] = str(int(stall_cfg["zero_progress_threshold"]))
+        env.setdefault("AO_STALL_REPEAT_FAIL_THRESHOLD", str(DEFAULT_STALL_REPEAT_FAIL_THRESHOLD))
+        env.setdefault("AO_STALL_ZERO_PROGRESS_THRESHOLD", str(DEFAULT_STALL_ZERO_PROGRESS_THRESHOLD))
 
     acp_parsed_holder: list[dict[str, Any]] = []
 
@@ -2004,8 +2026,25 @@ def _run_offload_impl_body(
             return True, filtered_mutated, note
         return False, [], note
 
+    stall_cfg_run = load_user_config().get("stall_guard")
+    stall_fail_limit = (
+        int(stall_cfg_run["repeat_fail_threshold"])
+        if isinstance(stall_cfg_run, dict) and stall_cfg_run.get("repeat_fail_threshold") is not None
+        else DEFAULT_STALL_REPEAT_FAIL_THRESHOLD
+    )
+    stall_monitor = (
+        InRunStallMonitor(repeat_fail_threshold=stall_fail_limit)
+        if not use_guard_ext and stall_fail_limit > 0
+        else None
+    )
+    stall_cancel_event = threading.Event() if stall_monitor is not None else None
+
     chunk_cb: Callable[[str], None] | None = None
-    if _capture_stream is not None or (on_progress is not None and backend_info.name == "pi"):
+    if (
+        _capture_stream is not None
+        or stall_monitor is not None
+        or (on_progress is not None and backend_info.name == "pi")
+    ):
         line_buf = ""
         live_turns = 0
         live_tools = 0
@@ -2019,6 +2058,9 @@ def _run_offload_impl_body(
                         on_progress({"stream_text": chunk})
                     except Exception:
                         pass
+            if stall_monitor is not None and stall_monitor.feed_chunk(chunk):
+                if stall_cancel_event is not None:
+                    stall_cancel_event.set()
             if on_progress is None or backend_info.name != "pi":
                 return
             line_buf += chunk
@@ -2113,11 +2155,87 @@ def _run_offload_impl_body(
                 )
             else:
                 sub_kwargs: dict[str, Any] = {}
-                if chunk_cb is not None:
+                _pgkill_target = getattr(_run_subprocess_pgkill, "side_effect", None)
+                if not callable(_pgkill_target):
+                    _pgkill_target = _run_subprocess_pgkill
+                try:
+                    _pgkill_params = inspect.signature(_pgkill_target).parameters
+                    _has_varkw = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in _pgkill_params.values())
+                    _accepts_chunk = _has_varkw or "on_stdout_chunk" in _pgkill_params
+                    _accepts_cancel = _has_varkw or "cancel_event" in _pgkill_params
+                except (TypeError, ValueError):
+                    _accepts_chunk = True
+                    _accepts_cancel = True
+                if chunk_cb is not None and (_accepts_chunk or _capture_stream is not None or on_progress is not None):
                     sub_kwargs["on_stdout_chunk"] = chunk_cb
-                if cancel_event is not None:
-                    sub_kwargs["cancel_event"] = cancel_event
-                proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
+                effective_cancel = cancel_event
+                if stall_cancel_event is not None and _accepts_cancel:
+                    if cancel_event is not None:
+                        class _CombinedEvent:
+                            def is_set(self) -> bool:
+                                return cancel_event.is_set() or stall_cancel_event.is_set()
+
+                            def wait(self, timeout: float | None = None) -> bool:
+                                if self.is_set():
+                                    return True
+                                if timeout is None:
+                                    while not self.is_set():
+                                        stall_cancel_event.wait(0.02)
+                                    return True
+                                deadline = time.monotonic() + max(0.0, float(timeout))
+                                while not self.is_set():
+                                    rem = deadline - time.monotonic()
+                                    if rem <= 0:
+                                        return self.is_set()
+                                    stall_cancel_event.wait(min(0.01, rem))
+                                return True
+
+                        effective_cancel = _CombinedEvent()  # type: ignore[assignment]
+                    else:
+                        effective_cancel = stall_cancel_event
+                if effective_cancel is not None and (_accepts_cancel or cancel_event is not None):
+                    sub_kwargs["cancel_event"] = effective_cancel
+                try:
+                    proc = _run_subprocess_pgkill(cmd, cwd=exec_cwd, env=env, timeout=effective_timeout, **sub_kwargs)
+                except OffloadCancelledError:
+                    if stall_monitor is not None and stall_monitor.tripped and not (cancel_event and cancel_event.is_set()):
+                        elapsed_ms = int((time.monotonic() - t0) * 1000)
+                        partial_s = "".join(_capture_stream) if _capture_stream is not None else ""
+                        ro_violated_s, ro_files_s, ro_note_s = _check_read_only_mutation()
+                        if ro_note_s:
+                            warnings.append(ro_note_s)
+                        dirty_s = _git_dirty_summary(exec_cwd) if scene_spec.access == "write" else None
+                        wt_out_s: str | None = None
+                        if wt_info is not None and dirty_s:
+                            if _wt_holder is not None:
+                                _wt_holder["keep"] = True
+                            wt_out_s = wt_info["worktree_root"]
+                        esc_text = stall_monitor.format_escalation(partial_s)
+                        if ro_violated_s:
+                            esc_text = (
+                                "[READ_ONLY_VIOLATION] Read-only worker modified files before stall:\n"
+                                + "\n".join(f"- {p}" for p in ro_files_s)
+                                + "\n\n"
+                                + esc_text
+                            )
+                        return OffloadResult(
+                            ok=False,
+                            scene=scene_spec.name,
+                            access=scene_spec.access,
+                            backend=backend_info.name,
+                            model=resolved_model or "default",
+                            thinking=resolved_thinking,
+                            text=esc_text,
+                            duration_ms=elapsed_ms,
+                            session_id=clean_session,
+                            dirty_tree=dirty_s,
+                            read_only_violation=ro_violated_s,
+                            stall_detected=True,
+                            error="read_only_violation" if ro_violated_s else "stall_detected",
+                            warnings=warnings,
+                            worktree_path=wt_out_s,
+                        )
+                    raise
         finally:
             prompt_spill.cleanup()
     except subprocess.TimeoutExpired as exc:
@@ -2382,7 +2500,14 @@ def _run_offload_impl_body(
             worktree_path=err_wt_path,
         )
 
+    if stall_monitor is not None:
+        stall_monitor.flush()
     needs_decision = "[NEEDS_BRAIN_DECISION]" in text
+    stall_detected = bool(parsed.get("stall_detected")) or (STALL_MARKER in text) or bool(
+        stall_monitor is not None and stall_monitor.tripped
+    )
+    if stall_detected and STALL_MARKER not in text and stall_monitor is not None and stall_monitor.tripped:
+        text = stall_monitor.format_escalation(text)
     trace_path = (
         _write_trace_card(
             scene_spec.name, backend_info.name, resolved_model or "default",
@@ -2428,7 +2553,7 @@ def _run_offload_impl_body(
                 err_msg=f"{verify_err}: {clean_verify_cmd}", access=scene_spec.access, cwd=work_dir,
             )
 
-    final_ok = not ro_violated and not scope_violations and not verify_failed
+    final_ok = not ro_violated and not scope_violations and not verify_failed and not stall_detected
     if final_ok and not needs_decision:
         record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
 
@@ -2464,12 +2589,17 @@ def _run_offload_impl_body(
         truncated=char_truncated or stop_truncated,
         log_path=log_path or (trace_path if char_truncated else None),
         trace_path=trace_path,
+        stall_detected=stall_detected,
         needs_brain_decision=needs_decision,
         read_only_violation=ro_violated,
         error=(
             "read_only_violation"
             if ro_violated
-            else ("trust_violation" if scope_violations else (verify_err if verify_failed else None))
+            else (
+                "stall_detected"
+                if stall_detected
+                else ("trust_violation" if scope_violations else (verify_err if verify_failed else None))
+            )
         ),
         after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
         warnings=warnings,
