@@ -75,3 +75,53 @@ jobs:
               --notes-file release_notes.md \
               ${PRERELEASE_FLAG}
           fi
+
+  publish-mcp:
+    needs: publish
+    if: "!contains(github.ref_name, '-')"
+    permissions:
+      contents: read
+      id-token: write
+    runs-on: ubuntu-latest
+    env:
+      MCP_PUBLISHER_VERSION: "v1.8.33"
+      MCP_PUBLISHER_SHA256: "826bc9bcb14468966d32860c3009b1f47457ada2a07315d33e7a48efebb423d2"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Verify tagged server.json matches release tag
+        run: python3 scripts/check_release.py --tag "${GITHUB_REF_NAME}"
+      - name: Download & verify pinned mcp-publisher
+        run: |
+          curl -fsSL -o mcp-publisher_linux_amd64.tar.gz \
+            "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
+          echo "${MCP_PUBLISHER_SHA256}  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c -
+          tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
+          chmod +x ./mcp-publisher
+          rm -f mcp-publisher_linux_amd64.tar.gz
+      - name: Validate, login via GitHub OIDC, and publish server.json
+        run: |
+          ./mcp-publisher validate server.json
+          ALREADY=$(python3 -c '
+          import json, pathlib, urllib.parse, urllib.request
+          s = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
+          name, ver = s["name"], s["version"]
+          q = urllib.parse.urlencode({"search": name})
+          with urllib.request.urlopen(f"https://registry.modelcontextprotocol.io/v0/servers?{q}", timeout=20) as r:
+              payload = json.loads(r.read().decode("utf-8"))
+          found = any(
+              (item.get("server") or item).get("name") == name and (item.get("server") or item).get("version") == ver
+              for item in payload.get("servers", [])
+          )
+          print("yes" if found else "no")
+          ')
+          if [ "${ALREADY}" = "yes" ]; then
+            echo "MCP_REGISTRY_ALREADY_PUBLISHED tag=${GITHUB_REF_NAME}"
+            exit 0
+          fi
+          ./mcp-publisher login github-oidc
+          ./mcp-publisher publish server.json
