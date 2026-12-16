@@ -533,7 +533,14 @@ def _cli() -> int:
                 print(_uninstaller.format_uninstall_report(preview, lang=lang))
                 if not preview["actions"]:
                     return 0
-                ans = input("Proceed with uninstall? [y/N]: ").strip().lower()
+                try:
+                    ans = input("Proceed with uninstall? [y/N]: ").strip().lower()
+                except EOFError:
+                    print(
+                        "Refusing non-interactive uninstall without `--yes` (pass `--yes` to apply or `--dry-run` to preview).",
+                        file=sys.stderr,
+                    )
+                    return 2
                 if ans not in ("y", "yes"):
                     print(_t("uninstall.cancelled", lang))
                     return 0

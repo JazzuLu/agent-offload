@@ -257,9 +257,10 @@ class OneClickUninstallerTests(unittest.TestCase):
         self.assertTrue(data["dry_run"])
 
         # Non-TTY uninstall without --yes MUST fail closed (exit 2) without deleting anything
+        # Use `input=""` (PIPE) rather than DEVNULL since NUL reports isatty()==True on Windows.
         refused = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "offload.py"), "uninstall"],
-            stdin=subprocess.DEVNULL,
+            input="",
             capture_output=True,
             text=True,
             env=env,
