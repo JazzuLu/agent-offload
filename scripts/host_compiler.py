@@ -493,7 +493,7 @@ def _is_legacy_cursor_home_rule(
 def _write_text_atomic(path: pathlib.Path, content: str, *, mode_bits: int = 0o644) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(content, encoding="utf-8")
+    tmp.write_text(content, encoding="utf-8", newline="\n")
     try:
         os.chmod(tmp, mode_bits)
     except OSError:
