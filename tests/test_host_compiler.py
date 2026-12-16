@@ -809,6 +809,148 @@ class HostNativeCompilerTests(unittest.TestCase):
         self.assertIn("init_host", payload["commands"])
         self.assertIn("update", payload["commands"])
 
+    def test_init_host_per_scene_model_overrides_and_validation(self) -> None:
+        # Cross-family Cursor setup: research on Haiku, review-diff on GLM Flash, plan falls back to --cheap-model
+        res = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            cheap_model="fast",
+            include_plan=True,
+            scene_models=[
+                "research=claude-haiku-5-5-thinking-high",
+                "review-diff=glm-5p3-flash-max",
+            ],
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual(
+            res["scene_models"],
+            {
+                "research": "claude-haiku-5-5-thinking-high",
+                "review-diff": "glm-5p3-flash-max",
+                "independent-plan": "fast",
+            },
+        )
+        by_name = {r["name"]: r for r in res["compiled_agents"]}
+        self.assertEqual(by_name["ao-research"]["model"], "claude-haiku-5-5-thinking-high")
+        self.assertEqual(by_name["ao-review-diff"]["model"], "glm-5p3-flash-max")
+        self.assertEqual(by_name["ao-plan"]["model"], "fast")
+
+        # Compiled frontmatter & receipts carry each agent's own model
+        res_md = (self.home / ".cursor" / "agents" / "ao-research.md").read_text(encoding="utf-8")
+        rev_md = (self.home / ".cursor" / "agents" / "ao-review-diff.md").read_text(encoding="utf-8")
+        plan_md = (self.home / ".cursor" / "agents" / "ao-plan.md").read_text(encoding="utf-8")
+        self.assertIn("model: claude-haiku-5-5-thinking-high", res_md)
+        self.assertIn("⚡ AO-Native: research (cursor/claude-haiku-5-5-thinking-high)", res_md)
+        self.assertIn("model: glm-5p3-flash-max", rev_md)
+        self.assertIn("⚡ AO-Native: review-diff (cursor/glm-5p3-flash-max)", rev_md)
+        self.assertIn("model: fast", plan_md)
+
+        # User Rules & report surface per-agent models
+        self.assertIn("claude-haiku-5-5-thinking-high", res["cursor_user_rules"])
+        self.assertIn("glm-5p3-flash-max", res["cursor_user_rules"])
+        rep_txt = host_compiler.format_init_host_report(res)
+        self.assertIn("model=`claude-haiku-5-5-thinking-high`", rep_txt)
+        self.assertIn("model=`glm-5p3-flash-max`", rep_txt)
+
+        # Guard policy allows all configured cheap models
+        eff = guard_policy.resolve_effective_policy(cwd=self.repo, policy_path=self.policy)
+        self.assertIn("claude-haiku-5-5-thinking-high", eff["allowed_cheap_subagent_models"])
+        self.assertIn("glm-5p3-flash-max", eff["allowed_cheap_subagent_models"])
+
+        # Doctor surfaces per-agent models in PASS detail
+        chk = doctor.check_native_agents(
+            cwd=self.repo, manifest_path=self.manifest, plugin_root=ROOT, home_dir=self.home
+        )
+        self.assertEqual(chk["status"], "PASS")
+        self.assertIn("cursor:ao-research=claude-haiku-5-5-thinking-high", chk["detail"])
+        self.assertIn("cursor:ao-review-diff=glm-5p3-flash-max", chk["detail"])
+
+        # `offload.py show` surfaces per-agent models in both JSON payload and formatted text
+        from unittest import mock
+        import runner
+        with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_NATIVE_MANIFEST": str(self.manifest)}):
+            payload = runner.build_show_payload(str(self.repo))
+            self.assertEqual(
+                payload["native_subagents"]["agent_models"]["cursor:ao-research"],
+                "claude-haiku-5-5-thinking-high",
+            )
+            self.assertEqual(
+                payload["native_subagents"]["agent_models"]["cursor:ao-review-diff"],
+                "glm-5p3-flash-max",
+            )
+            show_txt = runner.format_show_report(str(self.repo), lang="en")
+            self.assertIn("cursor:ao-research`=`claude-haiku-5-5-thinking-high", show_txt)
+            self.assertIn("cursor:ao-review-diff`=`glm-5p3-flash-max", show_txt)
+
+        # Validation: flagship/inherit, banned scene, malformed, and plan without --include-plan are rejected
+        for bad in (
+            ["research=claude-opus-4"],
+            ["review-diff=inherit"],
+            ["fast=flash"],
+            ["exec=mini"],
+            ["badformat"],
+            ["unknown-scene=flash"],
+        ):
+            with self.assertRaises(ValueError, msg=f"Should reject {bad}"):
+                host_compiler.init_host(
+                    "cursor",
+                    scene_models=bad,
+                    home_dir=self.home,
+                    manifest_path=self.manifest,
+                    policy_path=self.policy,
+                    plugin_root=ROOT,
+                )
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "cursor",
+                include_plan=False,
+                scene_models=["plan=gpt-5.4-mini"],
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+            )
+        # Conflicting duplicate normalized keys rejected
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "cursor",
+                scene_models=["research=flash", "ao-research=haiku"],
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+            )
+        # Antigravity rejects --scene-model; --print-user-rules validates scene membership
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "antigravity",
+                scene_models=["research=flash"],
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+            )
+        with self.assertRaises(ValueError):
+            host_compiler.render_cursor_user_rules(include_plan=False, scene_models=["bogus=flash"])
+        # Multi-host union: adding codex must preserve cursor's per-scene models in allowed_cheap_subagent_models
+        host_compiler.init_host(
+            "codex",
+            mode="native",
+            scene_models=["review-diff=gpt-5.4-nano"],
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        eff_multi = guard_policy.resolve_effective_policy(cwd=self.repo, policy_path=self.policy)
+        self.assertIn("claude-haiku-5-5-thinking-high", eff_multi["allowed_cheap_subagent_models"])
+        self.assertIn("glm-5p3-flash-max", eff_multi["allowed_cheap_subagent_models"])
+        self.assertIn("gpt-5.4-nano", eff_multi["allowed_cheap_subagent_models"])
+
 
 if __name__ == "__main__":
     unittest.main()

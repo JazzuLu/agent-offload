@@ -576,12 +576,18 @@ def check_native_agents(
             "; ".join(res["issues"]),
             "Re-run `offload.py init-host <host>` or remove untrusted project-level `ao-*` agent files.",
         )
+    agent_models = res.get("agent_models") or {}
+    models_suffix = (
+        " [" + ", ".join(f"{k}={v}" for k, v in sorted(agent_models.items())) + "]"
+        if agent_models
+        else ""
+    )
     notes_suffix = f" Note: {' '.join(res.get('notes') or [])}" if res.get("notes") else ""
     return _check(
         "native_agents",
         "Native cheap subagents",
         "PASS",
-        f"{res['agent_count']} native agent(s) verified across {', '.join(res['hosts'])}.{notes_suffix}",
+        f"{res['agent_count']} native agent(s) verified across {', '.join(res['hosts'])}{models_suffix}.{notes_suffix}",
     )
 
 

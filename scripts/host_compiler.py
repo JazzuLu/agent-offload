@@ -90,6 +90,61 @@ def resolve_manifest_path(manifest_path: str | pathlib.Path | None = None) -> pa
     return pathlib.Path.home() / ".config" / "agent-offload" / "native_agents.json"
 
 
+def parse_scene_model_overrides(
+    scene_models: dict[str, str] | list[str] | tuple[str, ...] | None,
+) -> dict[str, str]:
+    """Parse and validate repeatable ``--scene-model <scene>=<model>`` overrides (#112)."""
+    if not scene_models:
+        return {}
+    raw_items: list[tuple[str, str]] = []
+    if isinstance(scene_models, dict):
+        for k, v in scene_models.items():
+            raw_items.append((str(k), str(v)))
+    else:
+        for raw in scene_models:
+            s = str(raw or "").strip()
+            if not s:
+                continue
+            if "=" not in s:
+                raise ValueError(
+                    f"Invalid --scene-model format {s!r}: expected `<scene>=<model>` "
+                    "(e.g. `research=claude-haiku-5-5-thinking-high`)."
+                )
+            k, v = s.split("=", 1)
+            raw_items.append((k, v))
+
+    parsed: dict[str, str] = {}
+    for raw_scene, raw_model in raw_items:
+        scene_key = raw_scene.strip().lower()
+        if scene_key == "plan":
+            scene_key = "independent-plan"
+        elif scene_key.startswith("ao-"):
+            # Accept friendly aliases like ao-research / ao-review-diff / ao-plan
+            alias = scene_key[3:]
+            scene_key = "independent-plan" if alias == "plan" else alias
+        model_val = raw_model.strip()
+        if not scene_key or not model_val:
+            raise ValueError(
+                f"Invalid --scene-model '{raw_scene}={raw_model}': both scene and model must be non-empty."
+            )
+        if scene_key in BANNED_NATIVE_SCENES:
+            raise ValueError(f"Scene {scene_key!r} is banned from host-native subagent compilation.")
+        if scene_key in DEFERRED_NATIVE_SCENES:
+            raise ValueError(f"Scene {scene_key!r} is deferred and cannot be bound via --scene-model.")
+        if not is_valid_cheap_native_model(model_val):
+            raise ValueError(
+                f"Refusing non-cheap or flagship model {model_val!r} for --scene-model {scene_key}. "
+                "Use an explicit cheap tier (e.g. fast, haiku, flash, mini, nano)."
+            )
+        if scene_key in parsed and parsed[scene_key] != model_val:
+            raise ValueError(
+                f"Conflicting duplicate --scene-model overrides for scene {scene_key!r}: "
+                f"{parsed[scene_key]!r} vs {model_val!r}."
+            )
+        parsed[scene_key] = model_val
+    return parsed
+
+
 def is_valid_cheap_native_model(model: str) -> bool:
     """Reject empty, inherit, control/YAML-injection chars, and flagship models; require explicit cheap tier."""
     raw = str(model or "").strip()
@@ -325,6 +380,7 @@ def render_cursor_user_rules(
     model: str | None = None,
     ver: str | None = None,
     include_plan: bool = False,
+    scene_models: dict[str, str] | list[str] | None = None,
     plugin_root: pathlib.Path | None = None,
 ) -> str:
     """Render ready-to-paste Cursor User Rules (Settings -> Rules -> User Rules)."""
@@ -335,10 +391,30 @@ def render_cursor_user_rules(
             f"Refusing non-cheap or flagship model {chosen_model!r} for host-native subagents. "
             "Use an explicit cheap tier (e.g. fast, haiku, flash, mini, nano)."
         )
+    overrides = parse_scene_model_overrides(scene_models)
+    active_cursor_scenes = {"research", "review-diff"} | ({"independent-plan"} if include_plan else set())
+    for ov_scene in overrides:
+        if ov_scene not in active_cursor_scenes:
+            hint = " (pass `--include-plan` to include `ao-plan`)" if ov_scene == "independent-plan" else ""
+            raise ValueError(
+                f"--scene-model target {ov_scene!r} is not among Cursor scenes "
+                f"{sorted(active_cursor_scenes)}{hint}."
+            )
     resolved_ver = ver or plugin_version(plugin_root)
-    agents_list = "`@ao-research` (multi-file scans), `@ao-review-diff` (adversarial diff audit)"
-    if include_plan:
-        agents_list += ", `@ao-plan` (blind clean-context architecture proposal)"
+    res_m = overrides.get("research", chosen_model)
+    rev_m = overrides.get("review-diff", chosen_model)
+    plan_m = overrides.get("independent-plan", chosen_model)
+    if overrides:
+        agents_list = (
+            f"`@ao-research` (multi-file scans, `{res_m}`), "
+            f"`@ao-review-diff` (adversarial diff audit, `{rev_m}`)"
+        )
+        if include_plan:
+            agents_list += f", `@ao-plan` (blind clean-context architecture proposal, `{plan_m}`)"
+    else:
+        agents_list = "`@ao-research` (multi-file scans), `@ao-review-diff` (adversarial diff audit)"
+        if include_plan:
+            agents_list += ", `@ao-plan` (blind clean-context architecture proposal)"
     return "\n".join([
         f"{_AO_GENERATED_MARKER} v{resolved_ver} rule host=cursor mode={dispatch_mode} -->",
         "",
@@ -353,8 +429,17 @@ def render_cursor_user_rules(
     ])
 
 
-def _render_cursor_rule(*, mode: str, model: str, ver: str, include_plan: bool) -> str:
-    body = render_cursor_user_rules(mode=mode, model=model, ver=ver, include_plan=include_plan)
+def _render_cursor_rule(
+    *,
+    mode: str,
+    model: str,
+    ver: str,
+    include_plan: bool,
+    scene_models: dict[str, str] | None = None,
+) -> str:
+    body = render_cursor_user_rules(
+        mode=mode, model=model, ver=ver, include_plan=include_plan, scene_models=scene_models
+    )
     return "\n".join([
         "---",
         "description: agent-offload Brain-Hands native cheap subagent routing rules",
@@ -650,6 +735,7 @@ def init_host(
     *,
     mode: str = "native",
     cheap_model: str | None = None,
+    scene_models: dict[str, str] | list[str] | tuple[str, ...] | None = None,
     include_plan: bool = False,
     scenes_override: list[str] | None = None,
     home_dir: str | pathlib.Path | None = None,
@@ -711,6 +797,24 @@ def init_host(
         (_load_builtin_scene(scene_name, root), agent_name)
         for scene_name, agent_name in scene_pairs
     ]
+    parsed_scene_models = parse_scene_model_overrides(scene_models)
+    if parsed_scene_models and host_key == "antigravity":
+        raise ValueError(
+            "--scene-model is not supported for host 'antigravity' "
+            "(Antigravity uses runtime invoke_subagent with --cheap-model flash/flash_lite, not compiled per-scene files)."
+        )
+    active_scene_names = {spec.name for spec, _ in loaded_specs}
+    for ov_scene in parsed_scene_models:
+        if ov_scene not in active_scene_names:
+            hint = " (pass `--include-plan` to compile `ao-plan`)" if ov_scene == "independent-plan" else ""
+            raise ValueError(
+                f"--scene-model target {ov_scene!r} is not among compiled scenes "
+                f"{sorted(active_scene_names)}{hint}."
+            )
+    resolved_scene_models: dict[str, str] = {
+        spec.name: parsed_scene_models.get(spec.name, chosen_model)
+        for spec, _ in loaded_specs
+    }
 
     manifest = load_native_manifest(manifest_path)
     written_files: list[str] = []
@@ -735,7 +839,8 @@ def init_host(
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
-            content = _render_cursor_agent(spec, agent_name=agent_name, model=chosen_model, ver=ver)
+            agent_model = resolved_scene_models[spec.name]
+            content = _render_cursor_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.md"
             unmanaged_bak = _backup_if_unmanaged_user_file(target)
             if unmanaged_bak is not None:
@@ -747,7 +852,7 @@ def init_host(
                 "name": agent_name,
                 "scene": spec.name,
                 "path": str(target.resolve()),
-                "model": chosen_model,
+                "model": agent_model,
                 "readonly": True,
                 "sha256": digest,
                 "ao_version": ver,
@@ -805,6 +910,7 @@ def init_host(
             model=chosen_model,
             ver=ver,
             include_plan=include_plan,
+            scene_models=parsed_scene_models,
         )
         cursor_rule_sha = ""
         if resolved_project_rules_dir is not None:
@@ -814,6 +920,7 @@ def init_host(
                 model=chosen_model,
                 ver=ver,
                 include_plan=include_plan,
+                scene_models=parsed_scene_models,
             )
             rule_bak = _backup_if_unmanaged_user_file(rules_path)
             if rule_bak is not None:
@@ -838,6 +945,7 @@ def init_host(
         manifest["hosts"]["cursor"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
+            "scene_models": dict(resolved_scene_models),
             "rule_mode": cursor_rule_mode,
             "rule_path": cursor_rule_path,
             "rule_sha256": cursor_rule_sha,
@@ -860,7 +968,8 @@ def init_host(
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
-            content = _render_claude_agent(spec, agent_name=agent_name, model=chosen_model, ver=ver)
+            agent_model = resolved_scene_models[spec.name]
+            content = _render_claude_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.md"
             unmanaged_bak = _backup_if_unmanaged_user_file(target)
             if unmanaged_bak is not None:
@@ -872,7 +981,7 @@ def init_host(
                 "name": agent_name,
                 "scene": spec.name,
                 "path": str(target.resolve()),
-                "model": chosen_model,
+                "model": agent_model,
                 "readonly": True,
                 "sha256": digest,
                 "ao_version": ver,
@@ -892,6 +1001,7 @@ def init_host(
         manifest["hosts"]["claude-code"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
+            "scene_models": dict(resolved_scene_models),
             "hooks_path": str(settings_path.resolve()) if wire_hooks else "",
             "ao_version": ver,
             "updated_at": now_iso,
@@ -910,7 +1020,8 @@ def init_host(
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
-            content = _render_codex_agent(spec, agent_name=agent_name, model=chosen_model, ver=ver)
+            agent_model = resolved_scene_models[spec.name]
+            content = _render_codex_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.toml"
             unmanaged_bak = _backup_if_unmanaged_user_file(target)
             if unmanaged_bak is not None:
@@ -922,7 +1033,7 @@ def init_host(
                 "name": agent_name,
                 "scene": spec.name,
                 "path": str(target.resolve()),
-                "model": chosen_model,
+                "model": agent_model,
                 "readonly": True,
                 "sha256": digest,
                 "ao_version": ver,
@@ -942,6 +1053,7 @@ def init_host(
         manifest["hosts"]["codex"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
+            "scene_models": dict(resolved_scene_models),
             "hooks_path": str(hooks_path.resolve()) if wire_hooks else "",
             "home_dir": str(home.resolve()),
             "ao_version": ver,
@@ -954,16 +1066,25 @@ def init_host(
         manifest["hosts"]["antigravity"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
+            "scene_models": dict(resolved_scene_models),
             "kind": "guardrail_rules",
             "ao_version": ver,
             "updated_at": now_iso,
         }
 
     saved_manifest = save_native_manifest(manifest, manifest_path)
+    existing_allowed: set[str] = set()
+    for rec in (manifest.get("agents") or {}).values():
+        if isinstance(rec, dict) and rec.get("model"):
+            existing_allowed.add(str(rec["model"]))
+    for hmeta in (manifest.get("hosts") or {}).values():
+        if isinstance(hmeta, dict) and hmeta.get("model"):
+            existing_allowed.add(str(hmeta["model"]))
+    all_allowed_models = sorted(existing_allowed | {chosen_model, *resolved_scene_models.values()})
     pol_res = guard_policy.set_workspace_policy(
         is_default=True,
         dispatch_mode=dispatch_mode,
-        allowed_cheap_subagent_models=[chosen_model],
+        allowed_cheap_subagent_models=all_allowed_models,
         policy_path=policy_path,
     )
 
@@ -972,6 +1093,7 @@ def init_host(
         "host": host_key,
         "mode": dispatch_mode,
         "model": chosen_model,
+        "scene_models": dict(resolved_scene_models),
         "ao_version": ver,
         "compiled_agents": compiled_records,
         "written_files": written_files,
@@ -1234,12 +1356,15 @@ def check_native_agents_drift(
     cur_ver = plugin_version(plugin_root)
     issues: list[str] = []
     notes: list[str] = []
+    agent_models: dict[str, str] = {}
     for key, rec in sorted(agents_map.items()):
         if not isinstance(rec, dict):
             issues.append(f"malformed manifest entry '{key}'")
             continue
         host = str(rec.get("host") or "")
         name = str(rec.get("name") or "")
+        if rec.get("model"):
+            agent_models[key] = str(rec["model"])
         ok, reason, _ = verify_native_agent(host, name, cwd=cwd, manifest_path=manifest_path)
         if not ok:
             issues.append(reason)
@@ -1295,13 +1420,14 @@ def check_native_agents_drift(
         "notes": notes,
         "hosts": sorted(hosts_map.keys()),
         "agent_count": len(agents_map),
+        "agent_models": agent_models,
     }
 
 
 def format_init_host_report(res: dict[str, Any]) -> str:
     lines = [
         f"# agent-offload `init-host` — {res['host']} ({res['mode']} mode)",
-        f"- Cheap subagent model: `{res['model']}`",
+        f"- Default cheap subagent model: `{res['model']}`",
         f"- Capability routing: read=`{res['capability_targets']['read_target']}` · "
         f"write=`{res['capability_targets']['write_target']}` · "
         f"council=`{res['capability_targets']['council_target']}`",
@@ -1311,7 +1437,10 @@ def format_init_host_report(res: dict[str, Any]) -> str:
     if res.get("compiled_agents"):
         lines.append("- Compiled read-only agents:")
         for rec in res["compiled_agents"]:
-            lines.append(f"  - `{rec['name']}` ({rec['scene']}) -> `{rec['path']}` [sha256:{rec['sha256'][:12]}]")
+            lines.append(
+                f"  - `{rec['name']}` ({rec['scene']}, model=`{rec['model']}`) -> `{rec['path']}` "
+                f"[sha256:{rec['sha256'][:12]}]"
+            )
     elif res["host"] == "antigravity":
         lines.append(
             "- Antigravity uses runtime `invoke_subagent(TypeName='research', Model='flash')` "
