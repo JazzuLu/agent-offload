@@ -951,6 +951,115 @@ class HostNativeCompilerTests(unittest.TestCase):
         self.assertIn("glm-5p3-flash-max", eff_multi["allowed_cheap_subagent_models"])
         self.assertIn("gpt-5.4-nano", eff_multi["allowed_cheap_subagent_models"])
 
+    def test_init_host_subagent_only_hook_profile_and_dry_run(self) -> None:
+        cursor_hooks = self.home / ".cursor" / "hooks.json"
+        cursor_hooks.parent.mkdir(parents=True, exist_ok=True)
+        existing_hooks_json = json.dumps(
+            {"version": 1, "hooks": {"preToolUse": [{"matcher": "MCP", "command": "echo keep"}]}},
+            indent=2,
+        )
+        cursor_hooks.write_text(existing_hooks_json, encoding="utf-8")
+
+        # 1) --dry-run previews files & hooks.json diff with ZERO writes
+        dry = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            hook_profile="subagent-only",
+            dry_run=True,
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertTrue(dry["ok"])
+        self.assertTrue(dry["dry_run"])
+        self.assertEqual(dry["hook_profile"], "subagent-only")
+        self.assertEqual(cursor_hooks.read_text(encoding="utf-8"), existing_hooks_json)
+        self.assertFalse(cursor_hooks.with_name("hooks.json.bak").exists())
+        self.assertFalse((self.home / ".cursor" / "agents" / "ao-research.md").exists())
+        self.assertFalse(self.manifest.exists())
+        self.assertFalse(self.policy.exists())
+        self.assertIn('"matcher": "Task"', dry["hook_diff"])
+        self.assertIn("subagentStart", dry["hook_diff"])
+        dry_rep = host_compiler.format_init_host_report(dry)
+        self.assertIn("DRY-RUN", dry_rep)
+        self.assertIn("```diff", dry_rep)
+
+        # 2) Real run with subagent-only writes Task-only preToolUse matcher + subagentStart/Stop
+        real = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            hook_profile="subagent-only",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertFalse(real["dry_run"])
+        # Planned SHA-256 from dry-run matches real compiled SHA-256
+        self.assertEqual(
+            [r["sha256"] for r in dry["compiled_agents"]],
+            [r["sha256"] for r in real["compiled_agents"]],
+        )
+        merged = json.loads(cursor_hooks.read_text(encoding="utf-8"))
+        ao_entries = [e for e in merged["hooks"]["preToolUse"] if "pre_tool_guard.py" in e.get("command", "")]
+        self.assertEqual(len(ao_entries), 1)
+        self.assertEqual(ao_entries[0]["matcher"], "Task")
+        self.assertIn("subagentStart", merged["hooks"])
+        self.assertIn("subagentStop", merged["hooks"])
+
+        # Switching to full updates matcher idempotently in place
+        host_compiler.init_host(
+            "cursor",
+            mode="native",
+            hook_profile="full",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        merged_full = json.loads(cursor_hooks.read_text(encoding="utf-8"))
+        ao_full = [e for e in merged_full["hooks"]["preToolUse"] if "pre_tool_guard.py" in e.get("command", "")]
+        self.assertEqual(len(ao_full), 1)
+        self.assertIn("Read", ao_full[0]["matcher"])
+
+        # Claude Code & Codex also honor subagent-only
+        host_compiler.init_host(
+            "claude-code",
+            mode="native",
+            hook_profile="subagent-only",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        cl_cfg = json.loads((self.home / ".claude" / "settings.json").read_text(encoding="utf-8"))
+        self.assertEqual(cl_cfg["hooks"]["PreToolUse"][0]["matcher"], "Agent|Task")
+        self.assertIn("SubagentStart", cl_cfg["hooks"])
+
+        host_compiler.init_host(
+            "codex",
+            mode="native",
+            hook_profile="subagent-only",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        cx_cfg = json.loads((self.home / ".codex" / "hooks.json").read_text(encoding="utf-8"))
+        self.assertEqual(cx_cfg["hooks"]["PreToolUse"][0]["matcher"], "spawn_agent|subagent")
+
+        # Invalid hook_profile rejected
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "cursor",
+                hook_profile="invalid",
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

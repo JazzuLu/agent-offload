@@ -15,6 +15,7 @@ Architecture boundary: strict leaf module (stdlib + ``backends``, ``guard_policy
 from __future__ import annotations
 
 import datetime
+import difflib
 import hashlib
 import json
 import os
@@ -36,6 +37,7 @@ except ImportError:  # Python 3.10 fallback
 MANIFEST_SCHEMA_VERSION = 1
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
 SUPPORTED_HOSTS: tuple[str, ...] = ("cursor", "claude-code", "codex", "antigravity")
+VALID_HOOK_PROFILES: tuple[str, ...] = ("full", "subagent-only")
 
 # Default compiled read-only footprint (capped to protect Brain's standing system prompt).
 DEFAULT_NATIVE_SPECS: tuple[tuple[str, str], ...] = (
@@ -520,19 +522,45 @@ def _backup_if_unmanaged_user_file(path: pathlib.Path) -> pathlib.Path | None:
     return _backup_if_exists(path)
 
 
-def _merge_cursor_hooks(hooks_path: pathlib.Path, plugin_root: pathlib.Path) -> tuple[bool, pathlib.Path | None]:
+def _unified_json_diff(path: pathlib.Path, old_text: str, new_text: str) -> str:
+    if old_text == new_text:
+        return ""
+    return "".join(
+        difflib.unified_diff(
+            old_text.splitlines(keepends=True),
+            new_text.splitlines(keepends=True),
+            fromfile=f"{path} (current)",
+            tofile=f"{path} (proposed)",
+        )
+    )
+
+
+def _merge_cursor_hooks(
+    hooks_path: pathlib.Path,
+    plugin_root: pathlib.Path,
+    *,
+    hook_profile: str = "full",
+    dry_run: bool = False,
+) -> tuple[bool, pathlib.Path | None, str]:
     """Idempotently merge agent-offload Cursor hooks into ~/.cursor/hooks.json."""
     snips = backends.generate_mcp_snippets(plugin_root)
     desired = json.loads(snips["cursor_hook"])
+    if hook_profile == "subagent-only":
+        pre_list = desired.get("hooks", {}).get("preToolUse")
+        if isinstance(pre_list, list) and pre_list and isinstance(pre_list[0], dict):
+            pre_list[0]["matcher"] = "Task"
     existing: dict[str, Any] = {}
+    old_raw = ""
     bak: pathlib.Path | None = None
     if hooks_path.is_file():
         try:
-            parsed = json.loads(hooks_path.read_text(encoding="utf-8"))
+            old_raw = hooks_path.read_text(encoding="utf-8")
+            parsed = json.loads(old_raw)
             if isinstance(parsed, dict):
                 existing = parsed
         except Exception:
-            bak = _backup_if_exists(hooks_path)
+            if not dry_run:
+                bak = _backup_if_exists(hooks_path)
             existing = {}
 
     if not existing:
@@ -547,8 +575,6 @@ def _merge_cursor_hooks(hooks_path: pathlib.Path, plugin_root: pathlib.Path) -> 
         if not isinstance(cur_list, list):
             cur_list = []
             existing["hooks"][event_name] = cur_list
-        desired_cmd = desired_entries[0]["command"]
-        # Update existing pre_tool_guard.py entry in place or append once.
         matched_idx = None
         for idx, item in enumerate(cur_list):
             if isinstance(item, dict) and "pre_tool_guard.py" in str(item.get("command") or ""):
@@ -562,23 +588,33 @@ def _merge_cursor_hooks(hooks_path: pathlib.Path, plugin_root: pathlib.Path) -> 
             cur_list.append(desired_entries[0])
             changed = True
 
+    new_raw = json.dumps(existing, indent=2, ensure_ascii=False) + "\n"
+    diff_text = _unified_json_diff(hooks_path, old_raw, new_raw)
     if changed or not hooks_path.is_file():
-        if hooks_path.is_file() and bak is None:
-            bak = _backup_if_exists(hooks_path)
-        _write_text_atomic(hooks_path, json.dumps(existing, indent=2, ensure_ascii=False) + "\n")
-        return True, bak
-    return False, bak
+        if not dry_run:
+            if hooks_path.is_file() and bak is None:
+                bak = _backup_if_exists(hooks_path)
+            _write_text_atomic(hooks_path, new_raw)
+        return True, bak, diff_text
+    return False, bak, ""
 
 
-def _merge_claude_hooks(settings_path: pathlib.Path, plugin_root: pathlib.Path) -> tuple[bool, pathlib.Path | None]:
+def _merge_claude_hooks(
+    settings_path: pathlib.Path,
+    plugin_root: pathlib.Path,
+    *,
+    hook_profile: str = "full",
+    dry_run: bool = False,
+) -> tuple[bool, pathlib.Path | None, str]:
     """Idempotently merge agent-offload PreToolUse/SubagentStart/SubagentStop hooks into ~/.claude/settings.json."""
     py_cmd = platform_io.python_command()
     guard_path = str((plugin_root / "scripts" / "pre_tool_guard.py").resolve())
     guard_cmd = platform_io.format_cli_command([py_cmd, guard_path])
 
+    pre_matcher = "Agent|Task" if hook_profile == "subagent-only" else "Read|Edit|MultiEdit|Write|Bash|Agent|Task"
     desired_events: dict[str, dict[str, Any]] = {
         "PreToolUse": {
-            "matcher": "Read|Edit|MultiEdit|Write|Bash|Agent|Task",
+            "matcher": pre_matcher,
             "hooks": [{"type": "command", "command": guard_cmd, "timeout": 5}],
         },
         "SubagentStart": {
@@ -590,14 +626,17 @@ def _merge_claude_hooks(settings_path: pathlib.Path, plugin_root: pathlib.Path) 
     }
 
     existing: dict[str, Any] = {}
+    old_raw = ""
     bak: pathlib.Path | None = None
     if settings_path.is_file():
         try:
-            parsed = json.loads(settings_path.read_text(encoding="utf-8"))
+            old_raw = settings_path.read_text(encoding="utf-8")
+            parsed = json.loads(old_raw)
             if isinstance(parsed, dict):
                 existing = parsed
         except Exception:
-            bak = _backup_if_exists(settings_path)
+            if not dry_run:
+                bak = _backup_if_exists(settings_path)
             existing = {}
 
     if not isinstance(existing.get("hooks"), dict):
@@ -628,34 +667,51 @@ def _merge_claude_hooks(settings_path: pathlib.Path, plugin_root: pathlib.Path) 
             cur_list.append(desired_entry)
             changed = True
 
+    new_raw = json.dumps(existing, indent=2, ensure_ascii=False) + "\n"
+    diff_text = _unified_json_diff(settings_path, old_raw, new_raw)
     if changed or not settings_path.is_file():
-        if settings_path.is_file() and bak is None:
-            bak = _backup_if_exists(settings_path)
-        _write_text_atomic(settings_path, json.dumps(existing, indent=2, ensure_ascii=False) + "\n")
-        return True, bak
-    return False, bak
+        if not dry_run:
+            if settings_path.is_file() and bak is None:
+                bak = _backup_if_exists(settings_path)
+            _write_text_atomic(settings_path, new_raw)
+        return True, bak, diff_text
+    return False, bak, ""
 
 
-def _merge_codex_hooks(hooks_path: pathlib.Path, plugin_root: pathlib.Path) -> tuple[bool, pathlib.Path | None]:
+def _merge_codex_hooks(
+    hooks_path: pathlib.Path,
+    plugin_root: pathlib.Path,
+    *,
+    hook_profile: str = "full",
+    dry_run: bool = False,
+) -> tuple[bool, pathlib.Path | None, str]:
     """Idempotently merge agent-offload Codex PreToolUse hook into ~/.codex/hooks.json."""
     py_cmd = platform_io.python_command()
     guard_path = str((plugin_root / "scripts" / "pre_tool_guard.py").resolve())
     guard_cmd = platform_io.format_cli_command([py_cmd, guard_path])
 
+    pre_matcher = (
+        "spawn_agent|subagent"
+        if hook_profile == "subagent-only"
+        else "Bash|shell|exec_command|shell_command|apply_patch|spawn_agent|subagent"
+    )
     desired_entry: dict[str, Any] = {
-        "matcher": "Bash|shell|exec_command|shell_command|apply_patch|spawn_agent|subagent",
+        "matcher": pre_matcher,
         "hooks": [{"type": "command", "command": guard_cmd, "timeout": 5}],
     }
 
     existing: dict[str, Any] = {}
+    old_raw = ""
     bak: pathlib.Path | None = None
     if hooks_path.is_file():
         try:
-            parsed = json.loads(hooks_path.read_text(encoding="utf-8"))
+            old_raw = hooks_path.read_text(encoding="utf-8")
+            parsed = json.loads(old_raw)
             if isinstance(parsed, dict):
                 existing = parsed
         except Exception:
-            bak = _backup_if_exists(hooks_path)
+            if not dry_run:
+                bak = _backup_if_exists(hooks_path)
             existing = {}
 
     if not isinstance(existing.get("hooks"), dict):
@@ -685,12 +741,15 @@ def _merge_codex_hooks(hooks_path: pathlib.Path, plugin_root: pathlib.Path) -> t
         cur_list.append(desired_entry)
         changed = True
 
+    new_raw = json.dumps(existing, indent=2, ensure_ascii=False) + "\n"
+    diff_text = _unified_json_diff(hooks_path, old_raw, new_raw)
     if changed or not hooks_path.is_file():
-        if hooks_path.is_file() and bak is None:
-            bak = _backup_if_exists(hooks_path)
-        _write_text_atomic(hooks_path, json.dumps(existing, indent=2, ensure_ascii=False) + "\n")
-        return True, bak
-    return False, bak
+        if not dry_run:
+            if hooks_path.is_file() and bak is None:
+                bak = _backup_if_exists(hooks_path)
+            _write_text_atomic(hooks_path, new_raw)
+        return True, bak, diff_text
+    return False, bak, ""
 
 
 def check_codex_multi_agent_config(home_dir: str | pathlib.Path | None = None) -> tuple[bool, str]:
@@ -743,12 +802,19 @@ def init_host(
     policy_path: str | pathlib.Path | None = None,
     plugin_root: pathlib.Path | None = None,
     wire_hooks: bool = True,
+    hook_profile: str = "full",
+    dry_run: bool = False,
     project_rules_dir: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Compile read-only scenes into user-scope native cheap subagents + manifest + policy."""
     host_key = str(host or "").strip().lower()
     if host_key not in SUPPORTED_HOSTS:
         raise ValueError(f"Unsupported host {host!r}; expected one of {', '.join(SUPPORTED_HOSTS)}.")
+    norm_hook_profile = str(hook_profile or "full").strip().lower()
+    if norm_hook_profile not in VALID_HOOK_PROFILES:
+        raise ValueError(
+            f"Unsupported --hook-profile {hook_profile!r}; expected one of {', '.join(VALID_HOOK_PROFILES)}."
+        )
     if project_rules_dir is not None and host_key != "cursor":
         raise ValueError("--project-rules is only supported for host 'cursor'.")
     resolved_project_rules_dir: pathlib.Path | None = None
@@ -824,6 +890,7 @@ def init_host(
     cursor_user_rules_text: str | None = None
     cursor_rule_mode: str | None = None
     cursor_rule_path: str | None = None
+    hook_diff = ""
 
     if host_key == "cursor":
         agents_dir = home / ".cursor" / "agents"
@@ -835,18 +902,23 @@ def init_host(
             if old_key in manifest["agents"]:
                 old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
                 if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
-                    old_p.unlink(missing_ok=True)
+                    if not dry_run:
+                        old_p.unlink(missing_ok=True)
+                    removed_stale_files.append(str(old_p))
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
             content = _render_cursor_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.md"
-            unmanaged_bak = _backup_if_unmanaged_user_file(target)
-            if unmanaged_bak is not None:
-                backups.append(str(unmanaged_bak))
-            _write_text_atomic(target, content)
-            digest = _sha256_file(target)
+            if not dry_run:
+                unmanaged_bak = _backup_if_unmanaged_user_file(target)
+                if unmanaged_bak is not None:
+                    backups.append(str(unmanaged_bak))
+                _write_text_atomic(target, content)
+                digest = _sha256_file(target)
+            else:
+                digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
             rec = {
                 "host": "cursor",
                 "name": agent_name,
@@ -891,16 +963,17 @@ def init_host(
             if stale_p.is_file():
                 try:
                     if _is_ao_managed_text(stale_p.read_text(encoding="utf-8", errors="ignore")):
-                        try:
-                            stale_res_str = str(stale_p.resolve())
-                        except OSError:
-                            stale_res_str = str(stale_p)
-                        if prev_rule_sha and stale_res_str == prev_rule_resolved_str:
-                            if _sha256_file(stale_p) != prev_rule_sha:
-                                bak = _backup_if_exists(stale_p)
-                                if bak is not None:
-                                    backups.append(str(bak))
-                        stale_p.unlink()
+                        if not dry_run:
+                            try:
+                                stale_res_str = str(stale_p.resolve())
+                            except OSError:
+                                stale_res_str = str(stale_p)
+                            if prev_rule_sha and stale_res_str == prev_rule_resolved_str:
+                                if _sha256_file(stale_p) != prev_rule_sha:
+                                    bak = _backup_if_exists(stale_p)
+                                    if bak is not None:
+                                        backups.append(str(bak))
+                            stale_p.unlink()
                         removed_stale_files.append(str(stale_p))
                 except OSError:
                     pass
@@ -922,21 +995,25 @@ def init_host(
                 include_plan=include_plan,
                 scene_models=parsed_scene_models,
             )
-            rule_bak = _backup_if_unmanaged_user_file(rules_path)
-            if rule_bak is not None:
-                backups.append(str(rule_bak))
-            _write_text_atomic(rules_path, rule_content)
+            if not dry_run:
+                rule_bak = _backup_if_unmanaged_user_file(rules_path)
+                if rule_bak is not None:
+                    backups.append(str(rule_bak))
+                _write_text_atomic(rules_path, rule_content)
+                cursor_rule_sha = _sha256_file(rules_path)
+            else:
+                cursor_rule_sha = hashlib.sha256(rule_content.encode("utf-8")).hexdigest()
             written_files.append(str(rules_path))
             cursor_rule_mode = "project_rules"
             cursor_rule_path = str(rules_path.resolve())
-            cursor_rule_sha = _sha256_file(rules_path)
         else:
             cursor_rule_mode = "user_rules"
             cursor_rule_path = ""
 
-        hook_changed = False
         if wire_hooks:
-            hook_changed, bak = _merge_cursor_hooks(hooks_path, root)
+            hook_changed, bak, hook_diff = _merge_cursor_hooks(
+                hooks_path, root, hook_profile=norm_hook_profile, dry_run=dry_run
+            )
             if hook_changed:
                 written_files.append(str(hooks_path))
             if bak is not None:
@@ -946,6 +1023,7 @@ def init_host(
             "mode": dispatch_mode,
             "model": chosen_model,
             "scene_models": dict(resolved_scene_models),
+            "hook_profile": norm_hook_profile if wire_hooks else "none",
             "rule_mode": cursor_rule_mode,
             "rule_path": cursor_rule_path,
             "rule_sha256": cursor_rule_sha,
@@ -964,18 +1042,23 @@ def init_host(
             if old_key in manifest["agents"]:
                 old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
                 if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
-                    old_p.unlink(missing_ok=True)
+                    if not dry_run:
+                        old_p.unlink(missing_ok=True)
+                    removed_stale_files.append(str(old_p))
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
             content = _render_claude_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.md"
-            unmanaged_bak = _backup_if_unmanaged_user_file(target)
-            if unmanaged_bak is not None:
-                backups.append(str(unmanaged_bak))
-            _write_text_atomic(target, content)
-            digest = _sha256_file(target)
+            if not dry_run:
+                unmanaged_bak = _backup_if_unmanaged_user_file(target)
+                if unmanaged_bak is not None:
+                    backups.append(str(unmanaged_bak))
+                _write_text_atomic(target, content)
+                digest = _sha256_file(target)
+            else:
+                digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
             rec = {
                 "host": "claude-code",
                 "name": agent_name,
@@ -992,7 +1075,9 @@ def init_host(
             written_files.append(str(target))
 
         if wire_hooks:
-            hook_changed, bak = _merge_claude_hooks(settings_path, root)
+            hook_changed, bak, hook_diff = _merge_claude_hooks(
+                settings_path, root, hook_profile=norm_hook_profile, dry_run=dry_run
+            )
             if hook_changed:
                 written_files.append(str(settings_path))
             if bak is not None:
@@ -1002,6 +1087,7 @@ def init_host(
             "mode": dispatch_mode,
             "model": chosen_model,
             "scene_models": dict(resolved_scene_models),
+            "hook_profile": norm_hook_profile if wire_hooks else "none",
             "hooks_path": str(settings_path.resolve()) if wire_hooks else "",
             "ao_version": ver,
             "updated_at": now_iso,
@@ -1016,18 +1102,23 @@ def init_host(
             if old_key in manifest["agents"]:
                 old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
                 if old_p.is_file() and _is_ao_managed_text(old_p.read_text(encoding="utf-8", errors="ignore")):
-                    old_p.unlink(missing_ok=True)
+                    if not dry_run:
+                        old_p.unlink(missing_ok=True)
+                    removed_stale_files.append(str(old_p))
                 manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
             content = _render_codex_agent(spec, agent_name=agent_name, model=agent_model, ver=ver)
             target = agents_dir / f"{agent_name}.toml"
-            unmanaged_bak = _backup_if_unmanaged_user_file(target)
-            if unmanaged_bak is not None:
-                backups.append(str(unmanaged_bak))
-            _write_text_atomic(target, content)
-            digest = _sha256_file(target)
+            if not dry_run:
+                unmanaged_bak = _backup_if_unmanaged_user_file(target)
+                if unmanaged_bak is not None:
+                    backups.append(str(unmanaged_bak))
+                _write_text_atomic(target, content)
+                digest = _sha256_file(target)
+            else:
+                digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
             rec = {
                 "host": "codex",
                 "name": agent_name,
@@ -1044,7 +1135,9 @@ def init_host(
             written_files.append(str(target))
 
         if wire_hooks:
-            hook_changed, bak = _merge_codex_hooks(hooks_path, root)
+            hook_changed, bak, hook_diff = _merge_codex_hooks(
+                hooks_path, root, hook_profile=norm_hook_profile, dry_run=dry_run
+            )
             if hook_changed:
                 written_files.append(str(hooks_path))
             if bak is not None:
@@ -1054,6 +1147,7 @@ def init_host(
             "mode": dispatch_mode,
             "model": chosen_model,
             "scene_models": dict(resolved_scene_models),
+            "hook_profile": norm_hook_profile if wire_hooks else "none",
             "hooks_path": str(hooks_path.resolve()) if wire_hooks else "",
             "home_dir": str(home.resolve()),
             "ao_version": ver,
@@ -1061,45 +1155,52 @@ def init_host(
         }
 
     elif host_key == "antigravity":
-        # Guardrail + rules host: Antigravity invokes runtime `research` / `define_subagent` with Model="flash"|"flash_lite"
-        # and has no on-disk `.antigravity/agents/` directory.
         manifest["hosts"]["antigravity"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
             "scene_models": dict(resolved_scene_models),
+            "hook_profile": norm_hook_profile if wire_hooks else "none",
             "kind": "guardrail_rules",
             "ao_version": ver,
             "updated_at": now_iso,
         }
 
-    saved_manifest = save_native_manifest(manifest, manifest_path)
-    existing_allowed: set[str] = set()
-    for rec in (manifest.get("agents") or {}).values():
-        if isinstance(rec, dict) and rec.get("model"):
-            existing_allowed.add(str(rec["model"]))
-    for hmeta in (manifest.get("hosts") or {}).values():
-        if isinstance(hmeta, dict) and hmeta.get("model"):
-            existing_allowed.add(str(hmeta["model"]))
-    all_allowed_models = sorted(existing_allowed | {chosen_model, *resolved_scene_models.values()})
-    pol_res = guard_policy.set_workspace_policy(
-        is_default=True,
-        dispatch_mode=dispatch_mode,
-        allowed_cheap_subagent_models=all_allowed_models,
-        policy_path=policy_path,
-    )
+    if dry_run:
+        saved_manifest = resolve_manifest_path(manifest_path)
+        resolved_pol_path = str(guard_policy.resolve_policy_path(policy_path))
+    else:
+        saved_manifest = save_native_manifest(manifest, manifest_path)
+        existing_allowed: set[str] = set()
+        for rec in (manifest.get("agents") or {}).values():
+            if isinstance(rec, dict) and rec.get("model"):
+                existing_allowed.add(str(rec["model"]))
+        for hmeta in (manifest.get("hosts") or {}).values():
+            if isinstance(hmeta, dict) and hmeta.get("model"):
+                existing_allowed.add(str(hmeta["model"]))
+        all_allowed_models = sorted(existing_allowed | {chosen_model, *resolved_scene_models.values()})
+        pol_res = guard_policy.set_workspace_policy(
+            is_default=True,
+            dispatch_mode=dispatch_mode,
+            allowed_cheap_subagent_models=all_allowed_models,
+            policy_path=policy_path,
+        )
+        resolved_pol_path = pol_res["policy_path"]
 
     result: dict[str, Any] = {
         "ok": True,
+        "dry_run": dry_run,
         "host": host_key,
         "mode": dispatch_mode,
         "model": chosen_model,
         "scene_models": dict(resolved_scene_models),
+        "hook_profile": norm_hook_profile if wire_hooks else "none",
+        "hook_diff": hook_diff,
         "ao_version": ver,
         "compiled_agents": compiled_records,
         "written_files": written_files,
         "backups": backups,
         "manifest_path": str(saved_manifest),
-        "policy_path": pol_res["policy_path"],
+        "policy_path": resolved_pol_path,
         "capability_targets": guard_policy.resolve_capability_targets(dispatch_mode),
     }
     if host_key == "cursor":
@@ -1425,9 +1526,17 @@ def check_native_agents_drift(
 
 
 def format_init_host_report(res: dict[str, Any]) -> str:
+    dry_tag = " [DRY-RUN — no files modified]" if res.get("dry_run") else ""
+    hook_prof = res.get("hook_profile") or "full"
+    hook_note = (
+        " (low-latency: intercepts subagent dispatch only; zero Python spawns on Read/Edit/Shell)"
+        if hook_prof == "subagent-only"
+        else ""
+    )
     lines = [
-        f"# agent-offload `init-host` — {res['host']} ({res['mode']} mode)",
+        f"# agent-offload `init-host` — {res['host']} ({res['mode']} mode){dry_tag}",
         f"- Default cheap subagent model: `{res['model']}`",
+        f"- Hook profile: `{hook_prof}`{hook_note}",
         f"- Capability routing: read=`{res['capability_targets']['read_target']}` · "
         f"write=`{res['capability_targets']['write_target']}` · "
         f"council=`{res['capability_targets']['council_target']}`",
@@ -1435,7 +1544,7 @@ def format_init_host_report(res: dict[str, Any]) -> str:
         f"- Guard policy: `{res['policy_path']}`",
     ]
     if res.get("compiled_agents"):
-        lines.append("- Compiled read-only agents:")
+        lines.append("- Planned read-only agents:" if res.get("dry_run") else "- Compiled read-only agents:")
         for rec in res["compiled_agents"]:
             lines.append(
                 f"  - `{rec['name']}` ({rec['scene']}, model=`{rec['model']}`) -> `{rec['path']}` "
@@ -1447,11 +1556,15 @@ def format_init_host_report(res: dict[str, Any]) -> str:
             "guarded by `pre_tool_guard.py` (no on-disk `.agents/` folder needed)."
         )
     if res.get("removed_stale_files"):
-        lines.append(
-            f"- Removed legacy non-autoloaded Cursor rule(s): {', '.join(res['removed_stale_files'])}"
-        )
+        label = "Would remove stale rule(s)" if res.get("dry_run") else "Removed legacy non-autoloaded Cursor rule(s)"
+        lines.append(f"- {label}: {', '.join(res['removed_stale_files'])}")
     if res.get("backups"):
         lines.append(f"- Backups created: {', '.join(res['backups'])}")
+    if res.get("hook_diff"):
+        lines.append("- Hook config diff:")
+        lines.append("```diff")
+        lines.append(str(res["hook_diff"]).rstrip())
+        lines.append("```")
     if res["host"] == "cursor":
         if res.get("rule_path"):
             lines.append(f"- Workspace rule (`.mdc`): `{res['rule_path']}` (auto-loaded by Cursor in that workspace)")

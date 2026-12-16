@@ -373,6 +373,7 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 - **Worker 在超大修改 brief 上 `mid-thinking` 超时：** 拆成更小的单文件或增量 brief，写明 `--files`，或把 `--thinking` 降到 `medium`。
 - **非 git 工作区：** `v1.6` 起自动回退到 `os.walk` + SHA-256 快照（仅快照不可用时才告警 `[READ_ONLY_UNVERIFIED]`），在非 git 目录也能检出只读/越界修改；如需执行前硬阻断请优先用 `pi`。
 - **Windows：** 已**原生支持 Windows 10/11**（PowerShell `scripts/install.ps1`、`msvcrt` 锁、`PipeStreamPump` 流式传输、Win32 进程生命周期、`.cmd`/`.bat` 长 prompt 自动落盘、`%APPDATA%\npm` 与 `nvm-windows` 发现），同时也支持 **WSL**。配置与状态路径统一保留在 `%USERPROFILE%\.config\agent-offload\` 与 `%USERPROFILE%\.local\state\agent-offload\`；若无 `python3` 可用 `py -3` 或 `python`，无管理员软链权限时直接复制目录即可。
+- **Windows / 企业杀软低延迟钩子（`--hook-profile subagent-only`）：** 在企业终端杀软扫描每个子进程的 Windows 环境下，推荐使用 `offload.py init-host cursor --hook-profile subagent-only`（可先加 `--dry-run` 预览 `hooks.json` 精确 diff），避免每次 `Read`/`Edit`/`Shell` 启 Python，同时完整保留子代理防劫持（`[UNTRUSTED_NATIVE_AGENT]`）、反 `inherit`、原生 `max_rounds=2` 与原生遥测。
 
 ---
 

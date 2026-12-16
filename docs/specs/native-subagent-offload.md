@@ -25,8 +25,10 @@ Deliver a **second core pillar** of `agent-offload` alongside external CLI/ACP w
 - Pure Python stdlib **leaf module** (`LEAF_MODULES` compliant: imports only `scenes`, `guard_policy`, `backends`, `platform_io`; zero imports of `offload`, `runner`, `jobs`, `ui`, `mcp_server`).
 - Compiles from built-in `scenes/*.md` (and SHA-256-trusted `.agent-offload/scenes/` only; never compiles unpinned project scenes) via:
   ```text
-  offload.py init-host <cursor|claude-code|codex|antigravity> [--mode native|hybrid|external] [--cheap-model <id>] [--include-plan] [--uninstall]
+  offload.py init-host <cursor|claude-code|codex|antigravity> [--mode native|hybrid|external] [--cheap-model <id>] [--scene-model <scene>=<id>] [--hook-profile full|subagent-only] [--dry-run] [--include-plan] [--uninstall]
   ```
+- **Low-Latency Windows / Corporate AV Profile (`--hook-profile subagent-only`)**:
+  - Defaults to `full` (backward-compatible). Passing `--hook-profile subagent-only` narrows `PreToolUse` to subagent dispatch (`Task` on Cursor, `Agent|Task` on Claude Code, `spawn_agent|subagent` on Codex) while preserving `SubagentStart`/`SubagentStop`, `[UNTRUSTED_NATIVE_AGENT]`, anti-`inherit` blocking, native `max_rounds=2`, and native telemetry — eliminating per-`Read`/`Edit`/`Shell` Python process spawns on Windows / endpoint-AV machines. Pass `--dry-run` to preview exact files and hook JSON diffs before writing.
 - **Default User-Scope Footprint (Capped to Protect Standing System Prompt)**:
   - Default compiled agents: **`ao-research`** and **`ao-review-diff`** (with compact embedded Round-1/Round-2 rules + `disallowedTools` blocking nested subagent spawning). Optional `--include-plan` adds **`ao-plan`**.
   - **Cursor**: `~/.cursor/agents/ao-*.md` (`model: fast` or chosen cheap model, `readonly: true`) + ready-to-paste **User Rules** block (`--print-user-rules`, since Cursor does not auto-load `~/.cursor/rules/*.mdc`; optional `--project-rules <repo>` writes workspace `<repo>/.cursor/rules/agent-offload.mdc`) + `~/.cursor/hooks.json` (cross-platform `platform_io.python_command()`).
