@@ -295,6 +295,97 @@ export interface GuardConfig {
   hardWrapMs: number;
   briefMaxChars: number;
   warnBeforeMs?: number;
+  stallRepeatFailThreshold?: number;
+  stallZeroProgressThreshold?: number;
+}
+
+export function normalizeStallError(text: string): string {
+  const s = String(text || "")
+    .replace(/\b\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?Z?\b/g, "<ts>")
+    .replace(/\b\d{2}:\d{2}:\d{2}(?:\.\d+)?\b/g, "<time>")
+    .replace(/0x[0-9a-fA-F]+/g, "<hex>")
+    .replace(/\b\d+(?:\.\d+)?\s*(?:ms|s|sec|seconds)\b/gi, "<dur>")
+    .replace(/\bpid[=: ]+\d+\b/gi, "pid=<n>")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  return s.slice(0, 160);
+}
+
+export function buildToolCallSignature(toolName: string, input: Record<string, unknown>): string {
+  const name = String(toolName || "").trim().toLowerCase();
+  if (name === "bash" && typeof input.command === "string") {
+    return `bash:${input.command.replace(/\s+/g, " ").trim().slice(0, 160)}`;
+  }
+  const paths = extractCandidatePaths(input).map((p) => normalizeSlashPath(p));
+  const extras: string[] = [];
+  if (typeof input.pattern === "string" && input.pattern.trim()) {
+    extras.push(`pat=${input.pattern.trim().slice(0, 80)}`);
+  }
+  if (typeof input.query === "string" && input.query.trim()) {
+    extras.push(`q=${input.query.trim().slice(0, 80)}`);
+  }
+  if (input.offset !== undefined && input.offset !== null) {
+    extras.push(`off=${String(input.offset)}`);
+  }
+  if (input.limit !== undefined && input.limit !== null) {
+    extras.push(`lim=${String(input.limit)}`);
+  }
+  if (input.start_line !== undefined && input.start_line !== null) {
+    extras.push(`s=${String(input.start_line)}`);
+  }
+  if (input.end_line !== undefined && input.end_line !== null) {
+    extras.push(`e=${String(input.end_line)}`);
+  }
+  const suffix = extras.length > 0 ? `|${extras.join("&")}` : "";
+  if (paths.length > 0) {
+    return `${name}:${paths.join(",")}${suffix}`;
+  }
+  if (extras.length > 0) {
+    return `${name}:${extras.join("&")}`;
+  }
+  return name;
+}
+
+function extractResultText(event: any): string {
+  if (!event) return "";
+  if (typeof event.error === "string" && event.error.trim()) return event.error.trim();
+  if (typeof event.text === "string" && event.text.trim()) return event.text.trim();
+  if (Array.isArray(event.content)) {
+    return event.content
+      .filter((b: any) => b && b.type === "text" && typeof b.text === "string")
+      .map((b: any) => b.text)
+      .join("\n")
+      .trim();
+  }
+  return "";
+}
+
+const TOOL_ERROR_RE =
+  /(?:^|\n)\s*(?:error:|traceback \(most recent call last\):|command exited with code [1-9]\d*|exit code:?\s*[1-9]\d*|failed|exception:|syntaxerror|typeerror|assertionerror|permission denied|no such file or directory)/i;
+
+function isToolResultFailure(event: any, text: string, toolName: string = ""): boolean {
+  if (!event) return false;
+  if (event.isError === true || event.is_error === true || event.ok === false) {
+    return true;
+  }
+  if (typeof event.exitCode === "number") {
+    return event.exitCode !== 0;
+  }
+  if (typeof event.exit_code === "number") {
+    return event.exit_code !== 0;
+  }
+  if (typeof event.error === "string" && event.error.trim().length > 0) {
+    return true;
+  }
+  if (event.isError === false || event.is_error === false || event.ok === true) {
+    return false;
+  }
+  // Never regex-match source/log contents returned by read/search tools as tool failures.
+  if (toolName && PATH_TOOLS.has(toolName.toLowerCase())) {
+    return false;
+  }
+  return Boolean(text && TOOL_ERROR_RE.test(text));
 }
 
 export interface GuardRuntimeActions {
@@ -328,18 +419,50 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
   let preWrapWarned = false;
   let toolWrapNotified = false;
   let contextWrapInjected = false;
+  let stallDetected = false;
+  let stallReason = "";
+  let lastCallSig = "";
+  let repeatCallCount = 0;
+  let lastFailSig = "";
+  let repeatFailCount = 0;
+  let lastErrorExcerpt = "";
+  const attemptedSigs: string[] = [];
   const warnBeforeMs =
     typeof cfg.warnBeforeMs === "number" && Number.isFinite(cfg.warnBeforeMs) && cfg.warnBeforeMs >= 0
       ? cfg.warnBeforeMs
       : 12000;
+  const stallRepeatFailThreshold =
+    typeof cfg.stallRepeatFailThreshold === "number" && Number.isFinite(cfg.stallRepeatFailThreshold)
+      ? Math.max(0, Math.floor(cfg.stallRepeatFailThreshold))
+      : 3;
+  const stallZeroProgressThreshold =
+    typeof cfg.stallZeroProgressThreshold === "number" && Number.isFinite(cfg.stallZeroProgressThreshold)
+      ? Math.max(0, Math.floor(cfg.stallZeroProgressThreshold))
+      : 4;
+
+  function recordAttempt(sig: string): void {
+    if (!sig) return;
+    if (attemptedSigs[attemptedSigs.length - 1] !== sig) {
+      attemptedSigs.push(sig);
+      if (attemptedSigs.length > 6) {
+        attemptedSigs.shift();
+      }
+    }
+  }
 
   function isSoftWrap(nowMs: number): boolean {
+    if (stallDetected) {
+      return true;
+    }
     const timeExpired = cfg.wrapupAtMs > 0 && nowMs >= cfg.wrapupAtMs;
     const turnsExpired = cfg.maxTurns > 0 && turnCount >= cfg.maxTurns;
     return timeExpired || turnsExpired;
   }
 
   function isHardWrap(nowMs: number): boolean {
+    if (stallDetected) {
+      return true;
+    }
     if (cfg.mode !== "exec") {
       return isSoftWrap(nowMs);
     }
@@ -358,6 +481,15 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
   }
 
   function buildWrapReason(): string {
+    if (stallDetected) {
+      const tried = attemptedSigs.length > 0 ? ` Attempted: ${attemptedSigs.join(" -> ")}.` : "";
+      const errPart = lastErrorExcerpt ? ` Last error: ${lastErrorExcerpt}.` : "";
+      return (
+        `[STALL_DETECTED: ESCALATE_TO_BRAIN] ${stallReason}.${errPart}${tried} ` +
+        "Tools are now disabled — stop retrying and immediately emit `[STALL_DETECTED: ESCALATE_TO_BRAIN]` " +
+        "with the exact repeated error and attempted steps so Brain can take over."
+      );
+    }
     let reason =
       "WRAP_UP_NOW: Time/turn budget reached. Tools are now disabled — do NOT call any more tools. " +
       "Immediately write your final concise report now from the evidence already gathered.";
@@ -380,6 +512,15 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       }
     }
     setThinkingWithFallback(actions, ["off", "minimal"]);
+  }
+
+  function activateStallWrap(reason: string): void {
+    if (stallDetected) {
+      return;
+    }
+    stallDetected = true;
+    stallReason = reason;
+    activateHardWrap();
   }
 
   function activateExecSoftWrap(): void {
@@ -415,6 +556,10 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
         preWrapWarned,
         toolWrapNotified,
         contextWrapInjected,
+        stallDetected,
+        stallReason,
+        repeatFailCount,
+        repeatCallCount,
       };
     },
     onTurnStart(nowMs: number = Date.now()) {
@@ -425,6 +570,31 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       syncPhase(nowMs);
     },
     onToolResult(event: any, nowMs: number = Date.now()) {
+      // Track consecutive identical tool+error failures for in-run stall detection (#108).
+      if (event && !stallDetected && stallRepeatFailThreshold > 0) {
+        const resText = extractResultText(event);
+        const toolName = String(event?.toolName || lastCallSig.split(":", 1)[0] || "tool").toLowerCase();
+        if (isToolResultFailure(event, resText, toolName)) {
+          const normErr = normalizeStallError(resText || "tool_error");
+          const failSig = `${toolName}|${normErr}`;
+          lastErrorExcerpt = (resText || "tool error").replace(/\s+/g, " ").trim().slice(0, 180);
+          if (failSig === lastFailSig) {
+            repeatFailCount += 1;
+          } else {
+            lastFailSig = failSig;
+            repeatFailCount = 1;
+          }
+          if (repeatFailCount >= stallRepeatFailThreshold) {
+            activateStallWrap(
+              `Repeated tool failure (${repeatFailCount} consecutive identical '${toolName}' errors)`
+            );
+          }
+        } else {
+          // Any successful tool execution resets consecutive failure count (progress made).
+          repeatFailCount = 0;
+          lastFailSig = "";
+        }
+      }
       syncPhase(nowMs);
       if (!event || event.structuredContent !== undefined || !Array.isArray(event.content)) {
         return undefined;
@@ -432,8 +602,9 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       if (isHardWrap(nowMs)) {
         if (!toolWrapNotified) {
           toolWrapNotified = true;
+          const wrapText = stallDetected ? `\n\n${buildWrapReason()}` : `\n\n[${buildWrapReason()}]`;
           return {
-            content: [...event.content, { type: "text", text: `\n\n[${buildWrapReason()}]` }],
+            content: [...event.content, { type: "text", text: wrapText }],
           };
         }
         return undefined;
@@ -564,6 +735,26 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
         }
       }
 
+      // 5. In-run zero-progress repeated-call loop detection (#108).
+      // Never triggers on a single slow command; only triggers on M consecutive identical calls.
+      const callSig = buildToolCallSignature(toolName, input);
+      recordAttempt(callSig);
+      if (!stallDetected && stallZeroProgressThreshold > 0 && callSig) {
+        if (callSig === lastCallSig && !WRITE_TOOLS.has(toolName)) {
+          repeatCallCount += 1;
+          if (repeatCallCount >= stallZeroProgressThreshold) {
+            activateStallWrap(
+              `Zero-progress loop (${repeatCallCount} consecutive identical calls to '${callSig}')`
+            );
+            toolWrapNotified = true;
+            return { block: true, reason: buildWrapReason() };
+          }
+        } else {
+          lastCallSig = callSig;
+          repeatCallCount = 1;
+        }
+      }
+
       return undefined;
     },
   };
@@ -575,6 +766,16 @@ export default function piDelegateGuard(pi: any) {
   const rawHardWrap = Number(process.env.PI_GUARD_HARD_WRAP_MS);
   const rawBriefMax = Number(process.env.PI_GUARD_BRIEF_MAX_CHARS);
   const rawWarnBefore = Number(process.env.PI_GUARD_WARN_BEFORE_MS);
+  const rawStallFail = process.env.AO_STALL_REPEAT_FAIL_THRESHOLD;
+  const rawStallLoop = process.env.AO_STALL_ZERO_PROGRESS_THRESHOLD;
+  const stallRepeatFailThreshold =
+    rawStallFail !== undefined && rawStallFail !== "" && Number.isFinite(Number(rawStallFail))
+      ? Math.max(0, Math.floor(Number(rawStallFail)))
+      : 3;
+  const stallZeroProgressThreshold =
+    rawStallLoop !== undefined && rawStallLoop !== "" && Number.isFinite(Number(rawStallLoop))
+      ? Math.max(0, Math.floor(Number(rawStallLoop)))
+      : 4;
 
   const actions: GuardRuntimeActions = {
     setActiveTools: typeof pi?.setActiveTools === "function" ? (names) => pi.setActiveTools(names) : undefined,
@@ -593,6 +794,8 @@ export default function piDelegateGuard(pi: any) {
       hardWrapMs: Number.isFinite(rawHardWrap) && rawHardWrap >= 0 ? rawHardWrap : 12000,
       briefMaxChars: Number.isFinite(rawBriefMax) && rawBriefMax > 0 ? Math.floor(rawBriefMax) : 0,
       warnBeforeMs: Number.isFinite(rawWarnBefore) && rawWarnBefore >= 0 ? rawWarnBefore : 12000,
+      stallRepeatFailThreshold,
+      stallZeroProgressThreshold,
     },
     actions,
   );
