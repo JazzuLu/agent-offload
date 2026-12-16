@@ -129,13 +129,14 @@
 
 ---
 
-## Next · v1.9.0 — "Focused Distribution & Multi-Registry Launch"
+## Shipped · v1.9.0 — "Focused Distribution & Multi-Registry Launch" ✅
 
-*Goal: Publish the dual-core (External CLI/ACP + Host-Native Cheap Subagent) v1.8 release to the top 3 high-ROI channels after resolving global registry naming.*
+*Goal: Publish the dual-core (External CLI/ACP + Host-Native Cheap Subagent) release to the top 3 high-ROI channels after resolving global registry naming.*
 
-- [ ] **Multi-Registry Manifests & Namespace Decision (`#13`, `p1`)**: resolve global registry slug (avoiding `igorxmel/agent-offload` collision) and standardize `SKILL.md`, `.claude-plugin/marketplace.json`, and Official MCP Registry `server.json`
-- [ ] **Focused Skill & MCP Launches (`#14`, `p1`; `#15`, `p2`)**: launch on `skills.sh`, Official MCP Registry, and Claude Code Marketplace first
-- [x] **Auto Update Check & Per-Invocation Update/Restart Reminder (`#82`, `p2`)**: `docs/specs/auto-update-check.md` + leaf `scripts/update_check.py` (cache-only `<2ms` hot path, redirect-only strict 3-part SemVer anti-prompt-injection probe, zero-daemon daemon-thread / `spawn_detached_worker` async refresh, unresolved symlink-flip restart detection, compact `⚡ AO:` receipt segment + structured MCP JSON `update_notice` + `doctor`/`show`/`update`/`ui` integration, AST-enforced `pre_tool_guard.py` exclusion)
+- [x] **Multi-Registry Manifests & Namespace Decision (`#13`, PR #95)**: resolved global registry slug (`io.github.JazzuLu/agent-offload`, `JazzuLu/agent-offload`, `jazzulu-agent-offload`), added zero-dep deterministic `ZIP_STORED` MCPB packager (`scripts/build_mcpb.py`), standardized `SKILL.md`, `.claude-plugin/marketplace.json` + `.claude-plugin/plugin.json`, and Official MCP Registry `server.json`
+- [x] **CLI-First Skill Launch on `skills.sh` (`#14`, PR #96)**: verified live `npx skills add JazzuLu/agent-offload` listing (`https://skills.sh/jazzulu/agent-offload/agent-offload`), remediated live Snyk `E004`/`W011`/`W013` findings in `SKILL.md`, and updated bilingual READMEs
+- [ ] **Official MCP Registry & Claude Code Marketplace Live Verification (`#15`, `p2`)**: publish `v1.9.0` `server.json` (`io.github.JazzuLu/agent-offload`) after `.mcpb` GitHub Release asset lands and verify Claude Code Marketplace end-to-end
+- [x] **Auto Update Check & Per-Invocation Update/Restart Reminder (`#82`, PR #89, shipped in `v1.8.1`)**: `docs/specs/auto-update-check.md` + leaf `scripts/update_check.py` (cache-only `<2ms` hot path, redirect-only strict 3-part SemVer anti-prompt-injection probe, zero-daemon daemon-thread / `spawn_detached_worker` async refresh, unresolved symlink-flip restart detection, compact `⚡ AO:` receipt segment + structured MCP JSON `update_notice` + `doctor`/`show`/`update`/`ui` integration, AST-enforced `pre_tool_guard.py` exclusion)
 
 ---
 

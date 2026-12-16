@@ -3,6 +3,25 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.9.0] — 2026-12-16
+
+**Minor Release — Multi-Registry Distribution Manifests, Deterministic MCPB Bundles & `skills.sh` Launch**
+
+### Added
+- **Multi-registry distribution manifests & deterministic MCPB packager (`docs/specs/multi-registry-distribution.md`, `scripts/build_mcpb.py`, `server.json`, `.claude-plugin/marketplace.json`, `.claude-plugin/plugin.json`, `scripts/check_release.py`, `.github/workflows/release.yml`, `tests/test_distribution.py`, `#13` PR #95)**:
+  - Resolved global namespace collision with `igorxmel/agent-offload` via owner-scoped namespaces across all Tier-1 channels: `io.github.JazzuLu/agent-offload` (Official MCP Registry), `JazzuLu/agent-offload` / `agent-offload` (`skills.sh`), and `jazzulu-agent-offload` / `agent-offload` (Claude Code Plugin Marketplace).
+  - Added zero-dependency stdlib leaf `scripts/build_mcpb.py` producing mathematically cross-OS byte-identical `ZIP_STORED` `.mcpb` bundles (`manifest_version: "0.3"`, `server.type: "python"`, `platform_overrides.win32.command: "python"`) and syncing `server.json` (`2025-12-11` official schema) with exact `fileSha256`.
+  - Added `.claude-plugin/marketplace.json` & `.claude-plugin/plugin.json` (`PreToolUse`/`SubagentStart`/`SubagentStop` hooks + 3-tool `mcpServers` via `${CLAUDE_PLUGIN_ROOT}`), release-gate manifest parity + `--tag` live SHA-256 verification, and `release.yml` `.mcpb` release asset publishing.
+  - Added `tests/test_distribution.py` covering manifest schemas, `ZIP_STORED` determinism, release-gate SHA mismatch, and a live fresh-directory `.mcpb` unpack + stdio JSON-RPC `initialize`/`tools/list` boot test.
+- **`skills.sh` CLI-First skill launch & `SKILL.md` security hygiene (`skills/agent-offload/SKILL.md`, `README.md`, `README.zh-CN.md`, `tests/test_distribution.py`, `#14` PR #96)**:
+  - Verified live `npx skills add JazzuLu/agent-offload` listing at `https://skills.sh/jazzulu/agent-offload/agent-offload` and documented it in bilingual READMEs alongside the Claude Code Plugin Marketplace install flow.
+  - Hardened agent-facing `SKILL.md` against live Snyk `E004`/`W011`/`W013` security findings by removing guardrail-bypass, auto-relaxation, raw `rm -f`, and autonomous config-write instructions while keeping human-confirmed admin docs in `README.md`.
+
+### Fixed
+- **Deterministic `budget --json` i18n test (`tests/test_i18n.py`, `#93` PR #94)**: froze `budget.time.time` in `test_cli_lang_flag_both_positions_and_json_identity` to eliminate wall-clock second-boundary and midnight-rollover flakes.
+
+---
+
 ## [1.8.1] — 2026-12-15
 
 **Patch Release — Cache-First Auto Update Check & Restart Reminders + `show` UX Alignment**
