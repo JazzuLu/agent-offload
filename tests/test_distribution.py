@@ -103,6 +103,12 @@ class MultiRegistryManifestTests(unittest.TestCase):
         self.assertEqual(meta.get("version"), check_release.read_plugin_version(ROOT))
         self.assertEqual(meta.get("mcp-name"), "io.github.JazzuLu/agent-offload")
 
+    def test_skill_md_has_no_guardrail_bypass_instructions(self) -> None:
+        body = (ROOT / "skills" / "agent-offload" / "SKILL.md").read_text(encoding="utf-8")
+        self.assertNotIn("--profile bypass", body)
+        self.assertNotIn("rm -f ", body)
+        self.assertIn("~/.local/share/agent-offload", body)
+
     def test_claude_code_marketplace_and_plugin_manifests(self) -> None:
         plugin_ver = check_release.read_plugin_version(ROOT)
         market_path = ROOT / ".claude-plugin" / "marketplace.json"
