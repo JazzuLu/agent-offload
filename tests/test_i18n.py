@@ -232,7 +232,10 @@ class I18nCliAndGuardrailTests(unittest.TestCase):
     def test_cli_lang_flag_both_positions_and_json_identity(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             bpath = pathlib.Path(tmp) / "budget.json"
-            with mock.patch.object(budget, "resolve_budget_path", return_value=bpath):
+            with (
+                mock.patch.object(budget, "resolve_budget_path", return_value=bpath),
+                mock.patch.object(budget.time, "time", return_value=1700000000.0),
+            ):
                 rc1, zh_after = self._run_cli(["budget", "--lang", "zh"])
                 rc2, zh_before = self._run_cli(["--lang", "zh", "budget"])
                 self.assertEqual(rc1, 0)
