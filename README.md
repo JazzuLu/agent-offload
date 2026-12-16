@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.8.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.9.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 **English** | [简体中文](README.zh-CN.md)
 
@@ -37,6 +37,13 @@ Install and configure agent-offload by following https://raw.githubusercontent.c
 
 ```bash
 npx skills add JazzuLu/agent-offload
+```
+
+**Claude Code Plugin Marketplace** (full plugin bundle: Skill + balanced `PreToolUse`/`SubagentStart`/`SubagentStop` hooks + 3-tool MCP server):
+
+```text
+/plugin marketplace add JazzuLu/agent-offload
+/plugin install agent-offload@jazzulu-agent-offload
 ```
 
 **One-command zero-dep installer** (full local runtime + hooks; defaults to **CLI-First**, pass `--mode mcp` / `-Mode mcp` for optional 3-tool MCP hosts):
@@ -126,7 +133,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
 | **`acp`** (Universal Agent Client Protocol) | ✅ Live (v1.7) | **Layer-2 Permission Intercept** + post-run audit | Declarative `agents.json` | Stdlib JSON-RPC stdio adapter (`scripts/acp_client.py`) with fail-closed read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.8.1`; next: `v1.9.0` Multi-Registry Launch) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.9.0`; next: `v2.0.0` Scene Ecosystem & Native Scoped-Write) and explicit non-goals.
 
 ---
 

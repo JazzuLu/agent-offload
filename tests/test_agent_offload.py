@@ -295,7 +295,7 @@ class TestMcpAndHooks(unittest.TestCase):
         )
         lines = [json.loads(ln) for ln in proc.stdout.strip().splitlines()]
         self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
-        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.8.1")
+        self.assertEqual(lines[0]["result"]["serverInfo"]["version"], "1.9.0")
         self.assertEqual(
             [t["name"] for t in lines[1]["result"]["tools"]],
             ["offload", "offload_batch", "offload_job"],
@@ -309,7 +309,7 @@ class TestMcpAndHooks(unittest.TestCase):
     def test_mcp_timeout_contract_descriptions_and_plugin_version_alignment(self) -> None:
         plugin_meta = json.loads((SCRIPTS.parent / "plugin.json").read_text(encoding="utf-8"))
         self.assertEqual(plugin_meta["version"], mcp_server.SERVER_INFO["version"])
-        self.assertEqual(plugin_meta["version"], "1.8.1")
+        self.assertEqual(plugin_meta["version"], "1.9.0")
 
         tools_by_name = {t["name"]: t for t in mcp_server.TOOLS}
         batch_desc = tools_by_name["offload_batch"]["description"]
