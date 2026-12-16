@@ -3,7 +3,7 @@
   "name": "io.github.JazzuLu/agent-offload",
   "title": "Agent Offload",
   "description": "Brain-Hands task offloading MCP server (3 tools): delegate scans, reviews & edits to cheap workers.",
-  "version": "1.9.3",
+  "version": "1.10.0",
   "websiteUrl": "https://github.com/JazzuLu/agent-offload",
   "repository": {
     "url": "https://github.com/JazzuLu/agent-offload",
@@ -13,9 +13,9 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "identifier": "https://github.com/JazzuLu/agent-offload/releases/download/v1.9.3/agent-offload-v1.9.3.mcpb",
-      "version": "1.9.3",
-      "fileSha256": "aaa55345cb461eaac7c6f298e41e9eb5cfbdaf8dd6f9168764b482d44120f6bb",
+      "identifier": "https://github.com/JazzuLu/agent-offload/releases/download/v1.10.0/agent-offload-v1.10.0.mcpb",
+      "version": "1.10.0",
+      "fileSha256": "75713574c8965da0ab4f171c4246b512ba92ec8d374f9e8017cf1d6d4edd0534",
       "transport": {
         "type": "stdio"
       }

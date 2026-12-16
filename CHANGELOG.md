@@ -3,6 +3,24 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.10.0] — 2026-12-16
+
+**Minor Release — Subscription Quota UX, In-Run Stall Guard, Attribution Funnel, Host-Native Upgrades & One-Click Uninstall**
+
+### Added
+- **In-run worker stall & repeat-failure loop guard (`scripts/pi_guard_ext.ts`, `scripts/stream_parser.py`, `scripts/runner.py`, `scripts/audit.py`, `rules/AGENTS.md`, `tests/test_stall_guard.py`, `#108` PR #123)**: detects consecutive identical tool+normalized-error failures (default `N=3`) and zero-progress repeated non-write calls (default `M=4`) without false-firing on slow commands, sliced reads, distinct grep patterns, or literal marker quotes; escalates cleanly via `[STALL_DETECTED: ESCALATE_TO_BRAIN]` while preserving read-only checks and dirty worktrees.
+- **Subscription/free billing modes for Brain & workers + low-ROI signals (`scripts/catalog.py`, `scripts/role_pool.py`, `scripts/setup_wizard.py`, `scripts/offload.py`, `scripts/audit.py`, `scripts/runner.py`, `scripts/ui.py`, `scripts/i18n.py`, `scenes/exec.md`, `rules/AGENTS.md`, `tests/test_billing_and_low_roi.py`, `#109` PR #124)**: optional `billing: "subscription" | "free" | "api"` on both Brain reference and individual worker/role-pool bindings (`--brain-billing`, `--worker-billing`, interactive wizard, `show`), quota-first receipts/stats/Web UI leading with `shielded_tokens` & flagship calls offloaded, anti-double-planning `exec` guidance, and non-blocking `low_roi` signals.
+- **Per-scene & task-chain attribution funnel (`scripts/audit.py`, `scripts/offload.py`, `scripts/runner.py`, `scripts/ui.py`, `scripts/i18n.py`, `tests/test_attribution_funnel.py`, `#110` PR #125)**: `offload.py stats --breakdown [--json]` and zero-dependency pure HTML/CSS/SVG **Scene Attribution Funnel** + **Task Chains** view/drawer (`session_key` / `handoff_from` union-find grouping) with Dark/Light mode and full EN/ZH parity.
+- **Safe one-click uninstall (`scripts/uninstaller.py`, `scripts/offload.py`, `scripts/install.sh`, `scripts/install.ps1`, `scripts/i18n.py`, `tests/test_uninstaller.py`, `#115` PR #120)**: `offload.py uninstall [--dry-run] [--purge] [--host ...] [--yes]` plus `install.sh --uninstall` and `install.ps1 -Uninstall` with surgical hook/agent cleanup, `.bak` backups, dev git checkout protection, and fail-closed non-TTY safety.
+- **Per-scene cheap model overrides in `init-host` (`scripts/host_compiler.py`, `scripts/offload.py`, `scripts/setup_wizard.py`, `scripts/doctor.py`, `tests/test_host_compiler.py`, `#112` PR #121)**: repeatable `--scene-model <scene>=<model>` for cross-family native review (`ao-research` vs `ao-review-diff`), strict cheap-model & duplicate validation, and multi-host policy unioning.
+- **Low-latency `--hook-profile subagent-only` & `--dry-run` in `init-host` (`scripts/host_compiler.py`, `scripts/offload.py`, `tests/test_host_compiler.py`, `#113` PR #122)**: skip `PreToolUse` hook registration on Cursor/Claude Code/Codex for high-frequency Windows/AV workflows while keeping `SubagentStart` guardrails active, plus zero-write `--dry-run` preview with cross-OS LF SHA-256 parity.
+- **Documentation & official multi-model recipes (`README.md`, `README.zh-CN.md`, `skills/agent-offload/SKILL.md`, `#107` PR #118)**: documented mid-session `effort`-switch Prefix KV-Cache invalidation, official Recipes A & B, and explicit non-goal against consumer web-chat reverse proxies.
+
+### Changed
+- **`scripts/runner.py` architectural decomposition (`scripts/stream_parser.py`, `scripts/setup_wizard.py`, `scripts/worktree.py`, `scripts/job_store.py`, `tests/test_architecture.py`, `#114` PR #119)**: extracted 3 focused leaf modules, reduced `scripts/runner.py` from `168 KB` to `~124 KB`, and added an enforced `RUNNER_MAX_BYTES = 130_000` architecture gate.
+
+---
+
 ## [1.9.3] — 2026-12-16
 
 **Patch Release — Cursor User Rules Flow & Opt-In `--project-rules`**

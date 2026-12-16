@@ -140,6 +140,19 @@
 
 ---
 
+## Shipped · v1.10.0 — "Subscription Quota UX, Stall Guard, Attribution Funnel & Community Hardening" ✅
+
+*Goal: Incorporate real-world multi-model community feedback and external user issues — protecting flagship subscription quotas, halting cheap-worker stall loops, visualizing per-scene/task-chain attribution, upgrading host-native `init-host` ergonomics, decomposing `runner.py`, and shipping safe one-click uninstall.*
+
+- [x] **In-Run Stall & Repeat-Failure Detection (`#108`, PR #123)**: `pi_guard_ext.ts` + `stream_parser.py` `InRunStallMonitor` escalating repeat identical failures (`N=3`) and zero-progress loops (`M=4`) via `[STALL_DETECTED: ESCALATE_TO_BRAIN]` without false-firing on slow commands or multi-slice code reads
+- [x] **Subscription/Free Billing Modes & Low-ROI Signals (`#109`, PR #124)**: optional `billing: subscription|free|api` on both Brain reference and per-worker/pool bindings, quota-first receipts/stats/UI, anti-double-planning `exec` brief guidance, and non-blocking `low_roi` tagging
+- [x] **Per-Scene & Task-Chain Attribution Funnel (`#110`, PR #125)**: `offload.py stats --breakdown [--json]` + zero-dep pure HTML/CSS/SVG Scene Attribution Funnel and `session_key`/`handoff_from` Task Chains drawer in `scripts/ui.py` (shareable SVG/PNG export explicitly deferred)
+- [x] **One-Click Uninstall (`#115`, PR #120)**: leaf `scripts/uninstaller.py` + `offload.py uninstall` / `install.sh --uninstall` / `install.ps1 -Uninstall` with `--dry-run`, `--purge`, `--host`, `.bak` backups, and dev checkout protection
+- [x] **Host-Native Ergonomics & `runner.py` Decomposition (`#111`–`#114`, PRs #116, #119, #121, #122)**: Cursor User Rules flow (`v1.9.3`), repeatable `--scene-model` cross-family native review, low-latency `--hook-profile subagent-only` + `--dry-run`, and 3 new leaf modules (`stream_parser.py`, `setup_wizard.py`, `worktree.py`) with a `130 KB` `runner.py` architecture gate
+- [x] **Docs & Official Recipes (`#107`, PR #118)**: mid-session `effort`-switch KV-cache invalidation warning, Recipes A & B, and explicit web-chat reverse-proxy non-goal
+
+---
+
 ## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write, MCP Tasks & Signal-Gated Portal"
 
 *Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
