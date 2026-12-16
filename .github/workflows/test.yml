@@ -9,11 +9,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: test-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unittest:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:

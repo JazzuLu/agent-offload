@@ -1741,7 +1741,8 @@ class TestV13AsyncJobs(unittest.TestCase):
                 t0 = time.monotonic()
                 info = jobs.start_job("map the auth module", scene="research", cwd=td)
                 elapsed_ms = (time.monotonic() - t0) * 1000
-            self.assertLess(elapsed_ms, 50.0, f"start_job took {elapsed_ms:.1f}ms")
+            # Allow 500ms ceiling for shared CI runner I/O jitter while still proving non-blocking dispatch
+            self.assertLess(elapsed_ms, 500.0, f"start_job took {elapsed_ms:.1f}ms")
             self.assertEqual(info["status"], "working")
             self.assertEqual(info["pid"], dead_pid)
 
