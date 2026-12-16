@@ -534,11 +534,16 @@ def check_guardrails_and_hooks(plugin_root: pathlib.Path | None = None) -> dict[
         if native_drift["configured"]
         else ""
     )
+    native_notes = (
+        f" Note: {' '.join(native_drift.get('notes') or [])}"
+        if native_drift["configured"] and native_drift.get("notes")
+        else ""
+    )
     return _check(
         "guardrails_and_hooks",
         "Guardrails & hooks",
         "PASS",
-        f"hooks.json valid; {host_summary}{native_summary}pre_tool_guard.py compiles; pi_guard_ext.ts present.",
+        f"hooks.json valid; {host_summary}{native_summary}pre_tool_guard.py compiles; pi_guard_ext.ts present.{native_notes}",
     )
 
 
@@ -571,11 +576,12 @@ def check_native_agents(
             "; ".join(res["issues"]),
             "Re-run `offload.py init-host <host>` or remove untrusted project-level `ao-*` agent files.",
         )
+    notes_suffix = f" Note: {' '.join(res.get('notes') or [])}" if res.get("notes") else ""
     return _check(
         "native_agents",
         "Native cheap subagents",
         "PASS",
-        f"{res['agent_count']} native agent(s) verified across {', '.join(res['hosts'])}.",
+        f"{res['agent_count']} native agent(s) verified across {', '.join(res['hosts'])}.{notes_suffix}",
     )
 
 

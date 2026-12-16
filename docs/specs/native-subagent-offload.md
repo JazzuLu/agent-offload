@@ -29,7 +29,7 @@ Deliver a **second core pillar** of `agent-offload` alongside external CLI/ACP w
   ```
 - **Default User-Scope Footprint (Capped to Protect Standing System Prompt)**:
   - Default compiled agents: **`ao-research`** and **`ao-review-diff`** (with compact embedded Round-1/Round-2 rules + `disallowedTools` blocking nested subagent spawning). Optional `--include-plan` adds **`ao-plan`**.
-  - **Cursor**: `~/.cursor/agents/ao-*.md` (`model: fast` or chosen cheap model, `readonly: true`) + user rule + `~/.cursor/hooks.json` (cross-platform `platform_io.python_command()`).
+  - **Cursor**: `~/.cursor/agents/ao-*.md` (`model: fast` or chosen cheap model, `readonly: true`) + ready-to-paste **User Rules** block (`--print-user-rules`, since Cursor does not auto-load `~/.cursor/rules/*.mdc`; optional `--project-rules <repo>` writes workspace `<repo>/.cursor/rules/agent-offload.mdc`) + `~/.cursor/hooks.json` (cross-platform `platform_io.python_command()`).
   - **Claude Code**: `~/.claude/agents/ao-*.md` (`model: haiku` or chosen cheap model, `disallowedTools: Edit, Write, Bash, Agent, Task`) + hook registration.
   - **Codex (`#79`)**: `~/.codex/agents/ao-*.toml` (`sandbox_mode = "read-only"`, explicit cheap `model` + `model_reasoning_effort = "low"`) + `doctor` check for `[features] multi_agent = true`.
   - **Antigravity**: Guardrail + rules host (no synthetic on-disk `.agents/` compiler target; enforces `Model="flash"|"flash_lite"` and built-in read-only `research`).

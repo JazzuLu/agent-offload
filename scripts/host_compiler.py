@@ -319,26 +319,88 @@ def _render_codex_agent(
     ])
 
 
-def _render_cursor_rule(*, mode: str, model: str, ver: str, include_plan: bool) -> str:
+def render_cursor_user_rules(
+    *,
+    mode: str = "native",
+    model: str | None = None,
+    ver: str | None = None,
+    include_plan: bool = False,
+    plugin_root: pathlib.Path | None = None,
+) -> str:
+    """Render ready-to-paste Cursor User Rules (Settings -> Rules -> User Rules)."""
+    dispatch_mode = guard_policy.normalize_dispatch_mode(mode)
+    chosen_model = (model or DEFAULT_CHEAP_MODEL_BY_HOST["cursor"]).strip()
+    if not is_valid_cheap_native_model(chosen_model):
+        raise ValueError(
+            f"Refusing non-cheap or flagship model {chosen_model!r} for host-native subagents. "
+            "Use an explicit cheap tier (e.g. fast, haiku, flash, mini, nano)."
+        )
+    resolved_ver = ver or plugin_version(plugin_root)
     agents_list = "`@ao-research` (multi-file scans), `@ao-review-diff` (adversarial diff audit)"
     if include_plan:
         agents_list += ", `@ao-plan` (blind clean-context architecture proposal)"
     return "\n".join([
-        "---",
-        "description: agent-offload Brain-Hands native cheap subagent routing rules",
-        "alwaysApply: true",
-        "---",
-        f"{_AO_GENERATED_MARKER} v{ver} rule host=cursor mode={mode} -->",
+        f"{_AO_GENERATED_MARKER} v{resolved_ver} rule host=cursor mode={dispatch_mode} -->",
         "",
         "# Brain-Hands Native Offload (`agent-offload`)",
         "",
-        f"- **Active dispatch mode**: `{mode}` (default cheap model: `{model}`).",
+        f"- **Active dispatch mode**: `{dispatch_mode}` (default cheap model: `{chosen_model}`).",
         f"- **Delegate low-SNR read-only work** (>2 code files, >200 lines, logs, diff reviews) to verified read-only cheap subagents: {agents_list}.",
         "- **Never spawn `inherit`/flagship subagents** for routine scans or exploration.",
         "- **Preserve Brain KV cache**: keep architecture, tradeoffs, high-density primary prose/specs, and final verification in Brain.",
         "- **Surface receipts verbatim**: include the 1-line `⚡ AO-Native: ...` (or `⚡ AO: ...`) receipt in your final reply.",
         "",
     ])
+
+
+def _render_cursor_rule(*, mode: str, model: str, ver: str, include_plan: bool) -> str:
+    body = render_cursor_user_rules(mode=mode, model=model, ver=ver, include_plan=include_plan)
+    return "\n".join([
+        "---",
+        "description: agent-offload Brain-Hands native cheap subagent routing rules",
+        "alwaysApply: true",
+        "---",
+        body,
+    ])
+
+
+def _is_legacy_cursor_home_rule(
+    rule_path: str,
+    home: pathlib.Path,
+    *,
+    include_process_home: bool = True,
+) -> bool:
+    """Return True if rule_path points at `<home>/.cursor/rules/*.mdc` (not auto-loaded by Cursor)."""
+    raw = str(rule_path or "").strip()
+    if not raw:
+        return False
+    expanded = pathlib.Path(os.path.abspath(os.path.expanduser(raw)))
+    if expanded.suffix.lower() != ".mdc":
+        return False
+    parents = [expanded.parent]
+    try:
+        resolved = pathlib.Path(raw).expanduser().resolve()
+        if resolved.parent not in parents:
+            parents.append(resolved.parent)
+    except OSError:
+        pass
+    candidates = [home / ".cursor" / "rules"]
+    if include_process_home:
+        default_home = pathlib.Path.home() / ".cursor" / "rules"
+        if default_home not in candidates:
+            candidates.append(default_home)
+    candidate_dirs: list[pathlib.Path] = []
+    for base in candidates:
+        ab = pathlib.Path(os.path.abspath(str(base)))
+        if ab not in candidate_dirs:
+            candidate_dirs.append(ab)
+        try:
+            rb = base.resolve()
+            if rb not in candidate_dirs:
+                candidate_dirs.append(rb)
+        except OSError:
+            pass
+    return any(p in candidate_dirs for p in parents)
 
 
 def _write_text_atomic(path: pathlib.Path, content: str, *, mode_bits: int = 0o644) -> None:
@@ -595,11 +657,19 @@ def init_host(
     policy_path: str | pathlib.Path | None = None,
     plugin_root: pathlib.Path | None = None,
     wire_hooks: bool = True,
+    project_rules_dir: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Compile read-only scenes into user-scope native cheap subagents + manifest + policy."""
     host_key = str(host or "").strip().lower()
     if host_key not in SUPPORTED_HOSTS:
         raise ValueError(f"Unsupported host {host!r}; expected one of {', '.join(SUPPORTED_HOSTS)}.")
+    if project_rules_dir is not None and host_key != "cursor":
+        raise ValueError("--project-rules is only supported for host 'cursor'.")
+    resolved_project_rules_dir: pathlib.Path | None = None
+    if project_rules_dir is not None:
+        resolved_project_rules_dir = pathlib.Path(project_rules_dir).expanduser().resolve()
+        if not resolved_project_rules_dir.is_dir():
+            raise ValueError(f"--project-rules directory does not exist: {resolved_project_rules_dir}")
     dispatch_mode = guard_policy.normalize_dispatch_mode(mode)
     chosen_model = (cheap_model or DEFAULT_CHEAP_MODEL_BY_HOST[host_key]).strip()
     if not is_valid_cheap_native_model(chosen_model):
@@ -610,6 +680,15 @@ def init_host(
 
     root = plugin_root or PLUGIN_ROOT
     home = pathlib.Path(home_dir).expanduser() if home_dir is not None else pathlib.Path.home()
+    if resolved_project_rules_dir is not None:
+        home_targets = {home.resolve()}
+        if home_dir is None:
+            home_targets.add(pathlib.Path.home().resolve())
+        if resolved_project_rules_dir in home_targets:
+            raise ValueError(
+                "--project-rules must point to a project workspace directory, not your home directory "
+                "(Cursor does not auto-load ~/.cursor/rules/*.mdc)."
+            )
     ver = plugin_version(root)
     now_iso = datetime.datetime.now(datetime.timezone.utc).isoformat()
 
@@ -637,10 +716,13 @@ def init_host(
     written_files: list[str] = []
     backups: list[str] = []
     compiled_records: list[dict[str, Any]] = []
+    removed_stale_files: list[str] = []
+    cursor_user_rules_text: str | None = None
+    cursor_rule_mode: str | None = None
+    cursor_rule_path: str | None = None
 
     if host_key == "cursor":
         agents_dir = home / ".cursor" / "agents"
-        rules_path = home / ".cursor" / "rules" / "agent-offload.mdc"
         hooks_path = home / ".cursor" / "hooks.json"
 
         # Remove stale optional ao-plan if not requested on re-init.
@@ -675,12 +757,75 @@ def init_host(
             compiled_records.append(rec)
             written_files.append(str(target))
 
-        rule_content = _render_cursor_rule(mode=dispatch_mode, model=chosen_model, ver=ver, include_plan=include_plan)
-        rule_bak = _backup_if_unmanaged_user_file(rules_path)
-        if rule_bak is not None:
-            backups.append(str(rule_bak))
-        _write_text_atomic(rules_path, rule_content)
-        written_files.append(str(rules_path))
+        # Clean up legacy AO-managed `~/.cursor/rules/agent-offload.mdc` or a replaced workspace rule.
+        stale_candidates: list[pathlib.Path] = [home / ".cursor" / "rules" / "agent-offload.mdc"]
+        new_rule_resolved = (
+            (resolved_project_rules_dir / ".cursor" / "rules" / "agent-offload.mdc").resolve()
+            if resolved_project_rules_dir is not None
+            else None
+        )
+        prev_cursor_meta = manifest["hosts"].get("cursor")
+        prev_rule_sha = (
+            str(prev_cursor_meta.get("rule_sha256") or "").strip()
+            if isinstance(prev_cursor_meta, dict)
+            else ""
+        )
+        prev_rule_resolved_str = ""
+        if isinstance(prev_cursor_meta, dict):
+            prev_rule = str(prev_cursor_meta.get("rule_path") or "").strip()
+            if prev_rule:
+                prev_p = pathlib.Path(prev_rule)
+                try:
+                    prev_resolved = prev_p.resolve()
+                except OSError:
+                    prev_resolved = prev_p
+                prev_rule_resolved_str = str(prev_resolved)
+                if prev_resolved != new_rule_resolved and prev_p not in stale_candidates:
+                    stale_candidates.append(prev_p)
+        for stale_p in stale_candidates:
+            if stale_p.is_file():
+                try:
+                    if _is_ao_managed_text(stale_p.read_text(encoding="utf-8", errors="ignore")):
+                        try:
+                            stale_res_str = str(stale_p.resolve())
+                        except OSError:
+                            stale_res_str = str(stale_p)
+                        if prev_rule_sha and stale_res_str == prev_rule_resolved_str:
+                            if _sha256_file(stale_p) != prev_rule_sha:
+                                bak = _backup_if_exists(stale_p)
+                                if bak is not None:
+                                    backups.append(str(bak))
+                        stale_p.unlink()
+                        removed_stale_files.append(str(stale_p))
+                except OSError:
+                    pass
+
+        cursor_user_rules_text = render_cursor_user_rules(
+            mode=dispatch_mode,
+            model=chosen_model,
+            ver=ver,
+            include_plan=include_plan,
+        )
+        cursor_rule_sha = ""
+        if resolved_project_rules_dir is not None:
+            rules_path = resolved_project_rules_dir / ".cursor" / "rules" / "agent-offload.mdc"
+            rule_content = _render_cursor_rule(
+                mode=dispatch_mode,
+                model=chosen_model,
+                ver=ver,
+                include_plan=include_plan,
+            )
+            rule_bak = _backup_if_unmanaged_user_file(rules_path)
+            if rule_bak is not None:
+                backups.append(str(rule_bak))
+            _write_text_atomic(rules_path, rule_content)
+            written_files.append(str(rules_path))
+            cursor_rule_mode = "project_rules"
+            cursor_rule_path = str(rules_path.resolve())
+            cursor_rule_sha = _sha256_file(rules_path)
+        else:
+            cursor_rule_mode = "user_rules"
+            cursor_rule_path = ""
 
         hook_changed = False
         if wire_hooks:
@@ -693,8 +838,11 @@ def init_host(
         manifest["hosts"]["cursor"] = {
             "mode": dispatch_mode,
             "model": chosen_model,
-            "rule_path": str(rules_path.resolve()),
+            "rule_mode": cursor_rule_mode,
+            "rule_path": cursor_rule_path,
+            "rule_sha256": cursor_rule_sha,
             "hooks_path": str(hooks_path.resolve()) if wire_hooks else "",
+            "home_dir": str(home.resolve()),
             "ao_version": ver,
             "updated_at": now_iso,
         }
@@ -819,7 +967,7 @@ def init_host(
         policy_path=policy_path,
     )
 
-    return {
+    result: dict[str, Any] = {
         "ok": True,
         "host": host_key,
         "mode": dispatch_mode,
@@ -832,6 +980,13 @@ def init_host(
         "policy_path": pol_res["policy_path"],
         "capability_targets": guard_policy.resolve_capability_targets(dispatch_mode),
     }
+    if host_key == "cursor":
+        result["rule_mode"] = cursor_rule_mode
+        result["rule_path"] = cursor_rule_path
+        result["cursor_user_rules"] = cursor_user_rules_text
+        if removed_stale_files:
+            result["removed_stale_files"] = removed_stale_files
+    return result
 
 
 def uninstall_host(
@@ -1071,12 +1226,14 @@ def check_native_agents_drift(
             "configured": False,
             "status": "PASS",
             "issues": [],
+            "notes": [],
             "hosts": [],
             "agent_count": 0,
         }
 
     cur_ver = plugin_version(plugin_root)
     issues: list[str] = []
+    notes: list[str] = []
     for key, rec in sorted(agents_map.items()):
         if not isinstance(rec, dict):
             issues.append(f"malformed manifest entry '{key}'")
@@ -1093,6 +1250,37 @@ def check_native_agents_drift(
                 f"re-run `offload.py init-host {host}` to refresh."
             )
 
+    if "cursor" in hosts_map:
+        cursor_meta = hosts_map.get("cursor") if isinstance(hosts_map.get("cursor"), dict) else {}
+        explicit_cursor_home = home_dir is not None or bool(cursor_meta.get("home_dir"))
+        cursor_home = (
+            pathlib.Path(home_dir).expanduser()
+            if home_dir is not None
+            else pathlib.Path(cursor_meta.get("home_dir") or pathlib.Path.home()).expanduser()
+        )
+        cursor_rule_path = str(cursor_meta.get("rule_path") or "").strip()
+        if cursor_rule_path and _is_legacy_cursor_home_rule(
+            cursor_rule_path,
+            cursor_home,
+            include_process_home=not explicit_cursor_home,
+        ):
+            issues.append(
+                f"Cursor rule_path points to `{cursor_rule_path}`, which Cursor does not auto-load; "
+                "re-run `offload.py init-host cursor` and paste the rule into Cursor Settings -> Rules -> User Rules "
+                "(or pass `--project-rules <repo>`)."
+            )
+        elif cursor_rule_path:
+            if not pathlib.Path(cursor_rule_path).is_file():
+                issues.append(
+                    f"Cursor project rule file missing (`{cursor_rule_path}`); "
+                    "re-run `offload.py init-host cursor --project-rules <repo>`."
+                )
+        else:
+            notes.append(
+                "Cursor does not auto-load `~/.cursor/rules/*.mdc`: ensure global rules are pasted into "
+                "Cursor Settings -> Rules -> User Rules (`offload.py init-host cursor --print-user-rules`)."
+            )
+
     if "codex" in hosts_map:
         codex_meta = hosts_map.get("codex") if isinstance(hosts_map.get("codex"), dict) else {}
         codex_home = home_dir if home_dir is not None else (codex_meta.get("home_dir") or None)
@@ -1104,6 +1292,7 @@ def check_native_agents_drift(
         "configured": True,
         "status": "WARN" if issues else "PASS",
         "issues": issues,
+        "notes": notes,
         "hosts": sorted(hosts_map.keys()),
         "agent_count": len(agents_map),
     }
@@ -1128,6 +1317,26 @@ def format_init_host_report(res: dict[str, Any]) -> str:
             "- Antigravity uses runtime `invoke_subagent(TypeName='research', Model='flash')` "
             "guarded by `pre_tool_guard.py` (no on-disk `.agents/` folder needed)."
         )
+    if res.get("removed_stale_files"):
+        lines.append(
+            f"- Removed legacy non-autoloaded Cursor rule(s): {', '.join(res['removed_stale_files'])}"
+        )
     if res.get("backups"):
         lines.append(f"- Backups created: {', '.join(res['backups'])}")
+    if res["host"] == "cursor":
+        if res.get("rule_path"):
+            lines.append(f"- Workspace rule (`.mdc`): `{res['rule_path']}` (auto-loaded by Cursor in that workspace)")
+        else:
+            lines.append(
+                "- Cursor global rules (**manual paste required**): Cursor does **not** auto-load "
+                "`~/.cursor/rules/*.mdc`. Paste the block below into **Cursor Settings -> Rules -> User Rules** "
+                "(or re-run with `--project-rules <repo>` for workspace-level `.cursor/rules/agent-offload.mdc`, "
+                "or run `offload.py init-host cursor --print-user-rules`):"
+            )
+            user_rules = str(res.get("cursor_user_rules") or "").rstrip()
+            if user_rules:
+                lines.append("")
+                lines.append("```markdown")
+                lines.append(user_rules)
+                lines.append("```")
     return "\n".join(lines)

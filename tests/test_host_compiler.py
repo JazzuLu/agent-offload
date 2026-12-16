@@ -85,7 +85,15 @@ class HostNativeCompilerTests(unittest.TestCase):
         self.assertTrue((self.home / ".cursor" / "agents" / "ao-research.md").is_file())
         self.assertTrue((self.home / ".cursor" / "agents" / "ao-review-diff.md").is_file())
         self.assertFalse((self.home / ".cursor" / "agents" / "ao-plan.md").exists())
-        self.assertTrue((self.home / ".cursor" / "rules" / "agent-offload.mdc").is_file())
+        # Issue #111: Cursor does not auto-load ~/.cursor/rules/*.mdc; default uses User Rules paste block
+        self.assertFalse((self.home / ".cursor" / "rules" / "agent-offload.mdc").exists())
+        self.assertEqual(res["rule_mode"], "user_rules")
+        self.assertEqual(res["rule_path"], "")
+        self.assertIn("@ao-research", res["cursor_user_rules"])
+        self.assertNotIn("alwaysApply:", res["cursor_user_rules"])
+        report = host_compiler.format_init_host_report(res)
+        self.assertIn("User Rules", report)
+        self.assertIn("~/.cursor/rules/*.mdc", report)
         self.assertTrue((self.home / ".cursor" / "hooks.json.bak").is_file())
 
         # Compiled review-diff embeds Round-2 protocol and receipt
@@ -112,22 +120,215 @@ class HostNativeCompilerTests(unittest.TestCase):
             plugin_root=ROOT,
         )
         self.assertEqual([r["name"] for r in res2["compiled_agents"]], ["ao-research", "ao-review-diff", "ao-plan"])
+        self.assertIn("@ao-plan", res2["cursor_user_rules"])
         merged2 = json.loads(cursor_hooks.read_text(encoding="utf-8"))
         self.assertEqual(len(merged2["hooks"]["preToolUse"]), 2)
 
-        # Doctor drift check passes when clean
+        # Doctor drift check passes when clean and includes Cursor User Rules reminder
         chk = doctor.check_native_agents(cwd=self.repo, manifest_path=self.manifest, plugin_root=ROOT)
         self.assertEqual(chk["status"], "PASS")
+        self.assertIn("User Rules", chk["detail"])
 
-        # Uninstall cleans compiled ao-* files & rule while leaving user hooks intact
+        # Uninstall cleans compiled ao-* files while leaving user hooks intact
         un = host_compiler.uninstall_host("cursor", manifest_path=self.manifest, policy_path=self.policy)
         self.assertTrue(un["ok"])
         self.assertFalse((self.home / ".cursor" / "agents" / "ao-research.md").exists())
-        self.assertFalse((self.home / ".cursor" / "rules" / "agent-offload.mdc").exists())
         self.assertTrue(cursor_hooks.is_file())
         # Policy resets to external when no native hosts remain
         eff = guard_policy.resolve_effective_policy(cwd=self.repo, policy_path=self.policy)
         self.assertEqual(eff["dispatch_mode"], "external")
+
+    def test_init_host_cursor_project_rules_legacy_warn_and_print_user_rules(self) -> None:
+        # 1) --project-rules writes workspace-level <repo>/.cursor/rules/agent-offload.mdc
+        res = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+            project_rules_dir=self.repo,
+        )
+        proj_rule = self.repo / ".cursor" / "rules" / "agent-offload.mdc"
+        self.assertTrue(proj_rule.is_file())
+        self.assertEqual(res["rule_mode"], "project_rules")
+        self.assertEqual(res["rule_path"], str(proj_rule.resolve()))
+        rule_txt = proj_rule.read_text(encoding="utf-8")
+        self.assertIn("alwaysApply: true", rule_txt)
+        self.assertIn("@ao-research", rule_txt)
+        self.assertFalse((self.home / ".cursor" / "rules" / "agent-offload.mdc").exists())
+        chk_proj = doctor.check_native_agents(cwd=self.repo, manifest_path=self.manifest, plugin_root=ROOT)
+        self.assertEqual(chk_proj["status"], "PASS")
+        self.assertNotIn("User Rules", chk_proj["detail"])
+
+        # Hand-edited workspace rule is backed up (.bak) before removal on mode switch
+        proj_rule.write_text(rule_txt + "\n- custom user note\n", encoding="utf-8")
+        res_back = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertEqual(res_back["rule_mode"], "user_rules")
+        self.assertFalse(proj_rule.exists())
+        self.assertIn(str(proj_rule.resolve()), res_back.get("removed_stale_files", []))
+        self.assertTrue(proj_rule.with_name(proj_rule.name + ".bak").is_file())
+
+        # Re-create project rule and verify uninstall_host removes it cleanly
+        host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+            project_rules_dir=self.repo,
+        )
+        self.assertTrue(proj_rule.is_file())
+        un = host_compiler.uninstall_host("cursor", manifest_path=self.manifest, policy_path=self.policy)
+        self.assertTrue(un["ok"])
+        self.assertFalse(proj_rule.exists())
+
+        # Reject home_dir and non-existent paths for --project-rules
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "cursor",
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+                project_rules_dir=self.home,
+            )
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "cursor",
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+                project_rules_dir=self.repo / "does-not-exist",
+            )
+
+        # 2) Legacy manifest pointing at ~/.cursor/rules/agent-offload.mdc warns in doctor & cleans on re-init
+        res_clean = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertTrue(res_clean["ok"])
+        legacy_rule = self.home / ".cursor" / "rules" / "agent-offload.mdc"
+        legacy_rule.parent.mkdir(parents=True, exist_ok=True)
+        legacy_rule.write_text(
+            "<!-- generated by agent-offload host_compiler v1.9.2 rule host=cursor -->\n# old\n",
+            encoding="utf-8",
+        )
+        mf = host_compiler.load_native_manifest(self.manifest)
+        mf["hosts"]["cursor"]["rule_path"] = str(legacy_rule.resolve())
+        host_compiler.save_native_manifest(mf, self.manifest)
+
+        chk_warn = doctor.check_native_agents(
+            cwd=self.repo,
+            manifest_path=self.manifest,
+            plugin_root=ROOT,
+            home_dir=self.home,
+        )
+        self.assertEqual(chk_warn["status"], "WARN")
+        self.assertIn("does not auto-load", chk_warn["detail"])
+
+        # Symlinked legacy home rule (~/.cursor/rules/agent-offload.mdc -> dotfiles) must also WARN
+        dotfiles_rule = self.home / "dotfiles" / "agent-offload.mdc"
+        dotfiles_rule.parent.mkdir(parents=True, exist_ok=True)
+        dotfiles_rule.write_text("# dotfile rule\n", encoding="utf-8")
+        legacy_symlink = self.home / ".cursor" / "rules" / "symlinked.mdc"
+        try:
+            legacy_symlink.symlink_to(dotfiles_rule)
+        except OSError:
+            legacy_symlink = None
+        if legacy_symlink is not None:
+            mf["hosts"]["cursor"]["rule_path"] = str(legacy_symlink)
+            host_compiler.save_native_manifest(mf, self.manifest)
+            chk_sym = doctor.check_native_agents(
+                cwd=self.repo,
+                manifest_path=self.manifest,
+                plugin_root=ROOT,
+                home_dir=self.home,
+            )
+            self.assertEqual(chk_sym["status"], "WARN")
+            self.assertIn("does not auto-load", chk_sym["detail"])
+            legacy_symlink.unlink(missing_ok=True)
+            mf["hosts"]["cursor"]["rule_path"] = str(legacy_rule.resolve())
+            host_compiler.save_native_manifest(mf, self.manifest)
+
+        # Re-init cleans up the stale AO-managed home rule
+        res_re = host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertFalse(legacy_rule.exists())
+        self.assertIn(str(legacy_rule), res_re.get("removed_stale_files", []))
+
+        # Unmanaged user file at ~/.cursor/rules/agent-offload.mdc is NEVER deleted
+        legacy_rule.write_text("# my custom cursor note\n", encoding="utf-8")
+        host_compiler.init_host(
+            "cursor",
+            mode="native",
+            home_dir=self.home,
+            manifest_path=self.manifest,
+            policy_path=self.policy,
+            plugin_root=ROOT,
+        )
+        self.assertTrue(legacy_rule.is_file())
+
+        # Non-cursor host rejects --project-rules
+        with self.assertRaises(ValueError):
+            host_compiler.init_host(
+                "claude-code",
+                home_dir=self.home,
+                manifest_path=self.manifest,
+                policy_path=self.policy,
+                plugin_root=ROOT,
+                project_rules_dir=self.repo,
+            )
+
+        # 3) CLI --print-user-rules prints clean block without writing files & rejects incompatible flags
+        import subprocess
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "offload.py"), "init-host", "cursor", "--print-user-rules"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        self.assertIn("@ao-research", out.stdout)
+        self.assertNotIn("alwaysApply:", out.stdout)
+        bad = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "offload.py"), "init-host", "claude-code", "--print-user-rules"],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(bad.returncode, 0)
+        bad_combo = subprocess.run(
+            [
+                sys.executable,
+                str(ROOT / "scripts" / "offload.py"),
+                "init-host",
+                "cursor",
+                "--uninstall",
+                "--project-rules",
+                str(self.repo),
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(bad_combo.returncode, 0)
 
     def test_init_host_claude_code_and_antigravity_and_hard_bans(self) -> None:
         # Hard bans: scenes/fast.md banned; exec deferred; flagship models rejected
