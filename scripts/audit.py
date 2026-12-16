@@ -152,6 +152,7 @@ def build_run_event(
     fallback_to: str | None = None,
     fallback_reason: str | None = None,
     handoff_from: str | None = None,
+    session_key: str | None = None,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -306,6 +307,8 @@ def build_run_event(
         evt["fallback_tag"] = f"[FALLBACK: {fallback_from} -> {fallback_to}]"
     if handoff_from:
         evt["handoff_from"] = handoff_from
+    if session_key and str(session_key).strip():
+        evt["session_key"] = str(session_key).strip()
     return evt
 
 
@@ -461,12 +464,264 @@ def read_audit_events(
     return events, skipped
 
 
+def _median_int(values: list[int]) -> int:
+    if not values:
+        return 0
+    s = sorted(values)
+    mid = len(s) // 2
+    if len(s) % 2 == 1:
+        return s[mid]
+    return (s[mid - 1] + s[mid]) // 2
+
+
+def compute_attribution_from_events(
+    events: list[dict[str, Any]],
+    *,
+    window: str = "all",
+    now: float | None = None,
+    max_chains: int = 20,
+) -> dict[str, Any]:
+    """Compute per-scene time/token/waste funnel and multi-step task chains (#110)."""
+    now_ts = time.time() if now is None else float(now)
+    cutoff = _window_cutoff(window, now_ts)
+
+    run_rows: list[dict[str, Any]] = []
+    for ev in events:
+        if not isinstance(ev, dict) or ev.get("event") != "run":
+            continue
+        ts_val = ev.get("ts")
+        if cutoff is not None:
+            try:
+                if float(ts_val) < cutoff:
+                    continue
+            except (TypeError, ValueError):
+                continue
+        wt = ev.get("worker_tokens") if isinstance(ev.get("worker_tokens"), dict) else {}
+        try:
+            dur_ms = max(0, int(ev.get("duration_ms") or 0))
+            in_t = max(0, int(wt.get("input") or 0))
+            cr_t = max(0, int(wt.get("cache_read") or 0))
+            cw_t = max(0, int(wt.get("cache_write") or 0))
+            out_t = max(0, int(wt.get("output") or 0))
+            tot_t = max(in_t + cr_t + cw_t + out_t, int(wt.get("total") or 0))
+            brief_t = max(0, int(ev.get("brief_tokens_est") or 0))
+            sh_raw = ev.get("shielded_tokens")
+            sh_t = max(0, int(sh_raw)) if sh_raw is not None else 0
+            w_cost = max(0.0, float(ev.get("worker_cost_usd") or 0.0))
+            outcome = str(ev.get("outcome") or "error")
+            if "wasted_usd" in ev and ev.get("wasted_usd") is not None:
+                wasted = max(0.0, float(ev.get("wasted_usd") or 0.0))
+            else:
+                wasted = w_cost if outcome not in ("ok", "escalated") else 0.0
+            if not (math.isfinite(w_cost) and math.isfinite(wasted)):
+                continue
+        except (TypeError, ValueError):
+            continue
+        scene = str(ev.get("scene") or "unknown")
+        low_roi = (
+            bool(ev.get("low_roi"))
+            if "low_roi" in ev
+            else is_low_roi_run(
+                scene=scene,
+                outcome=outcome,
+                worker_total=tot_t,
+                brief_tokens_est=brief_t,
+                shielded_tokens=sh_t if sh_raw is not None else None,
+            )
+        )
+        run_rows.append(
+            {
+                "run_id": str(ev.get("run_id") or ""),
+                "ts": float(ts_val or 0.0) if isinstance(ts_val, (int, float)) else 0.0,
+                "ts_iso": str(ev.get("ts_iso") or ""),
+                "cwd_name": str(ev.get("cwd_name") or ""),
+                "scene": scene,
+                "backend": str(ev.get("backend") or "unknown"),
+                "model": str(ev.get("model") or ""),
+                "outcome": outcome,
+                "duration_ms": dur_ms,
+                "total_tokens": tot_t,
+                "shielded_tokens": sh_t,
+                "worker_cost_usd": round(w_cost, 6),
+                "wasted_usd": round(wasted, 6),
+                "low_roi": low_roi,
+                "stall": outcome in ("stall_detected", "stall_escalated"),
+                "failed": outcome not in ("ok", "escalated"),
+                "handoff_from": str(ev.get("handoff_from") or "").strip(),
+                "session_key": str(ev.get("session_key") or ev.get("session_id") or "").strip(),
+                "job_id": str(ev.get("job_id") or "").strip(),
+            }
+        )
+
+    total_dur = sum(r["duration_ms"] for r in run_rows)
+    total_tok = sum(r["total_tokens"] for r in run_rows)
+    total_sh = sum(r["shielded_tokens"] for r in run_rows)
+    total_wasted = sum(r["wasted_usd"] for r in run_rows)
+    total_failed = sum(1 for r in run_rows if r["failed"])
+
+    buckets: dict[str, dict[str, Any]] = {}
+    for r in run_rows:
+        b = buckets.setdefault(
+            r["scene"],
+            {
+                "scene": r["scene"],
+                "runs": 0,
+                "ok": 0,
+                "failed": 0,
+                "stall_runs": 0,
+                "low_roi_runs": 0,
+                "duration_ms": 0,
+                "_durs": [],
+                "total_tokens": 0,
+                "shielded_tokens": 0,
+                "worker_cost_usd": 0.0,
+                "wasted_usd": 0.0,
+            },
+        )
+        b["runs"] += 1
+        if r["outcome"] in ("ok", "escalated"):
+            b["ok"] += 1
+        if r["failed"]:
+            b["failed"] += 1
+        if r["stall"]:
+            b["stall_runs"] += 1
+        if r["low_roi"]:
+            b["low_roi_runs"] += 1
+        b["duration_ms"] += r["duration_ms"]
+        b["_durs"].append(r["duration_ms"])
+        b["total_tokens"] += r["total_tokens"]
+        b["shielded_tokens"] += r["shielded_tokens"]
+        b["worker_cost_usd"] = round(b["worker_cost_usd"] + r["worker_cost_usd"], 6)
+        b["wasted_usd"] = round(b["wasted_usd"] + r["wasted_usd"], 6)
+
+    scene_funnel: list[dict[str, Any]] = []
+    for b in sorted(buckets.values(), key=lambda x: (-x["duration_ms"], -x["runs"], x["scene"])):
+        durs = b.pop("_durs")
+        b["median_duration_ms"] = _median_int(durs)
+        b["duration_share_pct"] = round(100.0 * b["duration_ms"] / total_dur, 1) if total_dur > 0 else 0.0
+        b["token_share_pct"] = round(100.0 * b["total_tokens"] / total_tok, 1) if total_tok > 0 else 0.0
+        b["shielded_share_pct"] = round(100.0 * b["shielded_tokens"] / total_sh, 1) if total_sh > 0 else 0.0
+        if total_wasted > 0:
+            b["waste_share_pct"] = round(100.0 * b["wasted_usd"] / total_wasted, 1)
+        elif total_failed > 0:
+            b["waste_share_pct"] = round(100.0 * b["failed"] / total_failed, 1)
+        else:
+            b["waste_share_pct"] = 0.0
+        b["low_roi_share_pct"] = round(100.0 * b["low_roi_runs"] / b["runs"], 1) if b["runs"] > 0 else 0.0
+        scene_funnel.append(b)
+
+    # Group multi-step task chains via union-find over explicit session_key and handoff_from links.
+    n = len(run_rows)
+    parent = list(range(n))
+
+    def _find(x: int) -> int:
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    def _union(a: int, b: int) -> None:
+        ra, rb = _find(a), _find(b)
+        if ra != rb:
+            parent[rb] = ra
+
+    id_to_idx: dict[str, int] = {}
+    session_first: dict[str, int] = {}
+    handoff_first: dict[str, int] = {}
+    for i, r in enumerate(run_rows):
+        if r["run_id"]:
+            id_to_idx[r["run_id"]] = i
+        if r["job_id"]:
+            id_to_idx[r["job_id"]] = i
+        sk = r["session_key"]
+        if sk:
+            if sk in session_first:
+                _union(session_first[sk], i)
+            else:
+                session_first[sk] = i
+    for i, r in enumerate(run_rows):
+        hf = r["handoff_from"]
+        if not hf:
+            continue
+        if hf in id_to_idx:
+            _union(id_to_idx[hf], i)
+        if hf in handoff_first:
+            _union(handoff_first[hf], i)
+        else:
+            handoff_first[hf] = i
+
+    grouped: dict[int, list[dict[str, Any]]] = {}
+    for i, r in enumerate(run_rows):
+        grouped.setdefault(_find(i), []).append(r)
+
+    task_chains: list[dict[str, Any]] = []
+    for steps in grouped.values():
+        if len(steps) < 2:
+            continue
+        steps_sorted = sorted(steps, key=lambda x: (x["ts"], x["ts_iso"]))
+        first = steps_sorted[0]
+        last = steps_sorted[-1]
+        chain_id = (
+            next((s["session_key"] for s in steps_sorted if s["session_key"]), "")
+            or next((s["handoff_from"] for s in steps_sorted if s["handoff_from"]), "")
+            or first["run_id"]
+            or "chain"
+        )
+        task_chains.append(
+            {
+                "chain_id": chain_id,
+                "cwd_name": first["cwd_name"] or next((s["cwd_name"] for s in steps_sorted if s["cwd_name"]), ""),
+                "stages": [s["scene"] for s in steps_sorted],
+                "steps_count": len(steps_sorted),
+                "total_duration_ms": sum(s["duration_ms"] for s in steps_sorted),
+                "total_tokens": sum(s["total_tokens"] for s in steps_sorted),
+                "total_shielded_tokens": sum(s["shielded_tokens"] for s in steps_sorted),
+                "total_cost_usd": round(sum(s["worker_cost_usd"] for s in steps_sorted), 6),
+                "total_wasted_usd": round(sum(s["wasted_usd"] for s in steps_sorted), 6),
+                "failed_steps": sum(1 for s in steps_sorted if s["failed"]),
+                "stall_steps": sum(1 for s in steps_sorted if s["stall"]),
+                "low_roi_steps": sum(1 for s in steps_sorted if s["low_roi"]),
+                "started_ts": first["ts"],
+                "latest_ts": last["ts"],
+                "started_ts_iso": first["ts_iso"],
+                "steps": [
+                    {
+                        "run_id": s["run_id"],
+                        "ts_iso": s["ts_iso"],
+                        "scene": s["scene"],
+                        "backend": s["backend"],
+                        "model": s["model"],
+                        "outcome": s["outcome"],
+                        "duration_ms": s["duration_ms"],
+                        "total_tokens": s["total_tokens"],
+                        "shielded_tokens": s["shielded_tokens"],
+                        "worker_cost_usd": s["worker_cost_usd"],
+                        "wasted_usd": s["wasted_usd"],
+                        "low_roi": s["low_roi"],
+                        "handoff_from": s["handoff_from"],
+                        "session_key": s["session_key"],
+                    }
+                    for s in steps_sorted
+                ],
+            }
+        )
+    task_chains.sort(key=lambda c: (-c["latest_ts"], c["chain_id"]))
+    if max_chains > 0:
+        task_chains = task_chains[:max_chains]
+
+    return {
+        "scene_funnel": scene_funnel,
+        "task_chains": task_chains,
+    }
+
+
 def compute_stats(
     audit_path: pathlib.Path,
     *,
     window: str = "all",
     now: float | None = None,
     user_config: dict[str, Any] | None = None,
+    breakdown: bool = False,
 ) -> dict[str, Any]:
     events, skipped = read_audit_events(audit_path)
     return compute_stats_from_events(
@@ -476,6 +731,7 @@ def compute_stats(
         now=now,
         skipped_lines=skipped,
         user_config=user_config,
+        breakdown=breakdown,
     )
 
 
@@ -487,6 +743,7 @@ def compute_stats_from_events(
     now: float | None = None,
     skipped_lines: int = 0,
     user_config: dict[str, Any] | None = None,
+    breakdown: bool = False,
 ) -> dict[str, Any]:
     now_ts = time.time() if now is None else float(now)
     cutoff = _window_cutoff(window, now_ts)
@@ -707,7 +964,7 @@ def compute_stats_from_events(
         else (last_event_brain_billing or cfg_brain_billing or "api")
     )
 
-    return {
+    result = {
         "window": window,
         "audit_path": str(audit_path) if audit_path is not None else "",
         "events_read": events_read,
@@ -744,6 +1001,9 @@ def compute_stats_from_events(
         "by_scene": dict(sorted(by_scene.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
         "by_backend": dict(sorted(by_backend.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
     }
+    if breakdown:
+        result["attribution"] = compute_attribution_from_events(events, window=window, now=now_ts)
+    return result
 
 
 def _fmt_tokens(n: int) -> str:
@@ -754,7 +1014,7 @@ def _fmt_tokens(n: int) -> str:
     return str(n)
 
 
-def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
+def format_stats_report(summary: dict[str, Any], *, lang: str = "en", breakdown: bool = False) -> str:
     lines: list[str] = [
         t("stats.title", lang, window=summary["window"]),
         t("stats.ledger", lang, path=summary["audit_path"]),
@@ -887,6 +1147,78 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
                     saved=d["est_saved_usd"],
                 )
             )
+
+    if breakdown or summary.get("attribution"):
+        attr = summary.get("attribution") or {}
+        funnel = attr.get("scene_funnel") or []
+        chains = attr.get("task_chains") or []
+        lines.append(t("stats.funnel_header", lang))
+        if funnel:
+            for item in funnel:
+                extra_bits: list[str] = []
+                if item.get("stall_runs"):
+                    extra_bits.append(f"stall={item['stall_runs']}")
+                if item.get("low_roi_runs"):
+                    extra_bits.append(f"low_roi={item['low_roi_runs']}")
+                extra = (", " + ", ".join(extra_bits)) if extra_bits else ""
+                if brain_bill in ("subscription", "free"):
+                    cost_part = (
+                        f" | ref=${item['worker_cost_usd']:.4f}"
+                        if item.get("worker_cost_usd", 0.0) > 0
+                        else ""
+                    )
+                else:
+                    waste_note = f" wasted=${item['wasted_usd']:.4f}" if item.get("wasted_usd", 0.0) > 0 else ""
+                    cost_part = f" | worker=${item['worker_cost_usd']:.4f}{waste_note}"
+                lines.append(
+                    t(
+                        "stats.funnel_line",
+                        lang,
+                        scene=item["scene"],
+                        runs=item["runs"],
+                        ok=item["ok"],
+                        failed=item["failed"],
+                        extra=extra,
+                        dur_s=item["duration_ms"] / 1000.0,
+                        dur_pct=item["duration_share_pct"],
+                        med_s=item["median_duration_ms"] / 1000.0,
+                        tokens=_fmt_tokens(item["total_tokens"]),
+                        tok_pct=item["token_share_pct"],
+                        shielded=_fmt_tokens(item["shielded_tokens"]),
+                        sh_pct=item["shielded_share_pct"],
+                        cost_part=cost_part,
+                    )
+                )
+        else:
+            lines.append(t("stats.funnel_empty", lang))
+
+        lines.append(t("stats.chains_header", lang))
+        if chains:
+            for ch in chains:
+                c_bits: list[str] = []
+                if ch.get("failed_steps"):
+                    c_bits.append(f"fail={ch['failed_steps']}")
+                if ch.get("stall_steps"):
+                    c_bits.append(f"stall={ch['stall_steps']}")
+                if ch.get("low_roi_steps"):
+                    c_bits.append(f"low_roi={ch['low_roi_steps']}")
+                c_extra = (" | " + ", ".join(c_bits)) if c_bits else ""
+                lines.append(
+                    t(
+                        "stats.chain_line",
+                        lang,
+                        chain_id=ch["chain_id"],
+                        repo=ch["cwd_name"] or "-",
+                        stages=" -> ".join(ch["stages"]),
+                        steps=ch["steps_count"],
+                        dur_s=ch["total_duration_ms"] / 1000.0,
+                        tokens=_fmt_tokens(ch["total_tokens"]),
+                        shielded=_fmt_tokens(ch["total_shielded_tokens"]),
+                        extra=c_extra,
+                    )
+                )
+        else:
+            lines.append(t("stats.chains_empty", lang))
 
     if summary["skipped_lines"]:
         lines.append(t("stats.skipped_footer", lang, count=summary["skipped_lines"]))
