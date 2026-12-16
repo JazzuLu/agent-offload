@@ -3,13 +3,13 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.9.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.9.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 [English](README.md) | **简体中文**
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.9.1**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.9.2**。
 
 - **双核派工 — 外部 CLI/ACP + 宿主原生便宜子代理（v1.8 零外部 CLI 模式）：** 既可派给本机廉价 CLI（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、HTTP **`api`**、标准库 **`acp`**），也可运行 `offload.py init-host <cursor|claude-code|codex|antigravity> --mode native` 一键编译用户级只读便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan`），无需额外 API Key，自带 SHA-256 防劫持校验（`[UNTRUSTED_NATIVE_AGENT]`）、fail-closed `max_rounds=2` 门禁（`[MAX_ROUNDS_EXCEEDED]`）与诚实未计费原生遥测。
 - **统一四宿主 `PreToolUse` 护栏、原生 Windows 安装器与独立策略：** 覆盖 `hooks/antigravity.json`、`hooks/claude-code.json`、`hooks/cursor.json` 与 Codex `apply_patch` / `Bash` / `spawn_agent`（含子代理递归隔离与零依赖 PowerShell `scripts/install.ps1`），配合独立 `offload.py policy`（`balanced` / `prose` / `bypass`）与干净旗舰子代理（`[ALLOW_FRONTIER_SUBAGENT]`）。

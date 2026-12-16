@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.9.2] — 2026-12-16
+
+**Patch Release — Automated Official MCP Registry OIDC Publishing & CI Stability**
+
+### Added
+- **Automated Official MCP Registry OIDC publishing (`.github/workflows/publish-mcp.yml`, `.github/workflows/release.yml`, `README.md`, `README.zh-CN.md`, `ROADMAP.md`, `#15` PR #101)**: least-privilege `id-token: write` workflow with SHA-256-pinned `mcp-publisher v1.8.33`, live `.mcpb` SHA-256 verification, and idempotent registry pre-check to publish `io.github.JazzuLu/agent-offload` on every stable release.
+
+### Fixed
+- **Official MCP Registry MCPB payload compliance (`scripts/build_mcpb.py`, `scripts/check_release.py`, `server.json`, `tests/test_distribution.py`, `#104` PR #105)**: omitted `registryBaseUrl` from `registryType: "mcpb"` entries (rejected server-side by `registry.modelcontextprotocol.io`) and enforced fail-closed in `check_release.py` and tests.
+- **CI runner stability (`tests/test_agent_offload.py`, `.github/workflows/test.yml`, `#102` PR #103)**: relaxed flaky `start_job` CI ceiling from `50ms` to `500ms` and coalesced superseded `push: main` runs with `timeout-minutes: 15` to eliminate macOS queue cancellations.
+
+---
+
 ## [1.9.1] — 2026-12-16
 
 **Patch Release — Multi-Registry Distribution & Release-Tag Test Isolation**
