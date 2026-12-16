@@ -1,0 +1,64 @@
+{
+  "name": "agent-offload",
+  "version": "1.8.1",
+  "description": "Multi-backend Brain-Hands task offloading plugin (CLI-First, Host-Native Subagent & 3-tool MCP): keep your flagship model pinned with an unbroken KV cache while delegating scans, reviews, and scoped edits to cheap workers under code-enforced guardrails.",
+  "author": {
+    "name": "JazzuLu",
+    "url": "https://github.com/JazzuLu"
+  },
+  "homepage": "https://github.com/JazzuLu/agent-offload",
+  "repository": "https://github.com/JazzuLu/agent-offload",
+  "license": "MIT",
+  "keywords": [
+    "agent-offload",
+    "brain-hands",
+    "subagent",
+    "mcp",
+    "guardrails",
+    "cost-optimization"
+  ],
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|Bash|Agent|Task",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/pre_tool_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/pre_tool_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "SubagentStop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${CLAUDE_PLUGIN_ROOT}/scripts/pre_tool_guard.py\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "mcpServers": {
+    "agent-offload": {
+      "command": "python3",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/scripts/mcp_server.py"
+      ]
+    }
+  }
+}

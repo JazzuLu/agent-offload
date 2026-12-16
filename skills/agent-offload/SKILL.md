@@ -8,6 +8,16 @@ description: >-
   code-enforced guardrails. Load on demand for CLI/MCP syntax, brief templates,
   SHA-256 project scene trust, long-task async jobs, breaker/round resets, and
   troubleshooting.
+license: MIT
+compatibility: >-
+  Python 3.10+ (100% stdlib, zero third-party runtime dependencies). Works on
+  macOS, Linux, and Windows across Antigravity, Claude Code, Cursor, Codex, and
+  MCP hosts.
+metadata:
+  author: JazzuLu
+  version: "1.8.1"
+  repository: https://github.com/JazzuLu/agent-offload
+  mcp-name: io.github.JazzuLu/agent-offload
 ---
 
 # `agent-offload` — Brain-Hands Playbook (CLI-First + Optional MCP)
@@ -84,7 +94,7 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
 - **Clean-Context Frontier Subagents (3-host consistent: Antigravity `invoke_subagent`, Claude Code `Agent`/`Task`, Codex `spawn_agent`):** Keep routine/explore scans on AO cheap workers (`research`). When Brain intentionally needs a zero-history flagship context (e.g., long-form drafting or deep synthesis), tag `[ALLOW_FRONTIER_SUBAGENT]` in the prompt/role or set `--profile prose` / `--allow-frontier-subagent` on that workspace.
 - **Direct Read vs Offload `research`:** Keep high-density primary sources (`facts.md`, editorial briefs, PRDs, voice lexicons) in Brain directly — 15:1+ lossy worker compression destroys framing nuance. If a `research` worker emits `[DIRECT_READ_RECOMMENDED]` or `runner` flags `[PROXY_MASKING_DETECTED]`, read the primary files directly.
 - **State & Reset Commands** (private XDG root `${XDG_STATE_HOME:-~/.local/state}/agent-offload`):
-  - Health check: `python3 <ao>/scripts/offload.py doctor`
+  - Health & updates: `python3 <ao>/scripts/offload.py doctor` | `update --check` | `update`
   - Savings & budget: `python3 <ao>/scripts/offload.py stats` | `budget` | `ui`
   - Reset breaker (2 failures / 30m TTL): `rm -f ~/.local/state/agent-offload/state/breaker.json` (or `--force` after redesigning)
   - Reset `max_rounds` (2h TTL): pass `--force` to start a new review cycle, or `rm -f ~/.local/state/agent-offload/state/rounds.json`

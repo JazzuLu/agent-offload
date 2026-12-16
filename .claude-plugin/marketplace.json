@@ -1,0 +1,35 @@
+{
+  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "name": "jazzulu-agent-offload",
+  "owner": {
+    "name": "JazzuLu",
+    "url": "https://github.com/JazzuLu"
+  },
+  "metadata": {
+    "description": "Brain-Hands task offloading plugin for Claude Code: CLI-First skill, balanced guardrails, host-native cheap subagents, and 3-tool MCP server.",
+    "version": "1.8.1"
+  },
+  "plugins": [
+    {
+      "name": "agent-offload",
+      "source": "./",
+      "version": "1.8.1",
+      "description": "Multi-backend Brain-Hands task offloading plugin (CLI-First, Host-Native Subagent & 3-tool MCP): keep your flagship model pinned with an unbroken KV cache while delegating scans, reviews, and scoped edits to cheap workers under code-enforced guardrails.",
+      "author": {
+        "name": "JazzuLu",
+        "url": "https://github.com/JazzuLu"
+      },
+      "homepage": "https://github.com/JazzuLu/agent-offload",
+      "repository": "https://github.com/JazzuLu/agent-offload",
+      "license": "MIT",
+      "keywords": [
+        "agent-offload",
+        "brain-hands",
+        "subagent",
+        "mcp",
+        "guardrails",
+        "cost-optimization"
+      ]
+    }
+  ]
+}
