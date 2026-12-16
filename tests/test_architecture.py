@@ -42,6 +42,7 @@ LEAF_MODULES = frozenset({
     "snapshot.py",
     "stream_parser.py",
     "trust.py",
+    "uninstaller.py",
     "update_check.py",
     "worktree.py",
 })

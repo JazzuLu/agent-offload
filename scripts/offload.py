@@ -341,6 +341,24 @@ def _cli() -> int:
     pupd.add_argument("--enable", action="store_true", help="Re-enable automatic update checks in config.json")
     pupd.add_argument("--json", action="store_true")
 
+    pun = sub.add_parser(
+        "uninstall",
+        help="Safely uninstall agent-offload hooks, native subagents, plugin links, and (with --purge) config/state",
+    )
+    pun.add_argument(
+        "--host",
+        action="append",
+        choices=["cursor", "claude-code", "codex", "antigravity"],
+        default=None,
+        help="Limit uninstall to specific host(s); defaults to all detected hosts",
+    )
+    pun.add_argument("--dry-run", action="store_true", help="Preview every planned removal without modifying disk")
+    pun.add_argument("--purge", action="store_true", help="Also remove ~/.config/agent-offload and ~/.local/state/agent-offload")
+    pun.add_argument("--yes", "-y", action="store_true", help="Skip interactive confirmation prompt")
+    pun.add_argument("--install-dir", default=None, help="Explicit install directory to unlink/remove (dev checkouts protected)")
+    pun.add_argument("--json", action="store_true")
+    pun.add_argument("--lang", choices=["en", "zh"], default=None, help="Output language (en|zh)")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -493,6 +511,52 @@ def _cli() -> int:
                 print(json.dumps(rep, ensure_ascii=False, indent=2))
             else:
                 print(_host_compiler.format_init_host_report(rep))
+            return 0
+        if args.cmd == "uninstall":
+            import uninstaller as _uninstaller
+            from i18n import t as _t
+
+            if not args.dry_run and not args.yes:
+                preview = _uninstaller.run_uninstall(
+                    hosts=args.host,
+                    purge=args.purge,
+                    dry_run=True,
+                    install_dir=args.install_dir,
+                )
+                if not sys.stdin.isatty():
+                    print(_uninstaller.format_uninstall_report(preview, lang=lang))
+                    print(
+                        "Refusing non-interactive uninstall without `--yes` (pass `--yes` to apply or `--dry-run` to preview).",
+                        file=sys.stderr,
+                    )
+                    return 2
+                print(_uninstaller.format_uninstall_report(preview, lang=lang))
+                if not preview["actions"]:
+                    return 0
+                try:
+                    ans = input("Proceed with uninstall? [y/N]: ").strip().lower()
+                except EOFError:
+                    print(
+                        "Refusing non-interactive uninstall without `--yes` (pass `--yes` to apply or `--dry-run` to preview).",
+                        file=sys.stderr,
+                    )
+                    return 2
+                if ans not in ("y", "yes"):
+                    print(_t("uninstall.cancelled", lang))
+                    return 0
+            try:
+                rep = _uninstaller.run_uninstall(
+                    hosts=args.host,
+                    purge=args.purge,
+                    dry_run=args.dry_run,
+                    install_dir=args.install_dir,
+                )
+            except ValueError as exc:
+                raise OffloadPolicyError(str(exc)) from exc
+            if args.json:
+                print(json.dumps(rep, ensure_ascii=False, indent=2))
+            else:
+                print(_uninstaller.format_uninstall_report(rep, lang=lang))
             return 0
         if args.cmd == "policy":
             import guard_policy as _guard_policy

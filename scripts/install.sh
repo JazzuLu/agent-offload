@@ -13,10 +13,14 @@ AO_MODE="cli"
 NON_INTERACTIVE=0
 SKIP_DOCTOR=0
 DRY_RUN=0
+DO_UNINSTALL=0
+DO_PURGE=0
+ASSUME_YES=0
+UNINSTALL_HOSTS=()
 
 usage() {
   cat <<'EOF'
-agent-offload zero-dependency installer
+agent-offload zero-dependency installer / uninstaller
 
 Options:
   --dir <path>         Install directory (default: ~/.local/share/agent-offload)
@@ -24,7 +28,11 @@ Options:
   --lang <en|zh>       Output language for setup & doctor (default: auto from env, fallback en)
   --non-interactive    Run non-interactive `setup --write --smoke` instead of wizard
   --skip-doctor        Skip the final `offload.py doctor` check
-  --dry-run            Print commands without executing them
+  --uninstall          Safely uninstall agent-offload hooks, native subagents, and managed install
+  --purge              With --uninstall, also remove ~/.config/agent-offload and ~/.local/state/agent-offload
+  --host <host>        With --uninstall, limit cleanup to a specific host (repeatable)
+  --yes, -y            With --uninstall, skip confirmation prompt
+  --dry-run            Print planned commands/removals without executing them
   -h, --help           Show this help message
 EOF
 }
@@ -73,6 +81,26 @@ while [ "$#" -gt 0 ]; do
       DRY_RUN=1
       shift
       ;;
+    --uninstall)
+      DO_UNINSTALL=1
+      shift
+      ;;
+    --purge)
+      DO_PURGE=1
+      shift
+      ;;
+    --yes|-y)
+      ASSUME_YES=1
+      shift
+      ;;
+    --host)
+      if [ "$#" -lt 2 ]; then
+        echo "Error: --host requires a host name" >&2
+        exit 2
+      fi
+      UNINSTALL_HOSTS+=("$2")
+      shift 2
+      ;;
     -h|--help)
       usage
       exit 0
@@ -95,6 +123,30 @@ detect_lang() {
 }
 
 AO_LANG="$(detect_lang)"
+
+if [ "$DO_UNINSTALL" -eq 1 ]; then
+  UNINSTALL_OFFLOAD="$INSTALL_DIR/scripts/offload.py"
+  SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd || true)"
+  if [ ! -f "$UNINSTALL_OFFLOAD" ] && [ -n "$SCRIPT_DIR" ] && [ -f "$SCRIPT_DIR/offload.py" ]; then
+    UNINSTALL_OFFLOAD="$SCRIPT_DIR/offload.py"
+  fi
+  if command -v python3 >/dev/null 2>&1 && [ -f "$UNINSTALL_OFFLOAD" ]; then
+    UN_ARGS=(uninstall --install-dir "$INSTALL_DIR" --lang "$AO_LANG")
+    [ "$DRY_RUN" -eq 1 ] && UN_ARGS+=(--dry-run)
+    [ "$DO_PURGE" -eq 1 ] && UN_ARGS+=(--purge)
+    [ "$ASSUME_YES" -eq 1 ] && UN_ARGS+=(--yes)
+    for h in "${UNINSTALL_HOSTS[@]:-}"; do
+      [ -n "$h" ] && UN_ARGS+=(--host "$h")
+    done
+    exec python3 "$UNINSTALL_OFFLOAD" "${UN_ARGS[@]}"
+  fi
+  if [ "$DRY_RUN" -eq 1 ]; then
+    echo "[dry-run] offload.py not found under $INSTALL_DIR; would remove managed install dir if present."
+    exit 0
+  fi
+  echo "agent-offload CLI not found at $UNINSTALL_OFFLOAD; nothing further to uninstall." >&2
+  exit 0
+fi
 
 run_cmd() {
   if [ "$DRY_RUN" -eq 1 ]; then
