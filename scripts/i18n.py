@@ -67,6 +67,21 @@ CATALOG: dict[str, dict[str, str]] = {
             "- Cost & savings (est. vs `{refs}`): worker `${worker:.4f}` · "
             "flagship avoided (est.) `${brain:.4f}` · **saved (est.) `${saved:.4f}`**"
         ),
+        "stats.quota_primary": (
+            "- Quota protection (`brain={brain_billing}`): **{calls}** flagship call(s) offloaded · "
+            "**~{tokens} tok** shielded{worker_mix}"
+        ),
+        "stats.worker_mix": " (workers: {mix})",
+        "stats.cost_ref": (
+            "- API cost reference (vs `{refs}`): worker `${worker:.4f}` · ref saved `${saved:.4f}`"
+        ),
+        "stats.low_roi_line": (
+            "- Low-ROI small offloads: **{count}** run(s) shielded negligible context "
+            "(consider keeping tiny edits/reads in Brain to avoid double-planning)"
+        ),
+        "stats.native_line": (
+            "- Native cheap subagent dispatches: **{count}** (unmetered, uses host subscription quota)"
+        ),
         "stats.wasted_line": "- Wasted spend (failed/timed-out/violated runs): `${wasted:.4f}`",
         "stats.unmetered_line": "- Unmetered runs (no token/cost telemetry): **{count}** (not covered by USD/token caps)",
         "stats.guardrails": "- Guardrail catches ({count}): {catches}",
@@ -105,6 +120,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "wizard.section_review": "(4) Optional heterogeneous Review pool",
         "wizard.prompt_brain": "Select brain reference [Enter=recommended]: ",
         "wizard.prompt_pool": "Select {role} pool [{hint}]: ",
+        "wizard.prompt_brain_billing": "Brain billing mode (1=api, 2=subscription, 3=free) [Enter={default}]: ",
+        "wizard.prompt_worker_billing": "Worker billing mode (1=api, 2=subscription, 3=free) [Enter={default}]: ",
         "wizard.hint_pool": "comma-separated numbers, Enter=recommended",
         "wizard.hint_skip": ", 0=skip",
         "wizard.invalid": (
@@ -182,6 +199,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.workers_header": "## Bound Cheap Workers",
         "show.pool_line": "- `{role}` pool: {entries}",
         "show.ready_backends": "- Ready backends: {backends}",
+        "show.billing_line": "- Billing mode: brain=`{brain}`{workers}",
         "show.unbound_hint": "- Unbound / setup: run `python3 {script} setup -i --write --smoke`",
         "show.none": "none",
         "show.scenes_header": "## Available Scenes",
@@ -250,6 +268,20 @@ CATALOG: dict[str, dict[str, str]] = {
             "- 成本与节省 (对比 `{refs}` 估算): Worker `${worker:.4f}` · "
             "已避免旗舰模型成本 (估算) `${brain:.4f}` · **已节省 (估算) `${saved:.4f}`**"
         ),
+        "stats.quota_primary": (
+            "- 额度保护 (`brain={brain_billing}`): 已替旗舰分担 **{calls}** 次调用 · "
+            "屏蔽 **~{tokens} tok**{worker_mix}"
+        ),
+        "stats.worker_mix": "（Worker：{mix}）",
+        "stats.cost_ref": (
+            "- API 费用参考 (对比 `{refs}`): Worker `${worker:.4f}` · 参考节省 `${saved:.4f}`"
+        ),
+        "stats.low_roi_line": (
+            "- 低性价比小任务卸载: **{count}** 次仅屏蔽极少上下文（小改/单文件建议留给 Brain，避免双边规划开销）"
+        ),
+        "stats.native_line": (
+            "- 宿主原生便宜子代理派工: **{count}** 次（不计外部 API 费，走宿主订阅额度）"
+        ),
         "stats.wasted_line": "- 失败/超时/违规损耗: `${wasted:.4f}`",
         "stats.unmetered_line": "- 无遥测运行 (unmetered，无 token/成本上报): **{count}** 次（不受美元/token 硬上限约束）",
         "stats.guardrails": "- 护栏拦截 ({count}): {catches}",
@@ -288,6 +320,8 @@ CATALOG: dict[str, dict[str, str]] = {
         "wizard.section_review": "(4) 可选的异构 Review 池",
         "wizard.prompt_brain": "选择 Brain 参考模型 [回车=推荐]: ",
         "wizard.prompt_pool": "选择 {role} 池 [{hint}]: ",
+        "wizard.prompt_brain_billing": "Brain 计费模式 (1=api, 2=subscription, 3=free) [回车={default}]: ",
+        "wizard.prompt_worker_billing": "Worker 计费模式 (1=api, 2=subscription, 3=free) [回车={default}]: ",
         "wizard.hint_pool": "逗号分隔的数字，回车=推荐",
         "wizard.hint_skip": "，0=跳过",
         "wizard.invalid": "  无效选择 {text!r}；请输入类似 '{example}' 的数字{skip_hint}。",
@@ -363,6 +397,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.workers_header": "## 已绑定低成本 Worker",
         "show.pool_line": "- `{role}` 池: {entries}",
         "show.ready_backends": "- 就绪后端: {backends}",
+        "show.billing_line": "- 计费模式: brain=`{brain}`{workers}",
         "show.unbound_hint": "- 未绑定 / 配置: 运行 `python3 {script} setup -i --write --smoke --lang zh`",
         "show.none": "无",
         "show.scenes_header": "## 可用场景",

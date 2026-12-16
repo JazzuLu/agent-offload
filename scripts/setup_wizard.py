@@ -269,6 +269,8 @@ def run_setup(
     worker_pool: list[str] | None = None,
     fast_pool: list[str] | None = None,
     review_pool: list[str] | None = None,
+    brain_billing: str | None = None,
+    worker_billing: str | None = None,
     probe: bool = False,
     probe_timeout: float = 2.0,
     scan_all_backends_fn: Any = None,
@@ -351,7 +353,7 @@ def run_setup(
         probe_timeout=probe_timeout,
         probe_fn=_run_smoke_probe,
     )
-    if brain_model or worker_pool or fast_pool or review_pool or choices.get("detected_flagships"):
+    if brain_model or worker_pool or fast_pool or review_pool or brain_billing or worker_billing or choices.get("detected_flagships"):
         proposed = apply_role_pool_to_config(
             proposed,
             brain_model=brain_model,
@@ -359,7 +361,18 @@ def run_setup(
             fast_pool=fast_pool,
             review_pool=review_pool,
             detected_flagships=choices.get("detected_flagships") or None,
+            brain_billing=brain_billing,
+            worker_billing=worker_billing,
         )
+    if worker_billing:
+        import catalog as _catalog
+        norm_wb = _catalog.normalize_billing_mode(worker_billing)
+        bmap = dict(proposed.get("backends") or {})
+        for bname in installed_ready:
+            cur = dict(bmap.get(bname) or {}) if isinstance(bmap.get(bname), dict) else {}
+            cur["billing"] = norm_wb
+            bmap[bname] = cur
+        proposed["backends"] = bmap
 
     written_path: str | None = None
     write_skipped_reason: str | None = None
@@ -671,6 +684,7 @@ def build_show_payload(
         hints = _SCENE_WHEN_HINTS.get(sc["name"], {})
         sc["when"] = hints.get("en", "")
     trust_status = list_project_scene_trust_status(work_dir, config=cfg)
+    import catalog as _catalog
     import guard_policy as _guard_policy
     import host_compiler as _host_compiler
     eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
@@ -681,11 +695,22 @@ def build_show_payload(
         if isinstance(rec, dict) and rec.get("model")
     }
     bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
+    brain_bill = _catalog.get_brain_billing(cfg)
+    worker_bill_map: dict[str, str] = {}
+    for b in ready:
+        bname = b["name"]
+        w_bill = _catalog.get_worker_billing(bname, b.get("worker_model") or b.get("fast_model"), cfg)
+        b["billing"] = w_bill
+        worker_bill_map[bname] = w_bill
     return {
         "script": script_path,
         "cwd": work_dir,
         "ready_backends": ready,
         "pools": pools,
+        "billing": {
+            "brain": brain_bill,
+            "workers": worker_bill_map,
+        },
         "scenes": scenes_list,
         "native_subagents": {
             "dispatch_mode": eff_policy.get("dispatch_mode", "external"),
@@ -754,6 +779,17 @@ def format_show_report(
         else none_lbl
     )
     lines.append(t("show.ready_backends", loc, backends=ready_str))
+    bill_info = data.get("billing") or {}
+    bill_brain = str(bill_info.get("brain") or "api")
+    bill_workers = bill_info.get("workers") or {}
+    non_api_workers = {k: v for k, v in sorted(bill_workers.items()) if v and v != "api"}
+    if bill_brain != "api" or non_api_workers:
+        w_str = (
+            ", workers=" + ", ".join(f"`{k}`:{v}" for k, v in non_api_workers.items())
+            if non_api_workers
+            else ""
+        )
+        lines.append(t("show.billing_line", loc, brain=bill_brain, workers=w_str))
     if not data["ready_backends"]:
         lines.append(t("show.unbound_hint", loc, script=script))
 

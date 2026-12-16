@@ -334,6 +334,92 @@ def lookup_model(model: str | None, user_config: dict[str, Any] | None = None) -
     return entry
 
 
+VALID_BILLING_MODES: tuple[str, ...] = ("api", "subscription", "free")
+
+
+def normalize_billing_mode(raw: Any, *, default: str = "api") -> str:
+    """Normalize a billing mode string to 'api' | 'subscription' | 'free'."""
+    if not isinstance(raw, str):
+        return default
+    val = raw.strip().lower()
+    if val in VALID_BILLING_MODES:
+        return val
+    if val in ("sub", "plan", "quota", "pro", "max", "ultra", "plus"):
+        return "subscription"
+    if val in ("local", "zero", "free_tier"):
+        return "free"
+    return default
+
+
+def get_brain_billing(user_config: dict[str, Any] | None = None) -> str:
+    """Resolve optional Brain billing mode (`api | subscription | free`, default `api`)."""
+    if not isinstance(user_config, dict):
+        return "api"
+    raw = user_config.get("brain_billing")
+    if isinstance(raw, str) and raw.strip():
+        return normalize_billing_mode(raw)
+    brain_obj = user_config.get("brain")
+    if isinstance(brain_obj, dict) and brain_obj.get("billing"):
+        return normalize_billing_mode(brain_obj.get("billing"))
+    return "api"
+
+
+def get_worker_billing(
+    backend: str | None,
+    model: str | None = None,
+    user_config: dict[str, Any] | None = None,
+) -> str:
+    """Resolve optional Worker billing mode (`api | subscription | free`, default `api`).
+
+    Precedence:
+      1. Matching role_pool entry (`backend` + `model`) with explicit `billing`.
+      2. `backends.<backend>.billing` in user config.
+      3. `worker_billing` global fallback in user config.
+      4. Host-native dispatches (`native:*`) default to `subscription`.
+      5. Default `api` for 100% backward compatibility.
+    """
+    bk = str(backend or "").strip().lower()
+    mod = str(model or "").strip().lower()
+    if isinstance(user_config, dict):
+        rp = user_config.get("role_pool")
+        if isinstance(rp, dict) and bk and mod:
+            # Pass 1: exact (backend, model) match in role_pool takes top precedence.
+            for role in ("worker", "fast", "review_pool"):
+                entries = rp.get(role)
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict) or not entry.get("billing"):
+                        continue
+                    ebk = str(entry.get("backend") or "").strip().lower()
+                    emod = str(entry.get("model") or "").strip().lower()
+                    if ebk == bk and emod and emod == mod:
+                        return normalize_billing_mode(entry.get("billing"))
+        bmap = user_config.get("backends")
+        if isinstance(bmap, dict) and bk:
+            bcfg = bmap.get(bk) or bmap.get(str(backend or "").strip())
+            if isinstance(bcfg, dict) and bcfg.get("billing"):
+                return normalize_billing_mode(bcfg.get("billing"))
+        if isinstance(rp, dict) and bk:
+            # Pass 2: backend-level wildcard fallback in role_pool (if backends.<bk>.billing absent).
+            for role in ("worker", "fast", "review_pool"):
+                entries = rp.get(role)
+                if not isinstance(entries, list):
+                    continue
+                for entry in entries:
+                    if not isinstance(entry, dict) or not entry.get("billing"):
+                        continue
+                    ebk = str(entry.get("backend") or "").strip().lower()
+                    emod = str(entry.get("model") or "").strip().lower()
+                    if ebk == bk and (not mod or not emod):
+                        return normalize_billing_mode(entry.get("billing"))
+        if user_config.get("worker_billing"):
+            return normalize_billing_mode(user_config.get("worker_billing"))
+    if bk.startswith("native:"):
+        return "subscription"
+    return "api"
+
+
 def get_reference_brain(user_config: dict[str, Any] | None = None) -> dict[str, Any]:
     """Resolve the reference Brain flagship model and pricing used to estimate savings."""
     ref_name = DEFAULT_REFERENCE_BRAIN
@@ -346,6 +432,7 @@ def get_reference_brain(user_config: dict[str, Any] | None = None) -> dict[str, 
         fallback = MODEL_CATALOG[DEFAULT_REFERENCE_BRAIN]
         info["cost_per_1m"] = dict(fallback["cost_per_1m"])
         info["pricing_fallback"] = DEFAULT_REFERENCE_BRAIN
+    info["billing"] = get_brain_billing(user_config)
     return info
 
 

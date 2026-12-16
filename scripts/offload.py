@@ -110,6 +110,8 @@ def _cli() -> int:
     ps.add_argument("--timeout", type=int, default=8, help="Per-CLI model scan timeout in seconds (default 8)")
     ps.add_argument("-i", "--interactive", action="store_true", help="After the dry-run report, launch the interactive role-pool setup wizard")
     ps.add_argument("--brain", default=None, help="Brain model reference to record in config (e.g. anthropic:claude-sonnet-4)")
+    ps.add_argument("--brain-billing", choices=["api", "subscription", "free"], default=None, help="Brain billing mode: api (default) | subscription | free")
+    ps.add_argument("--worker-billing", choices=["api", "subscription", "free"], default=None, help="Default billing mode for bound workers: api (default) | subscription | free")
     ps.add_argument("--worker-pool", action="append", default=None, help="Worker pool entries, comma-separated or repeatable, e.g. `--worker-pool ollama:qwen2.5-coder:7b`")
     ps.add_argument("--fast-pool", action="append", default=None, help="Fast pool entries, comma-separated or repeatable")
     ps.add_argument("--review-pool", action="append", default=None, help="Review pool entries, comma-separated or repeatable")
@@ -660,6 +662,8 @@ def _cli() -> int:
                 worker_pool=_split_pool(args.worker_pool),
                 fast_pool=_split_pool(args.fast_pool),
                 review_pool=_split_pool(args.review_pool),
+                brain_billing=args.brain_billing,
+                worker_billing=args.worker_billing,
                 probe=args.probe,
             )
             print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep, lang=lang))
@@ -741,7 +745,11 @@ def _cli() -> int:
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")
-            summary = compute_stats(resolve_audit_path(job_store.STATE_DIR), window=win)
+            summary = compute_stats(
+                resolve_audit_path(job_store.STATE_DIR),
+                window=win,
+                user_config=load_user_config(),
+            )
             if args.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2))
             else:

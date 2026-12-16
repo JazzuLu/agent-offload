@@ -172,11 +172,13 @@ def collect_dashboard_snapshot(
 
     audit_path = audit.resolve_audit_path(sdir)
     raw_events, skipped_lines = audit.read_audit_events(audit_path)
+    cfg = backends.load_user_config()
     stats = audit.compute_stats_from_events(
         raw_events,
         audit_path=audit_path,
         window=win,
         skipped_lines=skipped_lines,
+        user_config=cfg,
     )
     cutoff = audit._window_cutoff(win, time.time())
     if cutoff is None:
@@ -194,7 +196,6 @@ def collect_dashboard_snapshot(
     for ev in recent_events:
         ev["cache_hit_pct"] = _cache_hit_pct(ev)
 
-    cfg = backends.load_user_config()
     b_summary = budget.get_budget_summary(
         cfg,
         cwd=cwd or os.getcwd(),
@@ -211,9 +212,18 @@ def collect_dashboard_snapshot(
     breaker = _safe_read_json(sdir / "breaker.json")
     rounds = _safe_read_json(sdir / "rounds.json")
 
+    import catalog as _catalog
+
     discovered = [b.to_dict() for b in backends.discover_backends()]
+    worker_billing_map: dict[str, str] = {}
     for b in discovered:
         b["cold_start_note"] = backends.COLD_START_NOTES.get(b["name"], "")
+        b["billing"] = _catalog.get_worker_billing(
+            b["name"],
+            b.get("default_worker_model") or b.get("default_fast_model"),
+            cfg,
+        )
+        worker_billing_map[b["name"]] = b["billing"]
         b["status"] = (
             "ready"
             if b["available"] and b.get("default_worker_model")
@@ -229,6 +239,10 @@ def collect_dashboard_snapshot(
     return {
         "window": win,
         "stats": stats,
+        "billing": {
+            "brain": _catalog.get_brain_billing(cfg),
+            "workers": worker_billing_map,
+        },
         "budget": b_summary,
         "jobs": all_jobs,
         "events": recent_events,
@@ -290,6 +304,10 @@ I18N: dict[str, dict[str, str]] = {
         "header.lang": "中文 / EN",
         "kpi.shielded": "Brain Tokens Shielded",
         "kpi.saved": "Est. USD Saved",
+        "kpi.quotaProtected": "Flagship Calls Offloaded",
+        "kpi.refSaved": "ref saved",
+        "kpi.lowRoi": "low ROI",
+        "kpi.billing": "billing",
         "kpi.cache": "Avg KV Cache Hit",
         "kpi.guardrails": "Guardrail Catches",
         "kpi.spend": "Cross-CLI Today Spend",
@@ -398,6 +416,7 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "unbound",
         "status.missing": "missing",
         "status.ok": "ok",
+        "status.stall_escalated": "stall escalated",
         "status.guardrail": "guardrail",
     },
     "zh": {
@@ -412,6 +431,10 @@ I18N: dict[str, dict[str, str]] = {
         "header.lang": "中文 / EN",
         "kpi.shielded": "节省的 Brain Token",
         "kpi.saved": "预估节省 (USD)",
+        "kpi.quotaProtected": "替旗舰分担调用",
+        "kpi.refSaved": "参考节省",
+        "kpi.lowRoi": "低性价比",
+        "kpi.billing": "计费",
         "kpi.cache": "平均 KV 缓存命中",
         "kpi.guardrails": "护栏拦截",
         "kpi.spend": "今日跨 CLI 花费",
@@ -520,6 +543,7 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "未绑定",
         "status.missing": "缺失",
         "status.ok": "正常",
+        "status.stall_escalated": "空转升级",
         "status.guardrail": "护栏",
     },
 }
@@ -817,9 +841,20 @@ function renderKPIs() {
   const unmSub = unmDaily > 0 ? (' · <span class="pill st-unmetered">' + unmDaily + ' ' + esc(t('kpi.unmetered')) + '</span>') : '';
   const nativeRuns = Number(st.native_runs || 0);
   const nativeSub = nativeRuns > 0 ? (' · <span class="pill st-working">' + nativeRuns + ' ' + esc(t('kpi.native')) + '</span>') : '';
+  const lowRoiRuns = Number(st.low_roi_runs || 0);
+  const lowRoiSub = lowRoiRuns > 0 ? (' · <span class="pill st-partial_timeout">' + lowRoiRuns + ' ' + esc(t('kpi.lowRoi')) + '</span>') : '';
+  const billingCfg = (snap && snap.billing) || {};
+  const brainBill = st.brain_billing || billingCfg.brain || 'api';
+  const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
+  const wbCounts = st.worker_billing_counts || {};
+  const hasApiWorkers = Number(wbCounts.api || 0) > 0;
+  const offloadedCalls = Number(st.flagship_calls_offloaded != null ? st.flagship_calls_offloaded : (st.runs_ok || 0));
+  const card2Html = isQuotaFirst
+    ? ('<div class="kpi"><div class="lbl">' + esc(t('kpi.quotaProtected')) + '</div><div class="val ok">' + offloadedCalls + '</div><div class="sub">' + esc(t('kpi.billing')) + ': ' + esc(brainBill) + (hasApiWorkers && Number(st.total_est_saved_usd || 0) > 0 ? (' · ' + esc(t('kpi.refSaved')) + ' ' + fmtUsd(st.total_est_saved_usd)) : '') + wastedSub + '</div></div>')
+    : ('<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>');
   document.getElementById('kpiStrip').innerHTML =
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')' + nativeSub + '</div></div>' +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')' + nativeSub + lowRoiSub + '</div></div>' +
+    card2Html +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub">' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + esc(gSub) + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
@@ -913,19 +948,22 @@ function renderEvents() {
       ? '<td class="msg-cell ' + (isGuard ? 'err' : 'muted') + '" title="' + esc(msg) + '">' + esc(trunc(msg, 60)) + '</td>'
       : '<td class="muted">-</td>';
     const preExecBlock = e.outcome === 'circuit_breaker_tripped' || e.outcome === 'config_error' || e.outcome === 'max_rounds_exceeded';
-    const isUnmetered = e.event === 'run' && (e.metered === false || (e.metered === undefined && !preExecBlock && !(Number(wt.total) > 0) && !(Number(e.worker_cost_usd) > 0)));
+    const isUnmetered = e.event === 'run' && (e.metered === false || (e.metered === undefined && !preExecBlock && !(Number(tok.total) > 0) && !(Number(e.worker_cost_usd) > 0)));
     const wastedRow = Number(e.wasted_usd || 0);
-    const costCell = isUnmetered
-      ? '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>'
-      : (fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
     const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
+    const wBill = e.worker_billing || (isNative ? 'subscription' : '');
+    const billTag = (wBill === 'subscription' || wBill === 'free') ? ('<span class="pill">' + esc(wBill) + '</span> ') : '';
+    const costCell = isUnmetered
+      ? (billTag + '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>')
+      : (billTag + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
     const nativePill = isNative ? ' <span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
+    const lowRoiPill = e.low_roi ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
     return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +
       '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
       '<td>' + esc(e.cwd_name || '-') + '</td>' +
       '<td><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</td>' +
       '<td class="mono">' + esc(e.backend || '-') + ' / ' + esc(e.model || '-') + '</td>' +
-      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
+      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + '</td>' +
       '<td class="mono num">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
       '<td class="mono num">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
       '<td class="mono num">' + costCell + '</td>' +
@@ -1038,7 +1076,8 @@ function renderBackends() {
   const list = (snap && snap.backends) || [];
   const rows = list.map(function (b) {
     const st = b.status || (b.available ? 'ready' : 'missing');
-    return '<tr><td class="mono">' + esc(b.name) + '</td>' +
+    const billPill = (b.billing && b.billing !== 'api') ? (' <span class="pill">' + esc(b.billing) + '</span>') : '';
+    return '<tr><td class="mono">' + esc(b.name) + billPill + '</td>' +
       '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
       '<td class="mono">' + esc(b.default_worker_model || '-') + '</td>' +
       '<td class="muted">' + esc(b.cold_start_note || '') + '</td></tr>';

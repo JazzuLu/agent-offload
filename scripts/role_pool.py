@@ -73,8 +73,13 @@ _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = (
 )
 
 
-def _entry(backend: str, model: str) -> dict[str, str]:
-    return {"backend": backend.strip(), "model": model.strip()}
+def _entry(backend: str, model: str, billing: str | None = None) -> dict[str, str]:
+    out = {"backend": backend.strip(), "model": model.strip()}
+    if billing:
+        norm = catalog.normalize_billing_mode(billing, default="")
+        if norm:
+            out["billing"] = norm
+    return out
 
 
 def _label(entry: dict[str, str]) -> str:
@@ -102,9 +107,13 @@ def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
     for item in items:
         backend = ""
         model = ""
+        billing: str | None = None
         if isinstance(item, dict):
             backend = str(item.get("backend") or "").strip()
             model = str(item.get("model") or "").strip()
+            raw_b = item.get("billing")
+            if isinstance(raw_b, str) and raw_b.strip():
+                billing = catalog.normalize_billing_mode(raw_b)
         elif isinstance(item, str):
             text = item.strip()
             if not text:
@@ -122,7 +131,7 @@ def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
         if key in seen:
             continue
         seen.add(key)
-        out.append(_entry(backend, model))
+        out.append(_entry(backend, model, billing))
     return out
 
 
@@ -147,7 +156,10 @@ def filter_safe_pool_entries(
             if spec is None or spec.model_control == "none":
                 skipped.append(_label(entry))
                 continue
-        safe.append({"backend": backend_name, "model": model})
+        entry_out: dict[str, str] = {"backend": backend_name, "model": model}
+        if isinstance(entry, dict) and entry.get("billing"):
+            entry_out["billing"] = catalog.normalize_billing_mode(entry.get("billing"))
+        safe.append(entry_out)
     return safe, skipped
 
 
@@ -517,10 +529,15 @@ def apply_role_pool_to_config(
     fast_pool=None,
     review_pool=None,
     detected_flagships=None,
+    brain_billing: str | None = None,
+    worker_billing: str | None = None,
 ) -> dict:
     """Merge selections into ``cfg`` while keeping legacy ``backends`` keys in sync."""
     if brain_model:
         cfg["reference_brain_model"] = str(brain_model).strip()
+    if brain_billing:
+        cfg["brain_billing"] = catalog.normalize_billing_mode(brain_billing)
+    norm_worker_billing = catalog.normalize_billing_mode(worker_billing) if worker_billing else None
 
     extra_forbidden: list[str] = []
     for flag in detected_flagships or []:
@@ -541,12 +558,17 @@ def apply_role_pool_to_config(
             return
         parsed = parse_pool_spec(spec)
         safe, _skipped = filter_safe_pool_entries(parsed, forbidden=tuple(forbidden_now))
+        if norm_worker_billing:
+            for item in safe:
+                item.setdefault("billing", norm_worker_billing)
         role_pool_cfg[role] = safe
         if tier_key and safe:
             primary = safe[0]
             bname = primary["backend"]
             cur = dict(backends_cfg.get(bname) or {}) if isinstance(backends_cfg.get(bname), dict) else {}
             cur[tier_key] = primary["model"]
+            if norm_worker_billing:
+                cur["billing"] = norm_worker_billing
             backends_cfg[bname] = cur
             if role == "worker" and not str(cfg.get("default_backend") or "").strip():
                 cfg["default_backend"] = bname
@@ -687,6 +709,21 @@ def run_interactive_setup_wizard(
     fast_ids = _role_section("fast", t("wizard.section_fast", lang), False) or []
     review_ids = _role_section("review_pool", t("wizard.section_review", lang), True)
 
+    def _prompt_optional_billing(prompt_key: str, default_mode: str) -> str | None:
+        try:
+            raw = input_fn(t(prompt_key, lang, default=default_mode))
+        except (EOFError, StopIteration):
+            return None
+        val = (raw or "").strip().lower()
+        if not val:
+            return None
+        by_num = {"1": "api", "2": "subscription", "3": "free"}
+        return catalog.normalize_billing_mode(by_num.get(val, val))
+
+    cur_brain_bill = catalog.get_brain_billing(cfg)
+    chosen_brain_bill = _prompt_optional_billing("wizard.prompt_brain_billing", cur_brain_bill)
+    chosen_worker_bill = _prompt_optional_billing("wizard.prompt_worker_billing", "api")
+
     apply_role_pool_to_config(
         cfg,
         brain_model=brain_model,
@@ -694,6 +731,8 @@ def run_interactive_setup_wizard(
         fast_pool=fast_ids,
         review_pool=review_ids,
         detected_flagships=flags,
+        brain_billing=chosen_brain_bill,
+        worker_billing=chosen_worker_bill,
     )
     report["proposed_config"] = cfg
     report["role_pool_applied"] = True

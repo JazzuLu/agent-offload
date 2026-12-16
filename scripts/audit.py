@@ -23,12 +23,35 @@ from catalog import (  # noqa: E402
     CATALOG_VERSION,
     estimate_cost_usd,
     estimate_tokens,
+    get_brain_billing,
     get_reference_brain,
+    get_worker_billing,
     lookup_model,
+    normalize_billing_mode,
 )
 
 AUDIT_SCHEMA_VERSION = 1
+LOW_ROI_SCENES = frozenset({"research", "exec"})
+LOW_ROI_MIN_BRIEF_TOKENS = 80
 _AUDIT_THREAD_LOCK = threading.Lock()
+
+
+def is_low_roi_run(
+    *,
+    scene: str,
+    outcome: str,
+    worker_total: int,
+    brief_tokens_est: int,
+    shielded_tokens: int | None,
+) -> bool:
+    """Flag completed small-task offloads that shielded negligible Brain context (#109)."""
+    if scene not in LOW_ROI_SCENES or outcome != "ok":
+        return False
+    if worker_total <= 0 or shielded_tokens is None:
+        return False
+    if shielded_tokens <= 0:
+        return True
+    return brief_tokens_est >= LOW_ROI_MIN_BRIEF_TOKENS and brief_tokens_est >= shielded_tokens
 
 
 def resolve_audit_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
@@ -172,6 +195,8 @@ def build_run_event(
     brief_tokens_est = estimate_tokens(returned_text)
 
     ref_brain = get_reference_brain(user_config)
+    brain_billing = get_brain_billing(user_config)
+    worker_billing = get_worker_billing(backend, model, user_config)
     worker_info = lookup_model(model, user_config=user_config)
 
     raw_worker_cost = max(0.0, float(worker_cost_usd or 0.0))
@@ -227,6 +252,14 @@ def build_run_event(
         est_saved = 0.0
         wasted_usd = round(effective_worker_cost, 6) if not credit_savings else 0.0
 
+    low_roi = is_low_roi_run(
+        scene=scene,
+        outcome=outcome,
+        worker_total=worker_total,
+        brief_tokens_est=brief_tokens_est,
+        shielded_tokens=shielded_tokens,
+    )
+
     ts = time.time()
     evt: dict[str, Any] = {
         "v": AUDIT_SCHEMA_VERSION,
@@ -255,6 +288,9 @@ def build_run_event(
         "worker_cost_usd": round(effective_worker_cost, 6),
         "worker_cost_estimated": worker_cost_estimated,
         "ref_brain_model": ref_brain["canonical"],
+        "brain_billing": brain_billing,
+        "worker_billing": worker_billing,
+        "low_roi": low_roi,
         "est_brain_cost_usd": est_brain_cost,
         "est_saved_usd": est_saved,
         "wasted_usd": wasted_usd,
@@ -430,6 +466,7 @@ def compute_stats(
     *,
     window: str = "all",
     now: float | None = None,
+    user_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     events, skipped = read_audit_events(audit_path)
     return compute_stats_from_events(
@@ -438,6 +475,7 @@ def compute_stats(
         window=window,
         now=now,
         skipped_lines=skipped,
+        user_config=user_config,
     )
 
 
@@ -448,6 +486,7 @@ def compute_stats_from_events(
     window: str = "all",
     now: float | None = None,
     skipped_lines: int = 0,
+    user_config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     now_ts = time.time() if now is None else float(now)
     cutoff = _window_cutoff(window, now_ts)
@@ -474,6 +513,9 @@ def compute_stats_from_events(
     total_wasted_usd = 0.0
     unmetered_runs = 0
     native_runs = 0
+    low_roi_runs = 0
+    worker_billing_counts: dict[str, int] = {"api": 0, "subscription": 0, "free": 0}
+    last_event_brain_billing: str | None = None
     ref_brains: set[str] = set()
     guardrail_catches: dict[str, int] = {}
     by_scene: dict[str, dict[str, Any]] = {}
@@ -580,6 +622,30 @@ def compute_stats_from_events(
         total_wasted_usd += wasted
         if ev_metered is False:
             unmetered_runs += 1
+        ev_brain_bill = ev.get("brain_billing")
+        if isinstance(ev_brain_bill, str) and ev_brain_bill.strip():
+            last_event_brain_billing = normalize_billing_mode(ev_brain_bill)
+        ev_worker_bill_raw = ev.get("worker_billing")
+        if isinstance(ev_worker_bill_raw, str) and ev_worker_bill_raw.strip():
+            ev_worker_bill = normalize_billing_mode(ev_worker_bill_raw)
+        elif ev.get("execution_mode") == "host_native" or str(ev.get("backend") or "").startswith("native:"):
+            ev_worker_bill = "subscription"
+        else:
+            ev_worker_bill = "api"
+        worker_billing_counts[ev_worker_bill] = worker_billing_counts.get(ev_worker_bill, 0) + 1
+        ev_low_roi = (
+            bool(ev.get("low_roi"))
+            if "low_roi" in ev
+            else is_low_roi_run(
+                scene=str(ev.get("scene") or ""),
+                outcome=outcome,
+                worker_total=in_t + cr_t + cw_t + out_t,
+                brief_tokens_est=brief_t,
+                shielded_tokens=sh_val,
+            )
+        )
+        if ev_low_roi:
+            low_roi_runs += 1
         if ev.get("ref_brain_model"):
             ref_brains.add(str(ev["ref_brain_model"]))
 
@@ -594,6 +660,7 @@ def compute_stats_from_events(
                 "est_saved_usd": 0.0,
                 "wasted_usd": 0.0,
                 "unmetered_runs": 0,
+                "low_roi_runs": 0,
             },
         )
         sc_b["runs"] += 1
@@ -605,6 +672,8 @@ def compute_stats_from_events(
         sc_b["wasted_usd"] = round(sc_b["wasted_usd"] + wasted, 6)
         if ev_metered is False:
             sc_b["unmetered_runs"] += 1
+        if ev_low_roi:
+            sc_b["low_roi_runs"] += 1
 
         bk_name = str(ev.get("backend") or "unknown")
         bk_b = by_backend.setdefault(
@@ -631,6 +700,12 @@ def compute_stats_from_events(
 
     total_in_all = total_worker_input + total_worker_cache_read + total_worker_cache_write
     kv_hit_pct = round(100.0 * total_worker_cache_read / total_in_all, 1) if total_in_all > 0 else 0.0
+    cfg_brain_billing = get_brain_billing(user_config) if user_config is not None else None
+    effective_brain_billing = (
+        cfg_brain_billing
+        if (cfg_brain_billing and cfg_brain_billing != "api")
+        else (last_event_brain_billing or cfg_brain_billing or "api")
+    )
 
     return {
         "window": window,
@@ -646,6 +721,10 @@ def compute_stats_from_events(
         "runs_measured_tokens": runs_measured_tokens,
         "runs_unmeasured_tokens": runs_unmeasured_tokens,
         "fallback_runs": fallback_runs,
+        "flagship_calls_offloaded": runs_ok,
+        "low_roi_runs": low_roi_runs,
+        "brain_billing": effective_brain_billing,
+        "worker_billing_counts": worker_billing_counts,
         "total_duration_ms": total_duration_ms,
         "total_shielded_tokens": total_shielded_tokens,
         "total_brief_tokens_est": total_brief_tokens_est,
@@ -719,23 +798,48 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en") -> str:
     )
     lines.append(t("stats.kv", lang, rate=summary["kv_cache_hit_rate_pct"]))
     refs = ", ".join(summary["ref_brain_models"]) or t("stats.default_refs", lang)
-    lines.append(
-        t(
-            "stats.cost",
-            lang,
-            refs=refs,
-            worker=summary["total_worker_cost_usd"],
-            brain=summary["total_est_brain_cost_usd"],
-            saved=summary["total_est_saved_usd"],
+    brain_bill = str(summary.get("brain_billing") or "api")
+    wb_counts = summary.get("worker_billing_counts") or {}
+    if brain_bill in ("subscription", "free"):
+        mix_bits = [f"{k}={v}" for k, v in wb_counts.items() if v]
+        worker_mix = t("stats.worker_mix", lang, mix=", ".join(mix_bits)) if mix_bits else ""
+        lines.append(
+            t(
+                "stats.quota_primary",
+                lang,
+                brain_billing=brain_bill,
+                calls=summary.get("flagship_calls_offloaded", summary["runs_ok"]),
+                tokens=_fmt_tokens(summary["total_shielded_tokens"]),
+                worker_mix=worker_mix,
+            )
         )
-    )
+        if summary["total_worker_cost_usd"] > 0 or summary["total_est_saved_usd"] > 0:
+            lines.append(
+                t(
+                    "stats.cost_ref",
+                    lang,
+                    refs=refs,
+                    worker=summary["total_worker_cost_usd"],
+                    saved=summary["total_est_saved_usd"],
+                )
+            )
+    else:
+        lines.append(
+            t(
+                "stats.cost",
+                lang,
+                refs=refs,
+                worker=summary["total_worker_cost_usd"],
+                brain=summary["total_est_brain_cost_usd"],
+                saved=summary["total_est_saved_usd"],
+            )
+        )
+    if summary.get("low_roi_runs", 0) > 0:
+        lines.append(t("stats.low_roi_line", lang, count=summary["low_roi_runs"]))
     if summary.get("total_wasted_usd", 0.0) > 0:
         lines.append(t("stats.wasted_line", lang, wasted=summary["total_wasted_usd"]))
     if summary.get("native_runs", 0) > 0:
-        lines.append(
-            f"- Native cheap subagent dispatches: **{summary['native_runs']}** "
-            "(unmetered, uses host subscription quota)"
-        )
+        lines.append(t("stats.native_line", lang, count=summary["native_runs"]))
     if summary.get("unmetered_runs", 0) > 0:
         lines.append(t("stats.unmetered_line", lang, count=summary["unmetered_runs"]))
 
