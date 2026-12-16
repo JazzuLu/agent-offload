@@ -161,6 +161,20 @@ A candid comparison against real-world multi-agent tools (verified against repo 
 - **Pick `pal-mcp-server`** when you want **N-model blinded consensus debates** over direct LLM APIs without spawning local coding CLIs.
 - **Pick `vibe-kanban` / `claude-squad` / `agent-deck`** when you want **multi-hour parallel feature branches** with isolated `git worktree`s and a dedicated human review UI (where cold-start overhead doesn't matter).
 - **Stick to built-in subagents** when you stay inside **one vendor & one billing pool** and need zero extra setup.
+- **Explicit Non-Goal (No Consumer Web-Chat Proxies):** `agent-offload` deliberately does **not** drive consumer web-chat UIs (e.g., browser-automation or reverse-proxy wrappers around web Gemini/ChatGPT/Claude) — those carry high account-suspension risk and break our zero-dependency CLI/MCP/ACP ergonomics. Keep integration on official CLI, HTTP API, ACP, or host-native subagent interfaces.
+
+---
+
+## Battle-Tested Multi-Model Recipes & KV-Cache Caveats
+
+> **Empirical Prefix KV-Cache Caveat (`effort` switching):** Switching reasoning/`effort` tiers mid-session on the **same** flagship model invalidates the prefix KV cache just like switching models. Keep Brain pinned to a single flagship model **and** reasoning tier, and offload low-SNR or adversarial tasks to cheap workers via `agent-offload`.
+
+1. **Recipe A — Flagship Author + Cheap Heterogeneous `review-diff` (Best for Complex Features):**
+   - Keep your flagship Brain for architecture, subtle concurrency/security logic, and core implementation (no double-planning overhead or cold-start re-reads on tricky changes).
+   - Before merging, run `offload.py run -s review-diff --council` (or a single cheap cross-family worker) to catch blind spots, regressions, and edge cases under the hard `max_rounds=2` cap — then adjudicate findings in Brain.
+2. **Recipe B — Cheap-First + Structured Escalation to Brain (Best for Scoped Refactors & Grunt Work):**
+   - Delegate well-scoped multi-file reads (`research`) or mechanical edits + targeted tests (`exec --files ... --verify-cmd ...`) to a cheap worker first, passing **goal, constraints, and target file paths** (not a verbose line-by-line pseudocode essay).
+   - If the worker hits a wall, `agent-offload` escalates back to Brain with structured failure context (`[NEEDS_BRAIN_DECISION]`, `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]`, and planned in-run stall escalation in `#108`) so Brain only spends flagship quota on the genuinely hard part.
 
 ---
 
