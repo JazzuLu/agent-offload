@@ -199,6 +199,16 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.cmd_policy": "- Standalone guard policy: `python3 {script} policy show|set|clear`",
         "show.cmd_init_host": "- Host-native cheap subagents (zero external CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
         "show.cmd_update": "- Check updates / snooze: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
+        # ---- uninstall ----------------------------------------------------
+        "uninstall.header_dry": "# agent-offload `uninstall` (dry-run preview — no files modified)",
+        "uninstall.header_done": "# agent-offload `uninstall` complete",
+        "uninstall.actions_title": "- Actions ({count}):",
+        "uninstall.nothing_to_do": "- Nothing to uninstall (no agent-offload hooks, native agents, or managed install detected).",
+        "uninstall.backups": "- Backups created: {paths}",
+        "uninstall.preserved": "- Preserved user config/state (pass `--purge` to also remove): {paths}",
+        "uninstall.skipped_dev": "- Protected git checkout(s) skipped (not deleted):",
+        "uninstall.manual_steps": "- Manual host UI cleanup required:",
+        "uninstall.cancelled": "Uninstall cancelled.",
     },
     "zh": {
         # ---- doctor -------------------------------------------------------
@@ -370,6 +380,16 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.cmd_policy": "- 独立护栏策略: `python3 {script} policy show|set|clear`",
         "show.cmd_init_host": "- 宿主原生便宜子代理 (零外部 CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
         "show.cmd_update": "- 检查更新 / 静音提醒: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
+        # ---- uninstall ----------------------------------------------------
+        "uninstall.header_dry": "# agent-offload `uninstall`（干跑预览 — 未修改任何文件）",
+        "uninstall.header_done": "# agent-offload `uninstall` 已完成",
+        "uninstall.actions_title": "- 执行动作（{count} 项）：",
+        "uninstall.nothing_to_do": "- 无需卸载（未检测到 agent-offload 钩子、原生子代理或托管安装目录）。",
+        "uninstall.backups": "- 已创建备份：{paths}",
+        "uninstall.preserved": "- 已保留用户配置与状态（如需一并清除请加 `--purge`）：{paths}",
+        "uninstall.skipped_dev": "- 已保护并跳过的 git 开发仓（未删除）：",
+        "uninstall.manual_steps": "- 需在宿主设置界面手动清理：",
+        "uninstall.cancelled": "已取消卸载。",
     },
 }
 

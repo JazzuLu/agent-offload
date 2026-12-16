@@ -24,7 +24,17 @@ param(
     [ValidateSet("en", "zh")]
     [string]$Lang = "en",
 
-    [switch]$NoSetup
+    [switch]$NoSetup,
+
+    [switch]$Uninstall,
+
+    [switch]$Purge,
+
+    [switch]$DryRun,
+
+    [switch]$Yes,
+
+    [string[]]$HostName = @()
 )
 
 Set-StrictMode -Version Latest
@@ -88,6 +98,29 @@ $py = Resolve-Python310
 if (-not $py) {
     Write-Err "Python >= 3.10 is required. Install Python 3.10+ (https://www.python.org/downloads/windows/) or winget install Python.Python.3.12 and re-run."
     exit 1
+}
+
+if ($Uninstall) {
+    $offloadPy = Join-Path $InstallDir "scripts\offload.py"
+    if (-not (Test-Path $offloadPy) -and $PSScriptRoot) {
+        $sib = Join-Path $PSScriptRoot "offload.py"
+        if (Test-Path $sib) { $offloadPy = $sib }
+    }
+    if (-not (Test-Path $offloadPy)) {
+        Write-Warn "agent-offload CLI not found at $offloadPy; nothing further to uninstall."
+        exit 0
+    }
+    $unArgs = @()
+    foreach ($p in $py.Prefix) { $unArgs += $p }
+    $unArgs += @($offloadPy, "uninstall", "--install-dir", $InstallDir, "--lang", $Lang)
+    if ($DryRun) { $unArgs += "--dry-run" }
+    if ($Purge)  { $unArgs += "--purge" }
+    if ($Yes)    { $unArgs += "--yes" }
+    foreach ($h in $HostName) {
+        if ($h) { $unArgs += @("--host", $h) }
+    }
+    & $py.Exe @unArgs
+    exit $LASTEXITCODE
 }
 
 $gitCmd = Get-Command git -ErrorAction SilentlyContinue
