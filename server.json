@@ -13,10 +13,9 @@
   "packages": [
     {
       "registryType": "mcpb",
-      "registryBaseUrl": "https://github.com",
       "identifier": "https://github.com/JazzuLu/agent-offload/releases/download/v1.9.1/agent-offload-v1.9.1.mcpb",
       "version": "1.9.1",
-      "fileSha256": "ca1b689001aebb3c1d205c7447da2514e1813d6fdbad8741bd27c46000e87125",
+      "fileSha256": "4d0b27ac8dc0d91062f8e874268552c714f6045354fd68a8ede4df3fc6013a53",
       "transport": {
         "type": "stdio"
       }

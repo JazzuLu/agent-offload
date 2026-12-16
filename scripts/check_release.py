@@ -241,6 +241,8 @@ def verify_manifests_sync(
         pkg = packages[0]
         if pkg.get("registryType") != "mcpb":
             raise ValueError(f"server.json packages[0].registryType={pkg.get('registryType')!r} != 'mcpb'")
+        if "registryBaseUrl" in pkg:
+            raise ValueError("server.json MCPB packages must not set 'registryBaseUrl' (rejected by MCP Registry)")
         if str(pkg.get("version") or "").strip() != version:
             raise ValueError(f"server.json packages[0].version={pkg.get('version')!r} != plugin.json={version!r}")
         expected_suffix = f"/releases/download/v{version}/agent-offload-v{version}.mcpb"
