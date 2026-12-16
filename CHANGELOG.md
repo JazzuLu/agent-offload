@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] — 2026-12-16
+
+**Patch Release — Multi-Registry Distribution & Release-Tag Test Isolation**
+
+### Fixed
+- **Release-tag environment isolation (`tests/test_distribution.py`, `#98` PR #99)**: clear `GITHUB_REF_TYPE`/`GITHUB_REF_NAME` when testing the non-tag release-gate path and add explicit `GITHUB_REF_TYPE=tag` SHA-256 verification coverage so `release.yml` publishes `agent-offload-v1.9.1.mcpb` + `.tar.gz` + `SHA256SUMS.txt` cleanly.
+
+*(Includes all `v1.9.0` multi-registry distribution manifests, deterministic `ZIP_STORED` MCPB packager, `skills.sh` launch, and `SKILL.md` security hygiene updates.)*
+
+---
+
 ## [1.9.0] — 2026-12-16
 
 **Minor Release — Multi-Registry Distribution Manifests, Deterministic MCPB Bundles & `skills.sh` Launch**
