@@ -317,6 +317,17 @@ def _cli() -> int:
     pinit.add_argument("--include-plan", action="store_true", help="Also compile optional read-only ao-plan agent")
     pinit.add_argument("--no-hooks", action="store_true", help="Compile agents/manifest without editing host hook config")
     pinit.add_argument(
+        "--hook-profile",
+        choices=["full", "subagent-only"],
+        default="full",
+        help="Hook scope: 'full' (all tool guards, default) or 'subagent-only' (low-latency for Windows/corporate AV)",
+    )
+    pinit.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="Preview planned files and hook config diff without modifying disk",
+    )
+    pinit.add_argument(
         "--print-user-rules",
         action="store_true",
         help="Print ready-to-paste Cursor User Rules block without writing files (cursor only)",
@@ -467,8 +478,8 @@ def _cli() -> int:
             if args.print_user_rules:
                 if args.host != "cursor":
                     raise OffloadPolicyError("--print-user-rules is only supported for host 'cursor'.")
-                if args.uninstall or args.project_rules:
-                    raise OffloadPolicyError("--print-user-rules cannot be combined with --uninstall or --project-rules.")
+                if args.uninstall or args.project_rules or args.dry_run:
+                    raise OffloadPolicyError("--print-user-rules cannot be combined with --uninstall, --project-rules, or --dry-run.")
                 try:
                     rules_text = _host_compiler.render_cursor_user_rules(
                         mode=args.mode,
@@ -484,8 +495,11 @@ def _cli() -> int:
                     print(rules_text, end="")
                 return 0
             if args.uninstall:
-                if args.project_rules:
-                    raise OffloadPolicyError("--uninstall cannot be combined with --project-rules.")
+                if args.project_rules or args.dry_run:
+                    raise OffloadPolicyError(
+                        "--uninstall cannot be combined with --project-rules or --dry-run "
+                        "(use `offload.py uninstall --dry-run` to preview uninstall)."
+                    )
                 rep = _host_compiler.uninstall_host(args.host)
                 if args.json:
                     print(json.dumps(rep, ensure_ascii=False, indent=2))
@@ -503,6 +517,8 @@ def _cli() -> int:
                     scene_models=args.scene_model,
                     include_plan=args.include_plan,
                     wire_hooks=not args.no_hooks,
+                    hook_profile=args.hook_profile,
+                    dry_run=args.dry_run,
                     project_rules_dir=args.project_rules,
                 )
             except ValueError as exc:

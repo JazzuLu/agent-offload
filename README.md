@@ -356,6 +356,7 @@ Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or pin trus
 - **Worker times out `mid-thinking` on a huge edit brief**: Split the work into smaller single-file or incremental briefs, list exact `--files`, or lower `--thinking medium`.
 - **Non-git workspaces**: `agent-offload` automatically falls back to an `os.walk` + SHA-256 snapshot (v1.6) to catch read-only and scoped-write mutations even outside git repos (only emitting `[READ_ONLY_UNVERIFIED]` if snapshot collection fails). Use `pi` for runtime pre-execution blocking.
 - **Windows**: **Natively supported** (PowerShell `scripts/install.ps1`, `msvcrt` locking, `PipeStreamPump` streaming, Win32 process lifecycle, `.cmd`/`.bat` prompt spill, `%APPDATA%\npm` & `nvm-windows` discovery) as well as **WSL**. Config/state remain under `%USERPROFILE%\.config\agent-offload\` and `%USERPROFILE%\.local\state\agent-offload\`. If `python3` is not on PATH, use `py -3` or `python`; for plugin folders without Admin/Developer Mode symlinks, copy the directory instead of symlinking.
+- **Low-latency Windows / corporate AV hooks (`--hook-profile subagent-only`)**: On Windows corporate machines where endpoint AV scans every child process, pass `offload.py init-host cursor --hook-profile subagent-only` (preview first with `--dry-run`) to eliminate per-`Read`/`Edit`/`Shell` Python spawns while keeping full subagent governance (`[UNTRUSTED_NATIVE_AGENT]`, anti-`inherit`, native `max_rounds=2`, and native telemetry).
 
 ---
 
