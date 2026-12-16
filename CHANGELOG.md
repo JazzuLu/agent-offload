@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.9.3] — 2026-12-16
+
+**Patch Release — Cursor User Rules Flow & Opt-In `--project-rules`**
+
+### Fixed
+- **Cursor rule loading (`scripts/host_compiler.py`, `scripts/offload.py`, `scripts/doctor.py`, `docs/specs/native-subagent-offload.md`, `tests/test_host_compiler.py`, `#111` PR #116)**: stopped writing `~/.cursor/rules/agent-offload.mdc` by default (which Cursor does not auto-load); `init-host cursor` now outputs a ready-to-paste **Cursor Settings -> Rules -> User Rules** block (also available standalone via `offload.py init-host cursor --print-user-rules`), adds opt-in `--project-rules <repo>` for workspace `<repo>/.cursor/rules/agent-offload.mdc` with `rule_sha256` `.bak` protection on mode switch, cleans up stale AO-managed home `.mdc` files without touching unmanaged user files, and surfaces Cursor legacy warnings & User Rules reminders in `offload.py doctor`.
+
+---
+
 ## [1.9.2] — 2026-12-16
 
 **Patch Release — Automated Official MCP Registry OIDC Publishing & CI Stability**
