@@ -109,33 +109,65 @@ from snapshot import (  # noqa: E402
 import platform_io  # noqa: E402
 import job_store  # noqa: E402
 from job_store import (  # noqa: E402
+    OffloadCancelledError,
+    OffloadPolicyError,
     PLUGIN_ROOT,
     _atomic_write_json,
     _ensure_private_dir,
 )
+import setup_wizard as _setup_wizard  # noqa: E402
+from setup_wizard import (  # noqa: E402
+    OFFLOAD_CLI_SCRIPT,
+    _parse_bind_specs,
+    format_setup_report,
+    format_show_report,
+)
+from stream_parser import (  # noqa: E402
+    LOG_MAX_FILES,
+    LOG_RETENTION_DAYS,
+    PARTIAL_HARVEST_MIN_CHARS,
+    TOOL_BATCH_BUFFER_SEC,
+    _StreamHarvester,
+    _apply_stop_reason_status,
+    _compute_wrapup_budget,
+    _decode_stream,
+    _extract_text_blocks,
+    _extract_tool_calls,
+    _fmt_k,
+    _gc_old_logs,
+    _prepare_cli_prompt,
+    _run_subprocess_pgkill,
+    _save_log,
+    _write_trace_card,
+    build_mid_thinking_diagnostic,
+    parse_pi_ndjson,
+    truncate_output,
+)
+from worktree import (  # noqa: E402
+    GIT_HASH_MAX_BYTES,
+    GIT_HASH_MAX_FILES,
+    _diff_git_state,
+    _git_dirty_summary,
+    _hash_small_file,
+    _internal_offload_paths,
+    _snapshot_git_state,
+    dirty_target_files_warning,
+    finalize_ephemeral_worktree_on_success,
+    resolve_safe_workspace_file,
+    setup_ephemeral_worktree,
+    validate_write_only_flags,
+)
 
-OFFLOAD_CLI_SCRIPT = PLUGIN_ROOT / "scripts" / "offload.py"
-
-LOG_RETENTION_DAYS = 7
-LOG_MAX_FILES = 200
 SESSION_RETENTION_SECONDS = 3600
 SESSION_MAX_FILES = 50
 ROUNDS_TTL_SECONDS = 7200
 ROUNDS_MAX_ENTRIES = 500
-GIT_HASH_MAX_FILES = 200
-GIT_HASH_MAX_BYTES = 2 * 1024 * 1024
 
 DEFAULT_TIMEOUTS = {"read": 150, "write": 150, "fast": 60}
 BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
 
 
-class OffloadPolicyError(ValueError):
-    """Raised when an offload request violates routing, overlap, or safety policy."""
-
-
-class OffloadCancelledError(RuntimeError):
-    """Raised when an in-flight offload request is cancelled by the MCP client."""
 
 
 @dataclass
@@ -666,28 +698,6 @@ def record_breaker_outcome(
         return recent_cwd_failures
 
 
-def _gc_old_logs() -> None:
-    try:
-        entries = list(job_store.LOG_DIR.glob("*.md"))
-        if len(entries) <= LOG_MAX_FILES:
-            cutoff = time.time() - LOG_RETENTION_DAYS * 86400
-            for p in entries:
-                try:
-                    if p.stat().st_mtime < cutoff:
-                        p.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            return
-        entries.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0.0, reverse=True)
-        for p in entries[LOG_MAX_FILES:]:
-            try:
-                p.unlink(missing_ok=True)
-            except OSError:
-                pass
-    except Exception:
-        pass
-
-
 def _gc_old_sessions() -> None:
     try:
         if not job_store.SESSION_DIR.exists():
@@ -714,515 +724,6 @@ def _gc_old_sessions() -> None:
     except Exception:
         pass
 
-
-def _hash_small_file(path: pathlib.Path) -> str | None:
-    return hash_small_file(path, max_bytes=GIT_HASH_MAX_BYTES)
-
-
-def _snapshot_git_state(work_dir: str) -> dict[str, Any]:
-    """Capture `git --no-optional-locks status --porcelain` + SHA-256 hashes of dirty files."""
-    return snapshot_git_state(
-        work_dir,
-        max_files=GIT_HASH_MAX_FILES,
-        max_bytes=GIT_HASH_MAX_BYTES,
-    )
-
-
-def _diff_git_state(before: dict[str, Any], after: dict[str, Any]) -> list[str]:
-    return diff_workspace_snapshots(before, after)
-
-
-def _git_dirty_summary(work_dir: str, max_lines: int = 12) -> str | None:
-    return git_dirty_summary(work_dir, max_lines=max_lines)
-
-
-def _internal_offload_paths() -> list[pathlib.Path]:
-    """Return resolved internal state/log/session/audit/budget paths to exclude from workspace snapshots."""
-    import budget as _budget
-
-    internal: list[pathlib.Path] = []
-    for p in (
-        job_store.STATE_DIR,
-        job_store.LOG_DIR,
-        job_store.SESSION_DIR,
-        resolve_audit_path(job_store.STATE_DIR),
-        resolve_audit_path(job_store.STATE_DIR).with_name("audit.jsonl.lock"),
-        _budget.resolve_budget_path(job_store.STATE_DIR),
-        _budget.resolve_budget_path(job_store.STATE_DIR).with_name("budget.json.lock"),
-    ):
-        try:
-            internal.append(pathlib.Path(p).resolve())
-        except OSError:
-            pass
-    return internal
-
-
-def _save_log(prefix: str, content: str) -> str:
-    _ensure_private_dir(job_store.LOG_DIR)
-    ts = time.strftime("%Y%m%d-%H%M%S")
-    path = job_store.LOG_DIR / f"{ts}-{prefix}-{uuid.uuid4().hex[:6]}.md"
-    path.write_text(redact_secrets(content), encoding="utf-8")
-    try:
-        os.chmod(path, 0o600)
-    except OSError:
-        pass
-    _gc_old_logs()
-    return str(path)
-
-
-def truncate_output(text: str, max_chars: int, prefix: str) -> tuple[str, bool, str | None]:
-    if len(text) <= max_chars:
-        return text, False, None
-    log_path = _save_log(prefix, text)
-    marker_reserve = 64
-    budget = max(40, max_chars - marker_reserve)
-    head_budget = int(budget * 0.68)
-    tail_budget = max(20, budget - head_budget)
-
-    # Prefer cutting cleanly on line boundaries when feasible
-    nl_head = text.rfind("\n", 0, head_budget)
-    head_cut = nl_head if nl_head >= max(1, int(head_budget * 0.4)) else head_budget
-    head = text[:head_cut].rstrip()
-
-    raw_tail_start = max(head_cut, len(text) - tail_budget)
-    nl_tail = text.find("\n", raw_tail_start)
-    tail_start = (nl_tail + 1) if (nl_tail != -1 and len(text) - (nl_tail + 1) >= max(1, int(tail_budget * 0.35))) else raw_tail_start
-    tail = text[tail_start:].lstrip()
-
-    omitted = max(0, len(text) - len(head) - len(tail))
-    marker = f"\n\n... [omitted {omitted} chars] ...\n\n"
-    trimmed = f"{head}{marker}{tail}"
-    if len(trimmed) > max_chars:
-        avail = max(16, max_chars - len(marker))
-        h2 = int(avail * 0.68)
-        t2 = max(0, avail - h2)
-        head = text[:h2].rstrip()
-        tail = text[-t2:].lstrip() if t2 > 0 else ""
-        omitted = max(0, len(text) - len(head) - len(tail))
-        marker = f"\n\n... [omitted {omitted} chars] ...\n\n"
-        trimmed = f"{head}{marker}{tail}"[:max_chars]
-    return trimmed, True, log_path
-
-
-def _apply_stop_reason_status(
-    stop_reason: str | None,
-    err: str | None,
-    warnings: list[str],
-) -> tuple[str | None, bool]:
-    """Surface explicit model refusal errors and token-limit truncation warnings."""
-    if is_refusal_stop_reason(stop_reason) and not err:
-        err = f"model_refusal: request refused by model (stop_reason={stop_reason})"
-    stop_truncated = is_truncation_stop_reason(stop_reason)
-    if stop_truncated:
-        warnings.append(
-            f"Output truncated by model token limit (stop_reason={stop_reason})."
-        )
-    return err, stop_truncated
-
-
-def _extract_text_blocks(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    return "\n".join(
-        item["text"] for item in content
-        if isinstance(item, dict) and item.get("type") == "text" and isinstance(item.get("text"), str)
-    ).strip()
-
-
-def _extract_tool_calls(content: Any) -> list[str]:
-    if not isinstance(content, list):
-        return []
-    calls: list[str] = []
-    for item in content:
-        if isinstance(item, dict) and item.get("type") in ("toolCall", "tool_use"):
-            name = item.get("name") or "tool"
-            args = item.get("arguments") or item.get("input") or {}
-            calls.append(f"{name}({json.dumps(args, ensure_ascii=False)[:160]})")
-    return calls
-
-
-def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
-    last_text = ""
-    turns = 0
-    tool_calls = 0
-    edit_write_calls = 0
-    input_tokens = 0
-    output_tokens = 0
-    cache_read_tokens = 0
-    cache_write_tokens = 0
-    cost_usd = 0.0
-    duration_ms = 0
-    turn_durations_ms: list[int] = []
-    stop_reason = None
-    error_msg = None
-    text_deltas: list[str] = []
-    current_turn_deltas: list[str] = []
-    thinking_chars = 0
-    wrapup_triggered = False
-    trace_lines: list[str] = []
-    last_tool: str | None = None
-    in_flight_tool: str | None = None
-    pending_assistant_msg: dict[str, Any] | None = None
-
-    def _cw(u: dict[str, Any]) -> int:
-        return int(u.get("cacheWrite") or u.get("cacheCreation") or u.get("cache_creation_input_tokens") or 0)
-
-    for line in raw_stdout.splitlines():
-        line = line.strip()
-        if not line or not line.startswith("{"):
-            continue
-        try:
-            ev = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        etype = ev.get("type")
-        if etype == "message_start":
-            msg = ev.get("message") or {}
-            if msg.get("role") == "assistant":
-                current_turn_deltas.clear()
-        elif etype == "message_update":
-            ame = ev.get("assistantMessageEvent") or {}
-            if ame.get("type") == "text_delta" and isinstance(ame.get("delta"), str):
-                text_deltas.append(ame["delta"])
-                current_turn_deltas.append(ame["delta"])
-            elif ame.get("type") == "thinking_delta" and isinstance(ame.get("delta"), str):
-                thinking_chars += len(ame["delta"])
-        elif etype == "message_end":
-            msg = ev.get("message") or {}
-            if msg.get("role") == "assistant":
-                pending_assistant_msg = msg
-                current_turn_deltas.clear()
-        elif etype == "tool_execution_start":
-            sig = f"{ev.get('toolName') or 'tool'}({json.dumps(ev.get('args') or {}, ensure_ascii=False)[:140]})"
-            in_flight_tool = sig
-            last_tool = sig
-        elif etype == "tool_execution_end":
-            in_flight_tool = None
-            res_obj = ev.get("result")
-            if isinstance(res_obj, dict):
-                for item in res_obj.get("content") or []:
-                    if isinstance(item, dict) and "WRAP_UP_NOW" in str(item.get("text") or ""):
-                        wrapup_triggered = True
-                        break
-        elif etype == "turn_end":
-            turns += 1
-            pending_assistant_msg = None
-            in_flight_tool = None
-            current_turn_deltas.clear()
-            msg = ev.get("message") or {}
-            usage = msg.get("usage") or {}
-            input_tokens += int(usage.get("input") or 0)
-            output_tokens += int(usage.get("output") or 0)
-            cache_read_tokens += int(usage.get("cacheRead") or 0)
-            cache_write_tokens += _cw(usage)
-            cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
-            turn_dur = int(msg.get("durationMs") or 0)
-            duration_ms += turn_dur
-            turn_durations_ms.append(turn_dur)
-            stop_reason = msg.get("stopReason") or stop_reason
-            if msg.get("errorMessage"):
-                error_msg = str(msg.get("errorMessage"))
-            tool_results = ev.get("toolResults") or []
-            tool_calls += len(tool_results)
-            dur_tag = f" ({turn_dur / 1000.0:.1f}s)" if turn_dur > 0 else ""
-            for tc in _extract_tool_calls(msg.get("content")):
-                trace_lines.append(f"T{turns}{dur_tag} CALL: {tc}")
-                last_tool = tc
-                if tc.startswith(("edit(", "write(")):
-                    edit_write_calls += 1
-            for tr in tool_results:
-                if isinstance(tr, dict):
-                    tname = tr.get("toolName") or tr.get("name") or "tool"
-                    trace_lines.append(f"T{turns} RES : {tname} ({'ERROR' if tr.get('isError') else 'ok'})")
-            extracted = _extract_text_blocks(msg.get("content"))
-            if extracted:
-                last_text = extracted
-        elif etype == "agent_end":
-            for m in reversed(ev.get("messages") or []):
-                if m.get("role") == "assistant":
-                    extracted = _extract_text_blocks(m.get("content"))
-                    if extracted:
-                        last_text = extracted
-                        break
-        elif etype == "error":
-            error_msg = str(ev.get("message") or ev.get("error") or ev)
-
-    if pending_assistant_msg is not None:
-        turns += 1
-        usage = pending_assistant_msg.get("usage") or {}
-        input_tokens += int(usage.get("input") or 0)
-        output_tokens += int(usage.get("output") or 0)
-        cache_read_tokens += int(usage.get("cacheRead") or 0)
-        cache_write_tokens += _cw(usage)
-        cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
-        turn_dur = int(pending_assistant_msg.get("durationMs") or 0)
-        duration_ms += turn_dur
-        turn_durations_ms.append(turn_dur)
-        stop_reason = pending_assistant_msg.get("stopReason") or stop_reason
-        dur_tag = f" ({turn_dur / 1000.0:.1f}s)" if turn_dur > 0 else ""
-        for tc in _extract_tool_calls(pending_assistant_msg.get("content")):
-            trace_lines.append(f"T{turns}{dur_tag} CALL (in-flight): {tc}")
-            last_tool = tc
-            tool_calls += 1
-            if tc.startswith(("edit(", "write(")):
-                edit_write_calls += 1
-        extracted = _extract_text_blocks(pending_assistant_msg.get("content"))
-        if extracted:
-            last_text = extracted
-    elif in_flight_tool:
-        trace_lines.append(f"T{turns + 1} IN-FLIGHT: {in_flight_tool}")
-
-    in_progress_text = "".join(current_turn_deltas).strip()
-    if in_progress_text and (not last_text or len(in_progress_text) >= 40):
-        last_text = in_progress_text
-    elif not last_text and text_deltas:
-        last_text = "".join(text_deltas)
-
-    return {
-        "text": last_text,
-        "turns": turns,
-        "tool_calls": tool_calls,
-        "edit_write_calls": edit_write_calls,
-        "input_tokens": input_tokens,
-        "output_tokens": output_tokens,
-        "cache_read_tokens": cache_read_tokens,
-        "cache_write_tokens": cache_write_tokens,
-        "cost_usd": cost_usd,
-        "duration_ms": duration_ms,
-        "turn_durations_ms": turn_durations_ms,
-        "stop_reason": stop_reason,
-        "error": error_msg,
-        "trace_lines": trace_lines,
-        "last_tool": last_tool,
-        "in_flight_tool": in_flight_tool,
-        "thinking_chars": thinking_chars,
-        "wrapup_triggered": wrapup_triggered,
-        "backend_session_id": None,
-    }
-
-
-def _write_trace_card(
-    scene: str,
-    backend: str,
-    model: str,
-    thinking: str,
-    cwd: str,
-    prompt: str,
-    parsed: dict[str, Any],
-    session_id: str | None,
-) -> str:
-    trace_block = "\n".join(parsed.get("trace_lines") or ["(no tool calls)"])
-    inp = int(parsed.get("input_tokens") or 0)
-    cr = int(parsed.get("cache_read_tokens") or 0)
-    cw = int(parsed.get("cache_write_tokens") or 0)
-    out = int(parsed.get("output_tokens") or 0)
-    total_in = inp + cr + cw
-    hit_pct = int(round(100.0 * cr / max(1, total_in))) if total_in > 0 else 0
-    durs = ", ".join(f"{d}ms" for d in (parsed.get("turn_durations_ms") or [])) or "n/a"
-    body = (
-        f"# Agent Offload Trace Card\n\n"
-        f"- Scene: `{scene}` | Backend: `{backend}` | Model: `{model or 'default'}:{thinking}`\n"
-        f"- CWD: `{cwd}` | Session: `{session_id or 'ephemeral'}`\n"
-        f"- Turns: {parsed['turns']} | Tools: {parsed['tool_calls']} | Stop: `{parsed.get('stop_reason') or 'unknown'}`\n"
-        f"- Tokens: {total_in} total_in (uncached={inp}, cache_read={cr}, cache_write={cw}, hit={hit_pct}%) / {out} out\n"
-        f"- Cost USD: ${float(parsed.get('cost_usd') or 0.0):.6f} | Turn Durations: {durs}\n\n"
-        f"## Brief\n\n{prompt.strip()}\n\n"
-        f"## Tool Trace\n\n```text\n{trace_block}\n```\n\n"
-        f"## Full Output\n\n{parsed['text']}\n"
-    )
-    return _save_log(f"trace-{scene}", body)
-
-
-def _decode_stream(data: str | bytes | None) -> str:
-    if data is None:
-        return ""
-    return data.decode("utf-8", errors="replace") if isinstance(data, bytes) else str(data)
-
-
-PARTIAL_HARVEST_MIN_CHARS = 200
-TOOL_BATCH_BUFFER_SEC = 8
-
-
-def _compute_wrapup_budget(timeout_sec: int, max_chars: int) -> dict[str, int]:
-    """Compute wrap-up gate timings leaving headroom for reasoning spikes and brief synthesis (#56)."""
-    t = max(15, int(timeout_sec))
-    buffer_sec = min(TOOL_BATCH_BUFFER_SEC, max(2, t // 5))
-    brief_sec = min(45, max(30, int(t * 0.34))) if t >= 60 else max(10, int(t * 0.35))
-    wrapup_sec = max(10, t - buffer_sec - brief_sec)
-    # Keep sum exact (wrapup + buffer + brief == t) even on small timeouts near 60s.
-    if wrapup_sec + buffer_sec + brief_sec > t:
-        brief_sec = max(10, t - buffer_sec - wrapup_sec)
-    hard_grace_sec = min(20, max(8, int(brief_sec * 0.4)))
-    warn_before_sec = min(15, max(6, int(wrapup_sec * 0.25)))
-    return {
-        "buffer_sec": buffer_sec,
-        "brief_sec": brief_sec,
-        "wrapup_sec": wrapup_sec,
-        "hard_grace_ms": hard_grace_sec * 1000,
-        "warn_before_ms": warn_before_sec * 1000,
-        "brief_max_chars": max(600, min(int(max_chars), 6000)),
-    }
-
-
-class _StreamHarvester:
-    """Continuously drains subprocess stdout/stderr via cross-platform PipeStreamPump threads."""
-
-    def __init__(
-        self,
-        proc: subprocess.Popen[bytes],
-        use_pg: bool,
-        on_stdout_chunk: Callable[[str], None] | None = None,
-    ) -> None:
-        self._proc = proc
-        self._use_pg = use_pg
-        self._out_pump: platform_io.PipeStreamPump | None = None
-        self._err_pump: platform_io.PipeStreamPump | None = None
-        self._pumps: list[platform_io.PipeStreamPump] = []
-        if proc.stdout is not None:
-            self._out_pump = platform_io.PipeStreamPump(
-                proc.stdout,
-                name=f"offload-stdout-{proc.pid}",
-                on_chunk=on_stdout_chunk,
-            )
-            self._pumps.append(self._out_pump)
-        if proc.stderr is not None:
-            self._err_pump = platform_io.PipeStreamPump(
-                proc.stderr,
-                name=f"offload-stderr-{proc.pid}",
-            )
-            self._pumps.append(self._err_pump)
-
-    def snapshot(self) -> tuple[str, str]:
-        out = self._out_pump.snapshot() if self._out_pump is not None else ""
-        err = self._err_pump.snapshot() if self._err_pump is not None else ""
-        return out, err
-
-    def terminate(self, grace: float = 1.0) -> None:
-        proc = self._proc
-        platform_io.terminate_process_tree(
-            proc.pid,
-            pgid=proc.pid if self._use_pg else None,
-            proc=proc,
-            grace=grace,
-        )
-
-    def finalize(self, drain_timeout: float = 0.5, *, stop_immediately: bool = False) -> tuple[str, str]:
-        if stop_immediately:
-            for pump in self._pumps:
-                pump.stop()
-        deadline = time.monotonic() + max(0.05, drain_timeout)
-        for pump in self._pumps:
-            rem = max(0.0, deadline - time.monotonic())
-            pump.join(timeout=rem)
-        unfinished = [pump for pump in self._pumps if not pump.eof]
-        if unfinished:
-            for pump in unfinished:
-                pump.stop()
-            for pump in unfinished:
-                pump.join(timeout=0.3)
-        for pump in self._pumps:
-            pump.close_stream()
-        return self.snapshot()
-
-
-def _prepare_cli_prompt(
-    backend_info: BackendInfo,
-    *,
-    sys_prompt: str,
-    final_prompt: str,
-    at_files: list[str],
-    spill_dir: pathlib.Path,
-) -> tuple[str, str, list[str], platform_io.SpilledPrompt]:
-    """Spill combined instructions to a private temp file when argv limits/batch shims require it.
-
-    Returns ``(sys_prompt, final_prompt, at_files, spilled_prompt)``. On POSIX with normal-sized
-    prompts and non-.cmd/.bat binaries nothing spills and inputs are returned unchanged.
-    """
-    combined = f"[SYSTEM INSTRUCTIONS]\n{sys_prompt}\n\n[TASK]\n{final_prompt}"
-    spill = platform_io.prepare_cli_prompt(
-        combined,
-        binary=backend_info.binary,
-        spill_dir=spill_dir,
-    )
-    if not spill.spilled or spill.spill_path is None:
-        return sys_prompt, final_prompt, list(at_files), spill
-
-    pointer = spill.argv_prompt
-    if backend_info.name == "pi":
-        # Pi attaches files via ``@path`` positional args and takes a separate system prompt.
-        return (
-            "Follow the complete task instructions in the attached instructions file verbatim.",
-            "Read and follow the complete task instructions in the attached file verbatim.",
-            list(at_files) + [f"@{spill.spill_path}"],
-            spill,
-        )
-    if backend_info.name == "claude":
-        return (
-            "Follow the complete task instructions in the file referenced by the user prompt verbatim.",
-            pointer,
-            list(at_files),
-            spill,
-        )
-    # opencode / kimi / codex / gemini / custom embed the combined sys+task prompt in argv.
-    return (
-        "Follow the complete task instructions in the file referenced by the task prompt verbatim.",
-        pointer,
-        list(at_files),
-        spill,
-    )
-
-
-def _run_subprocess_pgkill(
-    cmd: list[str],
-    cwd: str,
-    env: dict[str, str],
-    timeout: int,
-    *,
-    on_stdout_chunk: Callable[[str], None] | None = None,
-    cancel_event: threading.Event | None = None,
-) -> subprocess.CompletedProcess[str]:
-    use_pg = "start_new_session" in platform_io.subprocess_group_kwargs()
-    proc: subprocess.Popen[bytes] = subprocess.Popen(
-        cmd,
-        cwd=cwd,
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-        text=False,
-        **platform_io.subprocess_group_kwargs(),
-    )
-    harvester = _StreamHarvester(proc, use_pg=use_pg, on_stdout_chunk=on_stdout_chunk)
-    try:
-        if cancel_event is None:
-            proc.wait(timeout=timeout)
-        else:
-            deadline = time.monotonic() + max(0.1, float(timeout))
-            while proc.poll() is None:
-                if cancel_event.is_set():
-                    harvester.terminate(grace=0.5)
-                    harvester.finalize(drain_timeout=0.2, stop_immediately=True)
-                    raise OffloadCancelledError("Offload request cancelled by client.")
-                rem = deadline - time.monotonic()
-                if rem <= 0:
-                    raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout)
-                cancel_event.wait(min(0.05, rem))
-        stdout, stderr = harvester.finalize(drain_timeout=0.5)
-        return subprocess.CompletedProcess(cmd, proc.returncode, stdout, stderr)
-    except subprocess.TimeoutExpired:
-        harvester.terminate(grace=1.0)
-        partial_out, partial_err = harvester.finalize(drain_timeout=0.3, stop_immediately=True)
-        raise subprocess.TimeoutExpired(cmd=cmd, timeout=timeout, output=partial_out, stderr=partial_err)
-    except BaseException:
-        # SIGTERM/SystemExit and any other escape must still kill the inner CLI
-        # session. The worker's own session is a different process group, so a
-        # cancel that only signals the worker would otherwise orphan this child.
-        if proc.poll() is None:
-            harvester.terminate(grace=1.0)
-            harvester.finalize(drain_timeout=0.3, stop_immediately=True)
-        raise
 
 
 def _ready_fallback_backends(exclude: str) -> list[str]:
@@ -1967,15 +1468,12 @@ def _run_offload_impl_body(
     except ValueError as exc:
         raise OffloadPolicyError(str(exc)) from exc
 
-    clean_verify_cmd = (verify_cmd or "").strip() or None
-    if worktree and scene_spec.access != "write":
-        raise OffloadPolicyError(
-            f"`--worktree` is only supported for write scenes (got read-only scene '{scene_spec.name}')."
-        )
-    if clean_verify_cmd and scene_spec.access != "write":
-        raise OffloadPolicyError(
-            f"`--verify-cmd` is only supported for write scenes (got read-only scene '{scene_spec.name}')."
-        )
+    clean_verify_cmd = validate_write_only_flags(
+        scene_name=scene_spec.name,
+        access=scene_spec.access,
+        worktree=worktree,
+        verify_cmd=verify_cmd,
+    )
 
     import budget as _budget
     import trust as _trust
@@ -1995,15 +1493,14 @@ def _run_offload_impl_body(
     declared_scope: list[str] = list(trust_eval["declared_files"])
     policy_warnings: list[str] = list(trust_eval["warnings"])
 
-    if not worktree and scene_spec.trust == "scoped-write" and declared_scope:
-        dirty_targets = check_target_files_dirty(work_dir, declared_scope)
-        if dirty_targets:
-            shown_dt = ", ".join(dirty_targets[:8])
-            more_dt = f" (+{len(dirty_targets) - 8} more)" if len(dirty_targets) > 8 else ""
-            policy_warnings.append(
-                f"[DIRTY_TARGET_FILES] Declared target file(s) already have uncommitted edits: {shown_dt}{more_dt}. "
-                "Use `--worktree` for isolated editing or verify `git diff` carefully."
-            )
+    dirty_warn = dirty_target_files_warning(
+        work_dir=work_dir,
+        worktree=worktree,
+        trust=scene_spec.trust,
+        declared_scope=declared_scope,
+    )
+    if dirty_warn:
+        policy_warnings.append(dirty_warn)
 
     bpath = _budget.resolve_budget_path(job_store.STATE_DIR)
     if not (_budget_res is not None and _budget_res.get("id")):
@@ -2284,49 +1781,27 @@ def _run_offload_impl_body(
             round_num=active_round if scene_spec.max_rounds > 0 else 0,
         )
 
-    wt_info: dict[str, Any] | None = None
-    if worktree:
-        try:
-            wt_info = create_isolated_worktree(work_dir)
-        except (ValueError, RuntimeError) as exc:
-            if round_key:
-                decrement_round(round_key)
-            raise OffloadPolicyError(str(exc)) from exc
-        if _wt_holder is not None:
-            _wt_holder["info"] = wt_info
+    wt_info: dict[str, Any] | None = (
+        setup_ephemeral_worktree(
+            work_dir,
+            wt_holder=_wt_holder,
+            on_error=(lambda: decrement_round(round_key)) if round_key else None,
+        )
+        if worktree
+        else None
+    )
 
     exec_cwd = wt_info["worktree_cwd"] if wt_info else work_dir
     orig_work_root = pathlib.Path(work_dir).resolve()
     work_root = pathlib.Path(exec_cwd).resolve()
 
     def _resolve_safe_workspace_file(raw_file: str) -> tuple[pathlib.Path | None, str | None]:
-        raw_p = pathlib.Path(raw_file)
-        if raw_p.is_absolute():
-            try:
-                resolved_orig = raw_p.resolve()
-            except OSError:
-                return None, "unresolvable path"
-            if wt_info is not None:
-                try:
-                    rel_to_orig = resolved_orig.relative_to(orig_work_root)
-                    candidate = work_root / rel_to_orig
-                except ValueError:
-                    candidate = resolved_orig
-            else:
-                candidate = resolved_orig
-        else:
-            candidate = work_root / raw_p
-        try:
-            resolved = candidate.resolve()
-        except OSError:
-            return None, "unresolvable path"
-        try:
-            resolved.relative_to(work_root)
-        except ValueError:
-            return None, "outside workspace"
-        if is_sensitive_path(raw_file) or is_sensitive_path(resolved):
-            return None, "sensitive file blocked"
-        return resolved, None
+        return resolve_safe_workspace_file(
+            raw_file,
+            orig_work_root=orig_work_root,
+            work_root=work_root,
+            in_worktree=wt_info is not None,
+        )
 
     if files:
         if scene_spec.tier == "fast" and not allow_read and backend_info.name == "pi":
@@ -2730,44 +2205,17 @@ def _run_offload_impl_body(
             fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
             err_msg=err_msg, log_path=log_path, access=scene_spec.access, cwd=work_dir,
         )
-        bits = [f"Progress before timeout: {parsed['turns']} turns, {parsed['tool_calls']} tools"]
-        if scene_spec.access == "write":
-            bits[0] += f" ({parsed['edit_write_calls']} edits/writes)"
-        if parsed.get("in_flight_tool"):
-            bits.append(f"Interrupted during: {parsed['in_flight_tool']}")
-        elif parsed.get("thinking_chars", 0) >= 1000:
-            max_turn_ms = max(parsed.get("turn_durations_ms") or [0])
-            turn_note = f"; slowest turn {max_turn_ms / 1000.0:.1f}s" if max_turn_ms >= 15000 else ""
-            wrap_note = " after WRAP_UP_NOW" if parsed.get("wrapup_triggered") else ""
-            bits.append(
-                f"Interrupted mid-thinking{wrap_note} (~{_fmt_k(parsed['thinking_chars'])} thinking chars streamed, no final brief yet{turn_note} — "
-                "model over-thought on a single turn; tip: split into smaller scoped slices or lower thinking level)"
-            )
-        elif parsed.get("last_tool"):
-            bits.append(f"Last tool: {parsed['last_tool']}")
-        if ro_violated:
-            bits.append(
-                "[READ_ONLY_VIOLATION] Read-only worker mutated workspace files before timeout:\n"
-                + "\n".join(f"- {p}" for p in ro_files)
-            )
-        if dirty_tree:
-            bits.append(f"\nWorking tree status after timeout (verify before retrying):\n{dirty_tree}")
-        if partial_text:
-            snippet = partial_text[-1200:]
-            lbl = "Last assistant preamble before timeout:" if len(snippet) < 160 and parsed["tool_calls"] > 0 else "Last assistant output before timeout:"
-            bits.append(f"\n{lbl}\n{snippet}")
-        if recent_cwd_failures >= BREAKER_FAILURE_THRESHOLD:
-            bits.append(
-                f"[HINT] write offload has failed {recent_cwd_failures} times recently in this repo; "
-                "escalate to Brain directly (edit guard auto-relaxed for 10m)."
-            )
-        elif scene_spec.access == "read":
-            advice = (
-                "Narrow scope, pass exact files/line slices, or try thinking='medium'"
-                if resolved_thinking == "high"
-                else "Split into smaller file groups or narrow the question scope"
-            )
-            bits.append(f"{advice} (read guard auto-relaxed for 10m so Brain can inspect directly).")
+        bits = build_mid_thinking_diagnostic(
+            parsed,
+            access=scene_spec.access,
+            resolved_thinking=resolved_thinking,
+            ro_violated=ro_violated,
+            ro_files=ro_files,
+            dirty_tree=dirty_tree,
+            partial_text=partial_text,
+            recent_cwd_failures=recent_cwd_failures,
+            breaker_threshold=BREAKER_FAILURE_THRESHOLD,
+        )
         return OffloadResult(
             ok=False,
             scene=scene_spec.name,
@@ -2984,14 +2432,11 @@ def _run_offload_impl_body(
     if final_ok and not needs_decision:
         record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
 
-    wt_path_out: str | None = None
-    if wt_info is not None:
-        if _git_dirty_summary(exec_cwd):
-            if _wt_holder is not None:
-                _wt_holder["keep"] = True
-            wt_path_out = wt_info["worktree_root"]
-        else:
-            warnings.append("[WORKTREE_CLEAN] Worker produced no changes; temporary worktree removed.")
+    wt_path_out, wt_clean_warn = finalize_ephemeral_worktree_on_success(
+        wt_info, exec_cwd, wt_holder=_wt_holder
+    )
+    if wt_clean_warn:
+        warnings.append(wt_clean_warn)
 
     unverified_paths = verify_cited_paths(text, exec_cwd) if scene_spec.tier != "fast" else []
     proxy_masking_notes = detect_proxy_masking_artifacts(text, exec_cwd, files=files) if scene_spec.tier != "fast" else []
@@ -3345,196 +2790,20 @@ def format_batch_for_brain(
 
 
 def format_discovery(cwd: str | None = None, *, lang: str = "en") -> str:
-    from i18n import t
-
-    backends = discover_backends()
-    scenes = list_scenes_summary(cwd)
-    lines = [t("discovery.backends", lang)]
-    unbound_installed: list[str] = []
-    for b in backends:
-        mark = "✅" if b.available else "—"
-        guard = "guard=yes" if b.supports_runtime_guard else "guard=no"
-        resume = "resume=yes" if b.supports_resume else "resume=no"
-        if b.available and b.name != "custom" and not (b.default_worker_model or b.default_fast_model):
-            unbound_installed.append(b.name)
-            models = t("discovery.unbound", lang)
-        else:
-            models = t(
-                "discovery.models",
-                lang,
-                worker=b.default_worker_model or "unbound",
-                fast=b.default_fast_model or "unbound",
-            )
-        lines.append(
-            f"- {mark} `{b.name}` ({guard}, {resume}, {models}) — "
-            f"{b.binary or t('discovery.not_found', lang)}"
-        )
-    if unbound_installed:
-        offload_script = OFFLOAD_CLI_SCRIPT
-        lines.append(
-            t(
-                "discovery.unbound_note",
-                lang,
-                names=", ".join(unbound_installed),
-                script=offload_script,
-            )
-        )
-    lines.append(t("discovery.scenes", lang))
-    for s in scenes:
-        rounds_part = f", max_rounds={s['max_rounds']}" if s.get("max_rounds") else ""
-        lines.append(
-            f"- `{s['name']}` (access={s['access']}, tier={s['tier']}, default_thinking={s['default_thinking']}, "
-            f"max_turns={s['max_turns']}{rounds_part})"
-        )
-    return "\n".join(lines)
+    return _setup_wizard.format_discovery(
+        cwd=cwd, lang=lang, discover_backends_fn=discover_backends
+    )
 
 
 def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) -> dict[str, Any]:
-    """Run a tiny isolated connectivity check without polluting circuit breaker or round counters."""
-    try:
-        binfo = resolve_backend(backend_name)
-    except Exception as exc:
-        return {"ok": False, "backend": backend_name, "model": model, "error": str(exc)}
-    if not model and binfo.name != "custom":
-        return {"ok": False, "backend": backend_name, "model": None, "error": "no cheap model bound for smoke test"}
-
-    if binfo.name == "api":
-        try:
-            api_res = call_api_backend(
-                sys_prompt="Connectivity check. Reply with exactly: OK",
-                user_prompt="Reply with exactly: OK",
-                model=model or "",
-                cwd=os.getcwd(),
-                files=None,
-                max_chars=200,
-                timeout=timeout,
-                user_config=load_user_config(),
-            )
-        except ApiPolicyError as exc:
-            return {"ok": False, "backend": "api", "model": model, "error": str(exc)}
-        return {
-            "ok": bool(api_res.get("ok")),
-            "backend": "api",
-            "model": model,
-            "duration_ms": int(api_res.get("duration_ms") or 0),
-            "reply": (api_res["parsed"].get("text") or "")[:120],
-            "error": api_res.get("config_error") or api_res.get("error"),
-        }
-
-    if binfo.name == "acp":
-        try:
-            acp_res = call_acp_backend(
-                sys_prompt="Connectivity check. Reply with exactly: OK",
-                user_prompt="Reply with exactly: OK",
-                model=model,
-                cwd=os.getcwd(),
-                trust="read",
-                access="read",
-                timeout=timeout,
-                user_config=load_user_config(),
-                is_forbidden_fn=is_forbidden_model,
-            )
-        except AcpPolicyError as exc:
-            return {"ok": False, "backend": "acp", "model": model, "error": str(exc)}
-        return {
-            "ok": bool(acp_res.get("ok")),
-            "backend": "acp",
-            "model": acp_res.get("verified_model") or model,
-            "duration_ms": int(acp_res.get("duration_ms") or 0),
-            "reply": (acp_res["parsed"].get("text") or "")[:120],
-            "error": acp_res.get("config_error") or acp_res.get("error"),
-        }
-
-    smoke_sys_prompt, smoke_final_prompt, smoke_at_files, prompt_spill = _prepare_cli_prompt(
-        binfo,
-        sys_prompt="Connectivity check. Reply with exactly: OK",
-        final_prompt="Reply with exactly: OK",
-        at_files=[],
-        spill_dir=job_store.STATE_DIR / "prompts",
+    return _setup_wizard._run_smoke_probe(
+        backend_name,
+        model,
+        timeout=timeout,
+        resolve_backend_fn=resolve_backend,
+        run_subprocess_fn=_run_subprocess_pgkill,
+        call_api_fn=call_api_backend,
     )
-    cmd, _, _ = build_backend_command(
-        binfo,
-        access="read",
-        tier="fast",
-        sys_prompt=smoke_sys_prompt,
-        final_prompt=smoke_final_prompt,
-        model=model,
-        thinking="low",
-        session_dir=job_store.SESSION_DIR,
-        session_id=None,
-        allow_read=False,
-        web=False,
-        fff=False,
-        context_files=False,
-        at_files=smoke_at_files,
-    )
-    env = os.environ.copy()
-    env["AGENT_OFFLOAD_DEPTH"] = "1"
-    env.setdefault("NO_COLOR", "1")
-    t0 = time.monotonic()
-    try:
-        proc = _run_subprocess_pgkill(cmd, cwd=os.getcwd(), env=env, timeout=timeout)
-    except subprocess.TimeoutExpired:
-        return {
-            "ok": False,
-            "backend": binfo.name,
-            "model": model,
-            "duration_ms": int((time.monotonic() - t0) * 1000),
-            "error": f"smoke test timed out after {timeout}s",
-        }
-    except OSError as exc:
-        return {"ok": False, "backend": binfo.name, "model": model, "error": str(exc)}
-    finally:
-        prompt_spill.cleanup()
-
-    dur_ms = int((time.monotonic() - t0) * 1000)
-    parsed = parse_pi_ndjson(proc.stdout) if binfo.name == "pi" else parse_generic_output(binfo.name, proc.stdout)
-    err = parsed.get("error")
-    cfg_err = classify_config_error(proc.stderr or "", proc.returncode, err or "")
-    text = (parsed.get("text") or "").strip()
-    ok = proc.returncode == 0 and not err and not cfg_err and bool(text)
-    return {
-        "ok": ok,
-        "backend": binfo.name,
-        "model": model,
-        "duration_ms": parsed.get("duration_ms") or dur_ms,
-        "reply": text[:120],
-        "error": cfg_err or err or (f"exit_code={proc.returncode}" if proc.returncode != 0 else (None if ok else "empty_response")),
-    }
-
-
-def _parse_bind_specs(bind: list[str] | None) -> dict[str, tuple[str, str]]:
-    """Parse `--bind backend=worker[:fast]` items (e.g. `claude=haiku` or `pi=m1:m2`)."""
-    parsed: dict[str, tuple[str, str]] = {}
-    for raw in bind or []:
-        s = str(raw).strip()
-        if not s:
-            continue
-        if "=" not in s:
-            raise OffloadPolicyError(f"Invalid --bind format {s!r}: expected `backend=model` (e.g. `claude=haiku`).")
-        bname, mspec = s.split("=", 1)
-        bname = bname.strip().lower()
-        mspec = mspec.strip()
-        if not bname or not mspec:
-            raise OffloadPolicyError(f"Invalid --bind format {s!r}: backend and model must both be non-empty.")
-        if ":" in mspec and mspec.count(":") == 1 and "/" not in mspec.split(":", 1)[1]:
-            # Avoid splitting Ollama tags like `ollama/llama3.1:8b` unless both halves look like model ids?
-            # Use comma `worker,fast` if user wants distinct worker & fast models without breaking Ollama tags!
-            w_mod, f_mod = mspec, mspec
-        elif "," in mspec:
-            w_part, f_part = mspec.split(",", 1)
-            w_mod = w_part.strip()
-            f_mod = f_part.strip() or w_mod
-        else:
-            w_mod, f_mod = mspec, mspec
-        for candidate in (w_mod, f_mod):
-            hit, bad = is_forbidden_model(candidate)
-            if hit:
-                raise OffloadPolicyError(
-                    f"Refused --bind {s!r}: model {candidate!r} matches forbidden frontier tier {bad!r}."
-                )
-        parsed[bname] = (w_mod, f_mod)
-    return parsed
 
 
 def run_setup(
@@ -3552,532 +2821,28 @@ def run_setup(
     probe: bool = False,
     probe_timeout: float = 2.0,
 ) -> dict[str, Any]:
-    explicit_binds = _parse_bind_specs(bind)
-    scans = scan_all_backends(timeout=timeout)
-    existing = load_user_config()
-    proposed: dict[str, Any] = dict(existing)
-    backends_cfg: dict[str, Any] = dict(existing.get("backends") or {})
-
-    installed_names: list[str] = []
-    installed_ready: list[str] = []
-    needs_manual_bind: list[str] = []
-    flagship_only_backends: list[str] = []
-    setup_warnings: list[str] = []
-
-    for bname, (w_mod, f_mod) in explicit_binds.items():
-        cur = dict(backends_cfg.get(bname) or {}) if isinstance(backends_cfg.get(bname), dict) else {}
-        cur["worker_model"] = w_mod
-        cur["fast_model"] = f_mod
-        backends_cfg[bname] = cur
-
-    for item in scans:
-        if not item.get("installed"):
-            continue
-        name = item["name"]
-        installed_names.append(name)
-        recs = item.get("recommendations") or {}
-        cur = dict(backends_cfg.get(name) or {}) if isinstance(backends_cfg.get(name), dict) else {}
-        rec_worker = recs.get("worker_model")
-        rec_fast = recs.get("fast_model")
-        if rec_worker and not cur.get("worker_model"):
-            cur["worker_model"] = rec_worker
-        if rec_fast and not cur.get("fast_model"):
-            cur["fast_model"] = rec_fast
-        if cur:
-            backends_cfg[name] = cur
-        if recs.get("fallback_reason") == "only_non_flagship_model" and name not in explicit_binds:
-            setup_warnings.append(
-                f"Backend '{name}' only exposed unclassified model(s); bound `{rec_worker}` (`only_non_flagship_model`). "
-                "Verify it is a cheap/local model before heavy runs."
-            )
-        if cur.get("worker_model") or cur.get("fast_model") or name == "custom":
-            installed_ready.append(name)
-        elif recs.get("fallback_reason") == "flagship_only" or item.get("auth_status") == "flagship_only":
-            flagship_only_backends.append(name)
-        else:
-            needs_manual_bind.append(name)
-
-    chosen_default: str | None = (default_backend or "").strip().lower() or None
-    if chosen_default and chosen_default not in installed_ready:
-        setup_warnings.append(
-            f"Requested default backend '{chosen_default}' is not bound/ready yet."
-        )
-    if not chosen_default:
-        prev_def = str(existing.get("default_backend") or "").strip().lower()
-        if prev_def and prev_def in installed_ready:
-            chosen_default = prev_def
-        elif "pi" in installed_ready:
-            chosen_default = "pi"
-        elif installed_ready:
-            chosen_default = installed_ready[0]
-        else:
-            chosen_default = None
-
-    ready = bool(chosen_default and chosen_default in installed_ready)
-    if chosen_default:
-        proposed["default_backend"] = chosen_default
-    else:
-        proposed.pop("default_backend", None)
-    proposed["backends"] = backends_cfg
-
-    choices = build_setup_choices(
-        scans,
-        installed_names,
-        user_config=existing,
+    return _setup_wizard.run_setup(
+        write=write,
+        smoke=smoke,
+        default_backend=default_backend,
+        bind=bind,
+        timeout=timeout,
+        smoke_timeout=smoke_timeout,
+        brain_model=brain_model,
+        worker_pool=worker_pool,
+        fast_pool=fast_pool,
+        review_pool=review_pool,
         probe=probe,
         probe_timeout=probe_timeout,
-        probe_fn=_run_smoke_probe,
+        scan_all_backends_fn=scan_all_backends,
+        smoke_probe_fn=_run_smoke_probe,
+        load_user_config_fn=load_user_config,
     )
-    if brain_model or worker_pool or fast_pool or review_pool or choices.get("detected_flagships"):
-        proposed = apply_role_pool_to_config(
-            proposed,
-            brain_model=brain_model,
-            worker_pool=worker_pool,
-            fast_pool=fast_pool,
-            review_pool=review_pool,
-            detected_flagships=choices.get("detected_flagships") or None,
-        )
-
-    written_path: str | None = None
-    write_skipped_reason: str | None = None
-    if write:
-        if ready:
-            written_path = str(save_user_config(proposed))
-        else:
-            write_skipped_reason = (
-                "No runnable backend with a bound cheap model yet — skipped writing an unusable config. "
-                "Pass `--bind <backend>=<cheap-model> --write` or configure `custom`."
-            )
-
-    smoke_result: dict[str, Any] | None = None
-    if smoke:
-        if not ready or not chosen_default:
-            smoke_result = {
-                "ok": False,
-                "backend": chosen_default or "none",
-                "model": None,
-                "error": "no ready backend with a bound model for smoke test (run with `--bind <backend>=<model> --write` first)",
-            }
-        else:
-            t_cfg = backends_cfg.get(chosen_default) or {}
-            smoke_model = t_cfg.get("fast_model") or t_cfg.get("worker_model")
-            smoke_result = _run_smoke_probe(chosen_default, smoke_model, timeout=smoke_timeout)
-
-    snippets = generate_mcp_snippets(PLUGIN_ROOT)
-    return {
-        "ready": ready,
-        "config_path": str(user_config_path()),
-        "written": bool(written_path),
-        "written_path": written_path,
-        "write_skipped_reason": write_skipped_reason,
-        "default_backend": chosen_default,
-        "installed_backends": installed_names,
-        "ready_backends": installed_ready,
-        "needs_manual_bind": needs_manual_bind,
-        "flagship_only_backends": flagship_only_backends,
-        "warnings": setup_warnings,
-        "scans": scans,
-        "choices": choices,
-        "proposed_config": proposed,
-        "smoke": smoke_result,
-        "mcp_snippets": snippets,
-    }
-
-
-def format_setup_report(report: dict[str, Any], *, lang: str = "en") -> str:
-    from i18n import t
-
-    offload_script = OFFLOAD_CLI_SCRIPT
-    lines: list[str] = [t("setup.title", lang), ""]
-    status_badge = t("setup.badge_ready", lang) if report.get("ready") else t("setup.badge_not_ready", lang)
-    lines.append(t("setup.status", lang, badge=status_badge))
-    if report["written"]:
-        cfg_state = t("setup.cfg_written", lang)
-    elif report.get("write_skipped_reason"):
-        cfg_state = t("setup.cfg_not_written", lang, reason=report["write_skipped_reason"])
-    else:
-        cfg_state = t("setup.cfg_dry_run", lang)
-    lines.append(t("setup.config_path", lang, path=report["config_path"], state=cfg_state))
-    lines.append(
-        t("setup.default_backend", lang, backend=report["default_backend"] or t("setup.none", lang))
-    )
-    for w in report.get("warnings") or []:
-        lines.append(t("setup.warning", lang, warning=w))
-    lines.append("")
-    lines.append(t("setup.backends_header", lang))
-
-    choices = report.get("choices") or {}
-    if choices:
-        lines.append("")
-        lines.append(t("setup.choices_header", lang))
-        brain_ref = choices.get("brain_reference")
-        brain_rec = brain_ref.get("recommended") if isinstance(brain_ref, dict) else brain_ref
-        lines.append(t("setup.brain_ref", lang, model=brain_rec or t("setup.none", lang)))
-        flagships = choices.get("detected_flagships") or []
-        lines.append(
-            t(
-                "setup.flagships",
-                lang,
-                models=(
-                    ", ".join(f"`{m}`" for m in flagships[:8])
-                    if flagships
-                    else t("setup.none", lang)
-                )
-                + (
-                    t("setup.flagships_more", lang, count=len(flagships) - 8)
-                    if len(flagships) > 8
-                    else ""
-                ),
-            )
-        )
-        for key, label in (
-            ("worker", "worker"),
-            ("fast", "fast"),
-            ("review_pool", "review"),
-        ):
-            raw_pool = choices.get(key)
-            if isinstance(raw_pool, dict):
-                pool = list(raw_pool.get("recommended") or [])
-            elif isinstance(raw_pool, list):
-                pool = raw_pool
-            else:
-                pool = []
-            if not pool:
-                lines.append(t("setup.recommended_pool_none", lang, label=label))
-                continue
-            rendered = []
-            for entry in pool[:6]:
-                if isinstance(entry, dict):
-                    b = entry.get("backend") or "?"
-                    m = entry.get("model") or "?"
-                    rendered.append(f"`{b}:{m}`")
-                else:
-                    rendered.append(f"`{entry}`")
-            extra = t("setup.flagships_more", lang, count=len(pool) - 6) if len(pool) > 6 else ""
-            lines.append(
-                t("setup.recommended_pool", lang, label=label, models=", ".join(rendered) + extra)
-            )
-    lines.append("")
-
-    ready_set = set(report.get("ready_backends") or [])
-    for s in report["scans"]:
-        name = s["name"]
-        if not s.get("installed"):
-            lines.append(t("setup.not_installed", lang, name=name))
-            continue
-        recs = s.get("recommendations") or {}
-        cheap_n = len(recs.get("cheap") or []) + len(recs.get("fast") or [])
-        flag_n = len(recs.get("flagship") or [])
-        uncl_list = recs.get("unclassified") or []
-        status = s.get("auth_status") or "unknown"
-        icon = "✅" if name in ready_set else "⚠️"
-        lines.append(
-            t(
-                "setup.scan_line",
-                lang,
-                icon=icon,
-                name=name,
-                binary=s.get("binary"),
-                status=status,
-                models=len(s.get("models") or []),
-                cheap=cheap_n,
-                unclassified=len(uncl_list),
-                flagship=flag_n,
-            )
-        )
-        if s.get("cold_start_note"):
-            lines.append(t("setup.cold_start", lang, note=s["cold_start_note"]))
-        if s.get("scan_error"):
-            lines.append(t("setup.scan_issue", lang, error=s["scan_error"]))
-        if s.get("scan_note"):
-            lines.append(t("setup.scan_note", lang, note=s["scan_note"]))
-        if recs.get("worker_model") or recs.get("fast_model"):
-            fb_tag = f" ({recs['fallback_reason']})" if recs.get("fallback_reason") else ""
-            lines.append(
-                t(
-                    "setup.recommended_models",
-                    lang,
-                    fb_tag=fb_tag,
-                    worker=recs.get("worker_model") or t("setup.none", lang),
-                    fast=recs.get("fast_model") or t("setup.none", lang),
-                )
-            )
-        if uncl_list:
-            u_prev = ", ".join(f"`{m}`" for m in uncl_list[:6])
-            u_extra = t("setup.flagships_more", lang, count=len(uncl_list) - 6) if len(uncl_list) > 6 else ""
-            lines.append(t("setup.unclassified", lang, models=u_prev + u_extra))
-        if recs.get("flagship"):
-            preview = ", ".join(f"`{m}`" for m in recs["flagship"][:6])
-            extra = (
-                t("setup.flagships_more", lang, count=len(recs["flagship"]) - 6)
-                if len(recs["flagship"]) > 6
-                else ""
-            )
-            lines.append(t("setup.flagship_blocked", lang, models=preview + extra))
-        if recs.get("fallback_reason") == "flagship_only":
-            lines.append(t("setup.flagship_only_action", lang))
-        hint = s.get("manual_bind_hint")
-        if hint and name not in ready_set:
-            lines.append(
-                t(
-                    "setup.quick_bind",
-                    lang,
-                    script=offload_script,
-                    example=hint["bind_example"],
-                )
-            )
-
-    if not report.get("installed_backends"):
-        lines.append(t("setup.no_cli_header", lang))
-        lines.append(t("setup.no_cli_body", lang))
-        lines.append("```bash")
-        lines.append('export OFFLOAD_CUSTOM_CMD="ollama run qwen2.5-coder:14b {prompt}"')
-        lines.append("```")
-
-    lines.append(t("setup.proposed_config_header", lang))
-    lines.append("```json")
-    lines.append(json.dumps(report["proposed_config"], ensure_ascii=False, indent=2))
-    lines.append("```")
-
-    if report.get("smoke") is not None:
-        sm = report["smoke"]
-        lines.append(t("setup.smoke_header", lang))
-        if sm.get("ok"):
-            lines.append(
-                t(
-                    "setup.smoke_ok",
-                    lang,
-                    backend=sm["backend"],
-                    model=sm.get("model") or t("setup.default_model", lang),
-                    reply=sm.get("reply"),
-                    seconds=float(sm.get("duration_ms") or 0) / 1000.0,
-                )
-            )
-        else:
-            lines.append(
-                t(
-                    "setup.smoke_fail",
-                    lang,
-                    backend=sm["backend"],
-                    model=sm.get("model") or t("setup.default_model", lang),
-                    error=sm.get("error"),
-                )
-            )
-
-    snips = report["mcp_snippets"]
-    lines.append(t("setup.mcp_header", lang))
-    lines.append(t("setup.mcp_antigravity", lang))
-    lines.append("```json")
-    lines.append(snips["antigravity"])
-    lines.append("```")
-    lines.append(t("setup.mcp_claude_code", lang))
-    lines.append("```bash")
-    lines.append(snips["claude_code"])
-    lines.append("```")
-    if snips.get("claude_code_hook"):
-        lines.append(t("setup.mcp_hook", lang))
-        lines.append("```json")
-        lines.append(snips["claude_code_hook"])
-        lines.append("```")
-    lines.append(t("setup.mcp_codex", lang))
-    lines.append("```toml")
-    lines.append(snips["codex"].rstrip())
-    lines.append("```")
-    return "\n".join(lines)
-
-
-_SCENE_WHEN_HINTS: dict[str, dict[str, str]] = {
-    "research": {
-        "en": "Read-only exploration (>2 files / >200 lines / call-graph / logs); tags [VERIFIED]/[INFERRED]",
-        "zh": "只读调研（>2 文件 / >200 行 / 调用链 / 日志）；强制 [VERIFIED]/[INFERRED]",
-    },
-    "exec": {
-        "en": "Scoped multi-file edits + fast targeted tests (declare exact files)",
-        "zh": "限定范围的多文件修改 + 快速定向单测（需声明精确 files）",
-    },
-    "fast": {
-        "en": "Pure extraction, summaries, formatting cleanup (tool-less, <1s via api)",
-        "zh": "纯文本提取、摘要、格式整理（无需工具，api 后端 <1s）",
-    },
-    "independent-plan": {
-        "en": "Blind parallel architecture proposal (NEVER pass Brain's draft)",
-        "zh": "盲出独立架构方案（绝不喂 Brain 草稿）",
-    },
-    "check-plan": {
-        "en": "Fact-check Brain's finished plan against repo files before coding (max 2 rounds)",
-        "zh": "编码前对照真实仓库核验方案事实与风险（上限 2 轮）",
-    },
-    "review-diff": {
-        "en": "De-empowered adversarial diff audit (HIGH/MEDIUM/LOW + Round-2 re-check, --council)",
-        "zh": "去权对抗式 diff 审查（HIGH/MEDIUM/LOW + 二轮轻量复核，支持 --council）",
-    },
-    "fact-check": {
-        "en": "External web verification table (requires --web or --allow-external)",
-        "zh": "外部网页逐条事实核查表（需 --web 或 --allow-external）",
-    },
-}
 
 
 def build_show_payload(cwd: str | None = None) -> dict[str, Any]:
-    """Build structured self-describing runtime summary for `offload.py show --json`."""
-    work_dir = os.path.abspath(cwd or os.getcwd())
-    cfg = load_user_config()
-    script_path = str(OFFLOAD_CLI_SCRIPT)
-    discovered = discover_backends()
-    ready = [
-        {
-            "name": b.name,
-            "worker_model": b.default_worker_model,
-            "fast_model": b.default_fast_model,
-            "supports_resume": b.supports_resume,
-        }
-        for b in discovered
-        if b.available and (b.default_worker_model or b.default_fast_model or b.name == "custom")
-    ]
-    pools = {
-        role: [f"{e['backend']}:{e['model']}" for e in get_role_pool(role, cfg)]
-        for role in ("worker", "fast", "review_pool")
-    }
-    scenes_list = list_scenes_summary(work_dir)
-    for sc in scenes_list:
-        hints = _SCENE_WHEN_HINTS.get(sc["name"], {})
-        sc["when"] = hints.get("en", "")
-    trust_status = list_project_scene_trust_status(work_dir, config=cfg)
-    import guard_policy as _guard_policy
-    import host_compiler as _host_compiler
-    eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
-    native_manifest = _host_compiler.load_native_manifest()
-    bud_cfg = cfg.get("budget") if isinstance(cfg.get("budget"), dict) else {}
-    return {
-        "script": script_path,
-        "cwd": work_dir,
-        "ready_backends": ready,
-        "pools": pools,
-        "scenes": scenes_list,
-        "native_subagents": {
-            "dispatch_mode": eff_policy.get("dispatch_mode", "external"),
-            "read_target": eff_policy.get("read_target", "external"),
-            "write_target": eff_policy.get("write_target", "external"),
-            "council_target": eff_policy.get("council_target", "external"),
-            "hosts": sorted(native_manifest.get("hosts", {}).keys()),
-            "agents": sorted(native_manifest.get("agents", {}).keys()),
-        },
-        "guardrails": {
-            "flagship_blocked": True,
-            "project_scene_zero_trust": True,
-            "trusted_project_scenes_in_cwd": trust_status["trusted_files"],
-            "untrusted_project_scenes_in_cwd": trust_status["untrusted_or_modified"],
-            "guard_policy_profile": eff_policy["profile"],
-            "guard_policy_dispatch_mode": eff_policy.get("dispatch_mode", "external"),
-            "guard_policy_allow_frontier_subagent": eff_policy["allow_frontier_subagent"],
-            "guard_policy_source": eff_policy["source"],
-            "guard_policy_workspace": eff_policy["matched_workspace"],
-            "guard_policy_path": eff_policy["policy_path"],
-            "budget_daily_hard_usd": bud_cfg.get("daily_hard_usd"),
-            "budget_session_hard_usd": bud_cfg.get("session_hard_usd"),
-        },
-        "commands": {
-            "run": f'python3 "{script_path}" run -s <scene> -p "<brief>" --cwd "{work_dir}"',
-            "start": f'python3 "{script_path}" start -s <scene> -p "<brief>" --cwd "{work_dir}"',
-            "status": f'python3 "{script_path}" status <job_id>',
-            "result": f'python3 "{script_path}" result <job_id>',
-            "trust_repo": f'python3 "{script_path}" trust-repo "{work_dir}"',
-            "policy": f'python3 "{script_path}" policy show --cwd "{work_dir}"',
-            "init_host": f'python3 "{script_path}" init-host <cursor|claude-code|codex|antigravity> --mode native',
-            "update": f'python3 "{script_path}" update --check',
-            "setup": f'python3 "{script_path}" setup -i --write --smoke',
-            "ui": f'python3 "{script_path}" ui',
-        },
-    }
-
-
-def format_show_report(
-    cwd: str | None = None,
-    *,
-    lang: str = "en",
-    update_notice_line: str | None = None,
-) -> str:
-    """Render compact self-describing `offload.py show` summary (en|zh)."""
-    from i18n import resolve_lang, t
-
-    loc = resolve_lang(lang)
-    data = build_show_payload(cwd)
-    script = data["script"]
-    none_lbl = t("show.none", loc)
-    lines: list[str] = [t("show.title", loc), ""]
-
-    lines.append(t("show.workers_header", loc))
-    for role in ("worker", "fast", "review_pool"):
-        entries = data["pools"].get(role) or []
-        val = ", ".join(f"`{e}`" for e in entries) if entries else none_lbl
-        lines.append(t("show.pool_line", loc, role=role, entries=val))
-    ready_str = (
-        ", ".join(
-            f"`{b['name']}` ({b['worker_model'] or b['fast_model'] or 'custom'})"
-            for b in data["ready_backends"]
-        )
-        if data["ready_backends"]
-        else none_lbl
+    return _setup_wizard.build_show_payload(
+        cwd=cwd,
+        load_user_config_fn=load_user_config,
+        discover_backends_fn=discover_backends,
     )
-    lines.append(t("show.ready_backends", loc, backends=ready_str))
-    if not data["ready_backends"]:
-        lines.append(t("show.unbound_hint", loc, script=script))
-
-    lines.append("")
-    lines.append(t("show.scenes_header", loc))
-    for sc in data["scenes"]:
-        rounds = f", max_rounds={sc['max_rounds']}" if sc.get("max_rounds") else ""
-        meta = t(
-            "show.scene_meta",
-            loc,
-            access=sc["access"],
-            trust=sc["trust"],
-            tools="yes" if sc.get("requires_tools") else "no",
-            rounds=rounds,
-        )
-        hint = (_SCENE_WHEN_HINTS.get(sc["name"]) or {}).get(loc) or ""
-        suffix = f" — {hint}" if hint else ""
-        lines.append(f"- `{sc['name']}` ({meta}){suffix}")
-
-    lines.append("")
-    lines.append(t("show.guardrails_header", loc))
-    lines.append(t("show.guardrail_flagship", loc))
-    g = data["guardrails"]
-    lines.append(t("show.guardrail_trust", loc, trusted_count=len(g["trusted_project_scenes_in_cwd"])))
-    lines.append(
-        t(
-            "show.guardrail_policy",
-            loc,
-            profile=g.get("guard_policy_profile") or "balanced",
-            source=g.get("guard_policy_source") or "default",
-        )
-    )
-    ns = data.get("native_subagents") or {}
-    ns_hosts = ", ".join(ns.get("hosts") or []) or none_lbl
-    lines.append(
-        t(
-            "show.guardrail_dispatch",
-            loc,
-            mode=ns.get("dispatch_mode") or "external",
-            hosts=ns_hosts,
-            agent_count=len(ns.get("agents") or []),
-        )
-    )
-    daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
-    sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
-    lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
-
-    lines.append("")
-    lines.append(t("show.commands_header", loc))
-    lines.append(t("show.cmd_run", loc, script=script))
-    lines.append(t("show.cmd_long", loc, script=script))
-    lines.append(t("show.cmd_trust", loc, script=script))
-    lines.append(t("show.cmd_policy", loc, script=script))
-    lines.append(t("show.cmd_init_host", loc, script=script))
-    lines.append(t("show.cmd_update", loc, script=script))
-    if update_notice_line:
-        lines.append("")
-        lines.append(update_notice_line)
-    return "\n".join(lines)
-
-

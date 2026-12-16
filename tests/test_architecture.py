@@ -38,10 +38,15 @@ LEAF_MODULES = frozenset({
     "platform_io.py",
     "role_pool.py",
     "scenes.py",
+    "setup_wizard.py",
     "snapshot.py",
+    "stream_parser.py",
     "trust.py",
     "update_check.py",
+    "worktree.py",
 })
+
+RUNNER_MAX_BYTES = 130_000
 
 
 def _collect_imported_modules(path: pathlib.Path) -> list[tuple[int, str]]:
@@ -157,6 +162,21 @@ class ArchitectureGateTests(unittest.TestCase):
                 if mod in ("selectors", "fcntl", "msvcrt"):
                     leaked.append(f"scripts/{py.name}:{ln} imports '{mod}' directly (use platform_io)")
         self.assertEqual(leaked, [], "Platform-specific I/O imports leaked outside platform_io.py:\n" + "\n".join(leaked))
+
+
+    def test_runner_module_size_budget(self) -> None:
+        """Issue #114 guard: keep scripts/runner.py decomposed below RUNNER_MAX_BYTES."""
+        runner_path = SCRIPTS_DIR / "runner.py"
+        runner_size = runner_path.stat().st_size
+        self.assertLessEqual(
+            runner_size,
+            RUNNER_MAX_BYTES,
+            f"scripts/runner.py grew to {runner_size} bytes (budget <= {RUNNER_MAX_BYTES}); "
+            "extract cohesive helpers into leaf modules (stream_parser.py, setup_wizard.py, worktree.py).",
+        )
+        imported = {mod for _, mod in _collect_imported_modules(runner_path)}
+        for expected_leaf in ("stream_parser", "setup_wizard", "worktree"):
+            self.assertIn(expected_leaf, imported, f"runner.py must delegate to extracted leaf '{expected_leaf}'")
 
 
 if __name__ == "__main__":

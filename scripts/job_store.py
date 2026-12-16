@@ -292,3 +292,11 @@ _pid_alive = pid_alive
 _process_matches_job = process_matches_job
 _public_view = public_view
 _self_heal = self_heal
+
+
+class OffloadPolicyError(ValueError):
+    """Raised when an offload request violates routing, overlap, or safety policy."""
+
+
+class OffloadCancelledError(RuntimeError):
+    """Raised when an in-flight offload request is cancelled by the MCP client."""
