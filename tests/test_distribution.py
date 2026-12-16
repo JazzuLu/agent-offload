@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 import zipfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -273,11 +274,17 @@ class MultiRegistryManifestTests(unittest.TestCase):
             bad_server = build_mcpb.build_server_json("1.9.0", "0" * 64)
             (root / "server.json").write_text(json.dumps(bad_server), encoding="utf-8")
 
-            # Without --tag, structural check passes (avoids blocking unrelated feat PRs)
-            info = check_release.verify_release(root=root)
-            self.assertEqual(info["version"], "1.9.0")
+            # Without --tag (and with GitHub tag env cleared), structural check passes
+            with mock.patch.dict(os.environ, {"GITHUB_REF_TYPE": "", "GITHUB_REF_NAME": ""}):
+                info = check_release.verify_release(root=root)
+                self.assertEqual(info["version"], "1.9.0")
 
-            # With --tag, exact MCPB SHA-256 mismatch is caught fail-closed
+            # With GITHUB_REF_TYPE=tag (as in release.yml), stale fileSha256 is caught fail-closed
+            with mock.patch.dict(os.environ, {"GITHUB_REF_TYPE": "tag", "GITHUB_REF_NAME": "v1.9.0"}):
+                with self.assertRaisesRegex(ValueError, "fileSha256"):
+                    check_release.verify_release(root=root)
+
+            # With explicit --tag, exact MCPB SHA-256 mismatch is caught fail-closed
             with self.assertRaisesRegex(ValueError, "fileSha256"):
                 check_release.verify_release(tag="v1.9.0", root=root)
 
