@@ -162,6 +162,7 @@ class MultiRegistryManifestTests(unittest.TestCase):
         self.assertEqual(len(pkgs), 1)
         pkg = pkgs[0]
         self.assertEqual(pkg["registryType"], "mcpb")
+        self.assertNotIn("registryBaseUrl", pkg)
         self.assertEqual(pkg["version"], plugin_ver)
         self.assertEqual(
             pkg["identifier"],

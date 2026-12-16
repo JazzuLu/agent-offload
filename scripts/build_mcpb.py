@@ -199,7 +199,6 @@ def build_server_json(version: str, file_sha256: str) -> dict[str, Any]:
         "packages": [
             {
                 "registryType": "mcpb",
-                "registryBaseUrl": "https://github.com",
                 "identifier": f"{REPO_URL}/releases/download/{tag}/agent-offload-{tag}.mcpb",
                 "version": version,
                 "fileSha256": file_sha256,
