@@ -195,6 +195,9 @@ class OffloadResult:
     cost_usd: float = 0.0
     shielded_tokens: int | None = None
     est_saved_usd: float = 0.0
+    brain_billing: str = "api"
+    worker_billing: str = "api"
+    low_roi: bool = False
     stop_reason: str | None = None
     turn_durations_ms: list[int] = field(default_factory=list)
     session_id: str | None = None
@@ -333,6 +336,8 @@ class OffloadResult:
             status_note = "partial"
         elif not self.ok:
             status_note = "failed"
+        elif self.low_roi:
+            status_note = "low_roi"
         parts.append(
             format_ao_receipt(
                 1,
@@ -343,6 +348,8 @@ class OffloadResult:
                 label="worker",
                 status_note=status_note,
                 update_notice=update_notice,
+                brain_billing=self.brain_billing,
+                worker_billing=self.worker_billing,
             )
         )
         return "\n".join(parts)
@@ -366,6 +373,9 @@ class OffloadResult:
             "cost_usd": self.cost_usd,
             "shielded_tokens": self.shielded_tokens,
             "est_saved_usd": self.est_saved_usd,
+            "brain_billing": self.brain_billing,
+            "worker_billing": self.worker_billing,
+            "low_roi": self.low_roi,
             "stop_reason": self.stop_reason,
             "turn_durations_ms": self.turn_durations_ms,
             "session_id": self.session_id,
@@ -1342,6 +1352,9 @@ def run_offload(
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
+    res.brain_billing = evt["brain_billing"]
+    res.worker_billing = evt["worker_billing"]
+    res.low_roi = evt["low_roi"]
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
     budget_res["id"] = None
@@ -2853,6 +2866,8 @@ def format_ao_receipt(
     label: str = "worker",
     status_note: str = "",
     update_notice: str | None = None,
+    brain_billing: str = "api",
+    worker_billing: str = "api",
 ) -> str:
     """Format a copy-ready 1-line user-facing ⚡ AO receipt."""
     unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
@@ -2873,8 +2888,15 @@ def format_ao_receipt(
         segments.append(f"{duration_ms / 1000.0:.1f}s")
     if shielded_tokens > 0:
         segments.append(f"shielded≈{_fmt_k(shielded_tokens)} tok")
-    if cost_usd > 0:
-        segments.append(f"${cost_usd:.2f}" if cost_usd >= 0.01 else f"${cost_usd:.4f}")
+    if brain_billing in ("subscription", "free"):
+        segments.append(f"quota protected ({brain_billing})")
+    if worker_billing in ("subscription", "free"):
+        segments.append(f"worker:{worker_billing}")
+        if cost_usd > 0 and brain_billing == "api":
+            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
+    elif cost_usd > 0:
+        prefix = "ref " if brain_billing in ("subscription", "free") else ""
+        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
     if status_note:
         segments.append(status_note)
     clean_notice = (update_notice or "").strip()
