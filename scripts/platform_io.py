@@ -944,13 +944,17 @@ def touch_last_offload_marker(
     *,
     state_dir: str | pathlib.Path | None = None,
 ) -> pathlib.Path | None:
-    """Touch the per-repo offload timestamp marker locklessly (0o600, best-effort)."""
+    """Touch the per-repo offload marker with a unique monotonic token (0o600, lockless)."""
     try:
         marker = last_offload_marker_path(cwd, state_dir=state_dir)
         ensure_private_dir(marker.parent)
-        fd = os.open(str(marker), os.O_CREAT | os.O_WRONLY, 0o600)
-        os.close(fd)
-        os.utime(marker, None)
+        token = f"{time.time_ns()}-{os.getpid()}-{os.urandom(4).hex()}\n".encode("ascii")
+        flags = os.O_CREAT | os.O_WRONLY | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(marker), flags, 0o600)
+        try:
+            os.write(fd, token)
+        finally:
+            os.close(fd)
         if not is_windows():
             try:
                 os.chmod(marker, 0o600)

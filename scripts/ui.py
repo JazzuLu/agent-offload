@@ -33,6 +33,20 @@ import scenes  # noqa: E402
 import update_check  # noqa: E402
 
 ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _load_ui_version() -> str:
+    try:
+        meta = json.loads((pathlib.Path(__file__).resolve().parent.parent / "plugin.json").read_text(encoding="utf-8"))
+        ver = str(meta.get("version") or "").strip()
+        if ver:
+            return ver
+    except Exception:
+        pass
+    return "1.11.0"
+
+
+_UI_VERSION = _load_ui_version()
 SESSION_COOKIE_NAME = "offload_session"
 _TURN_LINE_RE = re.compile(r"T(\d+)[^\d]*?([\d.]+)\s*(ms|s)", re.IGNORECASE)
 
@@ -296,7 +310,7 @@ def reset_guardrail_state(
 I18N: dict[str, dict[str, str]] = {
     "en": {
         "app.title": "agent-offload",
-        "app.badge": "v1.4 · local-only",
+        "app.badge": f"v{_UI_VERSION} · local-only",
         "header.today": "Today",
         "header.7d": "7d",
         "header.all": "All",
@@ -439,7 +453,7 @@ I18N: dict[str, dict[str, str]] = {
     },
     "zh": {
         "app.title": "agent-offload",
-        "app.badge": "v1.4 · 仅本机",
+        "app.badge": f"v{_UI_VERSION} · 仅本机",
         "header.today": "今天",
         "header.7d": "7 天",
         "header.all": "全部",
@@ -686,7 +700,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <header>
   <div class="brand">
     <span>⚡ <span data-i18n="app.title">agent-offload</span></span>
-    <span class="badge" data-i18n="app.badge">v1.4 · local-only</span>
+    <span class="badge" data-i18n="app.badge">local-only</span>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
   </div>
   <div class="controls">

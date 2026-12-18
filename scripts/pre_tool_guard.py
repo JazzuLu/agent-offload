@@ -727,14 +727,27 @@ def classify_shell(cmd: str | list[str]) -> str:
     return "unknown"
 
 
-def _last_offload_ts_for_cwd(cwd: str | None) -> float:
+def _last_offload_sig_for_cwd(cwd: str | None) -> str:
+    """Read unique per-repo offload reset signature (immune to Windows 15.6ms mtime granularity)."""
     try:
         marker = platform_io.last_offload_marker_path(cwd, state_dir=STATE_DIR)
         if marker.is_file():
-            return float(marker.stat().st_mtime)
+            tok = marker.read_text(encoding="utf-8", errors="replace").strip()
+            if tok:
+                return tok
+            return str(marker.stat().st_mtime_ns)
     except OSError:
         pass
-    return 0.0
+    return ""
+
+
+def _apply_offload_marker_reset(st: dict[str, Any], offload_sig: str) -> None:
+    if offload_sig and offload_sig != str(st.get("last_seen_offload_sig") or ""):
+        st["recent_shell"] = []
+        st["shell_burst_acked_at"] = {}
+        st["l0_edits"] = []
+        st["l0_drift_acked_at"] = 0
+        st["last_seen_offload_sig"] = offload_sig
 
 
 def _append_rework_event_lockless(
@@ -832,7 +845,7 @@ def _handle_shell_burst(args: dict[str, Any], conv_id: str, *, strict: bool = Fa
         if _has_recent_failure("last_read_failure_at", now):
             return {"decision": "allow"}
 
-    last_offload_ts = _last_offload_ts_for_cwd(cwd)
+    offload_sig = _last_offload_sig_for_cwd(cwd)
     threshold = SHELL_TEST_THRESHOLD if cat == "test" else SHELL_EXPLORE_THRESHOLD
     sf = _state_file(conv_id)
     with _guard_lock(conv_id):
@@ -840,18 +853,18 @@ def _handle_shell_burst(args: dict[str, Any], conv_id: str, *, strict: bool = Fa
             st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
         except Exception:
             st = {}
+        _apply_offload_marker_reset(st, offload_sig)
         recent = [
             e
             for e in st.get("recent_shell", [])
             if isinstance(e, dict)
             and now - float(e.get("t", 0)) <= SHELL_BURST_WINDOW_SEC
-            and float(e.get("t", 0)) >= last_offload_ts
         ]
         acked_raw = st.get("shell_burst_acked_at")
         acked: dict[str, float] = {}
         if isinstance(acked_raw, dict):
             for bk, ts in acked_raw.items():
-                if now - float(ts or 0) <= SHELL_BURST_WINDOW_SEC and float(ts or 0) >= last_offload_ts:
+                if now - float(ts or 0) <= SHELL_BURST_WINDOW_SEC:
                     acked[str(bk)] = float(ts)
 
         same_cat_count = sum(1 for e in recent if e.get("c") == cat) + 1
@@ -1503,16 +1516,15 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
         distinct = {str(e.get("p", "")) for e in recent if e.get("p") and e.get("k") == target_bucket}
         distinct.update(p for p, k in tracked if k == target_bucket)
         changed_lines = max(1, int(args.get("_changed_lines") or 1))
-        last_offload_ts = _last_offload_ts_for_cwd(cwd)
+        _apply_offload_marker_reset(st, _last_offload_sig_for_cwd(cwd))
         l0_recent = [
             e
             for e in st.get("l0_edits", [])
             if isinstance(e, dict)
             and now - float(e.get("t", 0)) <= L0_DRIFT_WINDOW_SEC
-            and float(e.get("t", 0)) >= last_offload_ts
         ]
         l0_acked_at = float(st.get("l0_drift_acked_at") or 0)
-        l0_acked = (now - l0_acked_at <= L0_DRIFT_WINDOW_SEC) and (l0_acked_at >= last_offload_ts)
+        l0_acked = now - l0_acked_at <= L0_DRIFT_WINDOW_SEC
 
         if len(distinct) >= threshold:
             for p in tracked_paths:

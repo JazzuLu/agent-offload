@@ -9,13 +9,14 @@
 
 > **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews & scoped edits to any cheap local agent CLI with mechanical guardrails.**
 
-`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks and a local audit dashboard.
+`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks, empirical routing intelligence, and a local audit dashboard. Current version: **v1.11.0**.
 
-- **Dual-Core Offload — External CLIs/ACP + Host-Native Cheap Subagents (v1.8 Zero-External-CLI Mode):** Dispatch to local CLIs (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, HTTP **`api`**, stdlib **`acp`**) OR run `offload.py init-host <cursor|claude-code|codex|antigravity> --mode native` to compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) with zero extra API keys, SHA-256 anti-shadowing (`[UNTRUSTED_NATIVE_AGENT]`), fail-closed `max_rounds=2` (`[MAX_ROUNDS_EXCEEDED]`), and honest unmetered native telemetry.
-- **Unified 4-Host `PreToolUse` hooks & standalone guard policy:** `hooks/antigravity.json`, `hooks/claude-code.json`, `hooks/cursor.json`, and Codex `apply_patch` / `Bash` / `spawn_agent` normalization in `scripts/pre_tool_guard.py` (with subagent recursion isolation, native Windows PowerShell installer `scripts/install.ps1`, standalone `offload.py policy`, and `[ALLOW_FRONTIER_SUBAGENT]`).
-- **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer with a right-side Detail Drawer, Dark/Light themes, `中文 / EN` toggle, URL-synced filters, async job board, audit traces, and guardrails.
-- **Bilingual CLI & transparent `⚡ AO` receipts:** `AGENT_OFFLOAD_LANG=zh|en` / `--lang zh|en` across `doctor`, `stats`, `budget`, `discover`, and `setup -i`, plus copy-ready 1-line `⚡ AO:` user-facing receipts and `⚡ [agent-offload]` MCP progress labels.
-- **Private State Storage:** Logs, trace cards, circuit breaker, round counters, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
+- **Routing Intelligence, Empirical Beta Scoring & Virtual `route_groups` (v1.11):** Formal 2×2 Brain-Worker routing matrix + cross-platform shell-exploration & edit-drift guards, 14-day decayed Beta posterior scoring (`scripts/routing_scores.py`, immune to fixed-delta inflation), fail-closed top-level `route_groups` with runtime `[FLAGSHIP_LEAK_DETECTED]` enforcement, two-class Fallback (availability cooldowns + optional same-tier quality demotion), readable EN/ZH `⚡ AO:` v2 receipts, and cold-path `inventory` / CAS+TTY-gated `tune`.
+- **Subscription Quota UX, Stall Guard & Attribution Funnel (v1.10):** In-run stall & repeat-failure loop escalation (`[STALL_DETECTED: ESCALATE_TO_BRAIN]`), `subscription` / `free` / `api` billing modes for Brain & workers, per-scene & task-chain attribution funnel (`stats --breakdown` + Web UI SVG), `--scene-model` & `--hook-profile subagent-only`, and safe one-click `offload.py uninstall`.
+- **Dual-Core Offload — External CLIs/ACP + Host-Native Cheap Subagents:** Dispatch to local CLIs (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, HTTP **`api`**, stdlib **`acp`**) OR run `offload.py init-host <cursor|claude-code|codex|antigravity> --mode native` to compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) with zero extra API keys, SHA-256 anti-shadowing (`[UNTRUSTED_NATIVE_AGENT]`), fail-closed `max_rounds=2` (`[MAX_ROUNDS_EXCEEDED]`), and honest unmetered native telemetry.
+- **Unified 4-Host `PreToolUse` hooks & standalone guard policy:** `hooks/antigravity.json`, `hooks/claude-code.json`, `hooks/cursor.json`, and Codex `apply_patch` / `Bash` / `spawn_agent` normalization in `scripts/pre_tool_guard.py` (with Tier-0/1/2 subagent recursion isolation, native Windows PowerShell installer `scripts/install.ps1`, standalone `offload.py policy`, and `[ALLOW_FRONTIER_SUBAGENT]`).
+- **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, right-side Detail Drawer, Dark/Light themes, `中文 / EN` toggle, URL-synced filters, async job board, audit traces, and guardrails.
+- **Private State Storage:** Logs, trace cards, circuit breaker, round counters, routing scores, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
 
 Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
 
@@ -86,7 +87,7 @@ Then run `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` to ver
 
 ## Local Audit & Savings Dashboard (`offload.py ui`)
 
-![agent-offload v1.4 local web dashboard](docs/assets/dashboard-v14.png)
+![agent-offload local web dashboard](docs/assets/dashboard.png)
 
 - **Zero-dep `127.0.0.1` viewer:** on-demand stdlib HTTP server, loopback-only, Dark/Light theme toggle, `中文 / EN` live switcher, and `tabular-nums` alignment.
 - **Savings/Budget + 6-State Async Job Board:** ROI and budget strip next to a live board (`working`, `needs_input`, `completed`, `failed`, `interrupted`, `stopped`) with cancel and slide-over brief/turn-bar preview.
@@ -135,7 +136,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
 | **`acp`** (Universal Agent Client Protocol) | ✅ Live (v1.7) | **Layer-2 Permission Intercept** + post-run audit | Declarative `agents.json` | Stdlib JSON-RPC stdio adapter (`scripts/acp_client.py`) with fail-closed read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.9.0`; next: `v2.0.0` Scene Ecosystem & Native Scoped-Write) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.11.0`; next: `v2.0.0` Scene Ecosystem & Native Scoped-Write) and explicit non-goals.
 
 ---
 
