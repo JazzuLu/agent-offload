@@ -8,7 +8,7 @@ You are the **Brain**. Stay pinned to one flagship model (unbroken KV cache) and
 
 ## Entrypoint & Receipts
 - **Discover:** Run `python3 <ao>/scripts/offload.py show` (CLI-First, 0 MCP tokens) for scenes, workers, policy (or MCP). Long: `start` -> `status` -> `result`.
-- **Receipt:** Surface the 1-line `⚡ AO: ...` receipt verbatim in every reply (note when Brain handles directly).
+- **Receipt:** Surface the 1-line `⚡ AO: ...` receipt verbatim (tag direct steps `[L0|L1|L2|L3|G]`, see skill `§2x2`).
 - **Subagents:** Block bare `inherit` for routine/explore scans (use AO). For clean-context flagship isolation (drafting/synthesis), tag `[ALLOW_FRONTIER_SUBAGENT]` or use `prose` policy.
 
 ## Guardrails & Anti-Loop

@@ -24,6 +24,7 @@ from typing import Any, Callable
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import jobs  # noqa: E402
+import platform_io  # noqa: E402
 import update_check  # noqa: E402
 from runner import (  # noqa: E402
     OffloadCancelledError,
@@ -365,6 +366,7 @@ def _handle_tool_call(
                 raise OffloadPolicyError("`cwd` is required for non-fast scenes.")
 
             if bool(args.get("async", False)):
+                platform_io.touch_last_offload_marker(cwd=cwd)
                 info = jobs.start_job(
                     prompt=args["prompt"],
                     scene=scene,
@@ -487,7 +489,9 @@ def _handle_tool_call(
                 if cancel_event is not None:
                     batch_kwargs["cancel_event"] = cancel_event
                 t0 = time.monotonic()
+                platform_io.touch_last_offload_marker(cwd=args.get("cwd"))
                 items = run_batch(**batch_kwargs)
+                platform_io.touch_last_offload_marker(cwd=args.get("cwd"))
                 wall_ms = int(round((time.monotonic() - t0) * 1000))
                 return {
                     "content": [

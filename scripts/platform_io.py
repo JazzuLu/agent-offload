@@ -883,3 +883,79 @@ def prepare_cli_prompt(
         spilled=True,
         reason=reason,
     )
+
+
+# ---------------------------------------------------------------------------
+# Shared State-Root & Lockless Offload Reset Markers (#130 / #131)
+# ---------------------------------------------------------------------------
+
+
+def default_state_root() -> pathlib.Path:
+    """Resolve the shared XDG-compliant agent-offload state root (zero backends import)."""
+    override = os.environ.get("AGENT_OFFLOAD_STATE_ROOT", "").strip()
+    if override:
+        return pathlib.Path(override).expanduser()
+    xdg = os.environ.get("XDG_STATE_HOME", "").strip()
+    base = pathlib.Path(xdg).expanduser() if xdg else (pathlib.Path.home() / ".local" / "state")
+    return base / "agent-offload"
+
+
+def resolve_state_dir(state_dir: str | pathlib.Path | None = None) -> pathlib.Path:
+    """Resolve the shared ``state`` directory reconciling explicit/env overrides."""
+    if state_dir is not None:
+        return pathlib.Path(state_dir).expanduser()
+    override = os.environ.get("AGENT_OFFLOAD_STATE_DIR", "").strip()
+    if override:
+        return pathlib.Path(override).expanduser()
+    return default_state_root() / "state"
+
+
+def resolve_repo_root_key(cwd: str | pathlib.Path | None = None) -> str:
+    """Best-effort canonical git root (or realpath) for per-repo burst/reset markers."""
+    try:
+        base = pathlib.Path(cwd).expanduser().resolve() if cwd else pathlib.Path.cwd().resolve()
+    except OSError:
+        base = pathlib.Path(str(cwd or os.getcwd())).expanduser()
+    cur = base if base.is_dir() else base.parent
+    for candidate in (cur, *cur.parents):
+        try:
+            if (candidate / ".git").exists():
+                return str(candidate)
+        except OSError:
+            break
+    return str(cur)
+
+
+def last_offload_marker_path(
+    repo_root: str | pathlib.Path | None = None,
+    *,
+    state_dir: str | pathlib.Path | None = None,
+) -> pathlib.Path:
+    """Return `<state_dir>/last_offload_<sha256(repo_root)[:16]>.ts`."""
+    import hashlib
+
+    key = resolve_repo_root_key(repo_root)
+    digest = hashlib.sha256(key.encode("utf-8", errors="replace")).hexdigest()[:16]
+    return resolve_state_dir(state_dir) / f"last_offload_{digest}.ts"
+
+
+def touch_last_offload_marker(
+    cwd: str | pathlib.Path | None = None,
+    *,
+    state_dir: str | pathlib.Path | None = None,
+) -> pathlib.Path | None:
+    """Touch the per-repo offload timestamp marker locklessly (0o600, best-effort)."""
+    try:
+        marker = last_offload_marker_path(cwd, state_dir=state_dir)
+        ensure_private_dir(marker.parent)
+        fd = os.open(str(marker), os.O_CREAT | os.O_WRONLY, 0o600)
+        os.close(fd)
+        os.utime(marker, None)
+        if not is_windows():
+            try:
+                os.chmod(marker, 0o600)
+            except OSError:
+                pass
+        return marker
+    except OSError:
+        return None

@@ -118,6 +118,27 @@ class ArchitectureGateTests(unittest.TestCase):
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_pre_tool_guard_lazy_backends_import(self) -> None:
+        """Issue #130: pre_tool_guard must not eagerly import heavy `backends`/`api_client` on startup."""
+        import subprocess
+
+        proc = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                (
+                    f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); "
+                    "import pre_tool_guard; "
+                    "bad = [m for m in ('backends', 'api_client', 'host_compiler') if m in sys.modules]; "
+                    "assert not bad, f'Eagerly imported heavy modules: {bad}'"
+                ),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, f"stdout={proc.stdout}\nstderr={proc.stderr}")
+
     def test_zero_stale_patch_object_offload_in_tests(self) -> None:
         violations: list[str] = []
         for py in sorted(TESTS_DIR.glob("*.py")):

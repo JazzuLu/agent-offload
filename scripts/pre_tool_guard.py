@@ -32,13 +32,11 @@ import time
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from backends import default_state_root  # noqa: E402
 import audit  # noqa: E402
 import guard_policy  # noqa: E402
-import host_compiler  # noqa: E402
 import platform_io  # noqa: E402
 
-_DEFAULT_ROOT = default_state_root()
+_DEFAULT_ROOT = platform_io.default_state_root()
 STATE_DIR = pathlib.Path(os.environ.get("AGENT_OFFLOAD_STATE_DIR", str(_DEFAULT_ROOT / "state")))
 LOG_DIR_STR = str(pathlib.Path(os.environ.get("AGENT_OFFLOAD_LOG_DIR", str(_DEFAULT_ROOT / "logs"))))
 LARGE_FILE_BYTES = 40_000
@@ -57,6 +55,12 @@ PROSE_BURST_THRESHOLD = 10
 EDIT_BURST_WINDOW_SEC = 120
 EDIT_BURST_DISTINCT_FILES = 3
 PROSE_EDIT_BURST_DISTINCT_FILES = 6
+SHELL_BURST_WINDOW_SEC = 600
+SHELL_EXPLORE_THRESHOLD = 4
+SHELL_TEST_THRESHOLD = 3
+L0_DRIFT_WINDOW_SEC = 900
+L0_DRIFT_DISTINCT_FILES = 4
+L0_DRIFT_CUMULATIVE_LINES = 40
 FAILURE_COOLDOWN_SEC = 600
 
 EXEMPT_BASENAMES = {"SKILL.md", "AGENTS.md", "GEMINI.md", "CLAUDE.md", "plugin.json", "hooks.json", "mcp_config.json"}
@@ -331,15 +335,21 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
 
     if raw_name in ("Edit", "MultiEdit", "StrReplace"):
         canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
+        canon["_changed_lines"] = _estimate_edit_changed_lines(raw_input)
         return host, "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "Write":
         canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
+        canon["_changed_lines"] = _estimate_edit_changed_lines(raw_input)
         return host, "write_file", _attach_cwd(canon, payload), session_key
 
     if raw_name in ("Bash", "Shell", "shell", "exec_command", "shell_command"):
-        cmd = _stringify_command(raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine"))
-        return host, "run_command", _attach_cwd({"CommandLine": cmd}, payload), session_key
+        raw_cmd = raw_input.get("command") or raw_input.get("cmd") or raw_input.get("CommandLine")
+        cmd = _stringify_command(raw_cmd)
+        canon_cmd: dict[str, Any] = {"CommandLine": cmd}
+        if isinstance(raw_cmd, list):
+            canon_cmd["_raw_argv"] = list(raw_cmd)
+        return host, "run_command", _attach_cwd(canon_cmd, payload), session_key
 
     if raw_name in ("Agent", "Task", "spawn_agent", "subagent"):
         canon = {
@@ -369,7 +379,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         explicit_path = str(raw_input.get("file_path") or raw_input.get("path") or "")
         if explicit_path and explicit_path not in paths:
             paths.insert(0, explicit_path)
-        canon = {"Path": paths[0] if paths else "", "_paths": paths}
+        canon = {"Path": paths[0] if paths else "", "_paths": paths, "_changed_lines": _count_patch_changed_lines(patch_text)}
         return "codex", "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "read_file":
@@ -400,6 +410,452 @@ def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any
     if allow:
         return {"decision": "allow"}
     return {"decision": "deny", "reason": reason}
+
+
+def _line_count(text: Any) -> int:
+    if not isinstance(text, str) or not text:
+        return 0
+    return len(text.splitlines())
+
+
+def _count_patch_changed_lines(patch_text: str) -> int:
+    if not patch_text:
+        return 0
+    count = 0
+    for line in patch_text.splitlines():
+        if line.startswith(("+++", "---", "@@", "***")):
+            continue
+        if line.startswith(("+", "-")):
+            count += 1
+    return count
+
+
+def _estimate_edit_changed_lines(raw_input: dict[str, Any]) -> int:
+    if not isinstance(raw_input, dict):
+        return 0
+    edits = raw_input.get("Edits") or raw_input.get("edits")
+    if isinstance(edits, list) and edits:
+        total = 0
+        for item in edits:
+            if isinstance(item, dict):
+                old_s = item.get("Target") or item.get("old_string") or item.get("old_str") or ""
+                new_s = item.get("Replacement") or item.get("new_string") or item.get("new_str") or ""
+                total += max(_line_count(old_s), _line_count(new_s))
+        if total > 0:
+            return total
+    old_s = raw_input.get("old_string") or raw_input.get("old_str") or raw_input.get("Target") or ""
+    new_s = raw_input.get("new_string") or raw_input.get("new_str") or raw_input.get("Replacement") or ""
+    if old_s or new_s:
+        return max(_line_count(old_s), _line_count(new_s))
+    content = raw_input.get("content") or raw_input.get("Content") or ""
+    if isinstance(content, str) and content:
+        return _line_count(content)
+    return 1
+
+
+_SHELL_EXPLORE_EXES: frozenset[str] = frozenset({
+    "rg", "grep", "egrep", "fgrep", "find", "fd", "cat", "sed", "head", "tail", "awk", "wc",
+    "get-content", "gc", "select-string", "sls",
+    "type", "findstr", "more",
+})
+_SHELL_STATUS_EXES: frozenset[str] = frozenset({"ls", "pwd", "dir", "where", "which", "get-location"})
+_SHELL_TEST_EXES: frozenset[str] = frozenset({"pytest", "vitest", "jest", "mocha", "nosetests"})
+_SHELL_MUTATING_EXES: frozenset[str] = frozenset({"rm", "mv", "cp", "chmod", "chown", "mkdir", "rmdir", "touch", "tee", "del", "erase"})
+_ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
+
+
+def _split_shell_segments(cmd: str) -> list[str]:
+    """Split a shell command string on unquoted &&, ||, ;, | operators."""
+    segments: list[str] = []
+    buf: list[str] = []
+    in_single = False
+    in_double = False
+    i = 0
+    n = len(cmd)
+    while i < n:
+        ch = cmd[i]
+        if ch == "\\" and not in_single and i + 1 < n and not (platform_io.is_windows() or re.search(r"[A-Za-z]:\\", cmd)):
+            buf.append(ch)
+            buf.append(cmd[i + 1])
+            i += 2
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+            buf.append(ch)
+            i += 1
+            continue
+        if ch == '"' and not in_single:
+            in_double = not in_double
+            buf.append(ch)
+            i += 1
+            continue
+        if not in_single and not in_double:
+            if cmd[i : i + 2] in ("&&", "||"):
+                seg = "".join(buf).strip()
+                if seg:
+                    segments.append(seg)
+                buf = []
+                i += 2
+                continue
+            if ch in (";", "|"):
+                seg = "".join(buf).strip()
+                if seg:
+                    segments.append(seg)
+                buf = []
+                i += 1
+                continue
+        buf.append(ch)
+        i += 1
+    tail = "".join(buf).strip()
+    if tail:
+        segments.append(tail)
+    return segments
+
+
+def _unwrap_shell_tokens(tokens: list[str], *, depth: int = 0) -> list[str]:
+    """Unwrap shell/env wrappers (bash -lc, sh -c, pwsh -Command, cmd /c, env, time, uv run) up to depth 2."""
+    if not tokens or depth >= 2:
+        return tokens
+    toks = list(tokens)
+    while toks and _ENV_ASSIGN_RE.match(toks[0]):
+        toks = toks[1:]
+    if not toks:
+        return []
+    exe = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    if exe.endswith(".exe"):
+        exe_base = exe[:-4]
+    else:
+        exe_base = exe
+
+    if exe_base == "env":
+        rest = toks[1:]
+        while rest and (rest[0].startswith("-") or _ENV_ASSIGN_RE.match(rest[0])):
+            if rest[0] in ("-u", "--unset") and len(rest) >= 2:
+                rest = rest[2:]
+            else:
+                rest = rest[1:]
+        return _unwrap_shell_tokens(rest, depth=depth + 1)
+
+    if exe_base == "time":
+        rest = toks[1:]
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
+        return _unwrap_shell_tokens(rest, depth=depth + 1)
+
+    if exe_base == "uv" and len(toks) >= 3 and toks[1].lower() == "run":
+        rest = toks[2:]
+        while rest and rest[0].startswith("-"):
+            rest = rest[1:]
+        return _unwrap_shell_tokens(rest, depth=depth + 1)
+
+    if exe_base in ("bash", "sh", "zsh", "dash"):
+        for idx in range(1, len(toks) - 1):
+            flag = toks[idx]
+            if flag.startswith("-") and not flag.startswith("--") and "c" in flag[1:]:
+                inner = toks[idx + 1]
+                try:
+                    inner_toks = _split_guard_command(inner)
+                except ValueError:
+                    inner_toks = inner.split()
+                return _unwrap_shell_tokens(inner_toks, depth=depth + 1)
+
+    if exe_base in ("pwsh", "powershell"):
+        for idx in range(1, len(toks) - 1):
+            if toks[idx].lower() in ("-c", "-command"):
+                inner = " ".join(toks[idx + 1 :])
+                try:
+                    inner_toks = _split_guard_command(inner)
+                except ValueError:
+                    inner_toks = inner.split()
+                return _unwrap_shell_tokens(inner_toks, depth=depth + 1)
+
+    if exe_base == "cmd":
+        for idx in range(1, len(toks) - 1):
+            if toks[idx].lower() in ("/c", "/k"):
+                inner = " ".join(toks[idx + 1 :])
+                try:
+                    inner_toks = _split_guard_command(inner)
+                except ValueError:
+                    inner_toks = inner.split()
+                return _unwrap_shell_tokens(inner_toks, depth=depth + 1)
+
+    return toks
+
+
+def _classify_single_segment(seg: str, raw_argv: list[str] | None = None) -> str:
+    if raw_argv is not None:
+        toks = [str(x) for x in raw_argv if str(x).strip()]
+    else:
+        try:
+            toks = _split_guard_command(seg)
+        except ValueError:
+            toks = seg.split()
+    toks = _unwrap_shell_tokens(toks, depth=0)
+    if not toks:
+        return "unknown"
+
+    exe = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    exe_base = exe[:-4] if exe.endswith(".exe") else exe
+
+    # Safe offload invocation segment check
+    if _PYTHON_BIN_NAME_RE.match(exe):
+        for tok in toks[1:4]:
+            if tok.startswith("-"):
+                continue
+            if tok.replace("\\", "/").endswith("offload.py"):
+                return "offload"
+            break
+        # python -m pytest / python -m unittest
+        for idx in range(1, len(toks) - 1):
+            if toks[idx] == "-m" and toks[idx + 1].lower() in ("pytest", "unittest"):
+                return "test"
+        return "unknown"
+
+    if exe_base == "git":
+        sub = ""
+        rest: list[str] = []
+        idx = 1
+        while idx < len(toks):
+            t_cur = toks[idx]
+            if t_cur in ("-C", "-c", "--git-dir", "--work-tree") and idx + 1 < len(toks):
+                idx += 2
+                continue
+            if t_cur.startswith("-"):
+                idx += 1
+                continue
+            sub = t_cur.lower()
+            rest = [r.lower() for r in toks[idx + 1 :]]
+            break
+        if sub in ("status", "branch", "rev-parse"):
+            return "status"
+        if sub == "diff":
+            if "--stat" in rest or "--name-only" in rest or "--name-status" in rest:
+                return "status"
+            return "explore"
+        if sub in ("log", "show", "grep", "blame"):
+            return "explore"
+        if sub in ("add", "commit", "push", "checkout", "reset", "rebase", "merge", "rm"):
+            return "mutating"
+        return "unknown"
+
+    if exe_base in _SHELL_TEST_EXES:
+        return "test"
+    if exe_base in ("npm", "pnpm", "yarn", "bun") and len(toks) >= 2 and toks[1].lower() in ("test", "t"):
+        return "test"
+    if exe_base == "npx" and len(toks) >= 2 and toks[1].lower() in ("vitest", "jest", "mocha", "pytest"):
+        return "test"
+    if exe_base in ("go", "cargo", "make") and len(toks) >= 2 and toks[1].lower() == "test":
+        return "test"
+
+    if exe_base in ("get-childitem", "gci"):
+        if any(t.lower() in ("-recurse", "-r") for t in toks[1:]):
+            return "explore"
+        return "status"
+    if exe_base in _SHELL_EXPLORE_EXES:
+        if exe_base == "sed" and any(t == "-i" or t.startswith("-i") for t in toks[1:]):
+            return "mutating"
+        return "explore"
+    if exe_base in _SHELL_STATUS_EXES:
+        return "status"
+    if exe_base in _SHELL_MUTATING_EXES:
+        return "mutating"
+    return "unknown"
+
+
+def classify_shell(cmd: str | list[str]) -> str:
+    """Table-driven cross-platform shell classifier (`status|explore|test|offload|mutating|unknown`)."""
+    if isinstance(cmd, list):
+        toks = [str(x) for x in cmd if str(x).strip()]
+        if not toks:
+            return "unknown"
+        unwrapped = _unwrap_shell_tokens(toks, depth=0)
+        # If argv was e.g. ["bash", "-lc", "rg foo | head -n 20"], re-join inner command if shell wrapper had chained operators
+        if unwrapped and len(toks) >= 3 and toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") in (
+            "bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"
+        ):
+            for idx in range(1, len(toks) - 1):
+                if toks[idx].lower() in ("-c", "-lc", "-command", "/c", "/k"):
+                    return classify_shell(" ".join(toks[idx + 1 :]))
+        return _classify_single_segment("", raw_argv=unwrapped)
+
+    text = str(cmd or "").strip()
+    if not text:
+        return "unknown"
+    # Fast-path single wrapper string like `bash -lc "rg foo | head"`
+    try:
+        top_toks = _split_guard_command(text)
+    except ValueError:
+        top_toks = []
+    if len(top_toks) >= 3:
+        first_base = top_toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+        if first_base in ("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"):
+            for idx in range(1, len(top_toks) - 1):
+                if top_toks[idx].lower() in ("-c", "-lc", "-command", "/c", "/k"):
+                    return classify_shell(" ".join(top_toks[idx + 1 :]))
+
+    segments = _split_shell_segments(text)
+    if not segments:
+        return "unknown"
+
+    non_trivial: list[tuple[str, str]] = []
+    for seg in segments:
+        try:
+            stoks = _split_guard_command(seg)
+        except ValueError:
+            stoks = seg.split()
+        stoks_unw = _unwrap_shell_tokens(stoks, depth=0)
+        if stoks_unw and stoks_unw[0].lower() in ("cd", "pushd", "popd", "set-location", "sl"):
+            continue
+        non_trivial.append((seg, _classify_single_segment(seg)))
+
+    if not non_trivial:
+        return "status"
+
+    # Strict offload exemption: ONLY when offload.py is the single non-trivial segment.
+    if len(non_trivial) == 1 and non_trivial[0][1] == "offload":
+        return "offload"
+
+    cats = [c for _, c in non_trivial]
+    if "mutating" in cats:
+        return "mutating"
+    if "test" in cats:
+        return "test"
+    if "explore" in cats:
+        return "explore"
+    if all(c == "status" for c in cats):
+        return "status"
+    return "unknown"
+
+
+def _last_offload_ts_for_cwd(cwd: str | None) -> float:
+    try:
+        marker = platform_io.last_offload_marker_path(cwd, state_dir=STATE_DIR)
+        if marker.is_file():
+            return float(marker.stat().st_mtime)
+    except OSError:
+        pass
+    return 0.0
+
+
+def _record_direct_tool_call(cwd: str | None) -> None:
+    """Increment per-repo hook-observed direct tool-call counter (best-effort, fail-open)."""
+    try:
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        repo_key = platform_io.resolve_repo_root_key(cwd)
+        stats_path = STATE_DIR / "direct_tool_stats.json"
+        lock_path = STATE_DIR / "direct_tool_stats.lock"
+        with platform_io.file_lock(lock_path, fail_open=True):
+            try:
+                data = json.loads(stats_path.read_text(encoding="utf-8")) if stats_path.is_file() else {}
+            except Exception:
+                data = {}
+            if not isinstance(data, dict):
+                data = {}
+            repos = data.get("repos")
+            if not isinstance(repos, dict):
+                repos = {}
+            rec = repos.get(repo_key)
+            if not isinstance(rec, dict):
+                rec = {"direct_tool_calls": 0}
+            rec["direct_tool_calls"] = int(rec.get("direct_tool_calls") or 0) + 1
+            rec["updated_at"] = time.time()
+            repos[repo_key] = rec
+            data["repos"] = repos
+            _save_atomic(stats_path, data)
+    except Exception:
+        pass
+
+
+def _handle_shell_burst(args: dict[str, Any], conv_id: str, *, strict: bool = False) -> dict[str, Any]:
+    raw_argv = args.get("_raw_argv")
+    cmd_str = str(args.get("CommandLine") or "")
+    cat = classify_shell(raw_argv if isinstance(raw_argv, list) else cmd_str)
+    cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
+    now = time.time()
+
+    if cat == "offload":
+        # Reset shell burst counters on explicit CLI offload.
+        sf = _state_file(conv_id)
+        with _guard_lock(conv_id):
+            try:
+                st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+            except Exception:
+                st = {}
+            st["recent_shell"] = []
+            st["shell_burst_acked_at"] = {}
+            st["l0_edits"] = []
+            st["l0_drift_acked_at"] = 0
+            _save_atomic(sf, st)
+        return {"decision": "allow"}
+
+    _record_direct_tool_call(cwd)
+
+    if cat not in ("explore", "test"):
+        return {"decision": "allow"}
+
+    # Check if guard policy bypasses shell burst in balanced mode.
+    if not strict:
+        pol = guard_policy.resolve_effective_policy(cwd=cwd)
+        if str(pol.get("profile") or "balanced") == "bypass":
+            return {"decision": "allow"}
+        if _has_recent_failure("last_read_failure_at", now):
+            return {"decision": "allow"}
+
+    last_offload_ts = _last_offload_ts_for_cwd(cwd)
+    threshold = SHELL_TEST_THRESHOLD if cat == "test" else SHELL_EXPLORE_THRESHOLD
+    sf = _state_file(conv_id)
+    with _guard_lock(conv_id):
+        try:
+            st = json.loads(sf.read_text(encoding="utf-8")) if sf.exists() else {}
+        except Exception:
+            st = {}
+        recent = [
+            e
+            for e in st.get("recent_shell", [])
+            if isinstance(e, dict)
+            and now - float(e.get("t", 0)) <= SHELL_BURST_WINDOW_SEC
+            and float(e.get("t", 0)) >= last_offload_ts
+        ]
+        acked_raw = st.get("shell_burst_acked_at")
+        acked: dict[str, float] = {}
+        if isinstance(acked_raw, dict):
+            for bk, ts in acked_raw.items():
+                if now - float(ts or 0) <= SHELL_BURST_WINDOW_SEC and float(ts or 0) >= last_offload_ts:
+                    acked[str(bk)] = float(ts)
+
+        same_cat_count = sum(1 for e in recent if e.get("c") == cat) + 1
+        if same_cat_count >= threshold:
+            if strict:
+                st["recent_shell"] = (recent + [{"t": now, "c": cat}])[-30:]
+                _save_atomic(sf, st)
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"agent-offload STRICT LEAD MODE (`shell_explore_burst`): {same_cat_count} repeated "
+                        f"`{cat}` shell commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
+                        "Offload via `offload.py run -s research` (or `exec`), or unset AGENT_OFFLOAD_STRICT."
+                    ),
+                }
+            if cat not in acked:
+                acked[cat] = now
+                st["recent_shell"] = (recent + [{"t": now, "c": cat}])[-30:]
+                st["shell_burst_acked_at"] = acked
+                _save_atomic(sf, st)
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"agent-offload shell exploration guard (1-time soft nudge): {same_cat_count} `{cat}` "
+                        f"commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
+                        "Prefer `offload.py run -s research` / `offload(scene='research')` to protect Brain context. "
+                        "Retry once to continue directly."
+                    ),
+                }
+
+        recent.append({"t": now, "c": cat})
+        st["recent_shell"] = recent[-30:]
+        st["shell_burst_acked_at"] = acked
+        _save_atomic(sf, st)
+        return {"decision": "allow"}
 
 
 def _split_guard_command(cmd: str) -> list[str]:
@@ -577,7 +1033,7 @@ def _is_cheap_subagent_model(model: str, extra_allowed: set[str] | None = None) 
 def _guard_audit_path() -> pathlib.Path:
     if os.environ.get("AGENT_OFFLOAD_STATE_DIR", "").strip():
         return STATE_DIR / "audit.jsonl"
-    return audit.default_audit_path()
+    return audit.resolve_audit_path(STATE_DIR)
 
 
 def _record_guard_telemetry(event: dict[str, Any]) -> None:
@@ -745,7 +1201,13 @@ def _has_active_subagent_lease(agent_id: str, host: str, conv_id: str, now: floa
 
 
 def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str = "") -> bool:
-    """Detect whether this call originates inside a subagent (Tier-1 markers or Tier-2 lease)."""
+    """Detect whether this call originates inside a subagent (Tier-0 env, Tier-1 markers, Tier-2 lease)."""
+    # Tier-0: delegated worker depth exported by runner.py (`AGENT_OFFLOAD_DEPTH=1`).
+    try:
+        if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0") or 0) >= 1:
+            return True
+    except (ValueError, TypeError):
+        pass
     # Tier-1: explicit host-injected markers.
     if payload.get("is_subagent") is True:
         return True
@@ -792,6 +1254,8 @@ def _handle_invoke_subagent(
         role.strip().lower() if role.strip().lower().startswith("ao-") else ""
     )
     if ao_candidate:
+        import host_compiler
+
         ok, reason, rec = host_compiler.verify_native_agent(host, ao_candidate, cwd=effective_cwd)
         if not ok:
             _record_guard_telemetry(
@@ -1007,11 +1471,28 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
 
         distinct = {str(e.get("p", "")) for e in recent if e.get("p") and e.get("k") == target_bucket}
         distinct.update(p for p, k in tracked if k == target_bucket)
+        changed_lines = max(1, int(args.get("_changed_lines") or 1))
+        last_offload_ts = _last_offload_ts_for_cwd(cwd)
+        l0_recent = [
+            e
+            for e in st.get("l0_edits", [])
+            if isinstance(e, dict)
+            and now - float(e.get("t", 0)) <= L0_DRIFT_WINDOW_SEC
+            and float(e.get("t", 0)) >= last_offload_ts
+        ]
+        l0_acked_at = float(st.get("l0_drift_acked_at") or 0)
+        l0_acked = (now - l0_acked_at <= L0_DRIFT_WINDOW_SEC) and (l0_acked_at >= last_offload_ts)
+
         if len(distinct) >= threshold:
             for p in tracked_paths:
                 nudged[p] = now
+            for p, k in tracked:
+                l0_recent.append({"t": now, "p": p, "k": k, "l": changed_lines})
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
+            st["l0_edits"] = l0_recent[-40:]
+            # Suppress l0_drift in the same window since edit_burst already fired.
+            st["l0_drift_acked_at"] = now
             _save_atomic(sf, st)
             return {
                 "decision": "deny",
@@ -1023,17 +1504,48 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
                 ),
             }
 
+        # Cumulative edit-only L0 -> L1/L2 drift check (code bucket only, 15-min window).
+        if target_bucket == "code" and not l0_acked:
+            code_l0_files = {str(e.get("p", "")) for e in l0_recent if e.get("p") and e.get("k") == "code"}
+            code_l0_files.update(p for p, k in tracked if k == "code")
+            code_l0_lines = sum(int(e.get("l") or 0) for e in l0_recent if e.get("k") == "code") + changed_lines
+            if len(code_l0_files) >= L0_DRIFT_DISTINCT_FILES or code_l0_lines >= L0_DRIFT_CUMULATIVE_LINES:
+                for p, k in tracked:
+                    l0_recent.append({"t": now, "p": p, "k": k, "l": changed_lines})
+                st["recent_edits"] = recent[-30:]
+                st["edit_nudged"] = nudged
+                st["l0_edits"] = l0_recent[-40:]
+                st["l0_drift_acked_at"] = now
+                _save_atomic(sf, st)
+                return {
+                    "decision": "deny",
+                    "reason": (
+                        f"agent-offload cumulative L0 edit drift guard (1-time soft nudge): touched "
+                        f"{len(code_l0_files)} code files / ~{code_l0_lines} changed lines within "
+                        f"{L0_DRIFT_WINDOW_SEC // 60}m without offloading. "
+                        "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped edits. "
+                        "Retry once to edit directly."
+                    ),
+                }
+
         for p, k in tracked:
             recent.append({"t": now, "p": p, "k": k})
+            l0_recent.append({"t": now, "p": p, "k": k, "l": changed_lines})
         st["recent_edits"] = recent[-30:]
         st["edit_nudged"] = nudged
+        st["l0_edits"] = l0_recent[-40:]
         _save_atomic(sf, st)
         return {"decision": "allow"}
 
 
 def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict[str, Any]:
     if not _is_strict_mode(conv_id):
-        return _handle_balanced_edit_burst(args, conv_id) if tool_name in ("edit_file", "write_file") else {"decision": "allow"}
+        if tool_name in ("edit_file", "write_file"):
+            _record_direct_tool_call(args.get("_cwd") if isinstance(args.get("_cwd"), str) else None)
+            return _handle_balanced_edit_burst(args, conv_id)
+        if tool_name == "run_command":
+            return _handle_shell_burst(args, conv_id, strict=False)
+        return {"decision": "allow"}
     if platform_io.is_windows():
         flag_hint = (
             f"{STATE_DIR}\\strict_{_safe_conv(conv_id)}.flag "
@@ -1044,7 +1556,7 @@ def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict
         flag_hint = f"{STATE_DIR}/strict_{_safe_conv(conv_id)}.flag (disable via `rm -f {STATE_DIR}/strict_*.flag` or unset AGENT_OFFLOAD_STRICT)"
     if tool_name == "run_command":
         if _is_strict_safe_command(str(args.get("CommandLine") or "")):
-            return {"decision": "allow"}
+            return _handle_shell_burst(args, conv_id, strict=True)
         return {
             "decision": "deny",
             "reason": (
@@ -1219,6 +1731,7 @@ def _handle_read_file(args: dict[str, Any], conv_id: str, host: str = "antigravi
             hit = nudged.get(path_key) or nudged.get(path_str) or {"r": "burst"}
             if hit.get("r") == "burst":
                 acked_map[kind] = now
+            _record_direct_tool_call(args.get("_cwd") if isinstance(args.get("_cwd"), str) else None)
             recent.append({"t": now, "b": size, "k": kind})
             st["recent_reads"] = recent[-30:]
             st["nudged"] = nudged
@@ -1274,6 +1787,7 @@ def _handle_read_file(args: dict[str, Any], conv_id: str, host: str = "antigravi
             )
             return {"decision": "deny", "reason": reason}
 
+        _record_direct_tool_call(args.get("_cwd") if isinstance(args.get("_cwd"), str) else None)
         recent.append({"t": now, "b": size, "k": kind})
         st["recent_reads"] = recent[-30:]
         st["nudged"] = nudged
