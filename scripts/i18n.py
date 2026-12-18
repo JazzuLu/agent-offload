@@ -696,3 +696,94 @@ def format_ao_receipt_v2(
     if not detail_parts:
         return line1
     return f"{line1}\n  ↳ {' · '.join(detail_parts)}"
+
+
+def format_ao_receipt(
+    workers: int,
+    targets: list[str],
+    *,
+    duration_ms: int = 0,
+    shielded_tokens: int = 0,
+    cost_usd: float = 0.0,
+    label: str = "worker",
+    status_note: str = "",
+    update_notice: str | None = None,
+    brain_billing: str = "api",
+    worker_billing: str = "api",
+    style: str = "v1",
+    mode: str = "compact",
+    lang: str = "en",
+    scene: str = "",
+    score: float | None = None,
+    score_delta: float | None = None,
+    tune_hint: str = "",
+    fallback_tag: str = "",
+    demoted_tag: str = "",
+    escalated_tag: str = "",
+    redact_targets: bool = False,
+    capability_band: str = "",
+    run_id: str = "",
+    why_note: str = "",
+) -> str:
+    """Format a copy-ready 1-line (or verbose 2-line) user-facing ⚡ AO receipt (v1 or v2)."""
+    if str(style or "v1").strip().lower() == "v2":
+        return format_ao_receipt_v2(
+            workers,
+            targets,
+            scene=scene,
+            duration_ms=duration_ms,
+            shielded_tokens=shielded_tokens,
+            cost_usd=cost_usd,
+            label=label,
+            status_note=status_note,
+            update_notice=update_notice,
+            brain_billing=brain_billing,
+            worker_billing=worker_billing,
+            mode=mode,
+            lang=lang,
+            score=score,
+            score_delta=score_delta,
+            tune_hint=tune_hint,
+            fallback_tag=fallback_tag,
+            demoted_tag=demoted_tag,
+            escalated_tag=escalated_tag,
+            redact_targets=redact_targets,
+            capability_band=capability_band,
+            run_id=run_id,
+            why_note=why_note,
+        )
+    unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
+    seen: list[str] = []
+    for raw in targets:
+        item = (raw or "").strip()
+        if item and redact_targets:
+            item = redact_receipt_target(item, capability_band=capability_band, redact_targets=True)
+        if item and item not in seen:
+            seen.append(item)
+    if not seen:
+        target_str = "auto"
+    elif len(seen) <= 2:
+        target_str = ", ".join(seen)
+    else:
+        target_str = f"{seen[0]}, {seen[1]} +{len(seen) - 2}"
+
+    segments = [f"⚡ AO: {workers} {unit} ({target_str})"]
+    if duration_ms > 0:
+        segments.append(f"{duration_ms / 1000.0:.1f}s")
+    if shielded_tokens > 0:
+        segments.append(f"shielded≈{_fmt_k_receipt(shielded_tokens)} tok")
+    if brain_billing in ("subscription", "free"):
+        segments.append(f"quota protected ({brain_billing})")
+    if worker_billing in ("subscription", "free"):
+        segments.append(f"worker:{worker_billing}")
+        if cost_usd > 0 and brain_billing == "api":
+            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
+    elif cost_usd > 0:
+        prefix = "ref " if brain_billing in ("subscription", "free") else ""
+        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
+    if status_note:
+        segments.append(status_note)
+    clean_notice = (update_notice or "").strip()
+    if clean_notice:
+        segments.append(clean_notice)
+    return " · ".join(segments)
