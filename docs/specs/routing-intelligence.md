@@ -3,7 +3,7 @@
 - **Issues**:
   - [#130](https://github.com/JazzuLu/agent-offload/issues/130) — Phase 1: 2×2 Routing Matrix, Anti-Hoarding Burst Guards & Canonical Spec
   - [#129](https://github.com/JazzuLu/agent-offload/issues/129) — Phase 1/2: Readable & Localized `⚡ AO:` Receipt, Reason Codes & Telemetry Switches
-  - [#131](https://github.com/JazzuLu/agent-offload/issues/131) — Phase 2: Local Empirical Scoring Engine & First-Class `route_group` Abstraction
+  - [#131](https://github.com/JazzuLu/agent-offload/issues/131) — Phase 2: Local Empirical Scoring Engine, First-Class `route_group` Abstraction & Systematic Fallback Architecture
   - [#132](https://github.com/JazzuLu/agent-offload/issues/132) — Phase 3: Capability Baseline Rubric & Brain-Assisted Cold-Path `setup`/`tune`
 - **Related**: [#17](https://github.com/JazzuLu/agent-offload/issues/17), [#18](https://github.com/JazzuLu/agent-offload/issues/18) (Bilingual Portal & Docs Sync); [#80](https://github.com/JazzuLu/agent-offload/issues/80) (Native `ao-exec` Scoped Writes)
 - **Status**: Reviewed Architecture Spec (Pre-Implementation · Hardened via Independent Claude Opus 5.5 Edge-Case Audit)
@@ -288,9 +288,65 @@ To ensure **older AO builds or stale resident MCP processes fail closed** (rathe
 
 ---
 
-## 5. Readable & Localized `⚡ AO:` Receipt & Telemetry Switches (`#129`)
+## 5. Systematic Fallback & Degradation Architecture (`#131`)
 
-### 5.1 Declarative Config Switches (`config.json`)
+Fallback is treated as a **first-class routing subsystem**, not an ad-hoc retry loop. The design strictly separates *infrastructure availability failover* from *empirical quality demotion* while enforcing hard ceilings against flagship leaks, write corruption, and retry storms.
+
+### 5.1 Two Orthogonal Fallback Classes
+
+| Dimension | Class A: Availability Fallback (Automatic) | Class B: Quality Demotion (Score-Driven) |
+| --- | --- | --- |
+| **Trigger** | External availability outages ONLY: `http_429`, `http_5xx`, `quota_exhausted`, `provider_unavailable`, `cli_missing`, `cli_crash` (`exit != 0`, `0` tokens), or `0-turn / 0-token` hang timeout | Primary `(target_key, scene)` enters **Degraded** (`score < 50`, `n_eff >= 5`) while a same-or-stronger cheap pool backup is **Standard/Trusted** (`score >= 65`) |
+| **Non-Triggers (NEVER fall back)** | `config_error` (401/403/invalid model), `read_only_violation`, `[FLAGSHIP_LEAK_DETECTED]`, `circuit_breaker_tripped`, `max_rounds_exceeded`, `context_length_400`, `[STALL_DETECTED]`, or productive timeouts (`turns >= 1` or `tokens > 0`) | Cold-start candidates (`n_eff < 5`) or transient single-run errors |
+| **Default Behavior** | Enabled automatically in `role_pool` order (bounded by `max_attempts` and wall-clock budget) | `fallback.quality_demotion: "warn"` (default: keeps user order, appends `⚠ run 'offload tune'`). Opt-in `"auto_same_tier"` dynamically promotes the healthier cheap backup |
+| **Canary Recovery** | Automatic via short-lived outage cooldown expiry (`cooldown_until`) | Every `10` runs or `7` days of Beta decay, runs 1 canary trial on the demoted primary (or immediate reset via `offload.py scores reset`) so upgraded models are never exiled permanently |
+| **Receipt Marker** | `[FALLBACK: <A> -> <B> (<reason>)]` (redacted when `receipt.redact_targets=true`) | `[DEMOTED: <A>(<score>) -> <B>(<score>)]` |
+
+### 5.2 Hard Safety & Scene-Floor Invariants
+
+1. **Zero Upward Escalation to Flagship (Absolute Ceiling)**:
+   - Every candidate in the fallback chain MUST pass `filter_safe_pool_entries()` (no forbidden/flagship models, no `model_control="none"` ACP agents, no unacknowledged `may_route_to_flagship=true` groups).
+   - When all safe cheap candidates are exhausted or in cooldown, `runner.py` fails closed with **`[FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN]`** listing per-candidate failure reasons so Brain handles transparently as `[L3-escalated]`. It NEVER silently promotes a worker call to a flagship model.
+2. **Write-Safety Pre-Mutation Gate (`access="write"` / `exec`)**:
+   - Automatic availability fallback on write scenes is permitted **ONLY if the target workspace has zero file mutations** since run start (verified via `snapshot.py` / `git status --porcelain`).
+   - If Primary A already wrote partial edits before crashing or hitting `429`, fallback is **hard-aborted** (`[FALLBACK_ABORTED_DIRTY_WORKTREE]`) and escalated to Brain rather than letting Backup B corrupt a half-edited tree.
+3. **Scene Minimum `capability_band` & Tool Floor**:
+   - Fallback moves **sideways** (cross-provider / cross-backend at equal or stronger cheap band) and NEVER violates a scene's hard floor:
+     - `exec`: requires `capability_band in {"exec", "strong_review"}` + `tools=yes` (never falls back to a `fast`-band model that thrashes and inflates cost).
+     - `research` / `check-plan` / `fact-check`: requires `capability_band in {"read", "exec", "strong_review"}` + `tools=yes` (never falls back to tool-less `backend="api"`, preserving `[API_REQUIRES_TOOLS]`).
+     - `fast`: allows `fast` -> `read` -> `exec` -> local Ollama (`api` preferred; skips slow CLI backups if remaining wall-clock budget `< 10s`).
+     - `review-diff --council`: each council slot walks its own fallback list while preserving **disjoint model families**; if fallback forces overlapping or unverified families, emit `[COUNCIL_FAMILY_UNVERIFIED]`.
+4. **Gateway Correlation & `handles_failover=true` Deduplication**:
+   - When a failed primary is a `route_group` with `handles_failover=true`, skip any subsequent pool candidate sharing the **same `(backend, base_url)` gateway** and jump directly to an independent backend/provider backup (e.g., `group:pi/worker` -> `opencode/qwen3-coder` -> `api/deepseek-chat` or local Ollama).
+5. **Cross-Substrate Honesty (`hybrid` mode)**:
+   - When `dispatch_mode == "hybrid"` and the entire external CLI pool is exhausted on a read-only scene, emit a structured `[SUGGEST_NATIVE_FALLBACK: @ao-research]` hint to Brain rather than silently switching execution substrates mid-call.
+
+### 5.3 Budgets, Cooldowns & Accounting (`config.json` + `routing_scores.json`)
+
+Declarative switches in `config.json`:
+
+```json
+{
+  "fallback": {
+    "max_attempts": 3,
+    "max_total_wall_ms": 180000,
+    "outage_cooldown_sec": 120,
+    "rate_limit_cooldown_sec": 30,
+    "quality_demotion": "warn"
+  }
+}
+```
+
+- **Hard Attempt & Wall-Clock Caps**: At most `max_attempts` (default `3`: 1 primary + 2 backups) per dispatch. Each subsequent attempt receives `remaining_wall_ms`; skip further fallback if `remaining_wall_ms < 15_000` (tool scenes) or `< 3_000` (`fast`).
+- **Short-Lived Outage Cooldown (`availability.cooldown_until`)**: Stored per `target_key` in `routing_scores.json` (`120s` for `quota_exhausted`/`provider_unavailable`/`cli_crash`, `30s` for `http_429`). Subsequent runs skip cooled-down targets in `0ms` instead of repeatedly hammering a dead upstream. Explicit user `--backend`/`--model` CLI overrides bypass cooldown.
+- **Per-Attempt Audit & Linear Cost Accounting**: Every attempted candidate (including failed outages and a raising final candidate) appends its own `audit.jsonl` event and adds linearly to `budget.json` (preserving v1.6.2 linear multi-fallback accounting).
+- **Fallback Readiness Audits (`doctor`, `inventory`, `tune`)**: `offload.py doctor` and `offload.py inventory --json` flag **Fallback Single Points of Failure** (pool length `< 2`, all candidates behind the same gateway/provider, or backup below the scene's `capability_band` floor). Cold-path `offload.py tune` explicitly recommends a **2–3 tier heterogeneous fallback ladder** (`Primary cheap -> Cross-provider/cross-backend backup -> Optional local/free last resort`).
+
+---
+
+## 6. Readable & Localized `⚡ AO:` Receipt & Telemetry Switches (`#129`)
+
+### 6.1 Declarative Config Switches (`config.json`)
 All preferences live cleanly in `config.json`; dynamic metrics NEVER enter `config.json`:
 
 ```json
@@ -316,7 +372,7 @@ All preferences live cleanly in `config.json`; dynamic metrics NEVER enter `conf
 - `telemetry.local_learning`: `true` (default, strictly local).
 - `telemetry.community_opt_in`: `false` (strict default).
 
-### 5.2 Receipt Layout, Honest Brain-Direct Reporting & Batch Fix
+### 6.2 Receipt Layout, Honest Brain-Direct Reporting & Batch Fix
 
 **Worker receipts (`style="v2"`, `compact`):**
 - `en`: `⚡ AO: exec → pi/group:exec · 18.2s · shielded≈31.4k tok · quota protected (subscription) · score 86 (+1.2)`
@@ -336,15 +392,15 @@ All preferences live cleanly in `config.json`; dynamic metrics NEVER enter `conf
 3. **Batch Single-Receipt Fix**: Add `OffloadResult.format_for_brain(..., include_receipt: bool = True)` and pass `include_receipt=False` inside `format_batch_for_brain()` so batch runs emit strictly **one** summary `⚡ AO:` receipt (fixing the existing `N+1` receipt duplication).
 4. `⚡ AO:` prefix and trailing `update_notice` segment remain pinned for parser stability, verified by a receipt-parser test.
 
-### 5.3 Scoped Telemetry Privacy Contract
+### 6.3 Scoped Telemetry Privacy Contract
 - When `telemetry.community_opt_in` is `false` (default), **zero outbound network calls** occur inside `routing_scores`, `audit`, `receipt`, or `inventory` (without `--smoke`) code paths — verified by socket-blocking unit tests scoped to those modules (excluding legitimate network paths like `update_check.py` and worker backends).
 - Any future community opt-in submission (deferred until Portal `#17` is live) requires interactive TTY consent (`offload.py telemetry enable --confirm`) and may transmit ONLY anonymized aggregates (`schema_version`, `canonical_model_or_band`, `scene`, `outcome_code`, `duration_bucket`, `ao_version`) — zero prompts, diffs, paths, repo names, usernames, or private gateway aliases.
 
 ---
 
-## 6. Capability Baseline Rubric & Brain-Assisted Cold-Path `setup` / `tune` (`#132`)
+## 7. Capability Baseline Rubric & Brain-Assisted Cold-Path `setup` / `tune` (`#132`)
 
-### 6.1 Capability Baseline Rubric (`docs/routing-baseline.md`)
+### 7.1 Capability Baseline Rubric (`docs/routing-baseline.md`)
 Instead of a brittle 200-model encyclopedia, `agent-offload` maintains a concise, versioned **4-Band Capability Rubric** (`docs/routing-baseline.md` + default raw-model `capability_band` mappings in `scripts/catalog.py`):
 
 | Band | Target Scenes | Admission Criteria (Cold-Start Priors) |
@@ -360,7 +416,7 @@ Instead of a brittle 200-model encyclopedia, `agent-offload` maintains a concise
 3. Static `capability_band` Baseline prior (`docs/routing-baseline.md` / `scripts/catalog.py`)
 4. Optional external public benchmark lookup (e.g., Artificial Analysis, provider docs) used by Brain during cold-path `setup`/`tune` for **public model IDs only** — Brain MUST NEVER send private `route_group` aliases or gateway URLs in web search queries.
 
-### 6.2 Prompt-Injection-Hardened Cold-Path Workflow (`inventory` -> Brain -> `tune --apply`)
+### 7.2 Prompt-Injection-Hardened Cold-Path Workflow (`inventory` -> Brain -> `tune --apply`)
 1. **Deterministic Sanitized Inventory (`offload.py inventory --json [--smoke]`)**:
    - Strictly offline and deterministic **modulo `generated_at`** (excluding `--smoke` probe timings from determinism assertions).
    - **Prompt-Injection & Secret Defense**:
@@ -376,22 +432,22 @@ Instead of a brittle 200-model encyclopedia, `agent-offload` maintains a concise
 
 ---
 
-## 7. Architecture Gates, Phased Roadmap & Non-Goals
+## 8. Architecture Gates, Phased Roadmap & Non-Goals
 
-### 7.1 Module Boundaries & CI Gates (`tests/test_architecture.py`)
+### 8.1 Module Boundaries & CI Gates (`tests/test_architecture.py`)
 - New leaf module `scripts/routing_scores.py` added to `LEAF_MODULES` with explicit import allowlist `{"platform_io", "catalog"}`.
 - `scripts/pre_tool_guard.py` MUST NEVER import `update_check`, `runner`, `jobs`, `ui`, or eagerly import `backends`/`api_client`; enforced via AST gate + `-X importtime` CI latency test.
 - `scripts/runner.py` MUST stay `<= 130,000` bytes (`RUNNER_MAX_BYTES`); score math, signal classification, and receipt i18n live in leaf modules (`routing_scores.py`, `i18n.py`) with thin wiring in `runner.py`.
 - `rules/AGENTS.md` MUST stay `<= 2,200` chars (`tests/test_install.py`) with Phase 1 adding `<= +50` chars (full 2×2 & reason codes live in `SKILL.md`).
 
-### 7.2 Phased Implementation Plan
+### 8.2 Phased Implementation Plan
 - **Phase 0 (This Spec PR)**: Merge hardened `docs/specs/routing-intelligence.md` (zero runtime code changes).
 - **Phase 1 (`#130` + `#129` Part 1)**: Compact reason-code pointer in `rules/AGENTS.md` (`<= +50` chars) + full 2×2 in `SKILL.md`; `classify_shell()`, `shell_explore_burst`, `l0_drift`, `AGENT_OFFLOAD_DEPTH` Tier-0 exemption, `last_offload_<sha>.ts` MCP/CLI reset marker, lazy `backends` import & neutral `allow` response audit in `pre_tool_guard.py`; `receipt.style="v2"` opt-in + `format_for_brain(include_receipt=False)` batch fix + `receipt`/`telemetry` config switches + hook-observed direct ratio in `stats`.
-- **Phase 2 (`#131` + `#129` Part 2)**: Shared state-root helper in `platform_io.py`; leaf `scripts/routing_scores.py` (Decayed Beta Posterior, `scene@gray` split, `classify_signal`, per-attempt fallback audit, lockless `routing_events.jsonl` rework folding, `offload.py scores` & `feedback --up|--down`); top-level `route_groups` map with `"group:<id>"` fail-closed refs, `[FLAGSHIP_LEAK_DETECTED]` runtime enforcement, `30%` share drift detector, honest `--council` family verification, and `catalog.py` raw-model `capability_band` defaults.
-- **Phase 3 (`#132`)**: `docs/routing-baseline.md`, sanitized `offload.py inventory --json`, CAS + TTY-gated `offload.py tune --validate|--apply|--rollback`, and `SKILL.md` cold-path tuning playbook.
+- **Phase 2 (`#131` + `#129` Part 2)**: Shared state-root helper in `platform_io.py`; leaf `scripts/routing_scores.py` (Decayed Beta Posterior, `scene@gray` split, `classify_signal`, per-attempt fallback audit, lockless `routing_events.jsonl` rework folding, `offload.py scores` & `feedback --up|--down`); top-level `route_groups` map with `"group:<id>"` fail-closed refs, `[FLAGSHIP_LEAK_DETECTED]` runtime enforcement, `30%` share drift detector, honest `--council` family verification, `catalog.py` raw-model `capability_band` defaults, and Section 5 systematic fallback architecture (Class A outage cooldowns + write-safety pre-mutation gate + scene `capability_band` floor + same-gateway skip + optional Class B `auto_same_tier` demotion with canary recovery + `[FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN]`).
+- **Phase 3 (`#132`)**: `docs/routing-baseline.md`, sanitized `offload.py inventory --json` (including Fallback Readiness SPOF diagnostics), CAS + TTY-gated `offload.py tune --validate|--apply|--rollback` (proposing 2–3 tier heterogeneous fallback ladders), and `SKILL.md` cold-path tuning playbook.
 - **Phase 4 (`#17` / `#18`)**: Surface the 2×2 matrix, Baseline Rubric, and host capability matrix on the external bilingual portal once community signal threshold is reached (or explicitly promoted).
 
-### 7.3 Explicit Non-Goals (Anti-Roadmap Protection)
+### 8.3 Explicit Non-Goals (Anti-Roadmap Protection)
 - **No runtime LLM router**: Hot-path tool routing never invokes an extra LLM to classify prompts.
 - **No live benchmark scraping**: `agent-offload` Python code never scrapes external leaderboards or websites.
 - **No mandatory telemetry**: `community_opt_in` is strictly `false` by default; core functionality works 100% air-gapped.
@@ -401,9 +457,9 @@ Instead of a brittle 200-model encyclopedia, `agent-offload` maintains a concise
 
 ---
 
-## 8. Acceptance Criteria (Across Phases)
+## 9. Acceptance Criteria (Across Phases)
 1. **Architecture & budget gates green**: `tests/test_architecture.py` (`LEAF_MODULES`, `RUNNER_MAX_BYTES`, `pre_tool_guard` import/latency `-X importtime` test) and `tests/test_install.py` (`rules/AGENTS.md <= 2,200` chars, Phase 1 diff `<= +50` chars) pass on all 4 CI platforms (`ubuntu-latest` 3.11/3.12, `macos-latest` 3.12, `windows-latest` 3.12).
 2. **Boundary & guard proofs**: Unit tests verify `classify_shell()` across POSIX/PowerShell/cmd/Codex argv fixtures, `shell_explore_burst` + `l0_drift` triggers and `edit_burst` dedupe, `last_offload_<sha>.ts` MCP reset, `AGENT_OFFLOAD_DEPTH >= 1` Tier-0 exemption, Antigravity subagent payloads, and neutral `allow` pass-through without breaking immutable security floors.
-3. **Scoring & `route_group` proofs**: Unit tests prove Beta posterior convergence (a 25%-stall worker NEVER enters Trusted; `n_eff >= 5` gate; `scene@gray` isolation; review scenes earn negative signals only; `host_native` excluded until completion telemetry exists), outage/config/escalation isolation, lockless rework folding with worktree & multi-run exclusions, 14-day decay + clock-skew clamp + corrupt quarantine + forward-compat read-only mode, `route_groups` fail-closed parsing on legacy pools, `forbidden_models` precedence + `[FLAGSHIP_LEAK_DETECTED]` breaker trip, same-gateway-only `handles_failover`, `30%` drift threshold, and `[COUNCIL_FAMILY_UNVERIFIED]` enforcement.
-4. **Receipt & privacy proofs**: Unit tests verify `receipt.style="v1"` zero-breakage with existing `tests/test_visibility.py`, `v2` `en`/`zh` + `redact_targets` receipts, batch single-receipt (`include_receipt=False`), `run=<id>` footer, English-only guardrail/reason markers, JSON-output purity, and scoped socket-blocking privacy tests when `community_opt_in=false`.
-5. **Cold-path tune proofs**: Unit tests verify `inventory --json` sanitization/redaction and determinism (modulo `generated_at`), `tune --apply` CAS hash check, strict corrupt-config refusal, TTY + `AGENT_OFFLOAD_DEPTH` security-key gate, `source: user|tune` pin preservation, and timestamped backup + `--rollback`.
+3. **Scoring, `route_group` & fallback proofs**: Unit tests prove Beta posterior convergence (a 25%-stall worker NEVER enters Trusted; `n_eff >= 5` gate; `scene@gray` isolation; review scenes earn negative signals only; `host_native` excluded until completion telemetry exists), outage/config/escalation isolation, lockless rework folding with worktree & multi-run exclusions, 14-day decay + clock-skew clamp + corrupt quarantine + forward-compat read-only mode, `route_groups` fail-closed parsing on legacy pools, `forbidden_models` precedence + `[FLAGSHIP_LEAK_DETECTED]` breaker trip, same-gateway-only `handles_failover`, `30%` drift threshold, `[COUNCIL_FAMILY_UNVERIFIED]` enforcement, write-safety pre-mutation abort (`[FALLBACK_ABORTED_DIRTY_WORKTREE]`), scene `capability_band` floor enforcement, outage cooldown (`cooldown_until`), `max_attempts`/`max_total_wall_ms` caps, opt-in `auto_same_tier` demotion + canary recovery, and `[FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN]` with zero upward flagship escalation.
+4. **Receipt & privacy proofs**: Unit tests verify `receipt.style="v1"` zero-breakage with existing `tests/test_visibility.py`, `v2` `en`/`zh` + `redact_targets` receipts (including `[FALLBACK: ...]` / `[DEMOTED: ...]` redaction), batch single-receipt (`include_receipt=False`), `run=<id>` footer, English-only guardrail/reason markers, JSON-output purity, and scoped socket-blocking privacy tests when `community_opt_in=false`.
+5. **Cold-path tune proofs**: Unit tests verify `inventory --json` sanitization/redaction, Fallback Readiness SPOF diagnostics, and determinism (modulo `generated_at`), `tune --apply` CAS hash check, strict corrupt-config refusal, TTY + `AGENT_OFFLOAD_DEPTH` security-key gate, `source: user|tune` pin preservation, and timestamped backup + `--rollback`.
