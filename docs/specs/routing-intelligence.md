@@ -372,22 +372,39 @@ All preferences live cleanly in `config.json`; dynamic metrics NEVER enter `conf
 - `telemetry.local_learning`: `true` (default, strictly local).
 - `telemetry.community_opt_in`: `false` (strict default).
 
-### 6.2 Receipt Layout, Honest Brain-Direct Reporting & Batch Fix
+### 6.2 User-Facing Echo Relay, Full Event Templates & Batch Fix
 
-**Worker receipts (`style="v2"`, `compact`):**
-- `en`: `⚡ AO: exec → pi/group:exec · 18.2s · shielded≈31.4k tok · quota protected (subscription) · score 86 (+1.2)`
-- `zh`: `⚡ AO: 执行 → pi/group:exec · 18.2s · 屏蔽≈31.4k tok · 订阅额度模式 · 评分 86 (+1.2)`
-- Degraded (`score < 50`, `n_eff >= 5`): append `· ⚠ run 'offload tune'`
+**Non-Black-Box Echo Relay Contract (Mandatory):**
+- Every completed turn MUST surface a human-readable `⚡ AO:` echo line to the user — never bury offload, fallback, demotion, guard-nudge, or Brain-direct routing decisions inside hidden tool logs.
+- For worker runs (including fallbacks, demotions, and exhaustions), AO emits the exact copy-ready `⚡ AO:` line and Brain relays it verbatim. For Brain-direct turns, Brain appends the self-reported 1-line echo so the user always knows *what ran where and why*.
 
-**Brain-direct receipts (Honest — No Fabricated Percentages):**
-- Because no AO code executes on Brain-direct turns, **Brain-direct receipts NEVER include a `session direct %` figure** (which the model would fabricate or hallucinate).
-- Brain-direct receipts carry ONLY the self-reported reason code, explicitly marked as self-reported:
-  - `en`: `⚡ AO: Brain direct [L3-arch] (self-reported)`
-  - `zh`: `⚡ AO: 主脑直办 [L3-arch]（模型自报）`
-- **Hook-Observed Direct Ratio lives ONLY in `offload.py stats`**: computed per repo as `hook_observed_direct_tool_calls / (hook_observed_direct_tool_calls + audit_offload_runs)` (tool-call denominator explicitly documented and labeled `"hook-observed"`). Prints `"n/a"` whenever the active hook profile is not `full`.
+**Complete Echo Templates (`style="v2"`, `compact` 1-line mode):**
+- **Worker normal**:
+  - `en`: `⚡ AO: exec → pi/group:exec · 18.2s · shielded≈31.4k tok · quota protected (subscription) · score 86 (+1.2)`
+  - `zh`: `⚡ AO: 执行 → pi/group:exec · 18.2s · 屏蔽≈31.4k tok · 订阅额度模式 · 评分 86 (+1.2)`
+- **Worker degraded** (`score < 50`, `n_eff >= 5`): append `· ⚠ run 'offload tune'` (`zh`: `· ⚠ 建议运行 'offload tune'`)
+- **Availability Fallback (Class A)**:
+  - `en`: `⚡ AO: research → opencode/qwen3-coder [FALLBACK: pi/group:read -> opencode/qwen3-coder (http_429)] · 14.1s · shielded≈48.2k tok`
+  - `zh`: `⚡ AO: 调研 → opencode/qwen3-coder [FALLBACK: pi/group:read -> opencode/qwen3-coder (http_429)] · 14.1s · 屏蔽≈48.2k tok`
+- **Quality Demotion (Class B, `auto_same_tier`)**:
+  - `en`: `⚡ AO: exec → opencode/qwen3-coder [DEMOTED: pi/group:exec(44) -> opencode/qwen3-coder(82)] · 22.0s · score 83 (+1.0)`
+  - `zh`: `⚡ AO: 执行 → opencode/qwen3-coder [DEMOTED: pi/group:exec(44) -> opencode/qwen3-coder(82)] · 22.0s · 评分 83 (+1.0)`
+- **Fallback Exhausted / Dirty-Worktree Abort (Fail-Closed to Brain)**:
+  - `en`: `⚡ AO: exec → Brain takeover [FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN] (pi/group:exec: http_429; opencode/qwen3: quota_exhausted)`
+  - `zh`: `⚡ AO: 执行 → 主脑接管 [FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN]（备选全不可用，未升级旗舰）`
+  - Dirty write abort: `⚡ AO: exec → Brain takeover [FALLBACK_ABORTED_DIRTY_WORKTREE] (primary mutated files before outage)`
+- **Brain-direct (Honest — No Fabricated Percentages)**:
+  - Because no AO code executes on Brain-direct turns, **Brain-direct receipts NEVER include a `session direct %` figure** (which the model would fabricate or hallucinate).
+  - Brain-direct receipts carry ONLY the self-reported reason code + optional short human reason, explicitly marked as self-reported:
+    - `en`: `⚡ AO: Brain direct [L3-arch] (self-reported) · routing spec tradeoff`
+    - `zh`: `⚡ AO: 主脑直办 [L3-arch]（模型自报）· 架构权衡决策`
+  - **Hook-Observed Direct Ratio lives ONLY in `offload.py stats`**: computed per repo as `hook_observed_direct_tool_calls / (hook_observed_direct_tool_calls + audit_offload_runs)` (tool-call denominator explicitly documented and labeled `"hook-observed"`). Prints `"n/a"` whenever the active hook profile is not `full`.
+- **`verbose` Mode (Optional 2-Line Echo)**:
+  - Line 1: identical `compact` `⚡ AO:` receipt.
+  - Line 2 (indented `  ↳`): plain-language routing rationale + copy-ready run/action pointer (e.g., `  ↳ run=r-8a1c · why: L2-exec verifiable edit; primary skipped (cooldown 94s) · feedback: offload feedback --down r-8a1c`).
 
 **Hard Formatting Invariants:**
-1. Machine-parseable guardrail and reason markers (`[STALL_DETECTED: ESCALATE_TO_BRAIN]`, `[FLAGSHIP_LEAK_DETECTED]`, `[UNVERIFIED_PATH]`, `[L0-tiny]`..`[L3-escalated]`) **always remain English**.
+1. Machine-parseable guardrail, fallback, and reason markers (`[STALL_DETECTED: ESCALATE_TO_BRAIN]`, `[FLAGSHIP_LEAK_DETECTED]`, `[FALLBACK: ...]`, `[DEMOTED: ...]`, `[FALLBACK_EXHAUSTED: ESCALATE_TO_BRAIN]`, `[FALLBACK_ABORTED_DIRTY_WORKTREE]`, `[UNVERIFIED_PATH]`, `[L0-tiny]`..`[L3-escalated]`) **always remain English**.
 2. Machine-readable `--json` CLI outputs and JSON-returning MCP tools (`offload(async=true)`, `offload_job`) **NEVER** append trailing prose outside JSON.
 3. **Batch Single-Receipt Fix**: Add `OffloadResult.format_for_brain(..., include_receipt: bool = True)` and pass `include_receipt=False` inside `format_batch_for_brain()` so batch runs emit strictly **one** summary `⚡ AO:` receipt (fixing the existing `N+1` receipt duplication).
 4. `⚡ AO:` prefix and trailing `update_notice` segment remain pinned for parser stability, verified by a receipt-parser test.
