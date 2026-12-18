@@ -687,6 +687,9 @@ def build_show_payload(
     import catalog as _catalog
     import guard_policy as _guard_policy
     import host_compiler as _host_compiler
+    import i18n as _i18n
+    receipt_cfg = _i18n.get_receipt_config(cfg)
+    telemetry_cfg = _i18n.get_telemetry_config(cfg)
     eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
     native_manifest = _host_compiler.load_native_manifest()
     native_agent_models = {
@@ -711,6 +714,15 @@ def build_show_payload(
             "brain": brain_bill,
             "workers": worker_bill_map,
         },
+        "receipt": {
+            "style": receipt_cfg["style"],
+            "mode": receipt_cfg["mode"],
+            "lang": receipt_cfg["lang"],
+            "resolved_lang": receipt_cfg["resolved_lang"],
+            "show_score": receipt_cfg["show_score"],
+            "redact_targets": receipt_cfg["redact_targets"],
+        },
+        "telemetry": dict(telemetry_cfg),
         "scenes": scenes_list,
         "native_subagents": {
             "dispatch_mode": eff_policy.get("dispatch_mode", "external"),
@@ -839,6 +851,19 @@ def format_show_report(
     daily = f"${g['budget_daily_hard_usd']}" if g.get("budget_daily_hard_usd") else none_lbl
     sess = f"${g['budget_session_hard_usd']}" if g.get("budget_session_hard_usd") else none_lbl
     lines.append(t("show.guardrail_budget", loc, daily=daily, session=sess))
+    rec_d = data.get("receipt") or {}
+    tel_d = data.get("telemetry") or {}
+    lines.append(
+        t(
+            "show.guardrail_receipt_telemetry",
+            loc,
+            style=rec_d.get("style", "v1"),
+            mode=rec_d.get("mode", "compact"),
+            redact="on" if rec_d.get("redact_targets", True) else "off",
+            local="on" if tel_d.get("local_learning", True) else "off",
+            community="on" if tel_d.get("community_opt_in", False) else "off",
+        )
+    )
 
     lines.append("")
     lines.append(t("show.commands_header", loc))

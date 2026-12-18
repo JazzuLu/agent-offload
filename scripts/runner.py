@@ -224,8 +224,14 @@ class OffloadResult:
     proxy_masking_notes: list[str] = field(default_factory=list)
     round_num: int = 0
     worktree_path: str | None = None
+    run_id: str = ""
 
-    def format_for_brain(self, *, update_notice: str | None = None) -> str:
+    def format_for_brain(
+        self,
+        *,
+        update_notice: str | None = None,
+        include_receipt: bool = True,
+    ) -> str:
         parts: list[str] = []
         if self.circuit_breaker_tripped:
             parts.append("[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]")
@@ -310,10 +316,11 @@ class OffloadResult:
             else ""
         )
         model_label = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
+        run_part = f" | run={self.run_id}" if self.run_id else ""
         footer = (
             f"[offload:{self.scene} | backend={self.backend} | model={model_label} | {sec:.1f}s | "
             f"turns={self.turns} | tools={self.tool_calls} | {tok_part}{shielded_part}{cost_part}{status_part} | "
-            f"session={sess}{trace_part}]"
+            f"session={sess}{run_part}{trace_part}]"
         )
         parts.append(footer)
         if self.handoff_from:
@@ -325,33 +332,50 @@ class OffloadResult:
             )
         if self.fallback_from and self.fallback_to:
             parts.append(f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}]")
-        target_model = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
-        target = f"{self.backend}/{target_model}"
-        status_note = ""
-        if self.stall_detected:
-            status_note = "stall_escalated"
-        elif self.needs_brain_decision:
-            status_note = "escalated"
-        elif self.partial:
-            status_note = "partial"
-        elif not self.ok:
-            status_note = "failed"
-        elif self.low_roi:
-            status_note = "low_roi"
-        parts.append(
-            format_ao_receipt(
-                1,
-                [target],
-                duration_ms=self.duration_ms,
-                shielded_tokens=self.shielded_tokens or 0,
-                cost_usd=self.cost_usd,
-                label="worker",
-                status_note=status_note,
-                update_notice=update_notice,
-                brain_billing=self.brain_billing,
-                worker_billing=self.worker_billing,
+        if include_receipt:
+            target_model = f"{self.model}:{self.thinking}" if self.model else f"default:{self.thinking}"
+            target = f"{self.backend}/{target_model}"
+            status_note = ""
+            if self.stall_detected:
+                status_note = "stall_escalated"
+            elif self.needs_brain_decision:
+                status_note = "escalated"
+            elif self.partial:
+                status_note = "partial"
+            elif not self.ok:
+                status_note = "failed"
+            elif self.low_roi:
+                status_note = "low_roi"
+            from i18n import get_receipt_config
+            rec_cfg = get_receipt_config(load_user_config())
+            fb_tag = (
+                f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}"
+                f"{f' ({self.fallback_reason})' if self.fallback_reason else ''}]"
+                if (self.fallback_from and self.fallback_to)
+                else ""
             )
-        )
+            parts.append(
+                format_ao_receipt(
+                    1,
+                    [target],
+                    duration_ms=self.duration_ms,
+                    shielded_tokens=self.shielded_tokens or 0,
+                    cost_usd=self.cost_usd,
+                    label="worker",
+                    status_note=status_note,
+                    update_notice=update_notice,
+                    brain_billing=self.brain_billing,
+                    worker_billing=self.worker_billing,
+                    style=str(rec_cfg["style"]),
+                    mode=str(rec_cfg["mode"]),
+                    lang=str(rec_cfg["resolved_lang"]),
+                    scene=self.scene,
+                    fallback_tag=fb_tag,
+                    redact_targets=bool(rec_cfg["redact_targets"]),
+                    capability_band=("exec" if self.access == "write" else ("fast" if self.scene == "fast" else "read")),
+                    run_id=self.run_id,
+                )
+            )
         return "\n".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -376,6 +400,7 @@ class OffloadResult:
             "brain_billing": self.brain_billing,
             "worker_billing": self.worker_billing,
             "low_roi": self.low_roi,
+            "run_id": self.run_id,
             "stop_reason": self.stop_reason,
             "turn_durations_ms": self.turn_durations_ms,
             "session_id": self.session_id,
@@ -1358,6 +1383,7 @@ def run_offload(
     res.brain_billing = evt["brain_billing"]
     res.worker_billing = evt["worker_billing"]
     res.low_roi = evt["low_roi"]
+    res.run_id = str(evt.get("run_id") or "")
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
     budget_res["id"] = None
@@ -2871,12 +2897,59 @@ def format_ao_receipt(
     update_notice: str | None = None,
     brain_billing: str = "api",
     worker_billing: str = "api",
+    style: str = "v1",
+    mode: str = "compact",
+    lang: str = "en",
+    scene: str = "",
+    score: float | None = None,
+    score_delta: float | None = None,
+    tune_hint: str = "",
+    fallback_tag: str = "",
+    demoted_tag: str = "",
+    escalated_tag: str = "",
+    redact_targets: bool = False,
+    capability_band: str = "",
+    run_id: str = "",
+    why_note: str = "",
 ) -> str:
-    """Format a copy-ready 1-line user-facing ⚡ AO receipt."""
+    """Format a copy-ready 1-line (or verbose 2-line) user-facing ⚡ AO receipt."""
+    if str(style or "v1").strip().lower() == "v2":
+        from i18n import format_ao_receipt_v2
+        return format_ao_receipt_v2(
+            workers,
+            targets,
+            scene=scene,
+            duration_ms=duration_ms,
+            shielded_tokens=shielded_tokens,
+            cost_usd=cost_usd,
+            label=label,
+            status_note=status_note,
+            update_notice=update_notice,
+            brain_billing=brain_billing,
+            worker_billing=worker_billing,
+            mode=mode,
+            lang=lang,
+            score=score,
+            score_delta=score_delta,
+            tune_hint=tune_hint,
+            fallback_tag=fallback_tag,
+            demoted_tag=demoted_tag,
+            escalated_tag=escalated_tag,
+            redact_targets=redact_targets,
+            capability_band=capability_band,
+            run_id=run_id,
+            why_note=why_note,
+        )
     unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
     seen: list[str] = []
+    if redact_targets:
+        from i18n import redact_receipt_target as _redact
+    else:
+        _redact = None
     for raw in targets:
         item = (raw or "").strip()
+        if item and _redact is not None:
+            item = _redact(item, capability_band=capability_band, redact_targets=True)
         if item and item not in seen:
             seen.append(item)
     if not seen:
@@ -2921,7 +2994,7 @@ def format_batch_for_brain(
     partial_part = f", {partial_count} partial" if partial_count else ""
     sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{partial_part}{esc_part} ==="]
     for label, res in items:
-        sections.append(f"\n## [{label}]\n{res.format_for_brain()}")
+        sections.append(f"\n## [{label}]\n{res.format_for_brain(include_receipt=False)}")
     if items:
         targets = [
             f"{r.backend}/{f'{r.model}:{r.thinking}' if r.model else f'default:{r.thinking}'}"
@@ -2931,6 +3004,8 @@ def format_batch_for_brain(
         total_cost = sum(r.cost_usd for _, r in items if r.cost_usd > 0)
         elapsed_ms = wall_ms if wall_ms is not None else max((r.duration_ms for _, r in items), default=0)
         status_note = f"{ok_count}/{len(items)} ok" if ok_count < len(items) else ""
+        from i18n import get_receipt_config
+        rec_cfg = get_receipt_config(load_user_config())
         sections.append(
             "\n"
             + format_ao_receipt(
@@ -2942,6 +3017,10 @@ def format_batch_for_brain(
                 label="worker",
                 status_note=status_note,
                 update_notice=update_notice,
+                style=str(rec_cfg["style"]),
+                mode=str(rec_cfg["mode"]),
+                lang=str(rec_cfg["resolved_lang"]),
+                redact_targets=bool(rec_cfg["redact_targets"]),
             )
         )
     return "\n".join(sections)
