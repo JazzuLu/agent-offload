@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.11.0] — 2026-12-18
+
+**Minor Release — Routing Intelligence, Empirical Beta Scoring, First-Class `route_groups`, Systematic Fallback, Transparent v2 Receipts & Cold-Path `inventory`/`tune`**
+
+### Added
+- **Canonical Routing Intelligence Spec & 4-Band Capability Baseline Rubric (`docs/specs/routing-intelligence.md`, `docs/routing-baseline.md`, `#130` PRs #133, #134)**: audited end-to-end architecture specification (hardened via independent cross-family adversarial review) formalizing the 2×2 X/Y routing coordinate system, cold/hot separation, empirical Beta posterior scoring, virtual route groups, systematic two-class fallback, transparent echo relay, and cold-path tuning.
+- **2×2 Anti-Hoarding Guards & Fast Lazy Hook Startup (`scripts/pre_tool_guard.py`, `scripts/platform_io.py`, `scripts/mcp_server.py`, `scripts/runner.py`, `rules/AGENTS.md`, `skills/agent-offload/SKILL.md`, `tests/test_routing_guards.py`, `#130` PR #136)**: cross-platform `classify_shell()` (POSIX/PowerShell/cmd/Codex argv + depth-2 wrapper unwrapping), `shell_explore_burst`, edit-only `l0_drift` with `edit_burst` deduplication, lockless `last_offload_<sha>.ts` MCP/CLI reset markers, Tier-0 `AGENT_OFFLOAD_DEPTH` recursion exemption preserving immutable security floors, and lazy `backends`/`host_compiler` imports enforced by CI (`rules/AGENTS.md` kept at `2,152 <= 2,200` chars).
+- **Readable & Localized `⚡ AO:` v2 Receipts, Telemetry Switches & Batch Single-Receipt Fix (`scripts/i18n.py`, `scripts/runner.py`, `scripts/audit.py`, `scripts/setup_wizard.py`, `scripts/offload.py`, `tests/test_receipt_v2.py`, `#129` PR #135)**: declarative `receipt` (`style: v1|v2` default `v1`, `mode: compact|verbose`, `lang: auto|en|zh`, `show_score`, `redact_targets` default `true`) and `telemetry` (`local_learning: true`, `community_opt_in: false`) config switches; `include_receipt=False` fixing `N+1` batch receipts; `run=<id>` footer; hook-observed direct tool-call ratio in `stats` (honest `n/a` under `subagent-only`); and `show` visibility.
+- **Empirical Beta Posterior Scoring Engine, Top-Level `route_groups` & Systematic Fallback (`scripts/routing_scores.py`, `scripts/role_pool.py`, `scripts/catalog.py`, `scripts/council.py`, `scripts/offload.py`, `tests/test_routing_scores.py`, `tests/test_route_groups_fallback.py`, `#131` PR #137)**: strict leaf `routing_scores.py` (14-day decayed Beta posterior, `n_eff >= 5` confidence gate, `scene@gray` split, anti-rubber-stamp review scoring, `host_native` exclusion, lockless `routing_events.jsonl` rework folding, corrupt quarantine & forward-compat read-only mode); fail-closed top-level `route_groups` with `"group:<id>"` references, `forbidden_models` absolute precedence, `[FLAGSHIP_LEAK_DETECTED]` runtime enforcement, 30% decayed-share drift detection, honest `--council` `[COUNCIL_FAMILY_UNVERIFIED]` checks; two-class Fallback (Class A availability cooldowns + same-gateway skip + scene/tool floors vs. Class B opt-in `auto_same_tier` demotion with 10-run canary recovery); plus `offload.py scores` and `offload.py feedback`.
+- **Cold-Path Sanitized Inventory & CAS/TTY-Gated Config Tuning (`scripts/routing_tune.py`, `scripts/offload.py`, `tests/test_inventory_tune.py`, `#132` PR #138)**: offline deterministic `offload.py inventory --json` (prompt-injection sanitization into `"untrusted_data"`, URL secret redaction, Fallback Readiness SPOF diagnostics) and fail-closed `offload.py tune --validate|--apply|--rollback` (strict corrupt-config refusal, `base_config_sha256` CAS guard, `source: user` pin protection, TTY + `AGENT_OFFLOAD_DEPTH=0` security-key gate, and timestamped `0o600` backups).
+
+---
+
 ## [1.10.0] — 2026-12-16
 
 **Minor Release — Subscription Quota UX, In-Run Stall Guard, Attribution Funnel, Host-Native Upgrades & One-Click Uninstall**
