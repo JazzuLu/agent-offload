@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.11.1] — 2026-12-18
+
+**Patch Release — Bilingual README Alignment, Fresh Desensitized Dashboard Screenshots, Dynamic Web UI Badge & Mechanical Release-Gate Hardening**
+
+### Fixed
+- **Bilingual README & Web UI screenshot alignment (`README.md`, `README.zh-CN.md`, `scripts/ui.py`, `docs/assets/dashboard.png`, `docs/assets/dashboard-zh.png`, PR #140)**: replaced stale `v1.9.2` inline prose & `v1.4` dashboard screenshots with current v1.11 highlights and fresh 100% synthetic EN/ZH dashboard screenshots; `scripts/ui.py` now reads its header badge version dynamically from `plugin.json`.
+- **Hardened mechanical release gate (`scripts/check_release.py`, `tests/test_release.py`, PR #140)**: `verify_docs_sync()` now mechanically blocks stale inline `Current version` / `当前版本` prose, stale roadmap `shipped:` / `已交付` upper bounds, missing or stale versioned (`dashboard-v\d+`) screenshot paths in both READMEs, and hardcoded version literals in `scripts/ui.py`.
+- **Windows 15.6ms timer granularity race (`scripts/platform_io.py`, `scripts/pre_tool_guard.py`, PR #140)**: `touch_last_offload_marker()` now writes a unique monotonic token so MCP/CLI burst resets work deterministically even within the same Windows coarse timer tick.
+
+---
+
 ## [1.11.0] — 2026-12-18
 
 **Minor Release — Routing Intelligence, Empirical Beta Scoring, First-Class `route_groups`, Systematic Fallback, Transparent v2 Receipts & Cold-Path `inventory`/`tune`**

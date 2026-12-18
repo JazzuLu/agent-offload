@@ -3,13 +3,13 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.11.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.11.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
 
 **English** | [简体中文](README.zh-CN.md)
 
 > **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews & scoped edits to any cheap local agent CLI with mechanical guardrails.**
 
-`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks, empirical routing intelligence, and a local audit dashboard. Current version: **v1.11.0**.
+`agent-offload` is a **zero-dependency** MCP server and CLI for AI coding agents (Antigravity, Claude Code, Codex, Cursor, and any MCP client), with unified multi-host `PreToolUse` hooks, empirical routing intelligence, and a local audit dashboard. Current version: **v1.11.1**.
 
 - **Routing Intelligence, Empirical Beta Scoring & Virtual `route_groups` (v1.11):** Formal 2×2 Brain-Worker routing matrix + cross-platform shell-exploration & edit-drift guards, 14-day decayed Beta posterior scoring (`scripts/routing_scores.py`, immune to fixed-delta inflation), fail-closed top-level `route_groups` with runtime `[FLAGSHIP_LEAK_DETECTED]` enforcement, two-class Fallback (availability cooldowns + optional same-tier quality demotion), readable EN/ZH `⚡ AO:` v2 receipts, and cold-path `inventory` / CAS+TTY-gated `tune`.
 - **Subscription Quota UX, Stall Guard & Attribution Funnel (v1.10):** In-run stall & repeat-failure loop escalation (`[STALL_DETECTED: ESCALATE_TO_BRAIN]`), `subscription` / `free` / `api` billing modes for Brain & workers, per-scene & task-chain attribution funnel (`stats --breakdown` + Web UI SVG), `--scene-model` & `--hook-profile subagent-only`, and safe one-click `offload.py uninstall`.
@@ -136,7 +136,7 @@ The MCP server and CLI are completely decoupled on both ends — mix across vend
 | **`custom`** (Ollama / aider / any CLI) | ✅ Live | **Post-Run Audit** (depends on wrapped CLI) | User template | Via `OFFLOAD_CUSTOM_CMD` (exempt from bare-default block) |
 | **`acp`** (Universal Agent Client Protocol) | ✅ Live (v1.7) | **Layer-2 Permission Intercept** + post-run audit | Declarative `agents.json` | Stdlib JSON-RPC stdio adapter (`scripts/acp_client.py`) with fail-closed read-back cheap-model gate (`#9`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.11.0`; next: `v2.0.0` Scene Ecosystem & Native Scoped-Write) and explicit non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v1.11.1`; next: `v2.0.0` Scene Ecosystem & Native Scoped-Write) and explicit non-goals.
 
 ---
 
