@@ -30,6 +30,17 @@ SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
 MCP_TOOL_NAME_RE = re.compile(r'"name"\s*:\s*"(offload(?:_[a-z]+)?)"')
 SHA256_HEX_RE = re.compile(r"^[a-f0-9]{64}$")
 SKILL_META_VERSION_RE = re.compile(r'^\s*version:\s*["\']?([^"\'\s]+)["\']?\s*$', re.MULTILINE)
+README_INLINE_CURRENT_VER_RE = re.compile(
+    r"(?:current\s+version\s*[:：]?\s*|当前版本\s*[:：]?\s*)\*{0,2}v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)\*{0,2}",
+    re.IGNORECASE,
+)
+README_SHIPPED_RANGE_RE = re.compile(
+    r"(?:shipped\s*[:：]?\s*|已交付\s*)`?v\d+\.\d+(?:\.\d+)?`?\s*[–—-]\s*`?v(\d+\.\d+(?:\.\d+)?)`?",
+    re.IGNORECASE,
+)
+README_ASSET_IMG_RE = re.compile(r"!\[[^\]]*\]\((docs/assets/[^)\s]+)\)")
+STALE_DASHBOARD_ASSET_RE = re.compile(r"dashboard-v\d+\.", re.IGNORECASE)
+UI_HARDCODED_BADGE_RE = re.compile(r'"app\.badge"\s*:\s*"v\d+\.\d+')
 EXPECTED_MCP_SERVER_NAME = "io.github.JazzuLu/agent-offload"
 EXPECTED_MARKETPLACE_NAME = "jazzulu-agent-offload"
 EXPECTED_MCP_SCHEMA = "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json"
@@ -135,6 +146,26 @@ def verify_docs_sync(version: str, root: pathlib.Path = REPO_ROOT) -> list[str]:
             raise ValueError(
                 f"{readme_name} is out of date: missing release badge {expected_badge!r} for plugin.json={version!r}"
             )
+        for m in README_INLINE_CURRENT_VER_RE.finditer(txt):
+            found_ver = m.group(1).strip()
+            if found_ver != version:
+                raise ValueError(
+                    f"{readme_name} has stale inline current version v{found_ver} (expected v{version})"
+                )
+        for m in README_SHIPPED_RANGE_RE.finditer(txt):
+            upper = m.group(1).strip()
+            if upper not in (version, major_minor):
+                raise ValueError(
+                    f"{readme_name} has stale shipped roadmap upper bound v{upper} (expected v{version} or v{major_minor})"
+                )
+        for m in README_ASSET_IMG_RE.finditer(txt):
+            rel_asset = m.group(1).strip()
+            if STALE_DASHBOARD_ASSET_RE.search(rel_asset):
+                raise ValueError(
+                    f"{readme_name} references stale versioned dashboard screenshot {rel_asset!r}; use docs/assets/dashboard.png or dashboard-zh.png"
+                )
+            if not (root / rel_asset).is_file():
+                raise ValueError(f"{readme_name} references missing image asset {rel_asset!r}")
         for tool in live_tools:
             if f"`{tool}`" not in txt:
                 raise ValueError(f"{readme_name} is missing live MCP tool `{tool}`")
@@ -179,6 +210,15 @@ def verify_docs_sync(version: str, root: pathlib.Path = REPO_ROOT) -> list[str]:
                 raise ValueError(
                     f"AGENT-INSTALL-PROMPT.md still references removed MCP tool {old_tool!r}"
                 )
+
+    ui_py = root / "scripts" / "ui.py"
+    if ui_py.is_file():
+        checked.append("scripts/ui.py")
+        utxt = ui_py.read_text(encoding="utf-8")
+        if UI_HARDCODED_BADGE_RE.search(utxt):
+            raise ValueError(
+                "scripts/ui.py hardcodes a static version in 'app.badge'; load version dynamically from plugin.json"
+            )
 
     return checked
 

@@ -9,13 +9,14 @@
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、双语本地审计看板与 1 行 `⚡ AO` 透明回执。当前版本 **v1.9.2**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、经验路由评分引擎、双语本地审计看板与可读 `⚡ AO` 透明回执。当前版本 **v1.11.0**。
 
-- **双核派工 — 外部 CLI/ACP + 宿主原生便宜子代理（v1.8 零外部 CLI 模式）：** 既可派给本机廉价 CLI（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、HTTP **`api`**、标准库 **`acp`**），也可运行 `offload.py init-host <cursor|claude-code|codex|antigravity> --mode native` 一键编译用户级只读便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan`），无需额外 API Key，自带 SHA-256 防劫持校验（`[UNTRUSTED_NATIVE_AGENT]`）、fail-closed `max_rounds=2` 门禁（`[MAX_ROUNDS_EXCEEDED]`）与诚实未计费原生遥测。
-- **统一四宿主 `PreToolUse` 护栏、原生 Windows 安装器与独立策略：** 覆盖 `hooks/antigravity.json`、`hooks/claude-code.json`、`hooks/cursor.json` 与 Codex `apply_patch` / `Bash` / `spawn_agent`（含子代理递归隔离与零依赖 PowerShell `scripts/install.ps1`），配合独立 `offload.py policy`（`balanced` / `prose` / `bypass`）与干净旗舰子代理（`[ALLOW_FRONTIER_SUBAGENT]`）。
-- **本地 Web 看板（`offload.py ui`）：** 零依赖、仅本机回环，内置右侧 Detail Drawer、深浅双主题、`中文 / EN` 实时切换、URL 筛选同步、异步任务板、审计 Trace 和护栏。
-- **中文 CLI 报告与 1 行 `⚡ AO` 回执：** 支持 `AGENT_OFFLOAD_LANG=zh|en` / `--lang zh|en`（覆盖 `doctor` / `stats` / `budget` / `discover` / `setup -i`），每次派工自动附 1 行 `⚡ AO:` 省 Token 透明回执与 `⚡ [agent-offload]` MCP 进度前缀。
-- **私有 XDG 状态目录：** 日志、trace 卡片、熔断器、轮次计数、预算账本和会话索引默认落在 `$XDG_STATE_HOME/agent-offload`（`~/.local/state/agent-offload/`，权限 `0700`/`0600`），不进共享 `/tmp`。
+- **路由护城河、经验 Beta 评分与虚拟路由组（v1.11）：** 正式落地 2×2 Brain-Worker 路由矩阵与跨平台 Shell 探索/编辑漂移门禁；14 天半衰期衰减 Beta 后验评分（`scripts/routing_scores.py`，根治固定加减分把空转模型抬进信任区）；顶层 fail-closed `route_groups` 网关抽象 + 运行时 `[FLAGSHIP_LEAK_DETECTED]` 熔断；可用性容灾 + 可选同档质量降级双类 Fallback；中英文可读 `⚡ AO:` v2 回显与冷路径脱敏 `inventory` / CAS+TTY `tune`。
+- **订阅额度视角、防空转守卫与场景归因漏斗（v1.10）：** 运行中空转/重复失败自动熔断升级（`[STALL_DETECTED: ESCALATE_TO_BRAIN]`），Brain + Worker 双侧 `subscription`/`free`/`api` 计费模式，`stats --breakdown` 与 Web UI 零依赖纯 SVG 场景归因漏斗 + 任务链抽屉，`--scene-model` / `--hook-profile subagent-only`，以及一键安全卸载 `offload.py uninstall`。
+- **双核派工 — 外部 CLI/ACP + 宿主原生便宜子代理：** 既可派给本机廉价 CLI（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、HTTP **`api`**、标准库 **`acp`**），也可运行 `offload.py init-host <cursor|claude-code|codex|antigravity> --mode native` 一键编译用户级只读便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan`），无需额外 API Key，自带 SHA-256 防劫持校验（`[UNTRUSTED_NATIVE_AGENT]`）、fail-closed `max_rounds=2` 门禁（`[MAX_ROUNDS_EXCEEDED]`）与诚实未计费原生遥测。
+- **统一四宿主 `PreToolUse` 护栏、原生 Windows 安装器与独立策略：** 覆盖 `hooks/antigravity.json`、`hooks/claude-code.json`、`hooks/cursor.json` 与 Codex `apply_patch` / `Bash` / `spawn_agent`（含 Tier-0/1/2 子代理递归隔离、懒加载低延迟启动与零依赖 PowerShell `scripts/install.ps1`），配合独立 `offload.py policy`（`balanced` / `prose` / `bypass`）与干净旗舰子代理（`[ALLOW_FRONTIER_SUBAGENT]`）。
+- **本地 Web 看板（`offload.py ui`）：** 零依赖、仅本机回环，内置订阅额度保护 KPI、场景耗时与 Token 归因漏斗 SVG、多阶段任务链、右侧 Detail Drawer、深浅双主题、`中文 / EN` 实时切换、URL 筛选同步、异步任务板与审计 Trace。
+- **私有 XDG 状态目录：** 日志、trace 卡片、熔断器、轮次计数、路由评分、预算账本和会话索引默认落在 `$XDG_STATE_HOME/agent-offload`（`~/.local/state/agent-offload/`，权限 `0700`/`0600`），不进共享 `/tmp`。
 
 与其在对话中途换模型（前缀 KV Cache 直接作废），或为一次 30–90 秒的搜索 / diff 审查拉起沉重的 `git worktree` 工厂，`agent-offload` 把高 token 的阅读、独立方案、对抗式 diff 审查和限定范围的改测循环，派给**你机器上已经装好的廉价 agent CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP `api`，或任意 `custom` / ACP 命令），跑在隔离的子进程里。
 
@@ -90,7 +91,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py show --lang zh
 python3 scripts/offload.py ui
 ```
 
-![agent-offload v1.4 本地 Web 看板](docs/assets/dashboard-v14.png)
+![agent-offload 本地 Web 看板](docs/assets/dashboard-zh.png)
 
 按需拉起的 stdlib HTTP 服务，只绑 `127.0.0.1`，无额外包，动作带 CSRF 防护。四块视图：
 
@@ -142,7 +143,7 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 | **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | **事后审计**（取决于被包装命令） | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
 | **`acp`**（Universal Agent Client Protocol） | ✅ 已上线 (v1.7) | **二层权限拦截** + 事后审计 | 声明式 `agents.json` | 标准库 JSON-RPC stdio 适配（`scripts/acp_client.py`）+ fail-closed 回读便宜模型门禁（`#9`） |
 
-完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.9.0`；下一站 `v2.0.0` 场景包与原生 Scoped-Write）。非目标也写在同一份路线图里。
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.11.0`；下一站 `v2.0.0` 场景包与原生 Scoped-Write）。非目标也写在同一份路线图里。
 
 ---
 

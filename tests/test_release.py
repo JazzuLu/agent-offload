@@ -101,6 +101,62 @@ class TestReleaseGate(unittest.TestCase):
             info = check_release.verify_release(tag="v1.6.0", root=root)
             self.assertEqual(info["version"], "1.6.0")
 
+    def test_docs_sync_gate_catches_inline_version_roadmap_range_dashboard_and_ui_badge_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            (root / "scripts").mkdir()
+            (root / "docs" / "assets").mkdir(parents=True)
+            (root / "docs" / "assets" / "dashboard.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+            (root / "plugin.json").write_text(json.dumps({"version": "1.11.0"}), encoding="utf-8")
+            (root / "scripts" / "mcp_server.py").write_text(
+                'SERVER_INFO = {"name": "agent-offload", "version": "1.11.0"}\n',
+                encoding="utf-8",
+            )
+            (root / "CHANGELOG.md").write_text("## [1.11.0]\n### Added\n- ok\n", encoding="utf-8")
+
+            # 1. Stale inline current version in README.zh-CN.md fails
+            (root / "README.zh-CN.md").write_text("badge release-v1.11.0\n当前版本 **v1.9.2**。\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "stale inline current version"):
+                check_release.verify_release(root=root)
+
+            # 2. Stale shipped roadmap upper bound fails
+            (root / "README.zh-CN.md").write_text(
+                "badge release-v1.11.0\n当前版本 **v1.11.0**。\n已交付 `v1.3`–`v1.9.0`\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "stale shipped roadmap upper bound"):
+                check_release.verify_release(root=root)
+
+            # 3. Stale versioned dashboard screenshot path fails
+            (root / "README.zh-CN.md").write_text(
+                "badge release-v1.11.0\n当前版本 **v1.11.0**。\n![ui](docs/assets/dashboard-v14.png)\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "stale versioned dashboard screenshot"):
+                check_release.verify_release(root=root)
+
+            # 4. Missing referenced asset fails
+            (root / "README.zh-CN.md").write_text(
+                "badge release-v1.11.0\n当前版本 **v1.11.0**。\n![ui](docs/assets/missing.png)\n",
+                encoding="utf-8",
+            )
+            with self.assertRaisesRegex(ValueError, "missing image asset"):
+                check_release.verify_release(root=root)
+
+            # 5. Hardcoded UI badge fails
+            (root / "README.zh-CN.md").write_text(
+                "badge release-v1.11.0\n当前版本 **v1.11.0**。\n![ui](docs/assets/dashboard.png)\n",
+                encoding="utf-8",
+            )
+            (root / "scripts" / "ui.py").write_text('I18N = {"en": {"app.badge": "v1.4 · local-only"}}\n', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "hardcodes a static version"):
+                check_release.verify_release(root=root)
+
+            # 6. Dynamic UI badge + synced README passes
+            (root / "scripts" / "ui.py").write_text('I18N = {"en": {"app.badge": f"v{VER} · local-only"}}\n', encoding="utf-8")
+            info = check_release.verify_release(tag="v1.11.0", root=root)
+            self.assertEqual(info["version"], "1.11.0")
+
 
 if __name__ == "__main__":
     unittest.main()
