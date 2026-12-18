@@ -225,6 +225,13 @@ class OffloadResult:
     round_num: int = 0
     worktree_path: str | None = None
     run_id: str = ""
+    score: float | None = None
+    score_delta: float | None = None
+    tune_hint: str = ""
+    demoted_tag: str = ""
+    escalated_tag: str = ""
+    resolved_model: str | None = None
+    flagship_leak_detected: bool = False
 
     def format_for_brain(
         self,
@@ -235,6 +242,8 @@ class OffloadResult:
         parts: list[str] = []
         if self.circuit_breaker_tripped:
             parts.append("[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]")
+        elif self.flagship_leak_detected:
+            parts.append("[FLAGSHIP_LEAK_DETECTED]")
         elif self.stall_detected:
             if STALL_MARKER not in (self.text or ""):
                 parts.append(STALL_MARKER)
@@ -370,7 +379,12 @@ class OffloadResult:
                     mode=str(rec_cfg["mode"]),
                     lang=str(rec_cfg["resolved_lang"]),
                     scene=self.scene,
+                    score=(self.score if rec_cfg.get("show_score", True) else None),
+                    score_delta=(self.score_delta if rec_cfg.get("show_score", True) else None),
+                    tune_hint=self.tune_hint,
                     fallback_tag=fb_tag,
+                    demoted_tag=self.demoted_tag,
+                    escalated_tag=self.escalated_tag,
                     redact_targets=bool(rec_cfg["redact_targets"]),
                     capability_band=("exec" if self.access == "write" else ("fast" if self.scene == "fast" else "read")),
                     run_id=self.run_id,
@@ -1141,7 +1155,8 @@ def run_offload(
     except Exception:
         resolved_scene_access = "write" if (scene or "").strip().lower() == "exec" else "read"
 
-    candidates: list[dict[str, str]] = []
+    candidates: list[dict[str, Any]] = []
+    demoted_tag = ""
     if not (model or "").strip():
         pool = get_role_pool(role, user_cfg)
         if pool:
@@ -1158,8 +1173,21 @@ def run_offload(
                 min_needed = 1
             if len(filtered) >= min_needed:
                 # Never escalate to a flagship model as a "cheap" fallback.
-                candidates = [e for e in filtered if not is_forbidden_model(e["model"])[0]]
-                # Never auto-fallback on non-idempotent write scenes (keep primary pool model only).
+                safe_filtered = [e for e in filtered if not is_forbidden_model(e["model"])[0]]
+                import role_pool as _rp
+                try:
+                    req_tools = bool(get_scene(scene, cwd=cwd).requires_tools)
+                except Exception:
+                    req_tools = (scene or "").strip().lower() != "fast"
+                candidates, _skipped_fb, demoted_tag = _rp.select_fallback_candidates(
+                    safe_filtered,
+                    scene=scene,
+                    requires_tools=req_tools,
+                    state_dir=job_store.STATE_DIR,
+                    user_config=user_cfg,
+                    respect_cooldown=isinstance(user_cfg.get("fallback"), dict),
+                )
+                # Keep primary-only on write scenes unless pre-mutation check confirms clean workspace.
                 if resolved_scene_access == "write" and candidates:
                     candidates = candidates[:1]
 
@@ -1222,7 +1250,11 @@ def run_offload(
             prior_cache_read = 0
             prior_cache_write = 0
             last_round_num: int | None = _round_num
+            import role_pool as _rp
+            failed_cand_for_gw: dict[str, Any] | None = None
             for idx, cand in enumerate(candidates):
+                if failed_cand_for_gw is not None and _rp.should_skip_same_gateway(failed_cand_for_gw, cand):
+                    continue
                 attempt_kwargs = dict(call_kwargs)
                 if idx > 0:
                     # Do not double-count max_rounds when retrying an external outage on a backup model.
@@ -1239,9 +1271,21 @@ def run_offload(
                 except OffloadPolicyError:
                     raise
                 except RuntimeError as exc:
-                    if idx < len(candidates) - 1:
-                        outage = classify_outage_error(str(exc))
-                        if outage:
+                    outage = classify_outage_error(str(exc))
+                    if outage:
+                        try:
+                            import routing_scores as _rs
+                            _rs.record_run_outcome(
+                                {"ok": False, "outcome": "failed", "error": str(exc), "turns": 0},
+                                target_key=_rp.candidate_target_key(cand),
+                                scene=scene,
+                                state_dir=job_store.STATE_DIR,
+                                user_config=user_cfg,
+                            )
+                        except Exception:
+                            pass
+                        if idx < len(candidates) - 1:
+                            failed_cand_for_gw = cand
                             if idx == 0:
                                 primary_label = f"{cand['backend']}:{cand['model']}"
                             first_outage_reason = first_outage_reason or outage
@@ -1249,6 +1293,8 @@ def run_offload(
                     raise
                 if res is None:  # pragma: no cover - defensive
                     continue
+                if demoted_tag and idx == 0:
+                    res.demoted_tag = demoted_tag
                 if res.round_num > 0:
                     last_round_num = res.round_num
                 # Snapshot raw attempt spend BEFORE mutating res.* with cumulative prior_* totals below.
@@ -1280,6 +1326,18 @@ def run_offload(
                 if outage is None:
                     # Not an outage: do not fall back, return this result as-is.
                     break
+                failed_cand_for_gw = cand
+                try:
+                    import routing_scores as _rs
+                    _rs.record_run_outcome(
+                        {"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns},
+                        target_key=_rp.candidate_target_key(cand),
+                        scene=scene,
+                        state_dir=job_store.STATE_DIR,
+                        user_config=user_cfg,
+                    )
+                except Exception:
+                    pass
                 prior_cost_usd += float(attempt_cost or 0.0)
                 prior_input_tokens += int(attempt_in or 0)
                 prior_output_tokens += int(attempt_out or 0)
@@ -1385,9 +1443,21 @@ def run_offload(
     res.worker_billing = evt["worker_billing"]
     res.low_roi = evt["low_roi"]
     res.run_id = str(evt.get("run_id") or "")
+    if res.resolved_model and is_forbidden_model(res.resolved_model)[0]:
+        res.ok = False
+        res.flagship_leak_detected = True
+        res.error = f"[FLAGSHIP_LEAK_DETECTED] Resolved upstream model {res.resolved_model!r} is forbidden."
+        evt["flagship_leak_detected"] = True
+        evt["outcome"] = "flagship_leak_detected"
+        evt["guardrail_reason"] = "flagship_leak_detected"
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
     platform_io.touch_last_offload_marker(cwd=cwd)
+    try:
+        import routing_scores as _rs
+        _rs.fold_and_record_result(res, evt, state_dir=job_store.STATE_DIR, user_config=user_cfg)
+    except Exception:
+        pass
     budget_res["id"] = None
     return res
 
@@ -2900,43 +2970,11 @@ def format_batch_for_brain(
     wall_ms: int | None = None,
     update_notice: str | None = None,
 ) -> str:
-    esc_count = sum(1 for _, r in items if r.ok and r.needs_brain_decision)
-    ok_count = sum(1 for _, r in items if r.ok and not r.needs_brain_decision)
-    partial_count = sum(1 for _, r in items if not r.ok and r.partial)
-    esc_part = f", {esc_count} escalated [NEEDS_BRAIN_DECISION]" if esc_count else ""
-    partial_part = f", {partial_count} partial" if partial_count else ""
-    sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{partial_part}{esc_part} ==="]
-    for label, res in items:
-        sections.append(f"\n## [{label}]\n{res.format_for_brain(include_receipt=False)}")
-    if items:
-        targets = [
-            f"{r.backend}/{f'{r.model}:{r.thinking}' if r.model else f'default:{r.thinking}'}"
-            for _, r in items
-        ]
-        total_shielded = sum(r.shielded_tokens or 0 for _, r in items)
-        total_cost = sum(r.cost_usd for _, r in items if r.cost_usd > 0)
-        elapsed_ms = wall_ms if wall_ms is not None else max((r.duration_ms for _, r in items), default=0)
-        status_note = f"{ok_count}/{len(items)} ok" if ok_count < len(items) else ""
-        from i18n import get_receipt_config
-        rec_cfg = get_receipt_config(load_user_config())
-        sections.append(
-            "\n"
-            + format_ao_receipt(
-                len(items),
-                targets,
-                duration_ms=elapsed_ms,
-                shielded_tokens=total_shielded,
-                cost_usd=total_cost,
-                label="worker",
-                status_note=status_note,
-                update_notice=update_notice,
-                style=str(rec_cfg["style"]),
-                mode=str(rec_cfg["mode"]),
-                lang=str(rec_cfg["resolved_lang"]),
-                redact_targets=bool(rec_cfg["redact_targets"]),
-            )
-        )
-    return "\n".join(sections)
+    from i18n import format_batch_summary
+
+    return format_batch_summary(
+        items, wall_ms=wall_ms, update_notice=update_notice, user_config=load_user_config()
+    )
 
 
 def format_discovery(cwd: str | None = None, *, lang: str = "en") -> str:

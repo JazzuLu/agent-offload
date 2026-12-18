@@ -59,8 +59,12 @@ _SEV_LINE_RE = re.compile(
 DEFAULT_MAX_PER_REVIEWER_CHARS = 2500
 
 
-def infer_model_family(model: str, backend: str = "") -> str:
-    """Resolve a model's provider/architecture family using MODEL_CATALOG + heuristics."""
+def infer_model_family(model: str, backend: str = "", *, strict_verified: bool = False) -> str:
+    """Resolve a model's provider/architecture family using MODEL_CATALOG + heuristics.
+
+    When ``strict_verified=True`` (§4.2), opaque provider prefixes and ``backend:*``
+    fallbacks return ``"unknown"`` so they NEVER falsely count as distinct families.
+    """
     entry = catalog.lookup_model(model or "")
     if entry and entry.get("family"):
         return str(entry["family"]).strip().lower()
@@ -68,7 +72,8 @@ def infer_model_family(model: str, backend: str = "") -> str:
     for needle, family in _FAMILY_PATTERNS:
         if needle in low:
             return family
-    # Strip provider prefix if present (e.g. "openrouter/foo-1" -> "openrouter")
+    if strict_verified:
+        return "unknown"
     if "/" in low:
         prefix = low.split("/", 1)[0].strip()
         if prefix:
@@ -76,6 +81,42 @@ def infer_model_family(model: str, backend: str = "") -> str:
     if backend:
         return f"backend:{backend.strip().lower()}"
     return "unknown"
+
+
+def verify_council_family_diversity(reviewers: list[dict[str, Any]]) -> tuple[bool, str]:
+    """Check whether reviewers have verified disjoint model families (§4.2)."""
+    seen_sets: list[set[str]] = []
+    declared_only = False
+    for r in reviewers:
+        resolved = str(r.get("resolved_model") or "").strip()
+        if resolved:
+            fam = infer_model_family(resolved, strict_verified=True)
+            if fam in ("unknown", "mixed", "") or fam.startswith("backend:"):
+                return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+            seen_sets.append({fam})
+            continue
+        if r.get("kind") == "route_group":
+            hint = r.get("family_hint", "unknown")
+            if isinstance(hint, list) and hint:
+                clean = {str(h).strip().lower() for h in hint if str(h).strip().lower() not in ("", "unknown", "mixed")}
+                if not clean:
+                    return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+                declared_only = True
+                seen_sets.append(clean)
+                continue
+            return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+        fam = infer_model_family(str(r.get("model") or ""), strict_verified=True)
+        if fam in ("unknown", "mixed", "") or fam.startswith("backend:"):
+            return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+        seen_sets.append({fam})
+
+    for i in range(len(seen_sets)):
+        for j in range(i + 1, len(seen_sets)):
+            if seen_sets[i] & seen_sets[j]:
+                return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+    if declared_only:
+        return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+    return True, ""
 
 
 def _gather_candidates(
@@ -89,10 +130,10 @@ def _gather_candidates(
     raw_entries: list[dict[str, str]] = []
 
     if council_models:
-        raw_entries.extend(role_pool.parse_pool_spec(council_models))
+        raw_entries.extend(role_pool.parse_pool_spec(council_models, user_config=cfg))
     else:
         for role in ("review_pool", "worker"):
-            raw_entries.extend(role_pool.parse_pool_spec((cfg.get("role_pool") or {}).get(role, [])))
+            raw_entries.extend(role_pool.parse_pool_spec((cfg.get("role_pool") or {}).get(role, []), user_config=cfg))
         cfg_backends = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
         for bname, bcfg in cfg_backends.items():
             if not isinstance(bcfg, dict):
@@ -120,7 +161,12 @@ def _gather_candidates(
         if key in seen:
             continue
         seen.add(key)
-        dedup.append({"backend": b, "model": m, "family": infer_model_family(m, b)})
+        entry_rec: dict[str, Any] = {"backend": b, "model": m, "family": infer_model_family(m, b)}
+        if item.get("kind") == "route_group":
+            entry_rec["kind"] = "route_group"
+            entry_rec["group_id"] = item.get("group_id")
+            entry_rec["family_hint"] = item.get("family_hint", "unknown")
+        dedup.append(entry_rec)
     return dedup
 
 

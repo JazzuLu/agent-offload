@@ -470,3 +470,33 @@ def estimate_cost_usd(
         + max(0, int(cache_write_tokens)) * p_cw
     )
     return total / 1_000_000.0
+
+
+def infer_capability_band(
+    model: str | None,
+    *,
+    user_config: dict[str, Any] | None = None,
+) -> str:
+    """Infer default 4-band capability tier (``fast|read|exec|strong_review``) for a raw model."""
+    info = lookup_model(model or "", user_config=user_config)
+    tier = str(info.get("tier") or "")
+    strengths = set(info.get("strengths") or [])
+    canon = str(info.get("canonical") or "").lower()
+    if tier == "worker_fast":
+        return "fast"
+    if tier == "worker_strong":
+        if "r1" in canon or ("review" in strengths and "coding" not in strengths):
+            return "strong_review"
+        if "coding" in strengths:
+            return "exec"
+        return "read"
+    if tier == "local":
+        return "read"
+    if tier == "brain":
+        return "strong_review"
+    low = (model or "").strip().lower()
+    if any(tok in low for tok in ("flash-lite", "flash_lite", "nano", "haiku", "mini", "fast")):
+        return "fast"
+    if any(tok in low for tok in ("coder", "deepseek-v3", "deepseek-chat", "glm-4")):
+        return "exec"
+    return "read"
