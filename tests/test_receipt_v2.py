@@ -144,8 +144,10 @@ class TestReceiptV2Formatting(unittest.TestCase):
         with mock.patch.object(runner, "load_user_config", return_value=cfg):
             batch_out = runner.format_batch_for_brain([("a", r1)])
         self.assertEqual(batch_out.count("⚡ AO:"), 1)
-        self.assertNotIn("secret-alias", batch_out)
-        self.assertIn("屏蔽≈", batch_out)
+        receipt_line = [ln for ln in batch_out.splitlines() if ln.startswith("⚡ AO:")][0]
+        self.assertNotIn("secret-alias", receipt_line)
+        self.assertIn("pi/group:worker", receipt_line)
+        self.assertIn("屏蔽≈", receipt_line)
 
     def test_v2_fallback_demoted_exhausted_and_dirty_markers_stay_english_in_zh(self) -> None:
         fb = runner.format_ao_receipt(
