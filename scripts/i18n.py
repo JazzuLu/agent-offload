@@ -82,6 +82,12 @@ CATALOG: dict[str, dict[str, str]] = {
         "stats.native_line": (
             "- Native cheap subagent dispatches: **{count}** (unmetered, uses host subscription quota)"
         ),
+        "stats.direct_ratio_line": (
+            "- Hook-observed direct tool ratio: **{pct:.1f}%** ({direct} direct tool call(s) / {denom} total)"
+        ),
+        "stats.direct_ratio_na": (
+            "- Hook-observed direct tool ratio: **n/a** (hook profile `{profile}` does not observe direct tools)"
+        ),
         "stats.wasted_line": "- Wasted spend (failed/timed-out/violated runs): `${wasted:.4f}`",
         "stats.unmetered_line": "- Unmetered runs (no token/cost telemetry): **{count}** (not covered by USD/token caps)",
         "stats.guardrails": "- Guardrail catches ({count}): {catches}",
@@ -223,6 +229,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.guardrail_policy": "- Standalone guard policy: profile={profile} (source={source})",
         "show.guardrail_dispatch": "- Dispatch mode: {mode} (native hosts: {hosts}; compiled agents: {agent_count})",
         "show.guardrail_budget": "- Budget caps: daily={daily}, session={session}",
+        "show.guardrail_receipt_telemetry": (
+            "- Receipt & telemetry: style={style}, mode={mode}, redact_targets={redact}, "
+            "local_learning={local}, community_opt_in={community}"
+        ),
         "show.commands_header": "## Quick CLI Commands (CLI-First · 0 MCP schema tokens)",
         "show.cmd_run": "- Sync task:  `python3 {script} run -s <scene> -p \"<brief>\" --cwd <dir> [--files ...]`",
         "show.cmd_long": "- Long task (>host shell timeout): `python3 {script} start -s <scene> -p \"<brief>\"` -> `status <id>` -> `result <id>`",
@@ -294,6 +304,12 @@ CATALOG: dict[str, dict[str, str]] = {
         ),
         "stats.native_line": (
             "- 宿主原生便宜子代理派工: **{count}** 次（不计外部 API 费，走宿主订阅额度）"
+        ),
+        "stats.direct_ratio_line": (
+            "- Hook 实测直办工具占比: **{pct:.1f}%**（{direct} 次直办工具调用 / 共 {denom} 次）"
+        ),
+        "stats.direct_ratio_na": (
+            "- Hook 实测直办工具占比: **n/a**（当前 Hook 档位 `{profile}` 不观测直办工具调用）"
         ),
         "stats.wasted_line": "- 失败/超时/违规损耗: `${wasted:.4f}`",
         "stats.unmetered_line": "- 无遥测运行 (unmetered，无 token/成本上报): **{count}** 次（不受美元/token 硬上限约束）",
@@ -434,6 +450,10 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.guardrail_policy": "- 独立护栏策略: 档位={profile} (来源={source})",
         "show.guardrail_dispatch": "- 派工模式: {mode} (原生宿主: {hosts}; 已编译子代理: {agent_count} 个)",
         "show.guardrail_budget": "- 预算上限: 每日={daily}, 单会话={session}",
+        "show.guardrail_receipt_telemetry": (
+            "- 回显与遥测: 样式={style}, 模式={mode}, 脱敏目标={redact}, "
+            "本地学习={local}, 社区遥测={community}"
+        ),
         "show.commands_header": "## 常用 CLI 命令 (CLI-First · 0 MCP Schema 税)",
         "show.cmd_run": "- 同步派工:  `python3 {script} run -s <scene> -p \"<任务简报>\" --cwd <dir> [--files ...]`",
         "show.cmd_long": "- 长任务 (超宿主 Shell 超时): `python3 {script} start -s <scene> -p \"<任务简报>\"` -> `status <id>` -> `result <id>`",
@@ -468,3 +488,302 @@ def t(_key: str, _lang: str = "en", /, *, lang: str | None = None, **kwargs: obj
         return template.format(**kwargs)
     except (KeyError, IndexError, ValueError):
         return template
+
+
+# ---- Receipt & Telemetry declarative config + v2 echo formatter (#129) ----
+
+_SCENE_ZH_LABELS: dict[str, str] = {
+    "research": "调研",
+    "exec": "执行",
+    "fast": "快算",
+    "review-diff": "代码审查",
+    "check-plan": "方案核查",
+    "independent-plan": "独立规划",
+    "fact-check": "事实核查",
+}
+
+
+def get_receipt_config(user_config: dict[str, object] | None = None) -> dict[str, object]:
+    """Normalize declarative ``receipt`` settings from config.json (never mutates input)."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw = cfg.get("receipt")
+    rec = raw if isinstance(raw, dict) else {}
+
+    style = str(rec.get("style") or "v1").strip().lower()
+    if style not in ("v1", "v2"):
+        style = "v1"
+
+    mode = str(rec.get("mode") or "compact").strip().lower()
+    if mode not in ("compact", "verbose"):
+        mode = "compact"
+
+    raw_lang = str(rec.get("lang") or "auto").strip().lower()
+    if raw_lang in ("en", "zh"):
+        lang_setting = raw_lang
+        resolved_lang = raw_lang
+    else:
+        lang_setting = "auto"
+        # Precedence: config.receipt.lang -> AGENT_OFFLOAD_LANG -> "en" (no OS locale guessing).
+        resolved_lang = resolve_lang(None)
+
+    show_score = bool(rec.get("show_score", True))
+    redact_targets = bool(rec.get("redact_targets", True))
+    return {
+        "style": style,
+        "mode": mode,
+        "lang": lang_setting,
+        "resolved_lang": resolved_lang,
+        "show_score": show_score,
+        "redact_targets": redact_targets,
+    }
+
+
+def get_telemetry_config(user_config: dict[str, object] | None = None) -> dict[str, bool]:
+    """Normalize declarative ``telemetry`` switches from config.json (never mutates input)."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw = cfg.get("telemetry")
+    tel = raw if isinstance(raw, dict) else {}
+    return {
+        "local_learning": bool(tel.get("local_learning", True)),
+        "community_opt_in": bool(tel.get("community_opt_in", False)),
+    }
+
+
+def redact_receipt_target(
+    target: str,
+    *,
+    capability_band: str = "",
+    redact_targets: bool = True,
+) -> str:
+    """Redact private route_group aliases in copy-ready receipts when ``redact_targets=True``."""
+    raw = (target or "").strip()
+    if not raw or not redact_targets:
+        return raw
+    band = (capability_band or "worker").strip().lower() or "worker"
+    if raw.startswith("group:"):
+        return f"group:{band}"
+    parts = raw.split("/", 1)
+    if len(parts) == 2:
+        backend, rest = parts[0], parts[1]
+        rest_no_think = rest.split(":", 1)[0]
+        if rest.startswith("group:") or "/group/" in rest_no_think or rest_no_think.startswith("group/"):
+            return f"{backend}/group:{band}"
+    return raw
+
+
+def _fmt_k_receipt(n: int) -> str:
+    if n >= 1_000_000:
+        return f"{n / 1_000_000.0:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000.0:.1f}k"
+    return str(n)
+
+
+def format_ao_receipt_v2(
+    workers: int,
+    targets: list[str],
+    *,
+    scene: str = "",
+    duration_ms: int = 0,
+    shielded_tokens: int = 0,
+    cost_usd: float = 0.0,
+    label: str = "worker",
+    status_note: str = "",
+    update_notice: str | None = None,
+    brain_billing: str = "api",
+    worker_billing: str = "api",
+    mode: str = "compact",
+    lang: str = "en",
+    score: float | None = None,
+    score_delta: float | None = None,
+    tune_hint: str = "",
+    fallback_tag: str = "",
+    demoted_tag: str = "",
+    escalated_tag: str = "",
+    redact_targets: bool = True,
+    capability_band: str = "",
+    run_id: str = "",
+    why_note: str = "",
+) -> str:
+    """Render readable & localized v2 ``⚡ AO:`` receipt (compact 1-line or verbose 2-line).
+
+    Machine-parseable guardrail/fallback/reason markers ALWAYS remain English.
+    ``⚡ AO:`` head and trailing ``update_notice`` segment stay pinned for parser stability.
+    """
+    loc = "zh" if str(lang or "").strip().lower().startswith("zh") else "en"
+    seen: list[str] = []
+    for raw in targets:
+        item = redact_receipt_target(raw, capability_band=capability_band, redact_targets=redact_targets)
+        if item and item not in seen:
+            seen.append(item)
+    if not seen:
+        target_str = "auto"
+    elif len(seen) <= 2:
+        target_str = ", ".join(seen)
+    else:
+        target_str = f"{seen[0]}, {seen[1]} +{len(seen) - 2}"
+
+    clean_scene = (scene or "").strip()
+    if clean_scene:
+        scene_label = _SCENE_ZH_LABELS.get(clean_scene, clean_scene) if loc == "zh" else clean_scene
+    else:
+        unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
+        scene_label = f"{workers} {unit}"
+
+    clean_esc = (escalated_tag or "").strip()
+    clean_fb = (fallback_tag or "").strip()
+    clean_dem = (demoted_tag or "").strip()
+
+    if clean_esc:
+        takeover = "主脑接管" if loc == "zh" else "Brain takeover"
+        head = f"⚡ AO: {scene_label} → {takeover} {clean_esc}"
+    else:
+        marker_suffix = ""
+        if clean_fb:
+            marker_suffix += f" {clean_fb}"
+        if clean_dem:
+            marker_suffix += f" {clean_dem}"
+        head = f"⚡ AO: {scene_label} → {target_str}{marker_suffix}"
+
+    segments: list[str] = [head]
+    if duration_ms > 0:
+        segments.append(f"{duration_ms / 1000.0:.1f}s")
+    if shielded_tokens > 0:
+        sh_k = _fmt_k_receipt(shielded_tokens)
+        segments.append(f"屏蔽≈{sh_k} tok" if loc == "zh" else f"shielded≈{sh_k} tok")
+    if brain_billing in ("subscription", "free"):
+        if loc == "zh":
+            segments.append("订阅额度模式" if brain_billing == "subscription" else "免费额度模式")
+        else:
+            segments.append(f"quota protected ({brain_billing})")
+    if worker_billing in ("subscription", "free"):
+        segments.append(f"worker:{worker_billing}")
+        if cost_usd > 0 and brain_billing == "api":
+            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
+    elif cost_usd > 0:
+        prefix = "ref " if brain_billing in ("subscription", "free") else ""
+        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
+    if score is not None:
+        s_val = int(round(score)) if abs(score - round(score)) < 0.05 else round(score, 1)
+        if score_delta is not None:
+            sign = "+" if score_delta >= 0 else ""
+            delta_str = f" ({sign}{score_delta:.1f})"
+        else:
+            delta_str = ""
+        segments.append(f"评分 {s_val}{delta_str}" if loc == "zh" else f"score {s_val}{delta_str}")
+    if status_note:
+        segments.append(status_note)
+    clean_tune = (tune_hint or "").strip()
+    if clean_tune:
+        segments.append(clean_tune)
+    clean_notice = (update_notice or "").strip()
+    if clean_notice:
+        segments.append(clean_notice)
+
+    line1 = " · ".join(segments)
+    if str(mode or "compact").strip().lower() != "verbose":
+        return line1
+
+    detail_parts: list[str] = []
+    clean_run = (run_id or "").strip()
+    if clean_run:
+        detail_parts.append(f"run={clean_run}")
+    clean_why = (why_note or "").strip()
+    if clean_why:
+        detail_parts.append(f"原因: {clean_why}" if loc == "zh" else f"why: {clean_why}")
+    if clean_run:
+        detail_parts.append(f"feedback: offload feedback --down {clean_run}")
+    if not detail_parts:
+        return line1
+    return f"{line1}\n  ↳ {' · '.join(detail_parts)}"
+
+
+def format_ao_receipt(
+    workers: int,
+    targets: list[str],
+    *,
+    duration_ms: int = 0,
+    shielded_tokens: int = 0,
+    cost_usd: float = 0.0,
+    label: str = "worker",
+    status_note: str = "",
+    update_notice: str | None = None,
+    brain_billing: str = "api",
+    worker_billing: str = "api",
+    style: str = "v1",
+    mode: str = "compact",
+    lang: str = "en",
+    scene: str = "",
+    score: float | None = None,
+    score_delta: float | None = None,
+    tune_hint: str = "",
+    fallback_tag: str = "",
+    demoted_tag: str = "",
+    escalated_tag: str = "",
+    redact_targets: bool = False,
+    capability_band: str = "",
+    run_id: str = "",
+    why_note: str = "",
+) -> str:
+    """Format a copy-ready 1-line (or verbose 2-line) user-facing ⚡ AO receipt (v1 or v2)."""
+    if str(style or "v1").strip().lower() == "v2":
+        return format_ao_receipt_v2(
+            workers,
+            targets,
+            scene=scene,
+            duration_ms=duration_ms,
+            shielded_tokens=shielded_tokens,
+            cost_usd=cost_usd,
+            label=label,
+            status_note=status_note,
+            update_notice=update_notice,
+            brain_billing=brain_billing,
+            worker_billing=worker_billing,
+            mode=mode,
+            lang=lang,
+            score=score,
+            score_delta=score_delta,
+            tune_hint=tune_hint,
+            fallback_tag=fallback_tag,
+            demoted_tag=demoted_tag,
+            escalated_tag=escalated_tag,
+            redact_targets=redact_targets,
+            capability_band=capability_band,
+            run_id=run_id,
+            why_note=why_note,
+        )
+    unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
+    seen: list[str] = []
+    for raw in targets:
+        item = (raw or "").strip()
+        if item and redact_targets:
+            item = redact_receipt_target(item, capability_band=capability_band, redact_targets=True)
+        if item and item not in seen:
+            seen.append(item)
+    if not seen:
+        target_str = "auto"
+    elif len(seen) <= 2:
+        target_str = ", ".join(seen)
+    else:
+        target_str = f"{seen[0]}, {seen[1]} +{len(seen) - 2}"
+
+    segments = [f"⚡ AO: {workers} {unit} ({target_str})"]
+    if duration_ms > 0:
+        segments.append(f"{duration_ms / 1000.0:.1f}s")
+    if shielded_tokens > 0:
+        segments.append(f"shielded≈{_fmt_k_receipt(shielded_tokens)} tok")
+    if brain_billing in ("subscription", "free"):
+        segments.append(f"quota protected ({brain_billing})")
+    if worker_billing in ("subscription", "free"):
+        segments.append(f"worker:{worker_billing}")
+        if cost_usd > 0 and brain_billing == "api":
+            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
+    elif cost_usd > 0:
+        prefix = "ref " if brain_billing in ("subscription", "free") else ""
+        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
+    if status_note:
+        segments.append(status_note)
+    clean_notice = (update_notice or "").strip()
+    if clean_notice:
+        segments.append(clean_notice)
+    return " · ".join(segments)

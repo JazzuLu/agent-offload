@@ -746,11 +746,31 @@ def _cli() -> int:
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")
+            detected_hook_profile: str | None = None
+            try:
+                import host_compiler as _hc
+
+                manifest = _hc.load_native_manifest()
+                hosts_map = manifest.get("hosts") if isinstance(manifest, dict) else None
+                if isinstance(hosts_map, dict) and hosts_map:
+                    profiles = {
+                        str(h.get("hook_profile") or "").strip().lower()
+                        for h in hosts_map.values()
+                        if isinstance(h, dict) and str(h.get("hook_profile") or "").strip()
+                    }
+                    if profiles == {"subagent-only"}:
+                        detected_hook_profile = "subagent-only"
+                    elif "full" in profiles:
+                        detected_hook_profile = "full"
+            except Exception:
+                pass
             summary = compute_stats(
                 resolve_audit_path(job_store.STATE_DIR),
                 window=win,
                 user_config=load_user_config(),
                 breakdown=bool(args.breakdown),
+                hook_profile=detected_hook_profile,
+                state_dir=job_store.STATE_DIR,
             )
             if args.json:
                 print(json.dumps(summary, ensure_ascii=False, indent=2))

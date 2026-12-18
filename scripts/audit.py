@@ -715,6 +715,44 @@ def compute_attribution_from_events(
     }
 
 
+def read_hook_direct_tool_calls(
+    state_dir: pathlib.Path | None,
+    *,
+    repo_key: str | None = None,
+) -> int | None:
+    """Read hook-observed direct tool-call counts from ``direct_tool_stats.json`` (fail-open)."""
+    if state_dir is None:
+        return None
+    stats_path = state_dir / "direct_tool_stats.json"
+    if not stats_path.is_file():
+        return None
+    try:
+        data = json.loads(stats_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    repos = data.get("repos")
+    if isinstance(repos, dict):
+        if repo_key:
+            rec = repos.get(repo_key)
+            if isinstance(rec, dict) and isinstance(rec.get("direct_tool_calls"), (int, float)):
+                return max(0, int(rec["direct_tool_calls"]))
+            return 0
+        total = 0
+        found = False
+        for rec in repos.values():
+            if isinstance(rec, dict) and isinstance(rec.get("direct_tool_calls"), (int, float)):
+                total += max(0, int(rec["direct_tool_calls"]))
+                found = True
+        if found:
+            return total
+    raw_total = data.get("direct_tool_calls")
+    if isinstance(raw_total, (int, float)):
+        return max(0, int(raw_total))
+    return None
+
+
 def compute_stats(
     audit_path: pathlib.Path,
     *,
@@ -722,8 +760,21 @@ def compute_stats(
     now: float | None = None,
     user_config: dict[str, Any] | None = None,
     breakdown: bool = False,
+    hook_profile: str | None = None,
+    direct_tool_calls: int | None = None,
+    state_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     events, skipped = read_audit_events(audit_path)
+    obs_direct = direct_tool_calls
+    if obs_direct is None and window == "all":
+        resolved_sd = state_dir
+        if resolved_sd is None:
+            env_sd = os.environ.get("AGENT_OFFLOAD_STATE_DIR", "").strip()
+            if env_sd:
+                resolved_sd = pathlib.Path(env_sd).expanduser()
+            elif audit_path is not None:
+                resolved_sd = audit_path.parent / "state"
+        obs_direct = read_hook_direct_tool_calls(resolved_sd)
     return compute_stats_from_events(
         events,
         audit_path=audit_path,
@@ -732,6 +783,8 @@ def compute_stats(
         skipped_lines=skipped,
         user_config=user_config,
         breakdown=breakdown,
+        hook_profile=hook_profile,
+        direct_tool_calls=obs_direct,
     )
 
 
@@ -744,6 +797,8 @@ def compute_stats_from_events(
     skipped_lines: int = 0,
     user_config: dict[str, Any] | None = None,
     breakdown: bool = False,
+    hook_profile: str | None = None,
+    direct_tool_calls: int | None = None,
 ) -> dict[str, Any]:
     now_ts = time.time() if now is None else float(now)
     cutoff = _window_cutoff(window, now_ts)
@@ -964,6 +1019,30 @@ def compute_stats_from_events(
         else (last_event_brain_billing or cfg_brain_billing or "api")
     )
 
+    norm_hook_profile = (str(hook_profile).strip().lower() if hook_profile else "") or None
+    hook_direct_ratio: dict[str, Any] | None = None
+    if norm_hook_profile and norm_hook_profile != "full":
+        hook_direct_ratio = {
+            "status": "n/a",
+            "label": "hook-observed",
+            "denominator": "tool_calls",
+            "hook_profile": norm_hook_profile,
+            "direct_tool_calls": None,
+            "offload_runs": runs_total,
+            "ratio_pct": None,
+        }
+    elif direct_tool_calls is not None and (direct_tool_calls + runs_total) > 0:
+        denom = int(direct_tool_calls) + runs_total
+        hook_direct_ratio = {
+            "status": "ok",
+            "label": "hook-observed",
+            "denominator": "tool_calls",
+            "hook_profile": norm_hook_profile or "full",
+            "direct_tool_calls": int(direct_tool_calls),
+            "offload_runs": runs_total,
+            "ratio_pct": round(100.0 * int(direct_tool_calls) / denom, 1),
+        }
+
     result = {
         "window": window,
         "audit_path": str(audit_path) if audit_path is not None else "",
@@ -996,6 +1075,7 @@ def compute_stats_from_events(
         "total_wasted_usd": round(total_wasted_usd, 6),
         "unmetered_runs": unmetered_runs,
         "native_runs": native_runs,
+        "hook_observed_direct_ratio": hook_direct_ratio,
         "ref_brain_models": sorted(ref_brains),
         "guardrail_catches": dict(sorted(guardrail_catches.items(), key=lambda kv: (-kv[1], kv[0]))),
         "by_scene": dict(sorted(by_scene.items(), key=lambda kv: (-kv[1]["runs"], kv[0]))),
@@ -1102,6 +1182,28 @@ def format_stats_report(summary: dict[str, Any], *, lang: str = "en", breakdown:
         lines.append(t("stats.native_line", lang, count=summary["native_runs"]))
     if summary.get("unmetered_runs", 0) > 0:
         lines.append(t("stats.unmetered_line", lang, count=summary["unmetered_runs"]))
+    hdr = summary.get("hook_observed_direct_ratio")
+    if isinstance(hdr, dict):
+        if hdr.get("status") == "ok" and hdr.get("ratio_pct") is not None:
+            direct_n = int(hdr.get("direct_tool_calls") or 0)
+            offload_n = int(hdr.get("offload_runs") or 0)
+            lines.append(
+                t(
+                    "stats.direct_ratio_line",
+                    lang,
+                    pct=float(hdr["ratio_pct"]),
+                    direct=direct_n,
+                    denom=direct_n + offload_n,
+                )
+            )
+        elif hdr.get("status") == "n/a":
+            lines.append(
+                t(
+                    "stats.direct_ratio_na",
+                    lang,
+                    profile=str(hdr.get("hook_profile") or "subagent-only"),
+                )
+            )
 
     if summary["guardrail_catches"]:
         catches = ", ".join(f"{k}={v}" for k, v in summary["guardrail_catches"].items())
