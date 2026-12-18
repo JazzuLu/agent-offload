@@ -38,6 +38,7 @@ LEAF_MODULES = frozenset({
     "platform_io.py",
     "role_pool.py",
     "routing_scores.py",
+    "routing_tune.py",
     "scenes.py",
     "setup_wizard.py",
     "snapshot.py",

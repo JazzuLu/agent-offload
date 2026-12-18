@@ -389,6 +389,18 @@ def _cli() -> int:
     pfb.add_argument("--source", choices=["user", "brain"], default=None)
     pfb.add_argument("--json", action="store_true")
 
+    pinv = sub.add_parser("inventory", help="Emit sanitized deterministic local routing inventory for cold-path setup/tune (#132)")
+    pinv.add_argument("--cwd", default=None)
+    pinv.add_argument("--smoke", action="store_true", help="Include bounded 2s latency smoke probes")
+    pinv.add_argument("--json", action="store_true", help="Print schema-versioned JSON packet (default)")
+
+    ptun = sub.add_parser("tune", help="Validate, apply, or rollback a Brain-synthesized routing tune plan (#132)")
+    ptun_grp = ptun.add_mutually_exclusive_group(required=True)
+    ptun_grp.add_argument("--validate", default=None, metavar="PLAN_JSON", help="Validate plan.json fail-closed without writing")
+    ptun_grp.add_argument("--apply", default=None, metavar="PLAN_JSON", help="Validate, backup, and atomically apply plan.json")
+    ptun_grp.add_argument("--rollback", action="store_true", help="Restore config.json from latest timestamped backup")
+    ptun.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -469,6 +481,50 @@ def _cli() -> int:
                     f"{fb_res.get('target_key')}[{fb_res.get('bucket')}] -> score={fb_res.get('score')} ({fb_res.get('band')})"
                 )
             return 0 if fb_res.get("ok") else 1
+        if args.cmd == "inventory":
+            import routing_tune as _rt
+
+            inv = _rt.build_inventory(cwd=args.cwd, smoke=bool(args.smoke), state_dir=job_store.STATE_DIR)
+            print(json.dumps(inv, ensure_ascii=False, indent=2))
+            return 0
+        if args.cmd == "tune":
+            import routing_tune as _rt
+
+            if args.rollback:
+                rb = _rt.rollback_tune_config()
+                if args.json:
+                    print(json.dumps(rb, ensure_ascii=False, indent=2))
+                else:
+                    if rb.get("ok"):
+                        print(f"Rolled back {rb['config_path']} from {rb['restored_from']}.")
+                    else:
+                        print(f"Rollback failed: {rb.get('error')}", file=sys.stderr)
+                return 0 if rb.get("ok") else 1
+            plan_path = pathlib.Path(args.validate or args.apply).expanduser()
+            try:
+                plan_obj = json.loads(plan_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                raise OffloadPolicyError(f"Failed to read tune plan {plan_path}: {exc}") from exc
+            if args.validate:
+                val = _rt.validate_tune_plan(plan_obj)
+                out_obj = {k: v for k, v in val.items() if k != "candidate_config"}
+                if args.json:
+                    print(json.dumps(out_obj, ensure_ascii=False, indent=2))
+                else:
+                    if val["ok"]:
+                        print(f"Tune plan valid ({len(plan_obj.get('ops') or [])} op(s)).")
+                    else:
+                        print("Tune plan rejected:\n- " + "\n- ".join(val["errors"]), file=sys.stderr)
+                return 0 if val["ok"] else 1
+            app = _rt.apply_tune_plan(plan_obj)
+            if args.json:
+                print(json.dumps(app, ensure_ascii=False, indent=2))
+            else:
+                if app["ok"]:
+                    print(f"Applied {app['applied_ops']} op(s) to {app['config_path']} (backup: {app.get('backup_path')}).")
+                else:
+                    print("Tune apply rejected:\n- " + "\n- ".join(app.get("errors") or []), file=sys.stderr)
+            return 0 if app["ok"] else 1
         if args.cmd == "update":
             if args.disable or args.enable or args.snooze or args.clear_snooze:
                 enabled_arg = False if args.disable else (True if args.enable else None)
