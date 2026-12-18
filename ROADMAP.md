@@ -153,6 +153,17 @@
 
 ---
 
+## Shipped · v1.11.0 — "Routing Intelligence, Empirical Beta Scoring, Virtual Route Groups & Transparent Receipts" ✅
+
+*Goal: Turn routing calibration into a durable moat — formalizing the 2×2 Brain-Worker boundary, eliminating naive score inflation with a decayed Beta posterior, supporting model gateways as first-class `route_groups`, systematizing two-class fallback, surfacing readable localized receipts, and enabling safe Brain-assisted cold-path tuning.*
+
+- [x] **Canonical Routing Spec & 2×2 Anti-Hoarding Guards (`#130`, PRs #133, #134, #136)**: `docs/specs/routing-intelligence.md`, cross-platform `classify_shell()`, `shell_explore_burst`, edit-only `l0_drift` + `edit_burst` dedupe, lockless `last_offload_<sha>.ts` MCP/CLI reset, Tier-0 `AGENT_OFFLOAD_DEPTH` exemption, lazy `backends`/`host_compiler` hook startup, and compact `AGENTS.md` (`<= 2,200` chars) + `SKILL.md` §2×2 matrix
+- [x] **Readable Localized `⚡ AO:` v2 Receipts & Privacy Switches (`#129`, PR #135)**: `receipt` (`style: v1|v2`, `mode: compact|verbose`, `lang`, `redact_targets`) & `telemetry` (`local_learning`, `community_opt_in=false`) switches, single-receipt batch fix, `run=<id>` footer, and hook-observed direct tool ratio in `stats` (`n/a` under `subagent-only`)
+- [x] **Empirical Beta Scoring, Top-Level `route_groups` & Two-Class Fallback (`#131`, PR #137)**: leaf `scripts/routing_scores.py` (14-day decayed Beta posterior, `scene@gray`, anti-rubber-stamp review scoring, lockless rework folding), fail-closed `route_groups` (`"group:<id>"`, `[FLAGSHIP_LEAK_DETECTED]`, 30% drift share, `[COUNCIL_FAMILY_UNVERIFIED]`), Class A availability cooldowns + same-gateway skip + opt-in Class B `auto_same_tier` demotion with canary recovery, plus `scores`/`feedback` CLI
+- [x] **4-Band Baseline Rubric & Cold-Path `inventory`/`tune` (`#132`, PR #138)**: `docs/routing-baseline.md`, leaf `scripts/routing_tune.py`, sanitized offline `inventory --json` + SPOF diagnostics, and CAS/TTY-gated `tune --validate|--apply|--rollback`
+
+---
+
 ## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write, MCP Tasks & Signal-Gated Portal"
 
 *Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
