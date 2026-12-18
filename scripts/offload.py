@@ -373,6 +373,22 @@ def _cli() -> int:
     pun.add_argument("--json", action="store_true")
     pun.add_argument("--lang", choices=["en", "zh"], default=None, help="Output language (en|zh)")
 
+    psc = sub.add_parser("scores", help="Inspect or reset local empirical routing scores (#131)")
+    psc.add_argument("action", nargs="?", choices=["list", "reset"], default="list")
+    psc.add_argument("target", nargs="?", default=None, help="Optional target_key to reset (or --all)")
+    psc.add_argument("--all", action="store_true", help="Reset all stored routing scores")
+    psc.add_argument("--json", action="store_true")
+
+    pfb = sub.add_parser("feedback", help="Record explicit user/brain feedback for a run_id (#131)")
+    pfb_grp = pfb.add_mutually_exclusive_group(required=True)
+    pfb_grp.add_argument("--up", action="store_true", help="Positive quality signal")
+    pfb_grp.add_argument("--down", action="store_true", help="Negative quality signal")
+    pfb.add_argument("run_id", help="Run ID shown in [offload:... | run=<id>]")
+    pfb.add_argument("--target", default=None, help="Optional target_key override (auto-resolved from audit.jsonl)")
+    pfb.add_argument("--scene", default=None, help="Optional scene override")
+    pfb.add_argument("--source", choices=["user", "brain"], default=None)
+    pfb.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -388,6 +404,71 @@ def _cli() -> int:
         )
 
     try:
+        if args.cmd == "scores":
+            import routing_scores as _rs
+
+            if args.action == "reset":
+                target_arg = None if args.all else args.target
+                res_sc = _rs.reset_scores(target_arg, state_dir=job_store.STATE_DIR)
+                if args.json:
+                    print(json.dumps(res_sc, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Reset routing scores (scope={res_sc.get('scope')}, removed={res_sc.get('removed')}).")
+                return 0
+            rows = _rs.list_scores(state_dir=job_store.STATE_DIR, user_config=load_user_config())
+            if args.json:
+                print(json.dumps({"scores": rows}, ensure_ascii=False, indent=2))
+            else:
+                if not rows:
+                    print("No local empirical routing scores recorded yet.")
+                else:
+                    for r in rows:
+                        print(
+                            f"- {r['target_key']} [{r['bucket']}]: score={r['score']:.1f} "
+                            f"(band={r['band']}, n_eff={r['n_eff']:.1f}, runs={r['runs_total']}, "
+                            f"stalls={r['stalls']}, reworks={r['reworks']}, outages_7d={r['outages_7d']})"
+                        )
+            return 0
+        if args.cmd == "feedback":
+            import routing_scores as _rs
+
+            target_key = args.target
+            scene_name = args.scene
+            if not target_key or not scene_name:
+                events, _ = read_audit_events(resolve_audit_path(job_store.STATE_DIR))
+                for ev in reversed(events):
+                    if str(ev.get("run_id") or "") == str(args.run_id):
+                        target_key = target_key or _rs.make_target_key(
+                            str(ev.get("backend") or ""), str(ev.get("model") or "")
+                        )
+                        scene_name = scene_name or str(ev.get("scene") or "research")
+                        break
+            if not target_key:
+                raise OffloadPolicyError(f"run_id {args.run_id!r} not found in audit.jsonl; pass --target and --scene.")
+            src = args.source
+            if not src:
+                try:
+                    depth = int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0") or 0)
+                except ValueError:
+                    depth = 0
+                src = "brain" if (depth >= 1 or not sys.stdin.isatty()) else "user"
+            fb_res = _rs.record_feedback(
+                str(args.run_id),
+                target_key,
+                scene_name or "research",
+                "up" if args.up else "down",
+                source=src,
+                state_dir=job_store.STATE_DIR,
+                user_config=load_user_config(),
+            )
+            if args.json:
+                print(json.dumps(fb_res, ensure_ascii=False, indent=2))
+            else:
+                print(
+                    f"Recorded {fb_res.get('direction')} feedback ({fb_res.get('source')}) for "
+                    f"{fb_res.get('target_key')}[{fb_res.get('bucket')}] -> score={fb_res.get('score')} ({fb_res.get('band')})"
+                )
+            return 0 if fb_res.get("ok") else 1
         if args.cmd == "update":
             if args.disable or args.enable or args.snooze or args.clear_snooze:
                 enabled_arg = False if args.disable else (True if args.enable else None)

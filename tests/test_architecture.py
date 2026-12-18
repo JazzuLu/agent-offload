@@ -37,6 +37,7 @@ LEAF_MODULES = frozenset({
     "job_store.py",
     "platform_io.py",
     "role_pool.py",
+    "routing_scores.py",
     "scenes.py",
     "setup_wizard.py",
     "snapshot.py",
@@ -116,6 +117,16 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
             if mod == "update_check":
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_routing_scores_strict_leaf_import_allowlist(self) -> None:
+        """Issue #131: routing_scores.py is a strict leaf allowed to import only platform_io & catalog."""
+        allowed_local = {"catalog", "platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_scores.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/routing_scores.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:

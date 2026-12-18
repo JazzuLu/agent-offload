@@ -9,6 +9,7 @@ Forbidden/flagship models are stripped from every pool so fallback can never rea
 from __future__ import annotations
 
 import os
+import re
 import sys
 import time
 from typing import Any, Callable
@@ -18,9 +19,13 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import acp_client  # noqa: E402
 import backends  # noqa: E402
 import catalog  # noqa: E402
+import routing_scores  # noqa: E402
 from i18n import t  # noqa: E402
 
 ROLE_NAMES = ("worker", "fast", "review_pool")
+_GROUP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
+_VALID_CAPABILITY_BANDS = ("fast", "read", "exec", "strong_review")
+_VALID_DEMOTION_MODES = ("warn", "auto_same_tier")
 
 # External availability outages only. Order matters for the first match.
 _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -86,12 +91,67 @@ def _label(entry: dict[str, str]) -> str:
     return f"{entry['backend']}:{entry['model']}"
 
 
-def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
-    """Normalize pool specs to ordered, de-duplicated ``[{backend, model}, ...]``.
+def get_route_groups(user_config: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """Parse and validate top-level ``route_groups`` map from ``config.json``."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw = cfg.get("route_groups")
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for gid, spec in raw.items():
+        clean_id = str(gid or "").strip()
+        if not clean_id or not _GROUP_ID_RE.match(clean_id) or not isinstance(spec, dict):
+            continue
+        backend = str(spec.get("backend") or "").strip().lower()
+        model = str(spec.get("model") or "").strip()
+        if not backend or not model:
+            continue
+        band = str(spec.get("capability_band") or "read").strip().lower()
+        if band not in _VALID_CAPABILITY_BANDS:
+            band = "read"
+        raw_sticky = spec.get("cache_sticky", "unknown")
+        if isinstance(raw_sticky, bool):
+            cache_sticky: bool | str = raw_sticky
+        else:
+            cache_sticky = "unknown"
+        raw_flagship = spec.get("may_route_to_flagship", "unknown")
+        if isinstance(raw_flagship, bool):
+            may_flagship: bool | str = raw_flagship
+        else:
+            may_flagship = "unknown"
+        raw_fam = spec.get("family_hint", "unknown")
+        if isinstance(raw_fam, list):
+            family_hint: list[str] | str = [str(f).strip().lower() for f in raw_fam if str(f).strip()]
+        elif str(raw_fam or "").strip().lower() == "mixed":
+            family_hint = "mixed"
+        else:
+            family_hint = "unknown"
+        entry: dict[str, Any] = {
+            "kind": "route_group",
+            "group_id": clean_id,
+            "backend": backend,
+            "model": model,
+            "base_url": str(spec.get("base_url") or "").strip(),
+            "capability_band": band,
+            "handles_failover": bool(spec.get("handles_failover", False)),
+            "cache_sticky": cache_sticky,
+            "family_hint": family_hint,
+            "may_route_to_flagship": may_flagship,
+            "allow_flagship_route_group": bool(spec.get("allow_flagship_route_group", False)),
+        }
+        raw_b = spec.get("billing")
+        if isinstance(raw_b, str) and raw_b.strip():
+            entry["billing"] = catalog.normalize_billing_mode(raw_b)
+        out[clean_id] = entry
+    return out
 
-    Accepts ``"backend:model"`` / ``"backend=model"`` strings, ``{"backend", "model"}``
-    dicts, or a list mixing both.
-    """
+
+def parse_pool_spec(
+    raw: str | dict | list,
+    *,
+    user_config: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Normalize pool specs to ordered, de-duplicated entries (supports ``group:<id>`` refs)."""
     items: list[Any]
     if raw is None:
         return []
@@ -102,13 +162,34 @@ def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
     else:
         return []
 
-    out: list[dict[str, str]] = []
+    route_groups = get_route_groups(user_config)
+    out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for item in items:
+        if isinstance(item, str) and item.strip().startswith("group:"):
+            gid = item.strip()[len("group:") :].strip()
+            gdef = route_groups.get(gid)
+            if not gdef:
+                continue
+            gkey = ("group", gid)
+            if gkey in seen:
+                continue
+            seen.add(gkey)
+            out.append(dict(gdef))
+            continue
+
         backend = ""
         model = ""
         billing: str | None = None
         if isinstance(item, dict):
+            if str(item.get("kind") or "").strip().lower() == "route_group":
+                gid = str(item.get("group_id") or "").strip()
+                if gid in route_groups:
+                    gkey = ("group", gid)
+                    if gkey not in seen:
+                        seen.add(gkey)
+                        out.append(dict(route_groups[gid]))
+                    continue
             backend = str(item.get("backend") or "").strip()
             model = str(item.get("model") or "").strip()
             raw_b = item.get("billing")
@@ -131,24 +212,32 @@ def parse_pool_spec(raw: str | dict | list) -> list[dict[str, str]]:
         if key in seen:
             continue
         seen.add(key)
-        out.append(_entry(backend, model, billing))
+        ent = _entry(backend, model, billing)
+        ent["kind"] = "model"
+        ent["capability_band"] = catalog.infer_capability_band(model, user_config=user_config)
+        out.append(ent)
     return out
 
 
 def filter_safe_pool_entries(
-    entries, *, forbidden=None
-) -> tuple[list[dict[str, str]], list[str]]:
-    """Strip forbidden/flagship entries and uncontrolled (`model_control='none'`) ACP agents."""
-    safe: list[dict[str, str]] = []
+    entries, *, forbidden=None, user_config: dict[str, Any] | None = None
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Strip forbidden/flagship entries, unapproved flagship route groups, and uncontrolled ACP agents."""
+    safe: list[dict[str, Any]] = []
     skipped: list[str] = []
-    cfg_cache: dict[str, Any] | None = None
-    for entry in parse_pool_spec(entries) if not _looks_parsed(entries) else entries:
+    cfg_cache: dict[str, Any] | None = user_config if isinstance(user_config, dict) else None
+    parsed = entries if _looks_parsed(entries) else parse_pool_spec(entries, user_config=user_config)
+    for entry in parsed:
         backend_name = str(entry["backend"])
         model = str(entry.get("model") or "")
         forbidden_hit, _rule = backends.is_forbidden_model(model, forbidden)
         if forbidden_hit:
             skipped.append(_label(entry))
             continue
+        if entry.get("kind") == "route_group":
+            if entry.get("may_route_to_flagship") is True and not entry.get("allow_flagship_route_group"):
+                skipped.append(f"group:{entry.get('group_id')}")
+                continue
         if backend_name == "acp":
             if cfg_cache is None:
                 cfg_cache = backends.load_user_config()
@@ -156,8 +245,10 @@ def filter_safe_pool_entries(
             if spec is None or spec.model_control == "none":
                 skipped.append(_label(entry))
                 continue
-        entry_out: dict[str, str] = {"backend": backend_name, "model": model}
-        if isinstance(entry, dict) and entry.get("billing"):
+        entry_out: dict[str, Any] = dict(entry)
+        entry_out["backend"] = backend_name
+        entry_out["model"] = model
+        if entry.get("billing"):
             entry_out["billing"] = catalog.normalize_billing_mode(entry.get("billing"))
         safe.append(entry_out)
     return safe, skipped
@@ -169,12 +260,171 @@ def _looks_parsed(entries) -> bool:
 
 def get_role_pool(
     role: str, user_config: dict | None = None, *, forbidden=None
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """Read ``role_pool.<role>`` preserving primary -> backup order, minus forbidden entries."""
     cfg = user_config if isinstance(user_config, dict) else {}
     raw = (cfg.get("role_pool") or {}).get(role, []) if isinstance(cfg.get("role_pool"), dict) else []
-    safe, _skipped = filter_safe_pool_entries(raw or [], forbidden=forbidden)
+    safe, _skipped = filter_safe_pool_entries(raw or [], forbidden=forbidden, user_config=cfg)
     return safe
+
+
+def get_fallback_config(user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Normalize declarative ``fallback`` settings from ``config.json``."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw = cfg.get("fallback")
+    fb = raw if isinstance(raw, dict) else {}
+    demotion = str(fb.get("quality_demotion") or "warn").strip().lower()
+    if demotion not in _VALID_DEMOTION_MODES:
+        demotion = "warn"
+    return {
+        "max_attempts": max(1, min(6, int(fb.get("max_attempts", 3) or 3))),
+        "max_total_wall_ms": max(10_000, int(fb.get("max_total_wall_ms", 180_000) or 180_000)),
+        "outage_cooldown_sec": max(0.0, float(fb.get("outage_cooldown_sec", 120.0))),
+        "rate_limit_cooldown_sec": max(0.0, float(fb.get("rate_limit_cooldown_sec", 30.0))),
+        "quality_demotion": demotion,
+    }
+
+
+def candidate_target_key(cand: dict[str, Any]) -> str:
+    return routing_scores.make_target_key(
+        str(cand.get("backend") or ""),
+        str(cand.get("model") or ""),
+        group_id=str(cand.get("group_id") or "") or None,
+    )
+
+
+def should_skip_same_gateway(failed_cand: dict[str, Any], next_cand: dict[str, Any]) -> bool:
+    """When a failed route_group has ``handles_failover=True``, skip same-(backend, base_url) candidates."""
+    if not failed_cand.get("handles_failover"):
+        return False
+    b1 = str(failed_cand.get("backend") or "").strip().lower()
+    b2 = str(next_cand.get("backend") or "").strip().lower()
+    if not b1 or b1 != b2:
+        return False
+    u1 = str(failed_cand.get("base_url") or "").strip().rstrip("/").lower()
+    u2 = str(next_cand.get("base_url") or "").strip().rstrip("/").lower()
+    return u1 == u2
+
+
+def select_fallback_candidates(
+    pool: list[dict[str, Any]],
+    *,
+    scene: str,
+    requires_tools: bool = True,
+    state_dir: Any = None,
+    user_config: dict[str, Any] | None = None,
+    respect_cooldown: bool = True,
+    now: float | None = None,
+) -> tuple[list[dict[str, Any]], list[str], str]:
+    """Filter & order pool candidates per §5 (scene floor, tool floor, cooldowns, optional demotion)."""
+    fb_cfg = get_fallback_config(user_config)
+    eligible: list[dict[str, Any]] = []
+    skipped_notes: list[str] = []
+
+    for idx, cand in enumerate(pool):
+        bname = str(cand.get("backend") or "").strip().lower()
+        explicit_band = cand.get("capability_band") if cand.get("kind") == "route_group" else None
+        inferred_band = catalog.infer_capability_band(cand.get("model"), user_config=user_config)
+        band = str(explicit_band or cand.get("capability_band") or inferred_band)
+        if requires_tools and bname == "api":
+            skipped_notes.append(f"{_label(cand)}: api_requires_tools")
+            continue
+        # Enforce scene floor against known/declared bands; never reject unknown custom user models.
+        is_known_or_group = (
+            cand.get("kind") == "route_group"
+            or bool(catalog.lookup_model(str(cand.get("model") or ""), user_config=user_config).get("known"))
+            or band == "fast"
+        )
+        if idx > 0 and is_known_or_group and not routing_scores.band_satisfies_scene(band, scene):
+            skipped_notes.append(f"{_label(cand)}: band_below_floor({band}<{routing_scores.scene_min_band(scene)})")
+            continue
+        tk = candidate_target_key(cand)
+        if respect_cooldown:
+            in_cd, rem, cd_reason = routing_scores.is_in_cooldown(tk, state_dir=state_dir, now=now)
+            if in_cd:
+                skipped_notes.append(f"{tk}: cooldown({cd_reason}, {rem:.0f}s)")
+                continue
+        c_copy = dict(cand)
+        c_copy["capability_band"] = band
+        c_copy["target_key"] = tk
+        eligible.append(c_copy)
+
+    demoted_tag = ""
+    if fb_cfg["quality_demotion"] == "auto_same_tier" and len(eligible) >= 2:
+        prim = eligible[0]
+        p_sc = routing_scores.get_score(
+            prim["target_key"], scene, capability_band=prim["capability_band"], state_dir=state_dir, user_config=user_config, now=now
+        )
+        is_canary = int(p_sc.get("runs_total") or 0) > 0 and (int(p_sc["runs_total"]) % 10 == 0)
+        if p_sc["band"] == "degraded" and not is_canary:
+            for b_idx in range(1, len(eligible)):
+                bak = eligible[b_idx]
+                if not routing_scores.band_satisfies_scene(bak["capability_band"], scene):
+                    continue
+                b_sc = routing_scores.get_score(
+                    bak["target_key"], scene, capability_band=bak["capability_band"], state_dir=state_dir, user_config=user_config, now=now
+                )
+                if b_sc["score"] >= 65.0:
+                    eligible[0], eligible[b_idx] = eligible[b_idx], eligible[0]
+                    demoted_tag = (
+                        f"[DEMOTED: {prim['target_key']}({int(round(p_sc['score']))}) -> "
+                        f"{bak['target_key']}({int(round(b_sc['score']))})]"
+                    )
+                    break
+
+    return eligible[: fb_cfg["max_attempts"]], skipped_notes, demoted_tag
+
+
+def audit_fallback_readiness(user_config: dict[str, Any] | None = None) -> list[dict[str, str]]:
+    """Return SPOF and route_group safety warnings for ``doctor`` / ``inventory`` (§5.3)."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    warnings: list[dict[str, str]] = []
+    for gid, gdef in get_route_groups(cfg).items():
+        if gdef.get("cache_sticky") != True:  # noqa: E712
+            warnings.append(
+                {
+                    "code": "route_group_cache_sticky",
+                    "target": f"group:{gid}",
+                    "message": f"route_group `{gid}` has cache_sticky={gdef.get('cache_sticky')!r}; multi-turn tool scenes may thrash KV cache.",
+                }
+            )
+        if gdef.get("may_route_to_flagship") == "unknown":
+            warnings.append(
+                {
+                    "code": "route_group_flagship_unknown",
+                    "target": f"group:{gid}",
+                    "message": f"route_group `{gid}` has may_route_to_flagship='unknown'; declare true/false explicitly.",
+                }
+            )
+        if gdef.get("may_route_to_flagship") is True and gdef.get("allow_flagship_route_group"):
+            warnings.append(
+                {
+                    "code": "route_group_flagship_allowed",
+                    "target": f"group:{gid}",
+                    "message": f"route_group `{gid}` has allow_flagship_route_group=true; monitor quota carefully.",
+                }
+            )
+    for role in ("worker", "fast"):
+        pool = get_role_pool(role, cfg)
+        if len(pool) == 1:
+            warnings.append(
+                {
+                    "code": "fallback_spof",
+                    "target": f"role_pool.{role}",
+                    "message": f"role_pool.{role} has only 1 candidate (single point of failure; add a cross-provider backup).",
+                }
+            )
+        elif len(pool) >= 2:
+            gws = {(e.get("backend"), str(e.get("base_url") or "").strip().lower()) for e in pool}
+            if len(gws) == 1:
+                warnings.append(
+                    {
+                        "code": "fallback_correlated_gateway",
+                        "target": f"role_pool.{role}",
+                        "message": f"All candidates in role_pool.{role} share the same backend/gateway; add an independent backup.",
+                    }
+                )
+    return warnings
 
 
 def classify_outage_error(

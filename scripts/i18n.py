@@ -787,3 +787,49 @@ def format_ao_receipt(
     if clean_notice:
         segments.append(clean_notice)
     return " · ".join(segments)
+
+
+def format_batch_summary(
+    items: list[tuple[str, object]],
+    *,
+    wall_ms: int | None = None,
+    update_notice: str | None = None,
+    user_config: dict[str, object] | None = None,
+) -> str:
+    """Format multi-task batch output with strictly ONE summary ⚡ AO receipt."""
+    esc_count = sum(1 for _, r in items if getattr(r, "ok", False) and getattr(r, "needs_brain_decision", False))
+    ok_count = sum(1 for _, r in items if getattr(r, "ok", False) and not getattr(r, "needs_brain_decision", False))
+    partial_count = sum(1 for _, r in items if not getattr(r, "ok", False) and getattr(r, "partial", False))
+    esc_part = f", {esc_count} escalated [NEEDS_BRAIN_DECISION]" if esc_count else ""
+    partial_part = f", {partial_count} partial" if partial_count else ""
+    sections = [f"=== offload_batch complete: {ok_count}/{len(items)} succeeded{partial_part}{esc_part} ==="]
+    for label, res in items:
+        sections.append(f"\n## [{label}]\n{res.format_for_brain(include_receipt=False)}")
+    if items:
+        targets = [
+            f"{r.backend}/{f'{r.model}:{r.thinking}' if r.model else f'default:{r.thinking}'}"
+            for _, r in items
+        ]
+        total_shielded = sum(getattr(r, "shielded_tokens", 0) or 0 for _, r in items)
+        total_cost = sum(getattr(r, "cost_usd", 0.0) for _, r in items if getattr(r, "cost_usd", 0.0) > 0)
+        elapsed_ms = wall_ms if wall_ms is not None else max((getattr(r, "duration_ms", 0) for _, r in items), default=0)
+        status_note = f"{ok_count}/{len(items)} ok" if ok_count < len(items) else ""
+        rec_cfg = get_receipt_config(user_config)
+        sections.append(
+            "\n"
+            + format_ao_receipt(
+                len(items),
+                targets,
+                duration_ms=elapsed_ms,
+                shielded_tokens=total_shielded,
+                cost_usd=total_cost,
+                label="worker",
+                status_note=status_note,
+                update_notice=update_notice,
+                style=str(rec_cfg["style"]),
+                mode=str(rec_cfg["mode"]),
+                lang=str(rec_cfg["resolved_lang"]),
+                redact_targets=bool(rec_cfg["redact_targets"]),
+            )
+        )
+    return "\n".join(sections)

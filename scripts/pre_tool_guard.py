@@ -737,6 +737,37 @@ def _last_offload_ts_for_cwd(cwd: str | None) -> float:
     return 0.0
 
 
+def _append_rework_event_lockless(
+    cwd: str | None, path_str: str, changed_lines: int, now: float
+) -> None:
+    """Lockless O_APPEND rework candidate into ``routing_events.jsonl`` (never takes scores lock)."""
+    try:
+        repo_root = platform_io.resolve_repo_root_key(cwd)
+        resolved = _resolve_target_path(path_str, cwd)
+        try:
+            rel = str(resolved.relative_to(pathlib.Path(repo_root))).replace("\\", "/")
+        except ValueError:
+            rel = resolved.name
+        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        ev_path = STATE_DIR / "routing_events.jsonl"
+        line = (
+            json.dumps(
+                {"ts": now, "repo_root": repo_root, "file": rel, "changed_lines": max(1, int(changed_lines))},
+                ensure_ascii=False,
+                separators=(",", ":"),
+            )
+            + "\n"
+        ).encode("utf-8")
+        flags = os.O_APPEND | os.O_CREAT | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(ev_path), flags, 0o600)
+        try:
+            os.write(fd, line)
+        finally:
+            os.close(fd)
+    except OSError:
+        pass
+
+
 def _record_direct_tool_call(cwd: str | None) -> None:
     """Increment per-repo hook-observed direct tool-call counter (best-effort, fail-open)."""
     try:
@@ -1531,6 +1562,8 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
         for p, k in tracked:
             recent.append({"t": now, "p": p, "k": k})
             l0_recent.append({"t": now, "p": p, "k": k, "l": changed_lines})
+            if k == "code":
+                _append_rework_event_lockless(cwd, p, changed_lines, now)
         st["recent_edits"] = recent[-30:]
         st["edit_nudged"] = nudged
         st["l0_edits"] = l0_recent[-40:]
