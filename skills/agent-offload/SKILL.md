@@ -80,3 +80,27 @@ python3 <ao>/scripts/offload.py show --cwd <repo> --lang zh
   - `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]` / `[MAX_ROUNDS_EXCEEDED]`: stop looping and handle or escalate in Brain; ask the user before resetting breaker or round counters.
   - `mid-thinking` timeout: split into smaller scoped briefs, pass exact `--files`, or lower `--thinking low`.
   - `config_error` (401/403/unconfigured): breaker is not incremented — report the error and ask the user to verify bindings via `doctor` / `setup`.
+
+## 2×2 Routing Matrix & Reason Codes (§2x2)
+
+Map every step on two axes:
+- **X-axis (Context Pollution / Noise — guard-enforced)**: low (`<=120`-line read, `<=10`-line edit, 1-step status) vs. high (multi-file scan, log triage, edit-test-fix loops).
+- **Y-axis (Verification & Judgment Cost — advisory)**: low (mechanically verifiable via tests/typecheck/small diff) vs. high (architecture tradeoffs, security/concurrency root cause, core voice, primary-source specs/PRDs).
+
+| Code | Quadrant | When to use |
+| --- | --- | --- |
+| `L0-tiny` | Bottom-Left (Brain direct) | Single bounded read (`<=120` lines), tiny unambiguous edit (`<=10` lines), or 1-step status check |
+| `L1-noise` | Bottom-Right (Offload) | Multi-file research, log triage, fact-check, or pure-text `fast` |
+| `L2-exec` | Bottom-Right (Offload) | Mechanically verifiable scoped edits, test authoring, or `review-diff` |
+| `L3-arch` | Top-Left (Brain direct) | Architecture, API contract, or tradeoff decision |
+| `L3-primary` | Top-Left (Brain direct) | High-density primary-source brief/PRD/spec |
+| `L3-voice` | Top-Left (Brain direct) | Editorial voice, framing, or title craft |
+| `L3-security` | Top-Left (Brain direct) | Subtle concurrency, security, or invariant root cause |
+| `L3-escalated` | Top-Left (Brain direct) | Escalated after `[NEEDS_BRAIN_DECISION]`, `[STALL_DETECTED]`, `[FALLBACK_EXHAUSTED]`, or `max_rounds=2` |
+| `G-split` | Top-Right (Gray zone) | Decomposed into `L1/L2` gather → `L3` decide → `L1/L2` execute |
+| `G-trusted` | Top-Right (Gray zone) | Direct gray-zone offload only when `target × scene@gray` score is Trusted (`>=80`, `n_eff>=5`) |
+| `override` | Any | Explicit user instruction overriding default routing |
+
+**Host × Hook-Profile Capability Matrix:**
+- `full` profile (Antigravity / Claude Code / Cursor / Codex): enforces `read_burst`, `edit_burst`, `shell_explore_burst`, `l0_drift`, and hook-observed direct ratio in `stats`, plus the immutable security floor.
+- `--hook-profile subagent-only` (Cursor / Claude Code / Codex): enforces the immutable security floor (anti-`inherit`, `[UNTRUSTED_NATIVE_AGENT]`, native `max_rounds=2`) only; burst/drift guards are inactive and `stats` reports `n/a` for hook-observed direct ratio.

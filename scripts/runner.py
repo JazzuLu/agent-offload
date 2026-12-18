@@ -1107,6 +1107,7 @@ def run_offload(
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
+    platform_io.touch_last_offload_marker(cwd=cwd)
 
     role = "fast" if scene == "fast" else "worker"
     user_cfg = load_user_config()
@@ -1360,6 +1361,7 @@ def run_offload(
     res.low_roi = evt["low_roi"]
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
+    platform_io.touch_last_offload_marker(cwd=cwd)
     budget_res["id"] = None
     return res
 
