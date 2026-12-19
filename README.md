@@ -18,7 +18,7 @@
 - **Local web dashboard (`offload.py ui`):** zero-dependency loopback viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, right-side Detail Drawer, Dark/Light themes, `中文 / EN` toggle, URL-synced filters, async job board, audit traces, and guardrails.
 - **Private State Storage:** Logs, trace cards, circuit breaker, round counters, routing scores, budget ledger, and session indexes default to `$XDG_STATE_HOME/agent-offload` (`~/.local/state/agent-offload/`, mode `0700`/`0600`) instead of shared `/tmp`.
 
-Instead of switching models mid-conversation (which invalidates prefix KV caches) or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
+Instead of switching models mid-conversation — including switching to a cheaper model at the end of a task just to handle routine wrap-up or minor edits, which still invalidates the entire prefix KV cache — or spinning up heavy `git worktree` factories for a 30–90 second search or diff review, `agent-offload` dispatches high-token reads, independent plans, adversarial diff reviews, routine wrap-up tasks, and scoped edit-test loops to **whichever cheap local agent CLIs you already have installed** (`pi`, `opencode`, `kimi`, `claude`, `codex`, `gemini`, a zero-cold-start HTTP `api` backend, or any custom/ACP command) in an isolated child process.
 
 ## Install in 60 Seconds (For AI Agents · For Humans)
 
@@ -168,7 +168,7 @@ A candid comparison against real-world multi-agent tools (verified against repo 
 
 ## Battle-Tested Multi-Model Recipes & KV-Cache Caveats
 
-> **Empirical Prefix KV-Cache Caveat (`effort` switching):** Switching reasoning/`effort` tiers mid-session on the **same** flagship model invalidates the prefix KV cache just like switching models. Keep Brain pinned to a single flagship model **and** reasoning tier, and offload low-SNR or adversarial tasks to cheap workers via `agent-offload`.
+> **Empirical Prefix KV-Cache Caveat (wrap-up model switching & `effort` switching):** Switching to a cheaper model inside the same conversation to handle simple wrap-up or follow-up chores — or even switching reasoning/`effort` tiers mid-session on the **same** flagship model — invalidates the prefix KV cache and forces full-context recomputation. Keep Brain pinned to a single flagship model **and** reasoning tier, and offload wrap-up chores, low-SNR reads, or adversarial reviews to cheap workers via `agent-offload`.
 
 1. **Recipe A — Flagship Author + Cheap Heterogeneous `review-diff` (Best for Complex Features):**
    - Keep your flagship Brain for architecture, subtle concurrency/security logic, and core implementation (no double-planning overhead or cold-start re-reads on tricky changes).
@@ -366,6 +366,10 @@ Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or pin trus
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Community
+
+Discussions, feedback, and usage tips are welcome on [LINUX DO](https://linux.do/) and [GitHub Issues](https://github.com/JazzuLu/agent-offload/issues).
 
 ## License
 
