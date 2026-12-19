@@ -18,7 +18,7 @@
 - **本地 Web 看板（`offload.py ui`）：** 零依赖、仅本机回环，内置订阅额度保护 KPI、场景耗时与 Token 归因漏斗 SVG、多阶段任务链、右侧 Detail Drawer、深浅双主题、`中文 / EN` 实时切换、URL 筛选同步、异步任务板与审计 Trace。
 - **私有 XDG 状态目录：** 日志、trace 卡片、熔断器、轮次计数、路由评分、预算账本和会话索引默认落在 `$XDG_STATE_HOME/agent-offload`（`~/.local/state/agent-offload/`，权限 `0700`/`0600`），不进共享 `/tmp`。
 
-与其在对话中途换模型（前缀 KV Cache 直接作废），或为一次 30–90 秒的搜索 / diff 审查拉起沉重的 `git worktree` 工厂，`agent-offload` 把高 token 的阅读、独立方案、对抗式 diff 审查和限定范围的改测循环，派给**你机器上已经装好的廉价 agent CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP `api`，或任意 `custom` / ACP 命令），跑在隔离的子进程里。
+与其在对话中途换模型（包括干完主任务后，为了省点额度在当前对话切便宜模型做收尾或简单修改——这同样会让前面攒好的前缀 KV Cache 直接作废），或为一次 30–90 秒的搜索 / diff 审查拉起沉重的 `git worktree` 工厂，`agent-offload` 把高 token 的阅读、独立方案、对抗式 diff 审查、收尾简单活和限定范围的改测循环，派给**你机器上已经装好的廉价 agent CLI**（`pi`、`opencode`、`kimi`、`claude`、`codex`、`gemini`、零冷启动 HTTP `api`，或任意 `custom` / ACP 命令），跑在隔离的子进程里。
 
 ## 60 秒快速安装（给 AI · 给人）
 
@@ -175,14 +175,14 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 
 ## 实战验证的多模型分工配方与 KV-Cache 注意事项
 
-> **实测共识（切 `effort` 也会打碎 Prefix KV Cache）：** 哪怕留在**同一个**旗舰模型上，会话中途切换推理档位（`effort` / thinking tier）同样会打碎 Prefix KV Cache，代价接近中途换模型。保持 Brain 固定在同一旗舰模型与固定档位，把低信噪比或对抗审查任务交给 `agent-offload` 廉价 worker。
+> **实测共识（收尾切便宜模型、切 `effort` 都会打碎 Prefix KV Cache）：** 干完主任务后为了省额度在当前对话里切换便宜模型做收尾/简单杂活，或者哪怕留在**同一个**旗舰模型上中途切换推理档位（`effort` / thinking tier），都会直接打碎前缀 KV Cache，导致后续上下文重算。保持 Brain 固定在同一旗舰模型与固定档位，把收尾简单活、低信噪比读取或对抗审查任务交给 `agent-offload` 廉价 worker。
 
 1. **配方 A — 旗舰主写 + 便宜异构 `review-diff` 找虫（适合复杂核心改动）：**
    - 架构设计、复杂并发/安全逻辑与核心实现留在旗舰 Brain 直接完成（避免“主模型写细方案 + 下游冷启动重读”的双边规划费）。
    - 合并前跑 `offload.py run -s review-diff --council`（或单个不同家族便宜模型），在 `max_rounds=2` 硬上限内做对抗式查错，再由 Brain 核实并裁决。
 2. **配方 B — 便宜先冲 + 卡壳带报错升级 Brain（适合边界清晰的重构/批量活）：**
    - 边界明确的多文件探索（`research`）或限定文件改动 + 定向测试（`exec --files ... --verify-cmd ...`）先交便宜 worker；brief 只传**目标、约束与文件路径**，不贴长篇逐行伪代码。
-   - 一旦卡壳或重复失败，通过 `[NEEDS_BRAIN_DECISION]` / `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]`（及 `#108` 规划中的单次运行内空转升级）携带精确报错与已试路径升级回 Brain，把旗舰额度只花在真正难的地方。
+   - 一旦卡壳或重复失败，通过 `[NEEDS_BRAIN_DECISION]` / `[STALL_DETECTED: ESCALATE_TO_BRAIN]` / `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]` 携带精确报错与已试路径升级回 Brain，把旗舰额度只花在真正难的地方。
 
 ---
 
@@ -383,6 +383,10 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## 社区交流
+
+欢迎在 [LINUX DO](https://linux.do/) 社区或 [GitHub Issues](https://github.com/JazzuLu/agent-offload/issues) 交流使用体验、提交问题与建议。
 
 ## 许可证
 
