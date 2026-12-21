@@ -164,14 +164,22 @@
 
 ---
 
-## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write, MCP Tasks & Signal-Gated Portal"
+## Shipped · v1.12.0 — "Zero-Dependency Bilingual Docs Portal & Automated SSOT Sync" ✅
 
-*Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, adopt native MCP Tasks at GA parity, and gate external portal work on real community demand.*
+*Goal: Launch a live bilingual project portal (`https://jazzulu.github.io/agent-offload/`) with zero external build dependencies and automated CI SSOT synchronization on every feature merge and tag release.*
+
+- [x] **Zero-Dependency Bilingual Docs Portal (`#17`, PR #146)**: pure Python 3.10+ stdlib leaf `scripts/build_portal.py` compiling 10 deterministic EN/ZH pages (Landing, Docs, 2×2 Routing & Compatibility Matrix, Changelog, Roadmap) directly from repo SSOTs (`plugin.json`, `CHANGELOG.md`, `ROADMAP.md`, `SKILL.md`, `docs/routing-baseline.md`, `scenes/*.md`, `agents.json`, `hooks/`, `docs/assets/*.png`) with fail-closed `--check` link/HTML/XSS auditing and `.mcpb` runtime exclusion
+- [x] **Automated GitHub Pages & PR CI Sync (`#18`, PR #146)**: OIDC `.github/workflows/pages.yml` (`actions/deploy-pages@v4`) triggered on `main` pushes and `v*` tag releases (zero `gh-pages` branch clutter) + 4-platform `build_portal.py --check` PR gate in `test.yml`
+
+---
+
+## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write & MCP Tasks"
+
+*Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, and adopt native MCP Tasks at GA parity.*
 
 - [ ] **Composable Scene Packs (`#10`, `p1`)**: one-command install of curated Markdown scene packs into user-level `~/.config/agent-offload/scenes/` (or SHA-256-trusted repos)
 - [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
 - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
-- [ ] **External Bilingual Portal & CI Sync (`#17`, `#18`, `p2`, Signal-Gated)**: build & automate external portal **only after `>= 100 GitHub stars` OR `>= 10 external issues/PRs`** (bilingual READMEs remain SSOT until then)
 
 ---
 

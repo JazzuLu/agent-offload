@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.12.0] — 2026-12-21
+
+**Minor Release — Zero-Dependency Bilingual GitHub Pages Portal & Automated CI SSOT Sync**
+
+### Added
+- **Zero-dependency bilingual GitHub Pages portal (`scripts/build_portal.py`, `tests/test_portal.py`, `#17` PR #146)**: pure Python 3.10+ stdlib leaf generator compiling 10 deterministic EN/ZH pages (Home, Docs, 2×2 & Compatibility Matrix, Changelog, Roadmap) directly from repo SSOTs (`plugin.json`, `server.json`, `CHANGELOG.md`, `ROADMAP.md`, `SKILL.md` §2×2, `docs/routing-baseline.md`, `scenes/*.md`, `agents.json`, `hooks/`, `docs/assets/*.png`) with Linear/Geist Dark/Light theme, interactive quickstart tabs, live matrix/changelog filters, XSS-safe Markdown rendering, and fail-closed `--check` verification (`https://jazzulu.github.io/agent-offload/`).
+- **Automated GitHub Pages & PR CI sync (`.github/workflows/pages.yml`, `.github/workflows/test.yml`, `#18` PR #146)**: official OIDC `actions/deploy-pages@v4` deployment on every `main` merge and `v*` tag release (zero `gh-pages` branch noise, zero Node/pip lockfiles), plus 4-platform PR `build_portal.py --check` gating and `.mcpb` runtime bundle exclusion (`scripts/build_mcpb.py`).
+
+---
+
 ## [1.11.2] — 2026-12-21
 
 **Patch Release — Pure CLI-First Root Plugin (Zero Idle MCP Spawns), Opt-In MCP Template & Antigravity Uninstaller Alignment**
