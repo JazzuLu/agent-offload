@@ -263,6 +263,7 @@ def _host_json_targets(host: str, home: pathlib.Path) -> list[pathlib.Path]:
             home / ".gemini" / "antigravity" / "hooks.json",
             home / ".gemini" / "hooks.json",
             home / ".gemini" / "antigravity" / "mcp_config.json",
+            home / ".gemini" / "config" / "mcp_config.json",
         ]
     return []
 

@@ -327,9 +327,11 @@ python3 scripts/offload.py cancel <job_id> --json
 
 ### 4. 注册为 MCP Server 或插件
 
+> **默认纯 CLI-First（0 空闲 MCP 进程、0 MCP Schema 税）：** 将仓库根目录软链或复制到 `~/.gemini/config/plugins/agent-offload` 只会激活 `rules/AGENTS.md`、`skills/agent-offload/SKILL.md` 与 `hooks.json`（`pre_tool_guard.py`），**不会**再为每个会话自动拉起空闲的 `scripts/mcp_server.py`。如需 MCP 工具，可通过 `setup` 片段、`install.sh --mode mcp` / `install.ps1 -Mode mcp`、参考模板 [`docs/templates/mcp_config.json`](docs/templates/mcp_config.json)、Official MCP Registry `.mcpb` 或 Claude Code Marketplace（`.claude-plugin/plugin.json`）显式启用。
+
 `python3 scripts/offload.py setup` 会按你的克隆位置打印可粘贴片段（本地绝对路径，换目录也能用）：
 
-- **Antigravity：** 把打印出的 `mcpServers` 块贴进 `~/.gemini/config/mcp_config.json`；或把本目录软链（Windows 无管理员/开发者模式时直接复制目录）到 `~/.gemini/config/plugins/agent-offload`，一并启用 `PreToolUse` 护栏和规则。
+- **Antigravity：** 把本目录软链（Windows 无管理员/开发者模式时直接复制目录）到 `~/.gemini/config/plugins/agent-offload`，即可启用纯 CLI-First 规则、Skill 与 `PreToolUse` 护栏。如需显式启用 MCP 工具（含 `<= v1.11.1` 旧版通过插件软链使用 MCP 的用户升级迁移），请将 `offload.py setup` 打印出的 `mcpServers` 块（或参考模板 [`docs/templates/mcp_config.json`](docs/templates/mcp_config.json)）粘贴到 `~/.gemini/config/mcp_config.json`（或 `~/.gemini/antigravity/mcp_config.json`）。
 - **Claude Code MCP 与 Hook：**
 
 ```bash

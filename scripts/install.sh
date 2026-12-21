@@ -250,8 +250,10 @@ else
     cat <<EOF
 
 ✅ agent-offload 已就绪 (Optional MCP 模式): $INSTALL_DIR
+提示：仓库根目录已改为纯 CLI-First（不再自动拉起空闲 MCP 进程），MCP 需按需显式注册。
 下一步：
-  1. 复制上方输出的 MCP Server / Hook 配置片段到你的宿主（Antigravity / Claude Code / Codex / Cursor）
+  1. 复制上方输出的绝对路径 MCP Server / Hook 配置片段到你的宿主（Antigravity / Claude Code / Codex / Cursor）
+     （或参考便携模板: $INSTALL_DIR/docs/templates/mcp_config.json）
   2. 重启宿主会话使 MCP 与护栏生效
   3. 随时运行 python3 "$OFFLOAD_PY" show --lang zh 查看概览，或运行 python3 "$OFFLOAD_PY" ui 打开看板
 EOF
@@ -259,8 +261,10 @@ EOF
     cat <<EOF
 
 ✅ agent-offload is ready (Optional MCP mode): $INSTALL_DIR
+Note: the repo root is now pure CLI-First (0 auto-spawned idle MCP processes); MCP is explicit opt-in.
 Next steps:
-  1. Paste the printed MCP Server / Hook snippet into your host (Antigravity / Claude Code / Codex / Cursor)
+  1. Paste the printed absolute-path MCP Server / Hook snippet into your host (Antigravity / Claude Code / Codex / Cursor)
+     (or use the portable reference template: $INSTALL_DIR/docs/templates/mcp_config.json)
   2. Restart/reload your host session so MCP tools and guardrails take effect
   3. Inspect runtime summary anytime with: python3 "$OFFLOAD_PY" show (dashboard: python3 "$OFFLOAD_PY" ui)
 EOF

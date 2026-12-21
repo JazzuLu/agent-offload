@@ -101,9 +101,26 @@ class OneClickUninstallerTests(unittest.TestCase):
             encoding="utf-8",
         )
 
-        # Antigravity plugin symlink
+        # Antigravity plugin symlink & user-level opt-in mcp_config.json (both paths)
         ag_plugin = self.home / ".gemini" / "config" / "plugins" / "agent-offload"
         ag_plugin.parent.mkdir(parents=True, exist_ok=True)
+        for ag_mcp_path in (
+            self.home / ".gemini" / "antigravity" / "mcp_config.json",
+            self.home / ".gemini" / "config" / "mcp_config.json",
+        ):
+            ag_mcp_path.parent.mkdir(parents=True, exist_ok=True)
+            ag_mcp_path.write_text(
+                json.dumps(
+                    {
+                        "mcpServers": {
+                            "keep-ag": {"command": "npx", "args": ["keep-ag"]},
+                            "agent-offload": {"command": "python3", "args": ["/tmp/mcp_server.py"]},
+                        }
+                    },
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
         dummy_target = self.base / "dummy-src"
         dummy_target.mkdir()
         (dummy_target / "marker.txt").write_text("keep", encoding="utf-8")
@@ -175,6 +192,13 @@ class OneClickUninstallerTests(unittest.TestCase):
         c_mcp_after = json.loads((self.home / ".cursor" / "mcp.json").read_text(encoding="utf-8"))
         self.assertIn("keep-other", c_mcp_after["mcpServers"])
         self.assertNotIn("agent-offload", c_mcp_after["mcpServers"])
+        for ag_mcp_path in (
+            self.home / ".gemini" / "antigravity" / "mcp_config.json",
+            self.home / ".gemini" / "config" / "mcp_config.json",
+        ):
+            ag_mcp_after = json.loads(ag_mcp_path.read_text(encoding="utf-8"))
+            self.assertIn("keep-ag", ag_mcp_after["mcpServers"])
+            self.assertNotIn("agent-offload", ag_mcp_after["mcpServers"])
 
         cl_after = json.loads(claude_settings.read_text(encoding="utf-8"))
         self.assertEqual(cl_after["theme"], "dark")

@@ -99,6 +99,18 @@ class TestOnboardingArtifacts(unittest.TestCase):
         self.assertEqual(res_mcp.returncode, 0, res_mcp.stderr)
         self.assertIn("Optional MCP", res_mcp.stdout)
         self.assertIn("MCP Server", res_mcp.stdout)
+        self.assertIn("docs/templates/mcp_config.json", res_mcp.stdout)
+
+        res_mcp_en = subprocess.run(
+            ["bash", str(INSTALL_SH), "--dry-run", "--mode", "mcp", "--dir", target, "--lang", "en"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            env=env,
+        )
+        self.assertEqual(res_mcp_en.returncode, 0, res_mcp_en.stderr)
+        self.assertIn("docs/templates/mcp_config.json", res_mcp_en.stdout)
+        self.assertIn("0 auto-spawned idle MCP processes", res_mcp_en.stdout)
 
         res_bad = subprocess.run(
             ["bash", str(INSTALL_SH), "--dry-run", "--mode", "bogus", "--dir", target],
@@ -108,6 +120,11 @@ class TestOnboardingArtifacts(unittest.TestCase):
             env=env,
         )
         self.assertEqual(res_bad.returncode, 2)
+
+    def test_install_ps1_documents_cli_first_and_mcp_template(self) -> None:
+        ps1_text = (ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn(r"docs\templates\mcp_config.json", ps1_text)
+        self.assertIn("0 idle MCP processes", ps1_text)
 
     def test_agents_md_standing_context_budget_and_show_cli(self) -> None:
         import json
