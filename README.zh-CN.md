@@ -3,14 +3,14 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v1.11.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v1.12.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 [![Docs Portal](https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://jazzulu.github.io/agent-offload/zh/)
 
 [English](README.md) | **简体中文** | [文档门户](https://jazzulu.github.io/agent-offload/zh/)
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 
-`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、经验路由评分引擎、双语本地审计看板与可读 `⚡ AO` 透明回执。当前版本 **v1.11.2**。
+`agent-offload` 是面向 AI 编程助手（Antigravity、Claude Code、Codex、Cursor，以及任意 MCP 客户端）的**零第三方依赖** MCP Server、CLI 与**宿主原生便宜子代理护栏引擎**，附带统一四宿主 `PreToolUse` 护栏、经验路由评分引擎、双语本地审计看板与可读 `⚡ AO` 透明回执。当前版本 **v1.12.0**。
 
 - **路由护城河、经验 Beta 评分与虚拟路由组（v1.11）：** 正式落地 2×2 Brain-Worker 路由矩阵与跨平台 Shell 探索/编辑漂移门禁；14 天半衰期衰减 Beta 后验评分（`scripts/routing_scores.py`，根治固定加减分把空转模型抬进信任区）；顶层 fail-closed `route_groups` 网关抽象 + 运行时 `[FLAGSHIP_LEAK_DETECTED]` 熔断；可用性容灾 + 可选同档质量降级双类 Fallback；中英文可读 `⚡ AO:` v2 回显与冷路径脱敏 `inventory` / CAS+TTY `tune`。
 - **订阅额度视角、防空转守卫与场景归因漏斗（v1.10）：** 运行中空转/重复失败自动熔断升级（`[STALL_DETECTED: ESCALATE_TO_BRAIN]`），Brain + Worker 双侧 `subscription`/`free`/`api` 计费模式，`stats --breakdown` 与 Web UI 零依赖纯 SVG 场景归因漏斗 + 任务链抽屉，`--scene-model` / `--hook-profile subagent-only`，以及一键安全卸载 `offload.py uninstall`。
@@ -144,7 +144,7 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 | **`custom`**（Ollama / aider / 任意 CLI） | ✅ 已上线 | **事后审计**（取决于被包装命令） | 用户模板 | 经 `OFFLOAD_CUSTOM_CMD`（不受裸默认拦截） |
 | **`acp`**（Universal Agent Client Protocol） | ✅ 已上线 (v1.7) | **二层权限拦截** + 事后审计 | 声明式 `agents.json` | 标准库 JSON-RPC stdio 适配（`scripts/acp_client.py`）+ fail-closed 回读便宜模型门禁（`#9`） |
 
-完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.11.2`；下一站 `v2.0.0` 场景包与原生 Scoped-Write）。非目标也写在同一份路线图里。
+完整里程碑见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v1.12.0`；下一站 `v2.0.0` 场景包与原生 Scoped-Write）。非目标也写在同一份路线图里。
 
 ---
 
