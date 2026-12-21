@@ -200,6 +200,7 @@ class MultiRegistryManifestTests(unittest.TestCase):
             self.assertNotIn("scripts/install.sh", names)
             self.assertNotIn("scripts/install.ps1", names)
             self.assertNotIn("scripts/build_mcpb.py", names)
+            self.assertNotIn("scripts/build_portal.py", names)
             self.assertNotIn("scripts/check_release.py", names)
             self.assertFalse(any(n.startswith("tests/") or n.startswith("docs/") for n in names))
 

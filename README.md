@@ -4,8 +4,9 @@
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 [![Release](https://img.shields.io/badge/release-v1.11.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Docs Portal](https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://jazzulu.github.io/agent-offload/)
 
-**English** | [简体中文](README.zh-CN.md)
+**English** | [简体中文](README.zh-CN.md) | [Docs Portal](https://jazzulu.github.io/agent-offload/)
 
 > **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews & scoped edits to any cheap local agent CLI with mechanical guardrails.**
 
