@@ -33,10 +33,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Compile all Python modules & check version consistency
+      - name: Compile all Python modules & check version/portal consistency
         run: |
           python -m compileall -q scripts tests
           python scripts/check_release.py
+          python scripts/build_portal.py --check
       - name: Run full unit test suite
         run: |
           python -m unittest discover -s tests -v
