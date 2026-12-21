@@ -3,6 +3,22 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.11.2] — 2026-12-21
+
+**Patch Release — Pure CLI-First Root Plugin (Zero Idle MCP Spawns), Opt-In MCP Template & Antigravity Uninstaller Alignment**
+
+### Changed
+- **CLI-First default root plugin (`docs/templates/mcp_config.json`, `scripts/install.sh`, `scripts/install.ps1`, `README.md`, `README.zh-CN.md`, `#142` PR #144)**: moved repository-root `mcp_config.json` to a non-auto-loaded reference template at `docs/templates/mcp_config.json` (with `~/.local/share/agent-offload/scripts/mcp_server.py` added to its portable locator). Default plugin checkouts/symlinks now activate `rules/AGENTS.md`, `skills/agent-offload/SKILL.md`, and `hooks.json` (`pre_tool_guard.py`) with **0 idle `mcp_server.py` processes** and **0 MCP schema token tax** while keeping `--mode mcp`, `offload.py setup` snippets, Official MCP Registry `.mcpb` (`build_mcpb.py`), and Claude Code Marketplace (`.claude-plugin/plugin.json`) fully supported.
+  - **Migration note (Antigravity plugin-symlink MCP users upgrading from `<= v1.11.1`)**: if you explicitly rely on MCP tools rather than CLI-First, paste the `mcpServers` snippet from `python3 scripts/offload.py setup` (or `docs/templates/mcp_config.json`) into `~/.gemini/config/mcp_config.json` (or `~/.gemini/antigravity/mcp_config.json`) and restart your host session.
+
+### Fixed
+- **Antigravity MCP uninstaller alignment (`scripts/uninstaller.py`, `tests/test_uninstaller.py`, `#142` PR #144)**: `offload.py uninstall --host antigravity` now surgically removes `agent-offload` from both `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json` while preserving unrelated MCP servers.
+
+### Documentation
+- **Wrap-up KV-cache guidance & LINUX DO community link (`README.md`, `README.zh-CN.md`, PR #143)**: documented why switching Brain models mid-session for wrap-up tasks breaks prefix KV cache and added the LINUX DO community link.
+
+---
+
 ## [1.11.1] — 2026-12-18
 
 **Patch Release — Bilingual README Alignment, Fresh Desensitized Dashboard Screenshots, Dynamic Web UI Badge & Mechanical Release-Gate Hardening**
