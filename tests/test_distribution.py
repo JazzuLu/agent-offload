@@ -294,6 +294,75 @@ class MultiRegistryManifestTests(unittest.TestCase):
             info2 = check_release.verify_release(tag="v1.9.0", root=root)
             self.assertEqual(info2["tag"], "v1.9.0")
 
+    def test_root_plugin_is_cli_first_with_mcp_template_and_doctor_ok(self) -> None:
+        """Issue #142: root checkout must stay CLI-First (no root mcp_config.json),
+        while docs/templates/mcp_config.json and doctor MCP boot self-test remain working."""
+        import doctor
+
+        # Regression gate: root mcp_config.json must NOT exist (prevents per-session idle MCP spawns)
+        self.assertFalse(
+            (ROOT / "mcp_config.json").exists(),
+            "Root mcp_config.json must stay moved to docs/templates/mcp_config.json so default plugin install is CLI-First",
+        )
+
+        # Reference template must exist, parse cleanly, and boot scripts/mcp_server.py
+        tmpl_path = ROOT / "docs" / "templates" / "mcp_config.json"
+        self.assertTrue(tmpl_path.is_file(), "docs/templates/mcp_config.json reference template must exist")
+        tmpl = json.loads(tmpl_path.read_text(encoding="utf-8"))
+        srv = tmpl["mcpServers"]["agent-offload"]
+        self.assertEqual(srv["command"], "python3")
+        self.assertGreaterEqual(len(srv["args"]), 2)
+        self.assertEqual(srv["args"][0], "-c")
+        self.assertIn("~/.local/share/agent-offload/scripts/mcp_server.py", srv["args"][1])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state_dir = pathlib.Path(tmp) / "state"
+            state_dir.mkdir()
+            reqs = (
+                json.dumps(
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "initialize",
+                        "params": {
+                            "protocolVersion": "2024-11-05",
+                            "capabilities": {},
+                            "clientInfo": {"name": "template-smoke", "version": "1.0"},
+                        },
+                    }
+                )
+                + "\n"
+                + json.dumps({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}})
+                + "\n"
+            )
+            env = dict(os.environ)
+            env["AGENT_OFFLOAD_STATE_DIR"] = str(state_dir)
+            env["AGENT_OFFLOAD_UPDATE_CHECK"] = "0"
+            env["AGENT_OFFLOAD_MCP_SCRIPT"] = str(ROOT / "scripts" / "mcp_server.py")
+            # Boot from an unrelated working directory to test real host launch via template locator
+            proc = subprocess.run(
+                [sys.executable, *srv["args"]],
+                input=reqs,
+                text=True,
+                capture_output=True,
+                cwd=str(tmp),
+                env=env,
+                timeout=15,
+            )
+            self.assertEqual(proc.returncode, 0, f"template launcher stderr: {proc.stderr}")
+            lines = [json.loads(line) for line in proc.stdout.splitlines() if line.strip()]
+            self.assertEqual(len(lines), 2, f"unexpected responses: {proc.stdout}")
+            self.assertEqual(lines[0]["result"]["serverInfo"]["name"], "agent-offload")
+            self.assertEqual([t["name"] for t in lines[1]["result"]["tools"]], ["offload", "offload_batch", "offload_job"])
+
+            # doctor MCP boot self-test still passes directly without root mcp_config.json
+            with mock.patch.dict(
+                os.environ,
+                {"AGENT_OFFLOAD_STATE_DIR": str(state_dir), "AGENT_OFFLOAD_UPDATE_CHECK": "0"},
+            ):
+                doc_res = doctor.check_mcp_boot_self_test()
+            self.assertEqual(doc_res["status"], "PASS", f"doctor MCP boot self-test failed: {doc_res}")
+
 
 if __name__ == "__main__":
     unittest.main()

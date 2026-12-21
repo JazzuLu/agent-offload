@@ -184,17 +184,18 @@ if ($LASTEXITCODE -ne 0) {
 Write-Host ""
 Write-Info "Installation complete ($Mode mode)."
 if ($Mode -eq "cli") {
-    Write-Host "Next steps (CLI-First - 0 MCP schema tokens):" -ForegroundColor Green
+    Write-Host "Next steps (CLI-First - 0 idle MCP processes, 0 MCP schema tokens):" -ForegroundColor Green
     Write-Host "  1. Verify runtime summary:"
     Write-Host "       $($py.Display) `"$offloadScript`" show"
-    Write-Host "  2. Install rules/skill (copy-install works without Windows Admin/Developer Mode symlinks):"
-    Write-Host "       Copy `"$InstallDir\rules\AGENTS.md`" and `"$InstallDir\skills\agent-offload\SKILL.md`" into your host rules/skills folder."
+    Write-Host "  2. Install rules/skill/hooks (copy-install works without Windows Admin/Developer Mode symlinks):"
+    Write-Host "       Copy `"$InstallDir\rules\AGENTS.md`" and `"$InstallDir\skills\agent-offload\SKILL.md`" into your host rules/skills folder"
+    Write-Host "       (or copy `"$InstallDir`" to `"$UserHome\.gemini\config\plugins\agent-offload`" for Antigravity CLI-First plugin rules/hooks)."
     Write-Host "  3. Optional PreToolUse guardrails: run $($py.Display) `"$offloadScript`" setup and paste the absolute-path Claude Code / Cursor hook snippet."
 } else {
-    Write-Host "Next steps (Optional MCP mode):" -ForegroundColor Green
+    Write-Host "Next steps (Optional MCP mode - explicit opt-in; root plugin stays CLI-First):" -ForegroundColor Green
     Write-Host "  1. Print your exact Windows absolute-path MCP & hook snippets:"
     Write-Host "       $($py.Display) `"$offloadScript`" setup"
-    Write-Host "  2. Paste the Antigravity / Claude Code / Codex / Cursor snippet into your host config and restart the host."
-    Write-Host "     (For Antigravity plugins on Windows without symlink privileges, copy `"$InstallDir`" to `"$UserHome\.gemini\config\plugins\agent-offload`".)"
+    Write-Host "  2. Paste the Antigravity / Claude Code / Codex / Cursor MCP snippet (or reference template `"$InstallDir\docs\templates\mcp_config.json`" with python) into your host config and restart the host."
+    Write-Host "     (Copying `"$InstallDir`" to `"$UserHome\.gemini\config\plugins\agent-offload`" enables Antigravity rules/skills/hooks only; MCP requires pasting the snippet into your host mcp_config.json.)"
 }
 Write-Host "  Optional local dashboard: $($py.Display) `"$offloadScript`" ui"
