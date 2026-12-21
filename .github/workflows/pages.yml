@@ -24,14 +24,25 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Build and verify bilingual portal from repo SSOTs
-        run: python3 scripts/build_portal.py --output dist/site --check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Verify deterministic SSOT sync & AEO bundle
+        run: python3 scripts/sync_docs_ssot.py --check
+      - name: Install isolated website toolchain
+        working-directory: website
+        run: npm ci
+      - name: Sync SSOTs & build Astro + Starlight + Pagefind portal
+        working-directory: website
+        run: npm run build
       - name: Setup Pages
         uses: actions/configure-pages@v5
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: dist/site
+          path: website/dist
 
   deploy:
     needs: build

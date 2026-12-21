@@ -33,11 +33,11 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Compile all Python modules & check version/portal consistency
+      - name: Compile all Python modules & check version/portal SSOT consistency
         run: |
           python -m compileall -q scripts tests
           python scripts/check_release.py
-          python scripts/build_portal.py --check
+          python scripts/sync_docs_ssot.py --check
       - name: Run full unit test suite
         run: |
           python -m unittest discover -s tests -v
@@ -63,3 +63,36 @@ jobs:
           } finally {
             Remove-Item -Recurse -Force $tmpState -ErrorAction SilentlyContinue
           }
+
+  portal-build:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: website/package-lock.json
+      - name: Install isolated website toolchain & build portal
+        working-directory: website
+        run: |
+          npm ci
+          npm run build
+      - name: Verify built HTML, Pagefind, SEO & AEO outputs
+        run: |
+          test -f website/dist/index.html
+          test -f website/dist/zh/index.html
+          test -f website/dist/docs/index.html
+          test -f website/dist/zh/docs/index.html
+          test -f website/dist/docs/specs/routing-intelligence/index.html
+          test -f website/dist/sitemap-index.xml
+          test -f website/dist/robots.txt
+          test -f website/dist/llms.txt
+          test -f website/dist/llms-full.txt
+          test -f website/dist/og-card.png
+          test -f website/dist/ao-logo.svg
+          test -d website/dist/pagefind

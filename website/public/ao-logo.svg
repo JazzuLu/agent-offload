@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="ao logo">
+  <defs>
+    <linearGradient id="aoBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#111722" />
+      <stop offset="100%" stop-color="#07090D" />
+    </linearGradient>
+    <linearGradient id="aoAccent" x1="10" y1="14" x2="56" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#10B981" />
+      <stop offset="100%" stop-color="#38BDF8" />
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#aoBg)" stroke="rgba(255,255,255,0.14)" stroke-width="1.5" />
+  <path d="M10 12h4M12 10v4M50 52h4M52 50v4" stroke="rgba(16,185,129,0.45)" stroke-width="1.2" stroke-linecap="round" />
+  <circle cx="21.5" cy="34" r="9" stroke="#F8FAFC" stroke-width="4.2" />
+  <path d="M30.5 23.5V43" stroke="#F8FAFC" stroke-width="4.2" stroke-linecap="round" />
+  <circle cx="44.5" cy="34" r="9" stroke="url(#aoAccent)" stroke-width="4.2" />
+  <circle cx="44.5" cy="34" r="2.2" fill="#10B981" />
+</svg>

@@ -4,3 +4,16 @@ __pycache__/
 .pytest_cache/
 *.tmp
 dist/
+
+# Isolated Astro + Starlight portal build & generated SSOT outputs (zero hand-copy drift)
+website/node_modules/
+website/dist/
+website/.astro/
+website/src/content/docs/
+website/src/data/ssot.json
+website/public/assets/
+website/public/raw/
+website/public/llms.txt
+website/public/llms-full.txt
+website/public/robots.txt
+website/public/.nojekyll

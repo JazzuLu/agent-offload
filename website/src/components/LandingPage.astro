@@ -1,0 +1,945 @@
+---
+import ssot from '../data/ssot.json';
+import '../styles/landing-blueprint.css';
+
+interface Props {
+  lang: 'en' | 'zh';
+}
+
+const { lang } = Astro.props;
+const isZh = lang === 'zh';
+const base = '/agent-offload';
+const origin = 'https://jazzulu.github.io';
+const canonicalUrl = isZh ? `${origin}${base}/zh/` : `${origin}${base}/`;
+const altLangHref = isZh ? `${base}/` : `${base}/zh/`;
+const docsHref = isZh ? `${base}/zh/docs/` : `${base}/docs/`;
+const matrixDocsHref = isZh ? `${base}/zh/docs/matrix/` : `${base}/docs/matrix/`;
+const changelogHref = isZh ? `${base}/zh/docs/changelog/` : `${base}/docs/changelog/`;
+const dashImg = isZh ? `${base}/assets/dashboard-zh.png` : `${base}/assets/dashboard.png`;
+const ogImage = `${origin}${base}/og-card.png`;
+
+const copy = isZh
+  ? {
+      metaTitle: `agent-offload (v${ssot.version}) — 锁死旗舰大脑缓存，把噪音卸载给便宜手脚`,
+      metaDesc:
+        '100% Python 标准库零依赖的大脑-手脚（Brain-Hands）任务卸载引擎。支持 CLI-First、宿主原生便宜子代理与可选 3 工具 MCP，保护前缀 KV Cache，内建 2×2 路由坐标与代码级机械护栏。',
+      navDocs: '文档',
+      navArch: '冷热架构',
+      navGuardrails: '核心护栏',
+      navMatrix: '2×2 坐标系',
+      navChangelog: '更新日志',
+      langSwitch: 'EN',
+      eyebrow: `v${ssot.version} · CLI-First · 0 常驻进程 · 100% Python stdlib`,
+      slogan1: '锁死旗舰大脑缓存，',
+      slogan2: '把噪音卸载给便宜手脚。',
+      heroSub:
+        '不再为 60 秒多文件扫描或 diff 审查中途切模型击穿 Prefix KV Cache，也无需启动笨重的 worktree 编排平台。用代码级机械护栏把高噪音任务派发给本机任意便宜 CLI、ACP 或宿主原生便宜子代理。',
+      ctaPrompt: '一键复制 Agent 安装指令',
+      ctaDocs: '阅读完整文档 →',
+      ctaMatrix: '体验 2×2 坐标系',
+      kpi1v: '0 deps',
+      kpi1l: '核心运行时 100% stdlib',
+      kpi2v: '88%',
+      kpi2l: 'review-diff 实测 KV 命中',
+      kpi3v: '7.4×',
+      kpi3l: 'pi 冷启动上下文省流',
+      kvGood: 'agent-offload · 旗舰大脑锁定',
+      kvBad: '会话中途切模型（缓存击穿）',
+      archTag: '[ fig. 1 — Scroll-Linked SVG Architecture ]',
+      archH2: '热路径零延迟拦截，冷路径由大脑离线调优',
+      archSub:
+        '向下滚动观察 SVG 电路路径按序点亮，向上回滚自动平滑恢复原状。热路径（<=5ms）绝不调用额外 LLM、绝不联网、绝不修改 config.json。',
+      hTag: '[ fig. 2 — Horizontal Scroll Gallery · 滚轮驱动横向浏览 ]',
+      hH2: '六个代码级硬核护栏，拒绝全靠 Prompt 祈祷',
+      hSub: '桌面端向下滚动自动横向推进 6 张工程卡片，向上滚动丝滑倒带恢复原状。',
+      mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
+      mH2: '真正的 2×2 路由坐标系：可点击、可拖动 Beta 灰区阈值',
+      mSub:
+        '横轴（X）由 pre_tool_guard.py 机械观测与强制执行；纵轴（Y）由 Brain 按判断/验证成本分级并输出透明 ⚡ AO 回执。点击任意节点或拖动下方 Beta 后验分滑块查看实时联动。',
+      bTag: '[ fig. 4 — Measured Dogfooding Benchmarks ]',
+      bH2: '自举实测基准：省流、快返与真抓虫',
+      bSub: '全部数据来自 agent-offload 在自身仓库 Dogfooding 实测（向下滚展开、向上滚回退）。',
+      qsTag: '[ fig. 5 — Install in 60 Seconds ]',
+      qsH2: '60 秒完成零依赖安装',
+      qsSub: '默认 CLI-First（0 常驻 MCP 进程、0 MCP schema token 税），仅在需要时按需开启 MCP 或宿主原生便宜子代理。',
+      faqTag: '[ fig. 6 — Answer-First FAQ · AEO Ready ]',
+      faqH2: '常见问题与架构边界',
+      faqSub: '面向开发者与 AI 搜索引擎的结构化直答；另提供 /llms.txt 与 /llms-full.txt 供大模型一站式拉取。',
+      footerNote: `100% Python stdlib 运行时零依赖 · MIT 协议 · 自动同步自仓库 SSOT (v${ssot.version})`,
+    }
+  : {
+      metaTitle: `agent-offload (v${ssot.version}) — Keep Your Flagship Brain Pinned. Offload the Noise.`,
+      metaDesc:
+        'Zero-dependency (100% Python 3.10+ stdlib) CLI-First, Host-Native Subagent & optional 3-tool MCP task offloading engine for Antigravity, Claude Code, Codex, and Cursor. Protect prefix KV cache with 2x2 routing guardrails.',
+      navDocs: 'Docs',
+      navArch: 'Architecture',
+      navGuardrails: 'Guardrails',
+      navMatrix: '2×2 Matrix',
+      navChangelog: 'Changelog',
+      langSwitch: '中文',
+      eyebrow: `v${ssot.version} · CLI-First · 0 Idle Processes · 100% Python stdlib`,
+      slogan1: 'Keep Your Flagship Brain Pinned.',
+      slogan2: 'Offload the Noise.',
+      heroSub:
+        'Stop invalidating prefix KV caches by toggling models mid-session — and skip heavyweight worktree factories for 60s code scans or diff reviews. Dispatch high-noise tasks to any cheap local CLI, ACP agent, or host-native subagent under deterministic code guardrails.',
+      ctaPrompt: 'Copy Agent Install Prompt',
+      ctaDocs: 'Read Full Docs →',
+      ctaMatrix: 'Explore 2×2 Matrix',
+      kpi1v: '0 deps',
+      kpi1l: '100% Python stdlib runtime',
+      kpi2v: '88%',
+      kpi2l: 'Measured review-diff KV hit',
+      kpi3v: '7.4×',
+      kpi3l: 'Lower cold-start tax (pi)',
+      kvGood: 'agent-offload · Brain Pinned',
+      kvBad: 'Mid-session Model Switch',
+      archTag: '[ fig. 1 — Scroll-Linked SVG Architecture ]',
+      archH2: 'Deterministic Hot Path. Brain-Assisted Cold Path.',
+      archSub:
+        'Scroll down to watch the SVG circuit paths draw in sequence; scroll back up to reverse cleanly. Hot path (<=5ms) never invokes an LLM, never hits the network, and never mutates config.json.',
+      hTag: '[ fig. 2 — Horizontal Scroll Gallery · Scrubbed & Reversible ]',
+      hH2: 'Six Code-Enforced Guardrails — Not Prompt Wishes',
+      hSub: 'On desktop, vertical scrolling smoothly glides horizontally across all 6 engineering cards and rewinds cleanly when scrolling up.',
+      mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
+      mH2: 'True 2×2 Routing Coordinate System — Interactive + Live Beta Gate',
+      mSub:
+        'X-axis (Context Noise) is mechanically observed & enforced by pre_tool_guard.py; Y-axis (Judgment Cost) is Brain-classified with transparent ⚡ AO receipts. Click any node or drag the Beta slider.',
+      bTag: '[ fig. 4 — Measured Dogfooding Benchmarks ]',
+      bH2: 'Measured Benchmarks from Real Dogfooding',
+      bSub: 'Verified measurements from running agent-offload on its own codebase (plays on scroll down, reverses on scroll up).',
+      qsTag: '[ fig. 5 — Install in 60 Seconds ]',
+      qsH2: 'Install Zero-Dep in 60 Seconds',
+      qsSub: 'CLI-First by default (0 idle MCP processes, 0 MCP schema token tax). Opt into Host-Native Subagents or 3-tool MCP only when you need them.',
+      faqTag: '[ fig. 6 — Answer-First FAQ · AEO Ready ]',
+      faqH2: 'Frequently Asked Questions',
+      faqSub: 'Concise, quotable engineering answers for developers and AI answer engines — backed by /llms.txt and /llms-full.txt.',
+      footerNote: `100% zero-dep Python stdlib runtime · MIT License · Auto-synced from repo SSOT (v${ssot.version})`,
+    };
+
+const terminalScenes = isZh
+  ? {
+      research: {
+        good: [88, '88% HIT'],
+        bad: [6, '0% COLD'],
+        lines: [
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research --thinking medium -p '映射 auth token 校验链路'" },
+          { cls: 't-dim', text: '[guard] PreToolUse OK (1.8ms) · 旗舰大脑已锁定（Prefix KV 完整无击穿）' },
+          { cls: 't-dim', text: '[spawn] pi/deepseek-chat · 只读运行时沙箱 + git porcelain SHA-256 审计' },
+          { cls: 't-ok', text: '✓ [VERIFIED] src/auth/jwt.py:42-98 verify_bearer_token()' },
+          { cls: 't-ok', text: '✓ [VERIFIED] src/middleware/session.py:114 refresh_sliding_ttl()' },
+          { cls: 't-receipt', text: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS' },
+        ],
+      },
+      guard: {
+        good: [91, '91% HIT'],
+        bad: [12, 'POLLUTED'],
+        lines: [
+          { cls: 't-dim', text: "[brain] rg 'token' src/  ->  rg 'session' src/  ->  连读 4 个文件 (10m 内第 4 次)" },
+          { cls: 't-warn', text: '[pre_tool_guard] 触发 X 轴防囤积护栏：shell_explore_burst (耗时 2.4ms)' },
+          { cls: 't-dim', text: '[hint] 检测到连续高噪音探索，继续由旗舰大脑拉取将引发 Context-Rot：' },
+          { cls: 't-cmd', pre: '→ ', text: "python3 scripts/offload.py run -s research --cwd . -p '汇总 token 校验入口'" },
+          { cls: 't-receipt warn', text: '⚡ AO Guard: balanced 友善拦截（单次提示）· 设 AGENT_OFFLOAD_STRICT=1 切硬拦截' },
+        ],
+      },
+      council: {
+        good: [88, '88% HIT'],
+        bad: [8, '2× COST'],
+        lines: [
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s review-diff --council -p '审查 git diff HEAD~1'" },
+          { cls: 't-dim', text: '[council] 并行派发异构双模型家族：pi/deepseek-chat + codex/gpt-5-mini' },
+          { cls: 't-dim', text: '[rounds.json] 共享硬上限记录：Round 1 / 2（重述 Prompt 无法绕过）' },
+          { cls: 't-ok', text: '✓ 双模型共识 [HIGH]: scripts/runner.py:418 缺少并发写锁冲突校验' },
+          { cls: 't-warn', text: '△ 家族分歧 [MEDIUM]: 仅 codex 指出 Windows 路径大小写归一化边界' },
+          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 66.6s · 88% KV hit · 抓出 3 个真 Bug · [L2-exec]' },
+        ],
+      },
+    }
+  : {
+      research: {
+        good: [88, '88% HIT'],
+        bad: [6, '0% COLD'],
+        lines: [
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research --thinking medium -p 'Map auth token validation'" },
+          { cls: 't-dim', text: '[guard] PreToolUse OK (1.8ms) · Brain pinned (prefix KV cache intact)' },
+          { cls: 't-dim', text: '[spawn] pi/deepseek-chat · runtime RO hook + git porcelain SHA-256 audit' },
+          { cls: 't-ok', text: '✓ [VERIFIED] src/auth/jwt.py:42-98 verify_bearer_token()' },
+          { cls: 't-ok', text: '✓ [VERIFIED] src/middleware/session.py:114 refresh_sliding_ttl()' },
+          { cls: 't-receipt', text: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS' },
+        ],
+      },
+      guard: {
+        good: [91, '91% HIT'],
+        bad: [12, 'POLLUTED'],
+        lines: [
+          { cls: 't-dim', text: "[brain] rg 'token' src/  ->  rg 'session' src/  ->  4 file reads (burst #4 in 10m)" },
+          { cls: 't-warn', text: '[pre_tool_guard] X-axis anti-hoarding triggered: shell_explore_burst (2.4ms)' },
+          { cls: 't-dim', text: '[hint] Repeated high-noise exploration detected; offload to prevent context rot:' },
+          { cls: 't-cmd', pre: '→ ', text: "python3 scripts/offload.py run -s research --cwd . -p 'Summarize token entrypoints'" },
+          { cls: 't-receipt warn', text: '⚡ AO Guard: balanced 1-time nudge · set AGENT_OFFLOAD_STRICT=1 for hard block' },
+        ],
+      },
+      council: {
+        good: [88, '88% HIT'],
+        bad: [8, '2× COST'],
+        lines: [
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s review-diff --council -p 'Review git diff HEAD~1'" },
+          { cls: 't-dim', text: '[council] Parallel heterogeneous families: pi/deepseek-chat + codex/gpt-5-mini' },
+          { cls: 't-dim', text: '[rounds.json] Persisted shared cap: Round 1 / 2 (immune to prompt rewording)' },
+          { cls: 't-ok', text: '✓ Consensus [HIGH]: scripts/runner.py:418 missing concurrent write-lock guard' },
+          { cls: 't-warn', text: '△ Divergence [MEDIUM]: codex flagged Windows path case-normalization edge case' },
+          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 66.6s · 88% KV hit · caught 3 real bugs · [L2-exec]' },
+        ],
+      },
+    };
+
+const matrixNodes = isZh
+  ? {
+      l1: {
+        code: 'L1-noise · Bottom-Right（默认卸载）',
+        title: '高噪音只读扫描 / 日志排障 / 事实核查',
+        desc: '读 >2 个代码文件、>200 行源码或长日志排障，交给便宜子进程做只读扫描，防止大段低信噪比输出冲刷旗舰大脑上下文。',
+        cmd: "python3 scripts/offload.py run -s research --thinking medium -p '追踪鉴权中间件调用链'",
+        receipt: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS',
+        guards: ['shell_explore_burst', 'git porcelain + SHA-256 RO', '[UNVERIFIED_PATH]'],
+      },
+      l2: {
+        code: 'L2-exec · Bottom-Right（默认卸载）',
+        title: '可机械验证的限定编辑 / 补单测 / Diff 审查',
+        desc: '范围明确且可用单测、Typecheck 或 Linter 快速验真的改动，直接限定 --files 边界与 --verify-cmd 派给手脚闭环执行。',
+        cmd: "python3 scripts/offload.py run -s exec --files scripts/a.py --verify-cmd 'pytest -q'",
+        receipt: '⚡ AO: exec → pi/deepseek-chat · 28.1s · [L2-exec] · scoped-write PASS · 14 passed',
+        guards: ['[TRUST_VIOLATION] 文件越界拦截', 'max_rounds=2', '[STALL_DETECTED]'],
+      },
+      l0: {
+        code: 'L0-tiny · Bottom-Left（大脑直办）',
+        title: '极小且无歧义操作（交接成本 > 执行成本）',
+        desc: '单次 git status、<=120 行限定读取、<=10 行明确修改由 Brain 直接完成；若 15 分钟内累计 >=4 文件或 >=40 行则触发 l0_drift 提醒。',
+        cmd: '# Brain direct — zero offload spawn overhead',
+        receipt: '⚡ AO: brain-direct · [L0-tiny] · 1 file, 6 lines · l0_drift 1/4',
+        guards: ['l0_drift (15m >=4 files / >=40 lines)', '与 edit_burst 去重不双弹'],
+      },
+      l3: {
+        code: 'L3-arch / primary · Top-Left（旗舰必须留守）',
+        title: '架构权衡 / 并发安全 / 核心文风 / 一手高密度 PRD',
+        desc: '验证答案的认知成本几乎等于亲自解决，便宜模型有损压缩会丢失关键 framing；2 轮失败升级的任务也回流此区。',
+        cmd: '# Brain direct — keep primary sources uncompressed in flagship context',
+        receipt: '⚡ AO: brain-direct · [L3-arch] · primary spec read directly',
+        guards: ['[DIRECT_READ_RECOMMENDED]', '[PROXY_MASKING_DETECTED]', '[NEEDS_BRAIN_DECISION]'],
+      },
+      gray: {
+        code: 'G-split / G-trusted · Top-Right（动态灰区）',
+        title: '高噪音 + 高判断成本：默认先拆，仅实证高分可直派',
+        desc: '大型重构或模糊需求默认按 G-split 拆为「L1 收集 → L3 决策 → L2 执行」。只有当本地 14 天衰减 Beta 后验分 >= 80 且 n_eff >= 5 时才解锁 G-trusted。',
+        cmd: "python3 scripts/offload.py run -s independent-plan -p '盲拟缓存失效重构方案'",
+        receipt: '⚡ AO: gray-zone · beta=72 (n_eff=6.2) < 80 -> [G-split] 先 L1 收集再交旗舰大脑',
+        guards: ['14d Decayed Beta Posterior', 'scene@gray 独立分桶防震荡', '绝不静默升级旗舰'],
+      },
+    }
+  : {
+      l1: {
+        code: 'L1-noise · Bottom-Right (Default Offload)',
+        title: 'High-Noise Read Scans / Log Triage / Fact-Check',
+        desc: 'Any scan over >2 code files, >200 lines, call-graphs, or verbose CI logs runs in an isolated read-only cheap worker to keep flagship Brain crisp.',
+        cmd: "python3 scripts/offload.py run -s research --thinking medium -p 'Trace auth middleware flow'",
+        receipt: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS',
+        guards: ['shell_explore_burst', 'git porcelain + SHA-256 RO', '[UNVERIFIED_PATH]'],
+      },
+      l2: {
+        code: 'L2-exec · Bottom-Right (Default Offload)',
+        title: 'Mechanically Verifiable Scoped Edits & Diff Reviews',
+        desc: 'Well-scoped edits, unit tests, and adversarial diff reviews bounded by --files and --verify-cmd so correctness is verified by tests, not guesswork.',
+        cmd: "python3 scripts/offload.py run -s exec --files scripts/a.py --verify-cmd 'pytest -q'",
+        receipt: '⚡ AO: exec → pi/deepseek-chat · 28.1s · [L2-exec] · scoped-write PASS · 14 passed',
+        guards: ['[TRUST_VIOLATION] file confinement', 'max_rounds=2', '[STALL_DETECTED]'],
+      },
+      l0: {
+        code: 'L0-tiny · Bottom-Left (Brain Direct)',
+        title: 'Tiny Unambiguous Actions (Handoff > Work Cost)',
+        desc: 'Single git status, <=120-line bounded read, or <=10-line unambiguous edit stays in Brain; cumulative drift (>=4 files or >=40 lines in 15m) triggers l0_drift.',
+        cmd: '# Brain direct — zero offload spawn overhead',
+        receipt: '⚡ AO: brain-direct · [L0-tiny] · 1 file, 6 lines · l0_drift 1/4',
+        guards: ['l0_drift (15m >=4 files / >=40 lines)', 'deduped with edit_burst'],
+      },
+      l3: {
+        code: 'L3-arch / primary · Top-Left (Brain Mandatory)',
+        title: 'Architecture, Security/Concurrency & Primary PRDs',
+        desc: 'Tasks where verifying the answer costs as much as producing it, or where lossy worker compression ruins high-density specs and editorial voice.',
+        cmd: '# Brain direct — keep primary sources uncompressed in flagship context',
+        receipt: '⚡ AO: brain-direct · [L3-arch] · primary spec read directly',
+        guards: ['[DIRECT_READ_RECOMMENDED]', '[PROXY_MASKING_DETECTED]', '[NEEDS_BRAIN_DECISION]'],
+      },
+      gray: {
+        code: 'G-split / G-trusted · Top-Right (Dynamic Gray Zone)',
+        title: 'High Noise + High Judgment: Split First, Trust Only by Evidence',
+        desc: 'Large ambiguous refactors default to G-split (L1 gather -> L3 decide -> L2 execute). Direct G-trusted offload unlocks only when scene@gray Beta >= 80 and n_eff >= 5.',
+        cmd: "python3 scripts/offload.py run -s independent-plan -p 'Blind cache-invalidation proposal'",
+        receipt: '⚡ AO: gray-zone · beta=72 (n_eff=6.2) < 80 -> [G-split] gather L1 -> decide L3',
+        guards: ['14d Decayed Beta Posterior', 'scene@gray isolated bucket', 'never silent-upgrades flagship'],
+      },
+    };
+
+const quickstartSnippets = {
+  ai: `Install and configure agent-offload by following https://raw.githubusercontent.com/JazzuLu/agent-offload/main/AGENT-INSTALL-PROMPT.md — ask me once to confirm cheap worker/fast model bindings and host MCP/hook setup, verify with \`offload.py doctor\`, and summarize the result.`,
+  posix: `# macOS / Linux / WSL — CLI-First (default · 0 idle MCP procs · 0 MCP schema tokens)
+curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash
+
+# Verify environment & bound cheap workers
+python3 ~/.local/share/agent-offload/scripts/offload.py doctor
+python3 ~/.local/share/agent-offload/scripts/offload.py show`,
+  windows: `# Native Windows (PowerShell 5.1+ / 7+) — CLI-First
+irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1 | iex
+
+# Optional MCP mode (or pass -Lang zh)
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1))) -Mode mcp`,
+  mcp: `# CLI-First Agent Skill via skills.sh
+npx skills add JazzuLu/agent-offload
+
+# Claude Code Plugin Marketplace
+/plugin marketplace add JazzuLu/agent-offload
+/plugin install agent-offload@jazzulu-agent-offload
+
+# Optional Host-Native Cheap Subagents (zero extra API keys)
+python3 ~/.local/share/agent-offload/scripts/offload.py init-host cursor --mode native`,
+};
+
+const hCards = isZh
+  ? [
+      {
+        num: '01 / PREFIX KV-CACHE LOCK',
+        title: '锁死旗舰模型与推理档位',
+        desc: '同一会话中途切便宜模型或降 effort 档位都会立刻击穿前缀 KV Cache。AO 用隔离短命子进程承担噪音，让大脑全程保持高命中。',
+        code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
+      },
+      {
+        num: '02 / PURE CLI-FIRST',
+        title: '默认 0 常驻进程 · <800 常驻 Token',
+        desc: '默认安装不含根 mcp_config.json：零闲置 MCP 进程、零 schema token 税，SKILL.md 严格按需加载，git pull 即时生效。',
+        code: 'rules/AGENTS.md <= 2,200 chars (~550 tok)\nMCP schema tax = 0 tok (opt-in --mode mcp)',
+      },
+      {
+        num: '03 / TIERED READ-ONLY ISOLATION',
+        title: '分层只读隔离 + 全后端 SHA-256 审计',
+        desc: 'codex OS 沙箱、pi 运行时 Hook、claude plan 模式、acp 权限拦截，叠加全后端 git porcelain + 脏文件 SHA-256 核查。',
+        code: '[READ_ONLY_VIOLATION] -> fail-closed\n[FLAGSHIP_LEAK_DETECTED] -> blocked',
+      },
+      {
+        num: '04 / EMPIRICAL BETA POSTERIOR',
+        title: '14 天衰减 Beta 后验评分防通胀',
+        desc: '替代固定加减分漂移：25% 卡死率自动收敛至 60 分；review 场景严禁橡皮图章自动加分，必须由真实证据驱动。',
+        code: 'score = 100 * α_d / (α_d + β_d)\nTrusted: score >= 80 && n_eff >= 5',
+      },
+      {
+        num: '05 / VIRTUAL ROUTE GROUPS',
+        title: '一等虚拟路由组与仅宕机回退',
+        desc: '原生支持 LiteLLM / OpenRouter / 私有网关别名，老版本 fail-closed 拦截；role_pool 仅在 429/5xx 外部故障时切换备选。',
+        code: 'role_pool: ["group:worker", "pi/flash"]\n[FALLBACK: A -> B] · outage-only',
+      },
+      {
+        num: '06 / LOCAL AUDIT DASHBOARD',
+        title: '零依赖本地审计与省钱面板 (offload.py ui)',
+        desc: '按需拉起 127.0.0.1 标准库本地面板：订阅额度 KPI、场景归因漏斗 SVG、任务链、异步任务板与右侧详情抽屉。',
+        img: dashImg,
+        wide: true,
+      },
+    ]
+  : [
+      {
+        num: '01 / PREFIX KV-CACHE LOCK',
+        title: 'Pin Model & Effort Tier',
+        desc: 'Switching models—or even effort tiers—mid-conversation destroys prefix KV caches. AO isolates noisy work in short-lived subprocesses so Brain stays hot.',
+        code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
+      },
+      {
+        num: '02 / PURE CLI-FIRST',
+        title: '0 Idle Processes · <800 Standing Tokens',
+        desc: 'Default checkout ships zero root mcp_config.json: zero idle processes, zero MCP schema tax, SKILL.md loads on demand, instant git pull updates.',
+        code: 'rules/AGENTS.md <= 2,200 chars (~550 tok)\nMCP schema tax = 0 tok (opt-in --mode mcp)',
+      },
+      {
+        num: '03 / TIERED READ-ONLY ISOLATION',
+        title: 'Layered Sandboxes + Post-Run SHA-256',
+        desc: 'OS sandbox (codex), runtime hook (pi), plan mode (claude), Layer-2 JSON-RPC intercept (acp), backed by universal git porcelain + SHA-256 verification.',
+        code: '[READ_ONLY_VIOLATION] -> fail-closed\n[FLAGSHIP_LEAK_DETECTED] -> blocked',
+      },
+      {
+        num: '04 / EMPIRICAL BETA POSTERIOR',
+        title: '14-Day Decayed Beta Scoring',
+        desc: 'Eliminates fixed-delta inflation: a 25% stall rate converges to 60 (never Trusted), and review scenes never auto-earn +alpha for rubber-stamping.',
+        code: 'score = 100 * α_d / (α_d + β_d)\nTrusted: score >= 80 && n_eff >= 5',
+      },
+      {
+        num: '05 / VIRTUAL ROUTE GROUPS',
+        title: 'First-Class route_groups & Outage Fallback',
+        desc: 'Supports LiteLLM, OpenRouter & gateway aliases with fail-closed legacy safety; role_pool falls back strictly on 429/5xx/missing CLI outages.',
+        code: 'role_pool: ["group:worker", "pi/flash"]\n[FALLBACK: A -> B] · outage-only',
+      },
+      {
+        num: '06 / LOCAL AUDIT DASHBOARD',
+        title: 'Zero-Dep Local Audit UI (offload.py ui)',
+        desc: 'On-demand 127.0.0.1 stdlib viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, async job board, and trace inspector.',
+        img: dashImg,
+        wide: true,
+      },
+    ];
+
+const faqList = isZh ? ssot.faq.zh : ssot.faq.en;
+
+const softwareLd = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: 'agent-offload',
+  alternateName: 'AO',
+  applicationCategory: 'DeveloperApplication',
+  operatingSystem: 'macOS, Linux, Windows',
+  softwareVersion: ssot.version,
+  license: 'https://opensource.org/licenses/MIT',
+  url: canonicalUrl,
+  codeRepository: ssot.repo_url,
+  downloadUrl: ssot.mcpb_url,
+  description: copy.metaDesc,
+  inLanguage: isZh ? 'zh-CN' : 'en',
+  author: {
+    '@type': 'Person',
+    name: 'JazzuLu',
+    url: 'https://github.com/JazzuLu',
+  },
+  offers: {
+    '@type': 'Offer',
+    price: '0',
+    priceCurrency: 'USD',
+  },
+};
+
+const faqLd = {
+  '@context': 'https://schema.org',
+  '@type': 'FAQPage',
+  mainEntity: faqList.map((item) => ({
+    '@type': 'Question',
+    name: item.q,
+    acceptedAnswer: {
+      '@type': 'Answer',
+      text: item.a,
+    },
+  })),
+};
+const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+---
+
+<!DOCTYPE html>
+<html lang={isZh ? 'zh-CN' : 'en'} data-lang={lang} data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{copy.metaTitle}</title>
+    <meta name="description" content={copy.metaDesc} />
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href={`${origin}${base}/`} />
+    <link rel="alternate" hreflang="zh-CN" href={`${origin}${base}/zh/`} />
+    <link rel="alternate" hreflang="x-default" href={`${origin}${base}/`} />
+    <link rel="alternate" type="text/markdown" title="LLMs.txt Index" href={`${origin}${base}/llms.txt`} />
+    <link rel="icon" type="image/svg+xml" href={`${base}/favicon.svg`} />
+    <link rel="apple-touch-icon" href={`${base}/ao-logo.svg`} />
+
+    <!-- Open Graph / Social SEO -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="agent-offload" />
+    <meta property="og:title" content={copy.metaTitle} />
+    <meta property="og:description" content={copy.metaDesc} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:locale" content={isZh ? 'zh_CN' : 'en_US'} />
+    <meta property="og:image" content={ogImage} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content={copy.metaTitle} />
+    <meta name="twitter:description" content={copy.metaDesc} />
+    <meta name="twitter:image" content={ogImage} />
+
+    <!-- Fonts -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- AEO / Schema.org Structured Data -->
+    <script type="application/ld+json" set:html={safeJson(softwareLd)} />
+    <script type="application/ld+json" set:html={safeJson(faqLd)} />
+  </head>
+
+  <body>
+    <div class="bp-bg" aria-hidden="true"></div>
+    <div class="bp-ruler left" aria-hidden="true"></div>
+    <div class="bp-ruler right" aria-hidden="true"></div>
+
+    <!-- TOP NAVBAR -->
+    <header class="site-nav">
+      <div class="nav-inner">
+        <a class="brand" href={isZh ? `${base}/zh/` : `${base}/`}>
+          <img src={`${base}/ao-logo.svg`} alt="ao logo" width="30" height="30" />
+          <span>agent-offload</span>
+          <span class="ver-pill">{ssot.tag}</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary">
+          <a href={docsHref}>{copy.navDocs}</a>
+          <a href="#archScrubTrigger">{copy.navArch}</a>
+          <a href="#hscrollSection">{copy.navGuardrails}</a>
+          <a href="#matrix">{copy.navMatrix}</a>
+          <a href={changelogHref}>{copy.navChangelog}</a>
+          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+
+        <div class="nav-actions">
+          <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <!-- 1. HERO + GSAP TYPEWRITER SLOGAN + LIVE CLI TERMINAL -->
+      <section class="hero-sec">
+        <div class="wrap">
+          <div class="hero-grid">
+            <div>
+              <div class="eyebrow">
+                <span class="dot-live"></span>
+                <span>{copy.eyebrow}</span>
+              </div>
+
+              <h1 class="hero-h1" aria-label={`${copy.slogan1} ${copy.slogan2}`}>
+                <span id="twLine1" data-text={copy.slogan1}>{copy.slogan1}</span><br />
+                <span class="tw-accent" id="twLine2" data-text={copy.slogan2}>{copy.slogan2}</span><span class="tw-cursor" aria-hidden="true"></span>
+              </h1>
+
+              <p class="hero-sub">{copy.heroSub}</p>
+
+              <div class="cta-row">
+                <button class="btn btn-primary" id="copyAgentPromptBtn" type="button">
+                  {copy.ctaPrompt}
+                </button>
+                <a class="btn btn-ghost" href={docsHref}>{copy.ctaDocs}</a>
+                <a class="btn btn-ghost" href="#matrix">{copy.ctaMatrix}</a>
+              </div>
+
+              <div class="kpi-row">
+                <div>
+                  <div class="kpi-v">{copy.kpi1v}</div>
+                  <div class="kpi-l">{copy.kpi1l}</div>
+                </div>
+                <div>
+                  <div class="kpi-v">{copy.kpi2v}</div>
+                  <div class="kpi-l">{copy.kpi2l}</div>
+                </div>
+                <div>
+                  <div class="kpi-v">{copy.kpi3v}</div>
+                  <div class="kpi-l">{copy.kpi3l}</div>
+                </div>
+              </div>
+            </div>
+
+            <!-- INTERACTIVE CLI TERMINAL WORKBENCH -->
+            <div class="term-shell">
+              <div class="term-top">
+                <div class="dots"><i></i><i></i><i></i></div>
+                <div class="term-tabs" role="tablist">
+                  <button class="term-tab active" data-scene="research" type="button">1. research</button>
+                  <button class="term-tab" data-scene="guard" type="button">2. guard</button>
+                  <button class="term-tab" data-scene="council" type="button">3. council</button>
+                </div>
+                <span style="font-family:var(--font-mono);font-size:11px;color:#64748b;">offload.py · keys 1/2/3</span>
+              </div>
+              <div class="term-body" id="termBody"></div>
+              <div class="kv-strip">
+                <div>
+                  <div class="kv-head">
+                    <span>{copy.kvGood}</span>
+                    <strong style="color:#34d399;" id="kvGoodVal">88% HIT</strong>
+                  </div>
+                  <div class="kv-track"><div class="kv-fill good" id="kvGoodBar" style="width:88%"></div></div>
+                </div>
+                <div>
+                  <div class="kv-head">
+                    <span>{copy.kvBad}</span>
+                    <strong style="color:#fb7185;" id="kvBadVal">0% COLD</strong>
+                  </div>
+                  <div class="kv-track"><div class="kv-fill bad" id="kvBadBar" style="width:6%"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 2. SCROLL-SCRUBBED BIDIRECTIONAL SVG ARCHITECTURE -->
+      <section class="section" id="archScrubTrigger">
+        <div class="wrap">
+          <div class="v-reveal">
+            <div class="fig-tag">{copy.archTag}</div>
+            <h2 class="sec-h2">{copy.archH2}</h2>
+            <p class="sec-sub">{copy.archSub}</p>
+          </div>
+
+          <div class="arch-card">
+            <svg class="arch-svg" viewBox="0 0 1120 390" fill="none" role="img" aria-label="Hot Path vs Cold Path Architecture">
+              <!-- Layer Bands -->
+              <rect x="14" y="14" width="1092" height="174" rx="12" fill="rgba(16,185,129,0.04)" stroke="rgba(16,185,129,0.22)" stroke-dasharray="5 5" />
+              <text x="32" y="38" fill="#10b981" font-family="var(--font-mono)" font-size="12" font-weight="600">
+                HOT PATH · &lt;= 5ms IN-PROCESS · OFFLINE · NEVER EDITS config.json
+              </text>
+
+              <rect x="14" y="212" width="1092" height="164" rx="12" fill="rgba(56,189,248,0.04)" stroke="rgba(56,189,248,0.22)" stroke-dasharray="5 5" />
+              <text x="32" y="236" fill="#38bdf8" font-family="var(--font-mono)" font-size="12" font-weight="600">
+                COLD PATH · USER-TRIGGERED SETUP / TUNE · FAIL-CLOSED CAS + TTY
+              </text>
+
+              <!-- Hot Path Nodes -->
+              <g class="scrub-node-hot">
+                <rect x="38" y="64" width="196" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--border-strong)" />
+                <text x="56" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">Flagship Brain</text>
+                <text x="56" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Model &amp; effort pinned</text>
+                <text x="56" y="138" fill="#10b981" font-family="var(--font-mono)" font-size="11">Prefix KV Cache intact</text>
+              </g>
+
+              <g class="scrub-node-hot">
+                <rect x="312" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="rgba(16,185,129,0.45)" />
+                <text x="330" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">pre_tool_guard.py</text>
+                <text x="330" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">X-axis burst &amp; l0_drift</text>
+                <text x="330" y="138" fill="#fbbf24" font-family="var(--font-mono)" font-size="11">Lockless O_APPEND events</text>
+              </g>
+
+              <g class="scrub-node-hot">
+                <rect x="608" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="rgba(56,189,248,0.45)" />
+                <text x="626" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">runner.py + role_pool</text>
+                <text x="626" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">pi / codex / acp / api</text>
+                <text x="626" y="138" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">RO sandbox + rounds.json</text>
+              </g>
+
+              <g class="scrub-node-hot">
+                <rect x="900" y="64" width="182" height="92" rx="10" fill="rgba(16,185,129,0.12)" stroke="#10b981" />
+                <text x="918" y="96" fill="#6ee7b7" font-family="var(--font-mono)" font-size="13" font-weight="600">⚡ AO Receipt</text>
+                <text x="918" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">audit.jsonl + Beta</text>
+                <text x="918" y="138" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Concise fact brief</text>
+              </g>
+
+              <!-- Hot Path Scrubbed Circuit Lines -->
+              <path class="scrub-draw-path scrub-draw-hot" d="M 234 110 L 312 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-hot" d="M 530 110 L 608 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-hot" d="M 826 110 L 900 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
+
+              <!-- Cold Path Nodes -->
+              <g class="scrub-node-cold">
+                <rect x="38" y="258" width="270" height="90" rx="10" fill="var(--bg-elev)" stroke="var(--border-strong)" />
+                <text x="56" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">1. offload.py inventory</text>
+                <text x="56" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Sanitized offline local snapshot</text>
+                <text x="56" y="332" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">routing_scores + base_sha256</text>
+              </g>
+
+              <g class="scrub-node-cold">
+                <rect x="414" y="258" width="286" height="90" rx="10" fill="var(--bg-elev)" stroke="rgba(167,139,250,0.45)" />
+                <text x="432" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">2. User Flagship Brain</text>
+                <text x="432" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Reads 4-band rubric + scores</text>
+                <text x="432" y="332" fill="#c4b5fd" font-family="var(--font-mono)" font-size="11">Proposes 2-3 tier fallback ladder</text>
+              </g>
+
+              <g class="scrub-node-cold">
+                <rect x="804" y="258" width="278" height="90" rx="10" fill="var(--bg-elev)" stroke="rgba(56,189,248,0.5)" />
+                <text x="822" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">3. tune --apply / rollback</text>
+                <text x="822" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Fail-closed Python patch gate</text>
+                <text x="822" y="332" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">CAS sha256 + TTY security gate</text>
+              </g>
+
+              <!-- Cold Path Scrubbed Circuit Lines + Vertical Feedback Bridge -->
+              <path class="scrub-draw-path scrub-draw-cold" d="M 308 303 L 414 303" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-cold" d="M 700 303 L 804 303" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-cold" d="M 943 258 L 943 200 L 717 200 L 717 156" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" />
+            </svg>
+            <div class="arch-legend">
+              <span><i class="legend-dot" style="background:#10b981;"></i>Hot Path (&lt;=5ms deterministic)</span>
+              <span><i class="legend-dot" style="background:#38bdf8;"></i>Cold Path (inventory → Brain → tune)</span>
+              <span><i class="legend-dot" style="background:#a78bfa;"></i>Verified CAS Patch → role_pool</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 3. GSAP HORIZONTAL PINNED SCROLL GALLERY (BIDIRECTIONAL SCRUB) -->
+      <section class="hscroll-section" id="hscrollSection">
+        <div class="wrap">
+          <div class="hscroll-head">
+            <div>
+              <div class="fig-tag">{copy.hTag}</div>
+              <h2 class="sec-h2">{copy.hH2}</h2>
+              <p class="sec-sub" style="margin-bottom:0;">{copy.hSub}</p>
+            </div>
+            <div class="hscroll-progress-wrap">
+              <span id="hscrollCounter">01 / 06</span>
+              <div class="hscroll-bar-track">
+                <div class="hscroll-bar-fill" id="hscrollFill"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="hscroll-viewport">
+            <div class="hscroll-track" id="hscrollTrack">
+              {hCards.map((card) => (
+                <article class={`h-card${card.wide ? ' wide' : ''}`}>
+                  <div>
+                    <div class="h-card-num">{card.num}</div>
+                    <h3 style="margin-top:8px;">{card.title}</h3>
+                    <p style="margin-top:8px;">{card.desc}</p>
+                  </div>
+                  {card.code && <pre class="h-card-code">{card.code}</pre>}
+                  {card.img && (
+                    <img
+                      src={card.img}
+                      alt={card.title}
+                      loading="lazy"
+                      width="480"
+                      height="270"
+                    />
+                  )}
+                </article>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 4. INTERACTIVE 2x2 ROUTING COORDINATE SYSTEM SVG + BETA SLIDER -->
+      <section class="section" id="matrix">
+        <div class="wrap">
+          <div class="v-reveal">
+            <div class="fig-tag">{copy.mTag}</div>
+            <h2 class="sec-h2">{copy.mH2}</h2>
+            <p class="sec-sub">{copy.mSub}</p>
+          </div>
+
+          <div class="matrix-layout">
+            <div class="bp-card">
+              <svg class="coord-svg" viewBox="0 0 620 420" role="img" aria-label="2x2 Brain-Worker Routing Coordinate System">
+                <defs>
+                  <pattern id="grayHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(245,158,11,0.22)" stroke-width="2" />
+                  </pattern>
+                  <marker id="aoArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="currentColor" opacity="0.65" />
+                  </marker>
+                </defs>
+
+                <rect x="64" y="34" width="256" height="162" fill="rgba(167,139,250,0.06)" />
+                <rect x="320" y="34" width="268" height="162" fill="url(#grayHatch)" />
+                <rect x="64" y="196" width="256" height="162" fill="rgba(148,163,184,0.05)" />
+                <rect x="320" y="196" width="268" height="162" fill="rgba(16,185,129,0.08)" />
+
+                <line x1="320" y1="34" x2="320" y2="358" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="4 4" />
+                <line x1="64" y1="196" x2="588" y2="196" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="4 4" />
+
+                <!-- Scroll-Scrubbed True X & Y Axes -->
+                <path class="coord-axis-draw" d="M 64 358 L 594 358" stroke="currentColor" stroke-opacity="0.65" stroke-width="1.8" marker-end="url(#aoArrow)" />
+                <path class="coord-axis-draw" d="M 64 358 L 64 24" stroke="currentColor" stroke-opacity="0.65" stroke-width="1.8" marker-end="url(#aoArrow)" />
+
+                <text x="588" y="392" text-anchor="end" fill="currentColor" opacity="0.8" font-family="var(--font-mono)" font-size="11.5">
+                  {isZh ? 'X 轴：上下文污染 / 执行噪音（Guard 机械强制） →' : 'X-Axis: Context Noise / Pollution (Guard-enforced) →'}
+                </text>
+                <text x="20" y="196" text-anchor="middle" transform="rotate(-90 20 196)" fill="currentColor" opacity="0.8" font-family="var(--font-mono)" font-size="11.5">
+                  {isZh ? 'Y 轴：验证与判断成本（Brain 建议分级） →' : 'Y-Axis: Verification & Judgment Cost (Advisory) →'}
+                </text>
+
+                <text x="76" y="54" fill="#a78bfa" font-family="var(--font-mono)" font-size="11" font-weight="600">
+                  {isZh ? 'TOP-LEFT · L3 旗舰留守' : 'TOP-LEFT · L3 BRAIN MANDATORY'}
+                </text>
+                <text x="576" y="54" text-anchor="end" fill="#f59e0b" font-family="var(--font-mono)" font-size="11" font-weight="600">
+                  {isZh ? 'TOP-RIGHT · G 动态灰区' : 'TOP-RIGHT · G GRAY ZONE'}
+                </text>
+                <text x="76" y="346" fill="currentColor" opacity="0.55" font-family="var(--font-mono)" font-size="11">
+                  {isZh ? 'BOTTOM-LEFT · L0 极小直办' : 'BOTTOM-LEFT · L0 BRAIN DIRECT'}
+                </text>
+                <text x="576" y="346" text-anchor="end" fill="#10b981" font-family="var(--font-mono)" font-size="11" font-weight="600">
+                  {isZh ? 'BOTTOM-RIGHT · L1/L2 默认卸载' : 'BOTTOM-RIGHT · L1/L2 OFFLOAD'}
+                </text>
+
+                <g class="coord-node" data-node="l3" transform="translate(178, 110)">
+                  <circle class="ring" r="18" fill="none" stroke="#a78bfa" opacity="0.35" />
+                  <circle class="core" r="8" fill="#a78bfa" />
+                  <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L3-arch / primary</text>
+                </g>
+
+                <g class="coord-node" data-node="gray" transform="translate(454, 114)">
+                  <circle id="grayRing" class="ring" r="20" fill="none" stroke="#f59e0b" opacity="0.45" />
+                  <circle id="grayCore" class="core" r="9" fill="#f59e0b" />
+                  <text id="grayLabel" y="34" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">G-split (Beta 72)</text>
+                </g>
+
+                <g class="coord-node" data-node="l0" transform="translate(168, 276)">
+                  <circle class="ring" r="16" fill="none" stroke="#94a3b8" opacity="0.35" />
+                  <circle class="core" r="7.5" fill="#94a3b8" />
+                  <text y="30" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L0-tiny</text>
+                </g>
+
+                <g class="coord-node active" data-node="l1" transform="translate(402, 262)">
+                  <circle class="ring" r="19" fill="none" stroke="#38bdf8" opacity="0.55" />
+                  <circle class="core" r="8.5" fill="#38bdf8" />
+                  <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L1-noise</text>
+                </g>
+
+                <g class="coord-node" data-node="l2" transform="translate(514, 294)">
+                  <circle class="ring" r="18" fill="none" stroke="#10b981" opacity="0.45" />
+                  <circle class="core" r="8.5" fill="#10b981" />
+                  <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L2-exec</text>
+                </g>
+              </svg>
+
+              <div class="beta-strip">
+                <span><strong>routing_scores.json</strong> · scene@gray Beta:</span>
+                <input type="range" id="betaSlider" min="45" max="92" value="72" aria-label="Beta posterior score" />
+                <span id="betaNum" style="min-width:58px;text-align:right;">72 / 100</span>
+                <span class="beta-pill split" id="betaBadge"></span>
+              </div>
+            </div>
+
+            <aside class="bp-card inspector" aria-live="polite">
+              <div class="ins-badge" id="insCode"></div>
+              <h3 id="insTitle" style="font-size:20px;letter-spacing:-0.02em;"></h3>
+              <p id="insDesc" style="font-size:14px;color:var(--fg-muted);"></p>
+              <div>
+                <div class="ins-label">CLI Command</div>
+                <div class="ins-code" id="insCmd"></div>
+              </div>
+              <div>
+                <div class="ins-label">⚡ AO v2 Receipt</div>
+                <div class="ins-code" style="color:#a7f3d0;" id="insReceipt"></div>
+              </div>
+              <div>
+                <div class="ins-label">Active Guardrails</div>
+                <div class="tag-list" id="insGuards"></div>
+              </div>
+              <div style="margin-top:auto;padding-top:8px;">
+                <a class="btn btn-ghost" href={matrixDocsHref} style="width:100%;justify-content:center;">
+                  {isZh ? '查看完整 2×2 与兼容矩阵文档 →' : 'View Full 2×2 & Compatibility Matrix →'}
+                </a>
+              </div>
+            </aside>
+          </div>
+        </div>
+      </section>
+
+      <!-- 5. MEASURED BENCHMARKS (BIDIRECTIONAL VERTICAL SCROLL) -->
+      <section class="section">
+        <div class="wrap">
+          <div class="v-reveal">
+            <div class="fig-tag">{copy.bTag}</div>
+            <h2 class="sec-h2">{copy.bH2}</h2>
+            <p class="sec-sub">{copy.bSub}</p>
+          </div>
+
+          <div class="bench-grid">
+            <div class="bp-card v-reveal">
+              <div class="ins-label">{isZh ? '最小文件读取冷启动税 (plugin.json)' : 'Cold-Start Context Tax (plugin.json)'}</div>
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:10px;">
+                <span>pi (recommended)</span>
+                <strong style="color:var(--accent);">4.4s · 6.9k tok (7.4× lower)</strong>
+              </div>
+              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:14%"></div></div>
+
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:14px;">
+                <span>opencode</span>
+                <span style="color:var(--fg-muted);">14.0s · 51.1k tok</span>
+              </div>
+              <div class="bench-bar-track"><div class="bench-bar-fill slow" style="width:100%"></div></div>
+            </div>
+
+            <div class="bp-card v-reveal">
+              <div class="ins-label">{isZh ? '对抗式自审 (review-diff) 与并行加速' : 'Adversarial Self-Review & Batch Speedup'}</div>
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:10px;">
+                <span>review-diff KV Cache Hit</span>
+                <strong style="color:var(--accent);">88% (237.6k cached · 3 real bugs)</strong>
+              </div>
+              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:88%"></div></div>
+
+              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:14px;">
+                <span>3-way offload.py batch</span>
+                <strong style="color:var(--blue);">2.2× speedup · 73% KV hit</strong>
+              </div>
+              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:73%"></div></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. QUICKSTART 60s -->
+      <section class="section" id="quickstart">
+        <div class="wrap">
+          <div class="v-reveal">
+            <div class="fig-tag">{copy.qsTag}</div>
+            <h2 class="sec-h2">{copy.qsH2}</h2>
+            <p class="sec-sub">{copy.qsSub}</p>
+          </div>
+
+          <div class="qs-tabs" role="tablist">
+            <button class="qs-tab active" data-qs="ai" type="button">{isZh ? 'AI 自动安装指令（推荐）' : 'AI Agent Prompt (Rec.)'}</button>
+            <button class="qs-tab" data-qs="posix" type="button">macOS / Linux / WSL</button>
+            <button class="qs-tab" data-qs="windows" type="button">Windows PowerShell</button>
+            <button class="qs-tab" data-qs="mcp" type="button">skills.sh / Marketplace / Native</button>
+          </div>
+
+          <div class="qs-pre-wrap">
+            <button class="qs-copy" id="qsCopyBtn" type="button">{isZh ? '复制' : 'Copy'}</button>
+            <pre><code id="qsCode"></code></pre>
+          </div>
+        </div>
+      </section>
+
+      <!-- 7. ANSWER-FIRST FAQ (AEO / SCHEMA.ORG FAQPAGE SYNCED) -->
+      <section class="section" id="faq" style="border-bottom:0;">
+        <div class="wrap">
+          <div class="v-reveal">
+            <div class="fig-tag">{copy.faqTag}</div>
+            <h2 class="sec-h2">{copy.faqH2}</h2>
+            <p class="sec-sub">{copy.faqSub}</p>
+          </div>
+
+          <div class="faq-list">
+            {faqList.map((item, idx) => (
+              <details class="faq-item v-reveal" open={idx === 0}>
+                <summary>{item.q}</summary>
+                <p>{item.a}</p>
+              </details>
+            ))}
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap footer-inner">
+        <div style="display:flex;align-items:center;gap:10px;">
+          <img src={`${base}/ao-logo.svg`} alt="ao" width="22" height="22" />
+          <span>{copy.footerNote}</span>
+        </div>
+        <div class="footer-links">
+          <a href={docsHref}>{copy.navDocs}</a>
+          <a href={`${base}/llms.txt`}>llms.txt</a>
+          <a href={`${base}/llms-full.txt`}>llms-full.txt</a>
+          <a href={`${base}/sitemap-index.xml`}>sitemap</a>
+          <a href={ssot.release_url} target="_blank" rel="noopener">{ssot.tag}</a>
+          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub</a>
+        </div>
+      </div>
+    </footer>
+
+    <div class="toast" id="aoToast"></div>
+
+    <script id="aoScenesData" type="application/json" set:html={safeJson(terminalScenes)} />
+    <script id="aoNodesData" type="application/json" set:html={safeJson(matrixNodes)} />
+    <script id="aoQuickstartData" type="application/json" set:html={safeJson(quickstartSnippets)} />
+
+    <script>
+      import { initLandingExperience } from '../scripts/landing-motion';
+      initLandingExperience();
+    </script>
+  </body>
+</html>

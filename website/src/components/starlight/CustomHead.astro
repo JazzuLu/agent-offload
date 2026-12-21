@@ -1,0 +1,85 @@
+---
+import Default from '@astrojs/starlight/components/Head.astro';
+import ssot from '../../data/ssot.json';
+
+const { entry, locale, lang } = Astro.locals.starlightRoute;
+const origin = 'https://jazzulu.github.io';
+const base = '/agent-offload';
+const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
+const canonicalUrl = `${origin}${currentPath}`;
+const isZh = locale === 'zh' || lang === 'zh-CN';
+
+const stripped = currentPath.replace(/^\/agent-offload/, '');
+const enPath = stripped.startsWith('/zh/') ? stripped.replace(/^\/zh/, '') : stripped;
+const zhPath = stripped.startsWith('/zh/') ? stripped : `/zh${stripped}`;
+
+const title = entry?.data?.title ?? 'agent-offload Docs';
+const description =
+  entry?.data?.description ??
+  'Zero-dependency CLI-First, Host-Native Subagent & optional-MCP Brain-Hands task offloading engine for AI coding agents.';
+const ogImage = `${origin}${base}/og-card.png`;
+
+const articleLd = {
+  '@context': 'https://schema.org',
+  '@type': 'TechArticle',
+  headline: title,
+  description,
+  url: canonicalUrl,
+  inLanguage: isZh ? 'zh-CN' : 'en',
+  version: ssot.version,
+  author: {
+    '@type': 'Person',
+    name: 'JazzuLu',
+    url: 'https://github.com/JazzuLu',
+  },
+  publisher: {
+    '@type': 'Organization',
+    name: 'agent-offload',
+    url: `${origin}${base}/`,
+    logo: {
+      '@type': 'ImageObject',
+      url: `${origin}${base}/ao-logo.svg`,
+    },
+  },
+  mainEntityOfPage: canonicalUrl,
+};
+
+const breadcrumbLd = {
+  '@context': 'https://schema.org',
+  '@type': 'BreadcrumbList',
+  itemListElement: [
+    {
+      '@type': 'ListItem',
+      position: 1,
+      name: isZh ? '首页' : 'Home',
+      item: `${origin}${base}${isZh ? '/zh/' : '/'}`,
+    },
+    {
+      '@type': 'ListItem',
+      position: 2,
+      name: isZh ? '文档' : 'Docs',
+      item: `${origin}${base}${isZh ? '/zh/docs/' : '/docs/'}`,
+    },
+    {
+      '@type': 'ListItem',
+      position: 3,
+      name: title,
+      item: canonicalUrl,
+    },
+  ],
+};
+const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
+---
+
+<Default {...Astro.props}><slot /></Default>
+<link rel="alternate" hreflang="en" href={`${origin}${base}${enPath}`} />
+<link rel="alternate" hreflang="zh-CN" href={`${origin}${base}${zhPath}`} />
+<link rel="alternate" hreflang="x-default" href={`${origin}${base}${enPath}`} />
+<link rel="alternate" type="text/markdown" title="LLMs.txt Index" href={`${origin}${base}/llms.txt`} />
+<meta property="og:image" content={ogImage} />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:image" content={ogImage} />
+<script type="application/ld+json" set:html={safeJson(articleLd)} />
+<script type="application/ld+json" set:html={safeJson(breadcrumbLd)} />
