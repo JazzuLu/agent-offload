@@ -1185,11 +1185,12 @@ def _render_shell(
         ("changelog", t["nav_changelog"]),
         ("roadmap", t["nav_roadmap"]),
     ]
-    nav_html = "".join(
-        f'<a href="{html.escape(_page_href(lang, slug, lang, s), quote=True)}"'
-        f'{" class=\"active\"" if s == slug else ""}>{html.escape(label)}</a>'
-        for s, label in nav_items
-    )
+    nav_parts: list[str] = []
+    for s, label in nav_items:
+        cls_attr = ' class="active"' if s == slug else ""
+        href = html.escape(_page_href(lang, slug, lang, s), quote=True)
+        nav_parts.append(f'<a href="{href}"{cls_attr}>{html.escape(label)}</a>')
+    nav_html = "".join(nav_parts)
     lang_href = _page_href(lang, slug, other_lang, slug)
     home_href = _page_href(lang, slug, lang, "index")
 
