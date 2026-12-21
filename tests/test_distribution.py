@@ -200,9 +200,11 @@ class MultiRegistryManifestTests(unittest.TestCase):
             self.assertNotIn("scripts/install.sh", names)
             self.assertNotIn("scripts/install.ps1", names)
             self.assertNotIn("scripts/build_mcpb.py", names)
-            self.assertNotIn("scripts/build_portal.py", names)
+            self.assertNotIn("scripts/sync_docs_ssot.py", names)
             self.assertNotIn("scripts/check_release.py", names)
-            self.assertFalse(any(n.startswith("tests/") or n.startswith("docs/") for n in names))
+            self.assertFalse(
+                any(n.startswith("tests/") or n.startswith("docs/") or n.startswith("website/") for n in names)
+            )
 
             manifest = json.loads(zf.read("manifest.json").decode("utf-8"))
             self.assertEqual(manifest["manifest_version"], "0.3")

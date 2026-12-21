@@ -57,7 +57,7 @@ RUNTIME_GLOBS = (
     ("scripts", "*.ts"),
     ("skills/agent-offload", "SKILL.md"),
 )
-EXCLUDED_SCRIPT_NAMES = frozenset({"build_mcpb.py", "build_portal.py", "check_release.py"})
+EXCLUDED_SCRIPT_NAMES = frozenset({"build_mcpb.py", "sync_docs_ssot.py", "check_release.py"})
 
 
 def _read_plugin_meta(root: pathlib.Path = REPO_ROOT) -> dict[str, Any]:

@@ -1,0 +1,79 @@
+---
+import Default from '@astrojs/starlight/components/PageTitle.astro';
+
+const { id, locale, lang } = Astro.locals.starlightRoute;
+const base = '/agent-offload';
+const isZh = locale === 'zh' || lang === 'zh-CN';
+const homeHref = isZh ? `${base}/zh/` : `${base}/`;
+
+const normId = (id || '').replace(/^zh\//, '').replace(/\/index$/, '');
+const slugMap: Record<string, string> = {
+  docs: 'docs-overview',
+  'docs/quickstart': 'quickstart',
+  'docs/modes': 'modes',
+  'docs/comparison': 'comparison',
+  'docs/guardrails': 'guardrails',
+  'docs/playbook': 'playbook',
+  'docs/routing-baseline': 'routing-baseline',
+  'docs/matrix': 'matrix',
+  'docs/scenes': 'scenes-index',
+  'docs/changelog': 'changelog',
+  'docs/roadmap': 'roadmap',
+};
+
+let rawSlug = slugMap[normId];
+if (!rawSlug && normId.startsWith('docs/scenes/')) {
+  rawSlug = `scene-${normId.replace('docs/scenes/', '')}`;
+} else if (!rawSlug && normId.startsWith('docs/specs/')) {
+  rawSlug = `spec-${normId.replace('docs/specs/', '')}`;
+}
+const rawUrl = rawSlug ? `${base}/raw/${rawSlug}.md` : `${base}/llms-full.txt`;
+---
+
+<Default {...Astro.props} />
+<div class="ao-page-bar">
+  <div class="ao-bar-left">
+    <a class="ao-pill-btn" href={homeHref}>
+      ← {isZh ? '返回官网首页' : 'Back to Home'}
+    </a>
+    <a class="ao-pill-btn" href={`${base}/llms.txt`} target="_blank" rel="noopener">
+      llms.txt
+    </a>
+  </div>
+  <div class="ao-bar-right">
+    <button
+      class="ao-pill-btn"
+      type="button"
+      data-copy-llm={rawUrl}
+      data-label-default={isZh ? '复制给 LLM (.md)' : 'Copy for LLM (.md)'}
+      data-label-done={isZh ? '✓ 已复制 Markdown' : '✓ Copied Markdown'}
+    >
+      {isZh ? '复制给 LLM (.md)' : 'Copy for LLM (.md)'}
+    </button>
+    <a class="ao-pill-btn" href={rawUrl} target="_blank" rel="noopener">
+      {isZh ? '查看原 .md ↗' : 'View .md ↗'}
+    </a>
+  </div>
+</div>
+
+<script>
+  document.querySelectorAll<HTMLButtonElement>('[data-copy-llm]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const url = btn.getAttribute('data-copy-llm');
+      if (!url) return;
+      const doneText = btn.getAttribute('data-label-done') || '✓ Copied';
+      const defaultText = btn.getAttribute('data-label-default') || 'Copy for LLM (.md)';
+      try {
+        const res = await fetch(url);
+        const md = await res.text();
+        await navigator.clipboard.writeText(md);
+        btn.textContent = doneText;
+        setTimeout(() => {
+          btn.textContent = defaultText;
+        }, 1800);
+      } catch {
+        window.open(url, '_blank', 'noopener');
+      }
+    });
+  });
+</script>

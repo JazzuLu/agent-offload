@@ -1,0 +1,20 @@
+{
+  "name": "agent-offload-portal",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "sync": "python3 ../scripts/sync_docs_ssot.py --website-dir .",
+    "dev": "npm run sync && astro dev",
+    "build": "npm run sync && astro build",
+    "build:only": "astro build",
+    "preview": "astro preview",
+    "check": "astro check"
+  },
+  "dependencies": {
+    "@astrojs/sitemap": "^3.3.0",
+    "@astrojs/starlight": "^0.32.6",
+    "astro": "^5.5.5",
+    "gsap": "^3.12.7"
+  }
+}

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for zero-dependency bilingual GitHub Pages portal generator (#17, #18)."""
+"""Unit tests for zero-dependency SSOT portal sync & AEO/SEO generator (#148)."""
 
 from __future__ import annotations
 
@@ -14,94 +14,86 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS_DIR = ROOT / "scripts"
 sys.path.insert(0, str(SCRIPTS_DIR))
 
-import build_portal  # noqa: E402
+import sync_docs_ssot  # noqa: E402
 
 
-class PortalBuilderTests(unittest.TestCase):
-    def test_build_and_verify_portal_end_to_end_and_deterministic(self) -> None:
+class PortalSSOTSyncTests(unittest.TestCase):
+    def test_sync_is_deterministic_and_covers_all_ssots_and_aeo(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            out_a = pathlib.Path(td) / "site_a"
-            out_b = pathlib.Path(td) / "site_b"
+            dir_a = pathlib.Path(td) / "web_a"
+            dir_b = pathlib.Path(td) / "web_b"
 
-            meta_a = build_portal.build_portal(out_a, ROOT)
-            verified = build_portal.verify_portal(out_a, ROOT)
-            self.assertEqual(meta_a, verified)
-
-            meta_b = build_portal.build_portal(out_b, ROOT)
+            meta_a = sync_docs_ssot.sync_docs_ssot(dir_a, ROOT)
+            meta_b = sync_docs_ssot.sync_docs_ssot(dir_b, ROOT)
             self.assertEqual(meta_a, meta_b)
 
-            # Deterministic HTML & JSON bytes across repeated builds
-            for rel in meta_a["pages"]:
+            # Verify deterministic bytes across repeated runs
+            for rel in (
+                *meta_a["docs"],
+                *meta_a["raw"],
+                "src/data/ssot.json",
+                "public/llms.txt",
+                "public/llms-full.txt",
+                "public/robots.txt",
+                "public/.nojekyll",
+            ):
                 self.assertEqual(
-                    (out_a / rel).read_bytes(),
-                    (out_b / rel).read_bytes(),
-                    f"Non-deterministic HTML output for {rel}",
+                    (dir_a / rel).read_bytes(),
+                    (dir_b / rel).read_bytes(),
+                    f"Non-deterministic synced output for {rel}",
                 )
-            self.assertEqual(
-                (out_a / "data" / "portal-meta.json").read_bytes(),
-                (out_b / "data" / "portal-meta.json").read_bytes(),
-            )
 
-            # Live SSOT content assertions
-            en_matrix = (out_a / "matrix" / "index.html").read_text(encoding="utf-8")
-            zh_matrix = (out_a / "zh" / "matrix" / "index.html").read_text(encoding="utf-8")
-            for marker in ("L0-tiny", "L1-noise", "G-trusted", "strong_review", "opencode", "Antigravity", "Cursor"):
+            # EN & ZH Starlight docs parity
+            self.assertGreaterEqual(meta_a["doc_count"], 40)
+            self.assertGreaterEqual(meta_a["scene_count"], 7)
+            self.assertEqual(meta_a["spec_count"], 5)
+
+            en_matrix = (dir_a / "src" / "content" / "docs" / "docs" / "matrix.md").read_text(encoding="utf-8")
+            zh_matrix = (dir_a / "src" / "content" / "docs" / "zh" / "docs" / "matrix.md").read_text(encoding="utf-8")
+            for marker in ("L0-tiny", "L1-noise", "G-trusted", "strong_review", "Antigravity", "Cursor"):
                 self.assertIn(marker, en_matrix)
                 self.assertIn(marker, zh_matrix)
 
-            en_docs = (out_a / "docs" / "index.html").read_text(encoding="utf-8")
+            # Verify all 7 scenes & 5 specs synced
             for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "fact-check"):
-                self.assertIn(f"<code>{scene}</code>", en_docs)
+                self.assertTrue((dir_a / "src" / "content" / "docs" / "docs" / "scenes" / f"{scene}.md").is_file())
+                self.assertTrue((dir_a / "src" / "content" / "docs" / "zh" / "docs" / "scenes" / f"{scene}.md").is_file())
 
-            en_cl = (out_a / "changelog" / "index.html").read_text(encoding="utf-8")
+            for spec in (
+                "routing-intelligence",
+                "native-subagent-offload",
+                "acp-adapter",
+                "multi-registry-distribution",
+                "auto-update-check",
+            ):
+                self.assertTrue((dir_a / "src" / "content" / "docs" / "docs" / "specs" / f"{spec}.md").is_file())
+                self.assertTrue((dir_a / "src" / "content" / "docs" / "zh" / "docs" / "specs" / f"{spec}.md").is_file())
+
+            # AEO outputs: llms.txt, llms-full.txt, robots.txt, ssot.json
+            ssot = json.loads((dir_a / "src" / "data" / "ssot.json").read_text(encoding="utf-8"))
             plugin_ver = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
-            self.assertIn(f"v{plugin_ver}", en_cl)
+            self.assertEqual(ssot["version"], plugin_ver)
+            self.assertGreaterEqual(len(ssot["faq"]["en"]), 4)
+            self.assertGreaterEqual(len(ssot["faq"]["zh"]), 4)
 
-            en_rm = (out_a / "roadmap" / "index.html").read_text(encoding="utf-8")
-            self.assertIn("Anti-Roadmap", en_rm)
+            llms_txt = (dir_a / "public" / "llms.txt").read_text(encoding="utf-8")
+            self.assertIn(f"v{plugin_ver}", llms_txt)
+            self.assertIn("llms-full.txt", llms_txt)
 
-            # EN uses dashboard.png; ZH uses dashboard-zh.png
-            self.assertIn("assets/dashboard.png", (out_a / "index.html").read_text(encoding="utf-8"))
-            self.assertIn("assets/dashboard-zh.png", (out_a / "zh" / "index.html").read_text(encoding="utf-8"))
+            robots = (dir_a / "public" / "robots.txt").read_text(encoding="utf-8")
+            self.assertIn("GPTBot", robots)
+            self.assertIn("ClaudeBot", robots)
+            self.assertIn("sitemap-index.xml", robots)
 
-    def test_inline_markdown_renderer_blocks_xss_and_unsafe_urls(self) -> None:
-        raw = '<script>alert(1)</script> [bad](javascript:alert(1)) [proto](//evil.example/x) [ok](https://example.com) `<b>code</b>` **bold**'
-        rendered = build_portal.render_inline_md(raw)
-        self.assertNotIn("<script>", rendered)
-        self.assertNotIn("javascript:", rendered)
-        self.assertNotIn("evil.example", rendered)
-        self.assertIn("&lt;script&gt;alert(1)&lt;/script&gt;", rendered)
-        self.assertIn('href="https://example.com"', rendered)
-        self.assertIn("<code>&lt;b&gt;code&lt;/b&gt;</code>", rendered)
-        self.assertIn("<strong>bold</strong>", rendered)
-
-    def test_build_portal_refuses_unsafe_output_directories(self) -> None:
+    def test_sync_refuses_unsafe_target_directories(self) -> None:
         with self.assertRaisesRegex(ValueError, "Refusing"):
-            build_portal.build_portal(ROOT, ROOT)
+            sync_docs_ssot.sync_docs_ssot(ROOT, ROOT)
         with self.assertRaisesRegex(ValueError, "Refusing"):
-            build_portal.build_portal(ROOT.parent, ROOT)
+            sync_docs_ssot.sync_docs_ssot(ROOT.parent, ROOT)
 
-    def test_verify_portal_fails_closed_on_broken_link_or_missing_nojekyll(self) -> None:
-        with tempfile.TemporaryDirectory() as td:
-            out = pathlib.Path(td) / "site"
-            build_portal.build_portal(out, ROOT)
-
-            # Break a local link in docs/index.html
-            docs_html = out / "docs" / "index.html"
-            orig = docs_html.read_text(encoding="utf-8")
-            docs_html.write_text(orig.replace("</body>", '<a href="../does-not-exist/">broken</a></body>'), encoding="utf-8")
-            with self.assertRaisesRegex(ValueError, "broken local href"):
-                build_portal.verify_portal(out, ROOT)
-
-            # Restore and remove .nojekyll
-            docs_html.write_text(orig, encoding="utf-8")
-            (out / ".nojekyll").unlink()
-            with self.assertRaisesRegex(ValueError, r"\.nojekyll"):
-                build_portal.verify_portal(out, ROOT)
-
-    def test_build_portal_is_pure_stdlib_with_zero_sibling_imports(self) -> None:
-        sibling_names = {py.stem for py in SCRIPTS_DIR.glob("*.py") if py.name != "build_portal.py"}
-        tree = ast.parse((SCRIPTS_DIR / "build_portal.py").read_text(encoding="utf-8"))
+    def test_sync_docs_ssot_is_pure_stdlib_with_zero_sibling_imports(self) -> None:
+        sibling_names = {py.stem for py in SCRIPTS_DIR.glob("*.py") if py.name != "sync_docs_ssot.py"}
+        tree = ast.parse((SCRIPTS_DIR / "sync_docs_ssot.py").read_text(encoding="utf-8"))
         imported: list[str] = []
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
@@ -110,20 +102,31 @@ class PortalBuilderTests(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.append(node.module.split(".", 1)[0])
         bad = [m for m in imported if m in sibling_names]
-        self.assertEqual(bad, [], f"build_portal.py must stay a pure stdlib leaf (imported siblings: {bad})")
+        self.assertEqual(bad, [], f"sync_docs_ssot.py must stay a pure stdlib leaf (imported siblings: {bad})")
 
     def test_cli_check_entrypoint_exits_zero(self) -> None:
-        self.assertEqual(build_portal.main(["--check"]), 0)
+        self.assertEqual(sync_docs_ssot.main(["--check"]), 0)
 
-    def test_pages_workflow_exists_and_uses_official_deploy_pages(self) -> None:
-        wf = ROOT / ".github" / "workflows" / "pages.yml"
-        self.assertTrue(wf.is_file(), ".github/workflows/pages.yml must exist")
-        txt = wf.read_text(encoding="utf-8")
-        self.assertIn("scripts/build_portal.py --output dist/site --check", txt)
-        self.assertIn("actions/deploy-pages@v4", txt)
-        self.assertIn("pages: write", txt)
-        push_keys = [line for line in txt.splitlines() if line == "  push:"]
-        self.assertEqual(len(push_keys), 1, f"Expected exactly 1 push: trigger block, found {len(push_keys)}")
+    def test_workflows_and_isolated_website_exist(self) -> None:
+        pages_wf = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
+        self.assertIn("actions/deploy-pages@v4", pages_wf)
+        self.assertIn("scripts/sync_docs_ssot.py --check", pages_wf)
+        self.assertIn("website/dist", pages_wf)
+
+        self.assertTrue((ROOT / "website" / "package.json").is_file())
+        self.assertTrue((ROOT / "website" / "astro.config.mjs").is_file())
+        self.assertTrue((ROOT / "website" / "public" / "ao-logo.svg").is_file())
+        self.assertTrue((ROOT / "website" / "public" / "favicon.svg").is_file())
+        self.assertTrue((ROOT / "website" / "public" / "og-card.png").is_file())
+
+        # Regression: inline JSON-LD / JSON script blocks must escape '<' to prevent </script> breakout
+        for tpl in (
+            ROOT / "website" / "src" / "components" / "LandingPage.astro",
+            ROOT / "website" / "src" / "components" / "starlight" / "CustomHead.astro",
+        ):
+            src = tpl.read_text(encoding="utf-8")
+            self.assertIn("replace(/</g, '\\\\u003c')", src)
+            self.assertNotIn("set:html={JSON.stringify(", src)
 
 
 if __name__ == "__main__":
