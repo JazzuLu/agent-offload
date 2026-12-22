@@ -614,7 +614,7 @@ def _prepare_cli_prompt(
     is_batch = platform_io.is_batch_wrapper(backend_info.binary)
     if (
         not is_batch
-        and backend_info.name in ("pi", "claude")
+        and backend_info.name in ("pi", "claude", "grok")
         and len(sys_prompt) <= 8_000
     ):
         task_spill = platform_io.prepare_cli_prompt(
@@ -641,6 +641,9 @@ def _prepare_cli_prompt(
                     list(at_files) + [f"@{task_spill.spill_path}"],
                     task_spill,
                 )
+            if backend_info.name == "grok":
+                # Grok supports native `--prompt-file <path>`, which works even in tool-less fast mode (`--tools ""`).
+                return sys_prompt, "", list(at_files) + [f"@{task_spill.spill_path}"], task_spill
             return sys_prompt, task_spill.argv_prompt, list(at_files), task_spill
 
     combined = f"[SYSTEM INSTRUCTIONS]\n{sys_prompt}\n\n[TASK]\n{final_prompt}"

@@ -450,7 +450,7 @@ def native_harness_tips(
             "Native-harness tip: match models to their native CLI harness (e.g. codex/kimi/claude) or pin a single cache_sticky=true target "
             f"for multi-turn scenes instead of non-sticky route_group(s): {', '.join(sorted(non_sticky))}."
         )
-    unbound_native = [b for b in ("kimi", "codex", "claude") if b in installed]
+    unbound_native = [b for b in ("grok", "kimi", "codex", "claude") if b in installed]
     backends_cfg = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
     unbound_native = [
         b for b in unbound_native

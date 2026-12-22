@@ -75,8 +75,10 @@ DEFAULT_FORBIDDEN_MODELS = (
     "o3-pro",
     "gemini-2.5-pro",
     "gemini-3-pro",
+    "grok-4.7",
 )
 _CHEAP_VARIANT_TOKENS = frozenset({"mini", "nano", "flash", "lite", "micro", "haiku", "small"})
+_EXPLICIT_CHEAP_EXCEPTIONS = frozenset({"grok-4.7-build-fast"})
 
 NON_LISTABLE_HINTS: dict[str, dict[str, str]] = {
     "claude": {
@@ -116,6 +118,7 @@ COLD_START_NOTES: dict[str, str] = {
     "opencode": "Higher cold-start context (~50k tok, ~7x pi); no native read-only CLI flag or runtime hook (post-run git porcelain/SHA-256 audit only).",
     "kimi": "Requires local `/login` and configured model; omits `--auto` on read, no runtime hook (post-run git audit only).",
     "claude": "Uses CLI `--permission-mode plan` for read-only scenes + post-run git audit.",
+    "grok": "Native Grok Build CLI (`grok -p --output-format json`) with `--permission-mode plan` + read-only tool allowlist + native session resume & high KV cache affinity.",
     "codex": "Uses OS sandbox (`--sandbox read-only` / `workspace-write`) + post-run git audit; session resume not supported.",
     "gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked; post-run git audit).",
     "api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); tool-less read-only.",
@@ -127,6 +130,7 @@ READ_ONLY_GUARD_TIERS: dict[str, str] = {
     "pi": "runtime_hook",
     "acp": "acp_permission",
     "claude": "cli_plan",
+    "grok": "cli_plan",
     "api": "toolless_api",
     "opencode": "post_run_audit",
     "kimi": "post_run_audit",
@@ -273,6 +277,12 @@ def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None
     parts = [p for p in raw.split("/") if p]
     if not parts:
         return False, ""
+    leaf_base = parts[-1].split("@", 1)[0].split(":", 1)[0]
+    if forbidden is None and leaf_base in _EXPLICIT_CHEAP_EXCEPTIONS:
+        # Honor explicit user-added forbidden rules if the user manually banned this exact model.
+        cfg_forb = {str(x).strip().lower() for x in (load_user_config().get("forbidden_models") or [])}
+        if leaf_base not in cfg_forb and raw not in cfg_forb:
+            return False, ""
     leaf_tokens = _tokenize_segment(parts[-1])
 
     for rule in rules:
@@ -427,6 +437,24 @@ def parse_opencode_models(output: str) -> list[str]:
     return models
 
 
+def parse_grok_models(output: str) -> list[str]:
+    """Parse `grok models` output (bullet lines like `* grok-4.7 (default)` / `- grok-4.7-build-fast`)."""
+    models: list[str] = []
+    in_section = False
+    for raw in strip_ansi(output).splitlines():
+        line = raw.strip()
+        if not line:
+            continue
+        if line.lower().startswith("available models"):
+            in_section = True
+            continue
+        if line.startswith(("* ", "- ")) and (in_section or "grok" in line.lower()):
+            tok = line[2:].strip().split()[0]
+            if tok and not tok.startswith("-"):
+                models.append(tok)
+    return list(dict.fromkeys(models))
+
+
 def classify_config_error(stderr: str, returncode: int, extra_error: str = "") -> str | None:
     """Detect non-retryable auth/config/model errors from failure metadata only (never assistant text)."""
     if returncode == 0 and not extra_error:
@@ -469,6 +497,9 @@ def scan_backend_models(name: str, timeout: int = 8) -> dict[str, Any]:
     elif info.name == "opencode":
         probe_cmd = [info.binary, "models"]
         parser = parse_opencode_models
+    elif info.name == "grok":
+        probe_cmd = [info.binary, "models"]
+        parser = parse_grok_models
     else:
         hint = NON_LISTABLE_HINTS.get(info.name)
         if hint:
@@ -795,6 +826,21 @@ def detect_backend(name: str) -> BackendInfo:
             default_fast_model=_cfg_model("claude", "fast"),
             notes="Headless `claude -p --output-format json` with `--permission-mode plan` for read-only scenes.",
         )
+    if key == "grok":
+        bin_p = os.environ.get("OFFLOAD_GROK_BIN") or _which_with_fallbacks(
+            "grok", ("~/.local/bin/grok", "/opt/homebrew/bin/grok", *_windows_npm_fallback("grok"))
+        )
+        return BackendInfo(
+            name="grok",
+            available=bool(bin_p),
+            binary=bin_p,
+            supports_runtime_guard=False,
+            supports_resume=True,
+            supports_json_telemetry=True,
+            default_worker_model=_cfg_model("grok", "worker"),
+            default_fast_model=_cfg_model("grok", "fast"),
+            notes="Native Grok Build CLI (`grok -p --output-format json`) with `--permission-mode plan`, read-only tool allowlist & native session resume.",
+        )
     if key == "codex":
         bin_p = os.environ.get("OFFLOAD_CODEX_BIN") or _which_with_fallbacks(
             "codex", ("~/.local/bin/codex", *_windows_npm_fallback("codex"))
@@ -875,12 +921,12 @@ def detect_backend(name: str) -> BackendInfo:
             notes="Generic CLI / ACP bridge configured via OFFLOAD_CUSTOM_CMD.",
         )
     raise ValueError(
-        f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, codex, gemini, api, acp, custom."
+        f"Unsupported backend: {name!r}. Choose from pi, opencode, kimi, claude, grok, codex, gemini, api, acp, custom."
     )
 
 
-KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "acp", "custom")
-AUTO_PICK_BACKENDS = ("pi", "opencode", "kimi", "claude", "codex", "custom")
+KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp", "custom")
+AUTO_PICK_BACKENDS = ("pi", "opencode", "kimi", "claude", "grok", "codex", "custom")
 
 
 def discover_backends() -> list[BackendInfo]:
@@ -1034,6 +1080,41 @@ def build_backend_command(
             cmd.extend(["--permission-mode", "plan"])
         return cmd, False, warnings
 
+    if bname == "grok":
+        # Native Grok Build CLI (#163): isolate from cross-session memory, subagents, and unapproved MCP tools.
+        cmd = [
+            backend.binary,
+            "-p",
+            "--output-format",
+            "json",
+            "--no-memory",
+            "--no-subagents",
+            "--rules",
+            sys_prompt,
+        ]
+        if model:
+            cmd.extend(["--model", model])
+        if thinking in ("low", "medium", "high"):
+            cmd.extend(["--reasoning-effort", thinking])
+        if session_id:
+            cmd.extend(["--resume", session_id])
+        if not web:
+            cmd.append("--disable-web-search")
+        if access == "read":
+            cmd.extend(["--permission-mode", "plan"])
+            if tier == "fast" and not allow_read:
+                cmd.extend(["--tools", ""])
+            else:
+                cmd.extend(["--tools", "read_file,grep,glob,list_dir"])
+        else:
+            cmd.extend(["--permission-mode", "acceptEdits", "--sandbox", "enabled"])
+        spill_file = next((a[1:] for a in at_files if a.startswith("@") and len(a) > 1), None)
+        if spill_file and not final_prompt:
+            cmd.extend(["--prompt-file", spill_file])
+        else:
+            cmd.extend(["--", final_prompt])
+        return cmd, False, warnings
+
     if bname == "codex":
         cmd = [backend.binary, "exec", "--json"]
         if model:
@@ -1109,6 +1190,37 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             if isinstance(ev, dict):
                 events.append(ev)
 
+    _known_ev_keys = frozenset({
+        "result", "text", "usage", "token_usage", "type", "role", "item",
+        "response", "stats", "error", "num_turns", "total_cost_usd",
+    })
+    has_payload_ev = any(
+        (isinstance(e.get("result"), str) and bool(e["result"].strip()))
+        or (isinstance(e.get("text"), str) and bool(e["text"].strip()))
+        or "response" in e
+        or "item" in e
+        or e.get("role") == "assistant"
+        for e in events
+    )
+    # Fallback for pretty-printed multi-line JSON surrounded by non-JSON status lines (e.g. `grok` CLI).
+    if (not events or not has_payload_ev) and "{" in raw_stdout:
+        decoder = json.JSONDecoder()
+        pos = 0
+        decoded_objs: list[dict[str, Any]] = []
+        while pos < len(raw_stdout):
+            brace = raw_stdout.find("{", pos)
+            if brace < 0:
+                break
+            try:
+                obj, end = decoder.raw_decode(raw_stdout, brace)
+                if isinstance(obj, dict) and (_known_ev_keys & set(obj.keys())):
+                    decoded_objs.append(obj)
+                pos = max(end, brace + 1)
+            except json.JSONDecodeError:
+                pos = brace + 1
+        if decoded_objs:
+            events = decoded_objs if not events else events + [o for o in decoded_objs if o not in events]
+
     json_events = len(events)
 
     for ev in events:
@@ -1150,22 +1262,30 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
                 output_tokens += int(u.get("completion_tokens") or u.get("output_tokens") or 0)
             continue
 
-        # Claude single-object JSON output
-        if backend_name == "claude" and "result" in ev:
-            if isinstance(ev.get("result"), str):
-                last_text = ev["result"]
-            turns = int(ev.get("num_turns") or 1)
-            duration_ms = int(ev.get("duration_ms") or 0)
-            cost_usd = float(ev.get("total_cost_usd") or 0.0)
+        # Claude & Grok Build CLI single-object JSON output (preserve prior usage/cost if secondary obj lacks them)
+        if backend_name in ("claude", "grok") and (isinstance(ev.get("result"), str) or isinstance(ev.get("text"), str)):
+            res_str = ev.get("result") if isinstance(ev.get("result"), str) else ev.get("text")
+            if isinstance(res_str, str) and (res_str or not last_text):
+                last_text = res_str
+            if ev.get("num_turns") is not None:
+                turns = int(ev.get("num_turns") or 1)
+            elif turns == 0:
+                turns = 1
+            if ev.get("duration_ms") is not None:
+                duration_ms = int(ev.get("duration_ms") or 0)
+            if ev.get("total_cost_usd") is not None:
+                cost_usd = float(ev.get("total_cost_usd") or 0.0)
             if ev.get("is_error"):
-                error_msg = str(ev.get("result") or "claude_error")
-            if ev.get("stop_reason"):
-                stop_reason = str(ev["stop_reason"])
-            usage = ev.get("usage") or {}
-            input_tokens = int(usage.get("input_tokens") or 0)
-            output_tokens = int(usage.get("output_tokens") or 0)
-            cache_read_tokens = int(usage.get("cache_read_input_tokens") or 0)
-            cache_write_tokens = int(usage.get("cache_creation_input_tokens") or 0)
+                error_msg = str(res_str or f"{backend_name}_error")
+            sr = ev.get("stop_reason") or ev.get("stopReason")
+            if sr:
+                stop_reason = str(sr)
+            usage = ev.get("usage")
+            if isinstance(usage, dict) and usage:
+                input_tokens = int(usage.get("input_tokens") or usage.get("inputTokens") or 0)
+                output_tokens = int(usage.get("output_tokens") or usage.get("outputTokens") or 0)
+                cache_read_tokens = int(usage.get("cache_read_input_tokens") or usage.get("cacheReadTokens") or 0)
+                cache_write_tokens = int(usage.get("cache_creation_input_tokens") or usage.get("cacheWriteTokens") or 0)
             continue
 
         # OpenCode JSON events: {"type":"text","part":{"text":"..."}} / step_finish / tool_use
