@@ -72,10 +72,27 @@ class PortalSSOTSyncTests(unittest.TestCase):
             self.assertIn("## 快速上手", zh_qs)
             self.assertNotIn("(#快速开始)", zh_qs)
 
-            # Verify all 7 scenes synced in EN + ZH
+            # Verify all 7 scenes synced in EN + ZH and carry substantive Chinese translations
+            def _cjk_count(text: str) -> int:
+                return sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
+
             for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "fact-check"):
                 self.assertTrue((docs_root / "docs" / "scenes" / f"{scene}.md").is_file())
-                self.assertTrue((docs_root / "zh" / "docs" / "scenes" / f"{scene}.md").is_file())
+                zh_sc_p = docs_root / "zh" / "docs" / "scenes" / f"{scene}.md"
+                self.assertTrue(zh_sc_p.is_file())
+                self.assertGreaterEqual(
+                    _cjk_count(zh_sc_p.read_text(encoding="utf-8")),
+                    80,
+                    f"ZH scene doc {scene}.md missing substantive Chinese translation",
+                )
+
+            for zh_slug in ("playbook.md", "routing-baseline.md", "roadmap.md", "changelog.md"):
+                zh_p = docs_root / "zh" / "docs" / zh_slug
+                self.assertGreaterEqual(
+                    _cjk_count(zh_p.read_text(encoding="utf-8")),
+                    200,
+                    f"ZH doc {zh_slug} missing substantive Chinese translation",
+                )
 
             # Public docs must NOT dump raw internal RFC specs or internal review notes
             self.assertFalse((docs_root / "docs" / "specs").exists())

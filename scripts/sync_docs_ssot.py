@@ -922,13 +922,21 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
     emit_doc("zh/docs/architecture.md", "系统架构与冷热路径", "冷热路径分离铁律、14 天衰减 Beta 评分、虚拟路由组、双核卸载与零依赖物理隔离。", zh_arch, lang="zh")
 
     # --- 10. Playbook (SKILL.md) & 4-Band Baseline ---
+    zh_i18n_dir = root / "website" / "src" / "i18n" / "zh"
+    zh_playbook_raw = _read_text(zh_i18n_dir / "playbook.md") if (zh_i18n_dir / "playbook.md").is_file() else skill_body
+    zh_baseline_raw = _read_text(zh_i18n_dir / "routing-baseline.md") if (zh_i18n_dir / "routing-baseline.md").is_file() else baseline_raw
+    zh_roadmap_raw = _read_text(zh_i18n_dir / "roadmap.md") if (zh_i18n_dir / "roadmap.md").is_file() else roadmap_raw
+    zh_changelog_hi = _read_text(zh_i18n_dir / "changelog-highlights.md") if (zh_i18n_dir / "changelog-highlights.md").is_file() else ""
+    zh_scenes_map: dict[str, Any] = (
+        json.loads(_read_text(zh_i18n_dir / "scenes.json")) if (zh_i18n_dir / "scenes.json").is_file() else {}
+    )
+
     emit_doc("docs/playbook.md", "Agent Skill Playbook (SKILL.md)", "Canonical on-demand Agent Skill playbook: scene selection matrix, reusable brief templates, §2x2 reason codes, and troubleshooting.", skill_body, raw_slug="playbook", lang="en")
-    zh_playbook_intro = "> 本页同步自仓库 `skills/agent-offload/SKILL.md`（Agent 按需加载的英文权威指令集，保持原文零漂移）。人类日常阅读建议优先看 [最佳实践与日常工作流](/agent-offload/zh/docs/workflows/)。\n\n"
-    emit_doc("zh/docs/playbook.md", "Agent 作战手册 (SKILL.md)", "同步自仓库 skills/agent-offload/SKILL.md 的权威指令集与 §2×2 路由理由码。", zh_playbook_intro + skill_body, lang="zh")
+    zh_playbook_note = f"> 本页为 `skills/agent-offload/SKILL.md` 的中文导读版；Agent 运行时实际加载的英文指令原文见 [GitHub SKILL.md]({REPO_URL}/blob/main/skills/agent-offload/SKILL.md)。\n\n"
+    emit_doc("zh/docs/playbook.md", "Agent 作战手册 (SKILL.md)", "skills/agent-offload/SKILL.md 中文完整译本：场景矩阵、可复用 Brief 模板与 §2×2 路由理由码。", zh_playbook_note + _strip_leading_h1(zh_playbook_raw), lang="zh")
 
     emit_doc("docs/routing-baseline.md", "4-Band Capability Baseline & Cold-Path Tuning", "4-band capability admission rubric, strict decision precedence, and offline inventory -> Brain -> tune workflow.", baseline_raw, raw_slug="routing-baseline", lang="en")
-    zh_base_intro = "> 本页同步自仓库 `docs/routing-baseline.md`（4 档模型能力准入基线与冷路径 `inventory → tune` 规范）。\n\n"
-    emit_doc("zh/docs/routing-baseline.md", "4 档能力基线与冷路径调优", "同步自 docs/routing-baseline.md：fast/read/exec/strong_review 四档准入标准与离线调优工作流。", zh_base_intro + baseline_raw, lang="zh")
+    emit_doc("zh/docs/routing-baseline.md", "4 档能力基线与冷路径调优", "fast/read/exec/strong_review 四档模型能力准入标准与离线 inventory → tune 调优工作流。", zh_baseline_raw, lang="zh")
 
     # --- 11. 2x2 & Compatibility Matrix (EN + ZH) ---
     def render_matrix_md(lang: str) -> str:
@@ -1014,6 +1022,17 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
             f"| **Tools** | {tools} |\n\n"
             f"## Scene Contract & Prompt\n\n{sc['body']}"
         )
+        zh_sc = zh_scenes_map.get(sc["name"], {}) if isinstance(zh_scenes_map, dict) else {}
+        zh_title_suffix = f"（{zh_sc['title_zh']}）" if zh_sc.get("title_zh") else ""
+        zh_rules_md = "\n".join(f"- {rule}" for rule in zh_sc.get("rules_zh", []))
+        zh_section = ""
+        if zh_sc:
+            zh_section = (
+                f"## 中文说明\n\n"
+                f"**定位**：{zh_sc.get('summary_zh', '')}\n\n"
+                f"**适用时机**：{zh_sc.get('when_to_use_zh', '')}\n\n"
+                f"### 核心契约与护栏\n\n{zh_rules_md}\n\n"
+            )
         meta_table_zh = (
             f"| 属性 | 配置值 |\n| --- | --- |\n"
             f"| **源文件** | `{sc['file']}` |\n"
@@ -1023,17 +1042,26 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
             f"| **推理深度** | `{sc['thinking']}` |\n"
             f"| **轮次硬上限** | {limits} |\n"
             f"| **工具依赖** | {tools} |\n\n"
-            f"## 场景契约与提示词规范（原文）\n\n{sc['body']}"
+            f"{zh_section}"
+            f"<details>\n<summary>查看内置英文 Prompt 原文（实际派发给 Worker 的契约）</summary>\n\n{sc['body']}\n</details>\n"
         )
         desc = sc["description"] or f"Built-in agent-offload scene `{sc['name']}` ({sc['access']} / trust:{sc['trust']})."
+        zh_desc = str(zh_sc.get("summary_zh") or desc)
         emit_doc(f"docs/scenes/{sc['name']}.md", f"Scene: {sc['name']}", desc, meta_table_en, raw_slug=f"scene-{sc['name']}", lang="en")
-        emit_doc(f"zh/docs/scenes/{sc['name']}.md", f"场景：{sc['name']}", desc, meta_table_zh, lang="zh")
+        emit_doc(f"zh/docs/scenes/{sc['name']}.md", f"场景：{sc['name']}{zh_title_suffix}", zh_desc, meta_table_zh, lang="zh")
 
     # --- 13. Changelog & Roadmap (EN + ZH) ---
     emit_doc("docs/changelog.md", "Changelog", f"Full release timeline for agent-offload through v{version}.", changelog_raw, raw_slug="changelog", lang="en")
-    emit_doc("zh/docs/changelog.md", "更新日志 (Changelog)", f"agent-offload 至 v{version} 的完整版本演进记录（同步自 CHANGELOG.md）。", changelog_raw, lang="zh")
+    zh_cl_body = (
+        f"## 近期核心版本中文摘要\n\n{_strip_leading_h1(zh_changelog_hi)}\n\n"
+        f"---\n\n"
+        f"## 完整技术变更日志（自动同步自 `CHANGELOG.md`）\n\n"
+        f"> 为避免每次补丁发版出现双语漂移，下方完整技术细目直接自动同步自仓库 `CHANGELOG.md`。\n\n"
+        f"{_strip_leading_h1(changelog_raw)}"
+    )
+    emit_doc("zh/docs/changelog.md", "更新日志 (Changelog)", f"agent-offload 至 v{version} 的近期中文发版摘要与完整技术变更记录。", zh_cl_body, lang="zh")
     emit_doc("docs/roadmap.md", "Roadmap & Anti-Roadmap", "Shipped milestones, active backlog, and explicit non-goals synced from ROADMAP.md.", roadmap_raw, raw_slug="roadmap", lang="en")
-    emit_doc("zh/docs/roadmap.md", "路线图与非目标清单", "已交付里程碑、待办规划与明确 Anti-Roadmap（同步自 ROADMAP.md）。", roadmap_raw, lang="zh")
+    emit_doc("zh/docs/roadmap.md", "路线图与非目标清单", "已交付里程碑、待办规划与明确 Anti-Roadmap 中文完整说明。", zh_roadmap_raw, lang="zh")
 
     _write_file(raw_dir / "agent-install-prompt.md", install_prompt)
 

@@ -1,0 +1,57 @@
+# 版本亮点
+
+自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
+
+## v1.12.1 — 2026-12-22
+
+**补丁：异步 `⚡ AO` 回执、默认本地化 v2、并行突发合并、零结论 `max_rounds` 回滚与门户 v2**
+
+- 异步 `offload.py result`（含 `--json`）补齐与同步 `run` 一致的尾部 `⚡ AO:` 回执；`shell_explore_burst`、`edit_burst`、`l0_drift` 拒绝写入审计（`#151`，PR #152）。
+- 裸引用如 `runner.py:42` 在工作区内按文件名有界解析，消除误报 `[UNVERIFIED_PATH]`，同时保留符号链接约束与行号范围检查。
+- 取消、零结论超时、空错误与全失败的 council 会回滚 `rounds.json`，不再耗尽 `max_rounds=2`；同一轮并行工具在首次软提醒后合并，避免整批被拒（`#150`，PR #153）。
+- 默认回执升为 v2（仍可显式退回 v1），并按 `--lang` 与中日韩内容自动本地化；门户改为 Astro + Starlight + Pagefind，由 `sync_docs_ssot.py` 同步 SSOT（`#148`，PR #149）。
+
+## v1.12.0 — 2026-12-21
+
+**次版本：零依赖双语 GitHub Pages 门户与 CI SSOT 同步**
+
+- 纯 Python 3.10+ 标准库 `build_portal.py` 从仓库 SSOT 生成 10 个确定的中英页面：首页、文档、2×2 与兼容矩阵、变更日志、路线图（`#17`，PR #146）。
+- 深/浅色主题、交互式快速开始、可筛选的矩阵与变更日志，以及防 XSS 的 Markdown 渲染；`--check` 失败即关闭。
+- OIDC `actions/deploy-pages@v4` 在每次合并 `main` 与 `v*` 标签时发布，不使用 `gh-pages` 分支，也不引入 Node/pip 锁文件（`#18`，PR #146）。
+- 四平台 PR 以 `build_portal.py --check` 把门，`.mcpb` 运行时包排除在门户构建之外。站点：`https://jazzulu.github.io/agent-offload/`。
+
+## v1.11.x — 路由智能与 CLI-First 默认
+
+**v1.11.0（2026-12-18）· v1.11.1（2026-12-18）· v1.11.2（2026-12-21）**
+
+- v1.11.0 固化 2×2 路由坐标与反囤积守卫（`classify_shell()`、`shell_explore_burst`、`l0_drift`），并保持 `AGENTS.md` ≤ 2,200 字符（`#130`，PR #133、#134、#136）。
+- 14 日衰减 Beta 后验、顶层 `route_groups`（`[FLAGSHIP_LEAK_DETECTED]`）与两类回退；冷路径提供脱敏 `inventory --json` 与 CAS/TTY 门控的 `tune`（`#131`、`#132`，PR #137、#138）。可读本地化 `⚡ AO:` v2 回执默认仍可切回 v1（`#129`，PR #135）。
+- v1.11.1 换上当前看板截图并加硬发布门禁，阻止 README / 路线图 / `ui.py` 中的过期版本文案；Windows 粗粒度计时器下用单调标记保证突发重置确定（PR #140）。
+- v1.11.2 默认根插件改为 CLI-First：0 个闲置 `mcp_server.py`、0 MCP schema token；MCP 模板挪到 `docs/templates/mcp_config.json`。从 `<= v1.11.1` 升级且仍依赖 MCP 的 Antigravity 用户需自行粘贴 `mcpServers` 并重启（`#142`，PR #144）。
+
+## v1.10.0 — 2026-12-16
+
+**次版本：订阅配额、运行中停滞守卫、归因漏斗与一键卸载**
+
+- 运行中检测连续相同失败（默认 `N=3`）与零进展循环（默认 `M=4`），经 `[STALL_DETECTED: ESCALATE_TO_BRAIN]` 升级，不误伤慢命令与切片读取（`#108`，PR #123）。
+- Brain 与 worker 可选 `billing: subscription|free|api`；回执、统计与 Web UI 优先展示被屏蔽 token，并给出非阻塞 `low_roi`（`#109`，PR #124）。
+- `offload.py stats --breakdown` 与纯 HTML/CSS/SVG 场景归因漏斗、任务链抽屉（`session_key` / `handoff_from`）（`#110`，PR #125）。
+- 一键卸载（`--dry-run` / `--purge` / `--host`，开发检出保护）（`#115`，PR #120）；`init-host` 支持 `--scene-model` 与 `--hook-profile subagent-only`；`runner.py` 拆出三枚叶子模块并设 `130 KB` 上限（`#111`–`#114`）。
+
+## v1.8 – v1.9 — 宿主原子代理与多注册表发布
+
+**v1.8.0 至 v1.9.3（自动更新检查随 v1.8.1 交付）**
+
+- v1.8.0 落地第二支柱：`init-host` 编译只读廉价子代理 `ao-research` / `ao-review-diff`（可选 `ao-plan`，禁用 `fast`），SHA-256 防影子（`[UNTRUSTED_NATIVE_AGENT]`）（`#78`，PR #86；Codex `#79`，PR #87）。
+- Cursor `PreToolUse` / `SubagentStart` 钩子与按会话隔离的子代理递归（`#28`，PR #84）；Windows 用 `install.ps1` 完成原生安装与 shell 允许列表（`#77`，PR #85）。
+- v1.9 确定注册表 slug（`io.github.JazzuLu/agent-offload` 等），发布 `.mcpb`、`skills.sh` 列表与 Official MCP Registry / Claude Code Marketplace；OIDC 在稳定版自动发布（`#13`–`#15`，PR #95、#96）。
+- 每次调用的更新/重启提醒热路径 `<2ms`，只探测严格三段 SemVer（`#82`，PR #89，`v1.8.1`）。v1.9.3 改为输出可粘贴的 Cursor User Rules，不再默认写不会自动加载的 `~/.cursor/rules`（`#111`，PR #116）。
+
+## v1.4 – v1.7 — 护栏、看板、瘦 MCP 与 Windows/ACP
+
+**v1.4 跨宿主护栏到 v1.7.2 切片读取加固**
+
+- v1.4：统一 `pre_tool_guard.py`（Antigravity / Claude Code / Codex）、跨 CLI `budget.json`、`review-diff --council`、三档 `trust`，以及按需 `127.0.0.1` 本地看板 `offload.py ui`。
+- v1.5：看板抽屉与深浅色（`#6`）、110 键中英词典（`#7`）、CLI `--lang`（`#8`）、用户可见的 `⚡ AO:` 回执（`#12`）；v1.5.2 加固回环 UI、交接胶囊脱敏与审计轮转（`#32`–`#36`）。
+- v1.6：CLI-First 上下文 `<800 tok`、MCP 由 9 个工具瘦身为 3 个并发工具（**仅 MCP BREAKING**，`#27`，PR #59）；场景 SHA-256 零信任（`#45`）与硬收尾门（`#56`）。v1.6.1/1.6.2 补上独立 `guard_policy.py`、三宿主前沿子代理门与五个计费/取消/glob 修复（`#61`、`#63`、`#66`）。
+- v1.7：原生 Windows 锁与 `taskkill` 取消、`windows-latest` CI（`#26`，PR #69）；失败即关闭的标准库 ACP 适配器（`#9`，PR #70）。v1.7.1 为三枚 MCP 工具加上注解（PR #72）；v1.7.2 让 `<=120` 行的 `read_file` 切片豁免上下文腐烂记账（`#74`，PR #75）。

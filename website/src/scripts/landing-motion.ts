@@ -207,11 +207,12 @@ export function initLandingExperience() {
       // Desktop (>= 961px): Pinned horizontal scroll with 16% start/end dwell so Card 1 & Card 6 stay crisp & readable
       mm.add('(min-width: 961px)', () => {
         const getDistance = () => Math.max(0, track.scrollWidth - viewport.clientWidth);
+        if (getDistance() <= 40) return;
         const tl = gsap.timeline({
           scrollTrigger: {
             trigger: section,
-            start: 'top top+=60',
-            end: () => `+=${Math.round(getDistance() * 1.25 + 240)}`,
+            start: () => (window.innerHeight > 860 ? 'center center' : 'top top+=60'),
+            end: () => `+=${Math.round(getDistance() * 1.05 + 120)}`,
             pin: true,
             pinSpacing: true,
             anticipatePin: 1,
@@ -219,10 +220,10 @@ export function initLandingExperience() {
             invalidateOnRefresh: true,
           },
         });
-        tl.to({}, { duration: 0.16 })
+        tl.to({}, { duration: 0.10 })
           .to(track, {
             x: () => -getDistance(),
-            duration: 0.68,
+            duration: 0.80,
             ease: 'none',
             onUpdate: () => {
               const dist = getDistance();
@@ -230,7 +231,7 @@ export function initLandingExperience() {
               updateProgressUI(dist > 0 ? curX / dist : 0);
             },
           })
-          .to({}, { duration: 0.16 });
+          .to({}, { duration: 0.10 });
       });
 
       // Mobile (<= 960px): Native 60fps scroll-snap swipe + live progress bar + arrow buttons
@@ -390,7 +391,10 @@ export function initLandingExperience() {
     document.querySelectorAll<HTMLButtonElement>('.qs-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.qs === key);
     });
-    if (qsCode && qsMap[key]) qsCode.textContent = qsMap[key];
+    if (qsCode && qsMap[key]) {
+      qsCode.textContent = qsMap[key];
+      qsCode.classList.toggle('qs-wrap-prose', key === 'ai');
+    }
   };
   document.querySelectorAll<HTMLButtonElement>('.qs-tab').forEach((btn) => {
     btn.addEventListener('click', () => {

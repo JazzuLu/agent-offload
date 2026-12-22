@@ -1,0 +1,158 @@
+# `agent-offload` 路线图与里程碑
+
+> **产品北极星：** 把**任意编程 harness** 变成自律、低成本的 Brain–Hands 个人代理——零第三方依赖、Brain KV 缓存不中断、护栏由代码强制执行。
+>
+> 本文件同时是**跨会话的实时 TODO**。新开发会话请从下方下一个未勾选的 `[ ]` 开始，并在独立 git worktree 中实现（见文末自迭代协议）。
+
+---
+
+## 已交付 · v1.2（基础 — 公开 OSS 发布）✅
+
+- [x] 任意 Brain（MCP/CLI）× 任意 Worker（`pi`、`opencode`、`kimi`、`claude`、`codex`、`custom`）
+- [x] 6 个内置 Markdown 场景（`research`、`exec`、`fast`、`independent-plan`、`review-diff`、`fact-check`）+ 项目/用户覆盖注册表
+- [x] 首次 `setup` 模型扫描（`--write`、`--smoke`、不可列举 CLI 的 `--bind`，以及单模型 / Ollama / 仅旗舰 / 零 CLI）
+- [x] 6 条机械护栏：裸默认拦截 + 分段禁配、Pi 运行时守卫 + 通用 git porcelain/SHA-256 只读校验、`session↔backend` 绑定、`max_rounds` 硬计数（`rounds.json`）、`config_error` 快速失败、并行写重叠硬拦截
+- [x] XDG 私有状态目录（`~/.local/state/agent-offload/`）、行边界截断、`$cost` 页脚、17/17 单元测试、Ubuntu + macOS CI
+
+---
+
+## 已交付 · v1.3 —「Muse 式异步卸载与自有供应商廉价模型」✅
+
+*目标：无常驻守护进程地实现「立刻派发、继续对话」，修超时边界，并以零 CLI 冷启动调用自有供应商的廉价模型。*
+
+- [x] **非阻塞异步派发**（`offload_start` / `offload_status` / `offload_result` / `offload_cancel`）：脱离的 worker + `jobs/<job_id>.json` 单写者状态机；六态看板在 `<50ms` 内返回 `job_id`；取消时保留已有部分摘要
+- [x] **超时收割与收尾加固**：超时保留流式部分输出；收紧 `pi_guard_ext.ts` 收尾预算；长同步调用发送 MCP `notifications/progress`
+- [x] **审计账本、共享 `MODEL_CATALOG` 与节省统计**（`audit.jsonl` + `offload.py stats`）：零依赖价目与分级目录；每次运行追加场景/后端/token/**被屏蔽的 Brain 上下文**与估算节省；页脚 `shielded≈124k tok`；`stats [--today|--7d|--all|--json]`
+- [x] **零冷启动廉价后端**：`backend="gemini"`；`backend="api"` 纯标准库 HTTP（OpenAI 兼容 / Anthropic / Gemini / Ollama），`fast` 与纯文本卸载 `<1s`
+- [x] **选择优先的 `setup` 向导与多 Worker 角色池**：旗舰自动保护 × `worker` / `fast` / 可选异构 `review_pool`；编号选择而非手输模型；仅在外部不可用（`429`/5xx/配额/CLI 缺失）时 `primary -> backup`，永不因超时或失败升级到旗舰，页脚标记 `[FALLBACK: A -> B]`
+- [x] **抗上下文腐烂与交接胶囊**：`handoff_from=<job_id>` 把阶段 1 蒸馏结果直接交给阶段 2；`offload.py doctor` 一键环境自检
+
+---
+
+## 已交付 · v1.4 —「跨宿主护栏、成本治理与本地审计 Web UI」✅
+
+- [x] **统一多宿主 `pre_tool_guard.py`**：归一化 Antigravity、Claude Code、Codex 钩子；附带 `hooks/antigravity.json`、`hooks/claude-code.json`
+- [x] **跨 CLI 预算账本（`budget.json`）**：按会话/按日累计 USD 与 token；软警告 + 硬上限
+- [x] **异构 diff 评审（`review-diff --council`）**：两个不同廉价模型族并行看同一 diff，Brain 在 `max_rounds=2` 内裁决
+- [x] **三档场景信任策略**：frontmatter `trust: read | scoped-write | external`
+- [x] **轻量本地看板（`offload.py ui`）**：按需 `127.0.0.1` 标准库服务，无常驻进程、无云上传。四视图：节省与 ROI、六态异步任务、审计时间线、后端与护栏面板
+
+---
+
+## 已交付 · v1.5 —「看板工艺、中文 i18n 与 AO 可见性」✅
+
+- [x] **看板工艺（`#6`）**：右侧 Detail Drawer、深/浅色、`tabular-nums`、URL 深链筛选、`/` 与 `Esc`
+- [x] **Web `中文 / EN`（`#7`）**：内嵌 110 键双语词典（`navigator.language` + `localStorage`），键与占位符 100% 对齐
+- [x] **CLI 中文（`#8`）**：零依赖 `scripts/i18n.py`，`AGENT_OFFLOAD_LANG` / `--lang zh|en` 覆盖 `doctor`、`stats`、`budget`、`discover`、`setup --interactive`（JSON 与护栏标记保持英文）
+- [x] **AO 用户可见性（`#12`）**：单次/批量/council 输出中可复制的 `⚡ AO:` 回执，MCP 进度前缀 `⚡ [agent-offload]`，并写入 `rules/AGENTS.md`
+- [x] **v1.5.1 快速上手与 thinking 传递（`#23`、`#24`）**：AI/人类双轨安装（`AGENT-INSTALL-PROMPT.md`、`scripts/install.sh`）及显式 `thinking` 覆盖修复
+- [x] **v1.5.2 安全与可靠性（`#32`–`#36`）**：场景 trust/access 不变量、回环 Web UI DNS Rebinding 与 GET API 认证、nonce 帧 `handoff_capsule` 与日志脱敏、锁定的异步任务状态机与 Pi NDJSON 取消收割、写安全的角色池回退、诚实的节省记账、锁定的 `audit.jsonl` 轮转
+
+---
+
+## 已交付 · v1.6.0 —「瘦身、信任与并发 MCP」✅
+
+*目标：常驻 Brain 上下文降到 `CLI-First <800 tok`、`Slim 3-tool MCP ~1,350 tok`；加固场景协议与 SHA-256 零信任；MCP **BREAKING**（仅 MCP），CLI 100% 向后兼容。*
+
+- [x] **场景协议与 SHA-256 零信任项目场景（`#45`，PR #51）**：`review-diff` 去权能 + `=== ROUND 2 ===`；`[VERIFIED]`/`[INFERRED]` 与机械 `[UNVERIFIED_PATH]`；新场景 `check-plan`；默认拒绝 `.agent-offload/scenes/*.md`，经 `offload.py trust-repo` 做规范 SHA-256 钉扎
+- [x] **无工具 API 守卫与 council 解析加固（`#37`，PR #51）**：依赖读工具的场景拒绝无工具 `backend="api"`（`[API_REQUIRES_TOOLS]`）
+- [x] **可观测性诚实化（`#46`，PR #53）**：失败/超时/违规运行显式 `wasted_usd`，以及 `unmetered` 跟踪
+- [x] **Pi 守卫与分级只读矩阵（`#25`，PR #54）**：Windows 路径规范化、运行时 `exec` 写范围与凭证拒绝列表
+- [x] **自描述 `offload.py show` 与 CLI-First（`#47`，PR #52）**：`rules/AGENTS.md <= 2,200` 字符；零 MCP 的 `--mode cli` 安装
+- [x] **POSIX 工作区快照、`--worktree` 与 `--verify-cmd`（`#49`，PR #55）**
+- [x] **硬收尾门（`#56`，PR #57）**：`setActiveTools([])`、动态关闭 thinking、两阶段 `exec` 软收尾，以及 `[WRAP_UP_SOON]` / `[FINAL_REPORT_REQUIRED]`
+- [x] **消除循环 `offload` 导入并抽出 `runner.py`（`#38`，PR #58）**：AST CI 门禁；叶子模块 `job_store.py` + `runner.py`
+- [x] **并发 MCP + 9→3 工具瘦身（`#27`，PR #59，MCP `BREAKING`）**：`ThreadPoolExecutor`、`notifications/cancelled`、原子预算预留；工具 `offload` / `offload_batch` / `offload_job`
+- [x] **v1.6.1 二维决策边界与独立 `guard_policy.py`（`#61`，PR #62）**：高密度原文 vs 低信噪比；`offload.py policy`；CJK 友好的散文/代码分桶；`[PROXY_MASKING_DETECTED]`
+- [x] **v1.6.1 三宿主前沿子代理（`#63`，PR #64）**：`[ALLOW_FRONTIER_SUBAGENT]`、`prose` sidecar、`doctor` 上游代理伪装检查
+- [x] **v1.6.2 五个已验证缺陷修复（`#66`，PR #67）**：3+ 回退计费、`cancel_job` 晚到 PID、思考中超时诊断、安全 glob、`O_EXCL` `0o600` 损坏账本备份
+
+---
+
+## 已交付 · v1.7 —「原生 Windows 与 ACP 运行时」✅
+
+- [x] **原生 Windows 基底与 CI（`#26`，PR #69）**：`scripts/platform_io.py`（锁、原子替换、管道泵、`taskkill /T /F`）、`.cmd`/`.bat` 提示外溢、UTF-8、`windows-latest` CI
+- [x] **标准库 ACP Worker 适配器（`#9`，PR #70）**：`scripts/acp_client.py` + 声明式 `agents.json`；**失败即关闭**的回读模型校验；未计量硬顶；`session/request_permission` 拦截 + 快照；`opencode acp` 实机冒烟
+- [x] **v1.7.1 MCP 2025-03-26 工具注解（PR #72）**：3 个瘦工具的显式布尔注解
+- [x] **v1.7.2 切片 `read_file` 抗上下文腐烂（`#74`，PR #75）**：`<=120` 行切片豁免；过宽/无界/畸形切片按估算字节计入一次性软提醒
+
+---
+
+## 已交付 · v1.8.0 —「Windows 体验、Cursor 钩子与宿主原生廉价子代理」✅
+
+*第二核心支柱：**零外部 CLI 的宿主原生廉价子代理卸载**（`docs/specs/native-subagent-offload.md`）。*
+
+- [x] **Cursor 钩子与子代理递归基础（`#28`，PR #84）**：`PreToolUse` / `SubagentStart` 归一化、`hooks/cursor.json`、按 `(host, conv_id, agent_id)` 隔离的 Tier-1/Tier-2
+- [x] **原生 Windows 安装与宿主体验收口（`#77`，PR #85）**：`scripts/install.ps1`、严格 shell 允许列表、`%APPDATA%\npm` 与 `nvm-windows` 发现
+- [x] **宿主原生廉价子代理 MVP（`#78`，PR #86）**：`offload.py init-host <cursor|claude-code|antigravity>` 编译只读 `ao-research`、`ao-review-diff`、可选 `ao-plan`（禁用 `fast`）；SHA-256 `native_agents.json` 防影子（`[UNTRUSTED_NATIVE_AGENT]`）；`external`/`native`/`hybrid` 路由
+- [x] **Codex 原生子代理与原生 `max_rounds=2`（`#79`，PR #87）**：`~/.codex/agents/ao-*.toml`（`sandbox_mode = "read-only"`）；`[MAX_ROUNDS_EXCEEDED]` 失败即关闭
+
+---
+
+## 已交付 · v1.9.0 —「聚焦分发与多注册表发布」✅
+
+- [x] **多注册表清单与命名空间（`#13`，PR #95）**：全局 slug `io.github.JazzuLu/agent-offload`、`JazzuLu/agent-offload`、`jazzulu-agent-offload`；`scripts/build_mcpb.py`；`SKILL.md`、Claude 插件清单、Official MCP Registry `server.json`
+- [x] **`skills.sh` 上的 CLI-First Skill（`#14`，PR #96）**：`npx skills add JazzuLu/agent-offload`；修复 Snyk `E004`/`W011`/`W013`
+- [x] **Official MCP Registry 与 Claude Code Marketplace 上线（`#15`，`p2`）**：OIDC `mcp-publisher`（`publish-mcp.yml` + `release.yml`），`v1.9.1` `.mcpb`
+- [x] **自动更新检查与每次调用的更新/重启提醒（`#82`，PR #89，随 `v1.8.1` 交付）**：热路径 `<2ms` 只读缓存、仅跟随重定向的三段 SemVer 探针、无守护进程的异步刷新、`⚡ AO:` 回执段与 MCP `update_notice`
+
+---
+
+## 已交付 · v1.10.0 —「订阅配额体验、停滞守卫、归因漏斗与社区加固」✅
+
+- [x] **运行中停滞与重复失败检测（`#108`，PR #123）**：相同失败 `N=3`、零进展循环 `M=4`，经 `[STALL_DETECTED: ESCALATE_TO_BRAIN]` 升级，不误伤慢命令与多分片读取
+- [x] **订阅/免费计费模式与低 ROI 信号（`#109`，PR #124）**：Brain 与 worker 可选 `billing: subscription|free|api`；配额优先的回执/统计/UI；非阻塞 `low_roi`
+- [x] **按场景与任务链归因漏斗（`#110`，PR #125）**：`offload.py stats --breakdown [--json]`；纯 HTML/CSS/SVG 漏斗与 `session_key`/`handoff_from` 任务链抽屉（可分享 SVG/PNG 导出明确推迟）
+- [x] **一键卸载（`#115`，PR #120）**：`offload.py uninstall` / `install.sh --uninstall` / `install.ps1 -Uninstall`，支持 `--dry-run`、`--purge`、`--host`、`.bak` 与开发检出保护
+- [x] **宿主原生体感与 `runner.py` 拆分（`#111`–`#114`，PR #116、#119、#121、#122）**：Cursor User Rules（`v1.9.3`）、可重复 `--scene-model`、低延迟 `--hook-profile subagent-only` + `--dry-run`；叶子模块 `stream_parser.py`、`setup_wizard.py`、`worktree.py`；`runner.py` `130 KB` 架构门禁
+- [x] **文档与官方配方（`#107`，PR #118）**：会话中途切换 `effort` 会使 KV 缓存失效的警告、配方 A/B，以及网页聊天反向代理明确非目标
+
+---
+
+## 已交付 · v1.11.0 —「路由智能、经验 Beta 评分、虚拟路由组与透明回执」✅
+
+- [x] **规范路由说明与 2×2 反囤积守卫（`#130`，PR #133、#134、#136）**：`docs/specs/routing-intelligence.md`；跨平台 `classify_shell()`；`shell_explore_burst`；仅编辑的 `l0_drift` + `edit_burst` 去重；无锁 `last_offload_<sha>.ts`；Tier-0 `AGENT_OFFLOAD_DEPTH` 豁免；`AGENTS.md` 保持 `<= 2,200` 字符
+- [x] **可读本地化 `⚡ AO:` v2 回执与隐私开关（`#129`，PR #135）**：`receipt`（`style: v1|v2`、`mode`、`lang`、`redact_targets`）与 `telemetry`（`local_learning`、`community_opt_in=false`）；批量只出一张回执；`run=<id>`；`subagent-only` 下直接工具比为 `n/a`
+- [x] **经验 Beta 评分、顶层 `route_groups` 与两类回退（`#131`，PR #137）**：`scripts/routing_scores.py`（14 日衰减 Beta 后验、`scene@gray`、反橡皮图章）；失败即关闭的 `"group:<id>"`（`[FLAGSHIP_LEAK_DETECTED]`、30% 漂移份额、`[COUNCIL_FAMILY_UNVERIFIED]`）；A 类可用性冷却 + 同网关跳过，B 类可选 `auto_same_tier` 降级与金丝雀恢复；`scores` / `feedback` CLI
+- [x] **四档基线量规与冷路径 `inventory`/`tune`（`#132`，PR #138）**：`docs/routing-baseline.md`、`scripts/routing_tune.py`；脱敏离线 `inventory --json`；CAS/TTY 门控的 `tune --validate|--apply|--rollback`
+
+---
+
+## 已交付 · v1.12.0 —「零依赖双语文档门户与自动化 SSOT 同步」✅
+
+- [x] **零依赖双语文档门户（`#17`，PR #146）**：纯 Python 3.10+ 标准库 `scripts/build_portal.py`，从仓库 SSOT 编译 10 个确定的 EN/ZH 页面（首页、文档、2×2 路由与兼容矩阵、变更日志、路线图）；失败即关闭的 `--check` 链接/HTML/XSS 审计；排除 `.mcpb` 运行时。站点：`https://jazzulu.github.io/agent-offload/`
+- [x] **GitHub Pages 与 PR CI 自动同步（`#18`，PR #146）**：OIDC `pages.yml`（`actions/deploy-pages@v4`）在 `main` 推送与 `v*` 标签发布时触发（无 `gh-pages` 分支）；`test.yml` 中四平台 `build_portal.py --check` 门禁
+
+---
+
+## 待办 · v2.0.0 —「场景生态、原生限域写入与 MCP Tasks」
+
+*目标：可组合的用户级场景、机械校验的原生 `ao-exec` 限域写入，以及在宿主 GA 对齐后接入原生 MCP Tasks。*
+
+- [ ] **可组合场景包（`#10`，`p1`）**：一条命令把精选 Markdown 场景安装到 `~/.config/agent-offload/scenes/`（或经 SHA-256 信任的仓库）
+- [ ] **可选原生 `ao-exec` 限域写入（`#80`，`p2`）**：`--include-exec` 编译，配合按 `agent_id` 的 `PreToolUse`/`PostToolUse` 写范围检查与 `snapshot.py` diff 审计（自 v1.8.0 推迟，直至写边界被机械验证）
+- [ ] **原生 MCP Tasks 桥（`#11`，`p2`）**：主流宿主达到 GA 对齐后，把文件型异步任务桥接到 `io.modelcontextprotocol/tasks`
+
+---
+
+## 反路线图（明确不做）
+
+为保持快速、可审计、在任意 harness 上即装即用，我们**故意不做**：
+
+- 第三方 Python/Node 运行时依赖（核心保持 100% 标准库）
+- 7×24 常驻守护进程、systemd 监督或 cron/心跳调度（可选的 `v1.4` `offload.py ui` 是按需 `127.0.0.1` 标准库服务，绝不是后台守护进程）
+- IM/聊天桥（WhatsApp / Telegram / Slack / 微信网关）
+- 按会话 Docker / 安全 VM 沙箱
+- 向量数据库或云同步记忆仓
+
+---
+
+## 自迭代（RSI）开发协议
+
+本项目用自身开发自身。直接改正在使用的插件检出，可能让半成品的 `pre_tool_guard.py` 或 `offload.py` 打断当前工具，且运行中的 stdio MCP 会一直持有旧字节码。
+
+**始终使用蓝绿 worktree：**
+
+1. **让 `main` 永久保持绿色：** 活动插件符号链接指向干净的 `main`，飞行中不要改它。
+2. **在隔离 worktree 中开发：** `git worktree add ../agent-offload-dev -b feat/<milestone>`，用稳定的 `agent-offload` 在其中编辑、测试、`review-diff`。
+3. **原子晋升：** 仅当 `python3 -m unittest discover -s tests -v`、`review-diff` 与实机冒烟通过后，勾选 `ROADMAP.md`、合并并推送 `main`、删除 worktree，并重启宿主 MCP。
