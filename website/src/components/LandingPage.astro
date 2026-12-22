@@ -931,7 +931,9 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
           <div class="qs-pre-wrap">
             <button class="qs-copy" id="qsCopyBtn" type="button">{isZh ? '复制' : 'Copy'}</button>
-            <pre><code id="qsCode"></code></pre>
+            <div class="qs-scroll">
+              <pre><code id="qsCode"></code></pre>
+            </div>
           </div>
         </div>
       </section>

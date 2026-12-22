@@ -4,9 +4,9 @@
 :root {
   --sl-font: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
   --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sl-color-accent-low: #3a0b14;
+  --sl-color-accent-low: #2d0b11;
   --sl-color-accent: #c8102e;
-  --sl-color-accent-high: #f58a9b;
+  --sl-color-accent-high: #e0354b;
   --sl-color-white: #eae8e1;
   --sl-color-gray-1: #dcd9d0;
   --sl-color-gray-2: #9a9890;
@@ -37,6 +37,11 @@
   --sl-color-bg-sidebar: #e2e0d8;
   --sl-color-hairline-light: rgba(21, 21, 23, 0.11);
   --sl-color-hairline: rgba(21, 21, 23, 0.09);
+}
+
+:root[data-theme='dark'] a[aria-current='page'] {
+  background: #c8102e;
+  color: #ffffff;
 }
 
 header.header {

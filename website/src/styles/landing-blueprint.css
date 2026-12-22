@@ -718,16 +718,29 @@ main { position: relative; z-index: 2; }
   border-radius: 10px;
   background: var(--bg-term);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  padding: 18px 20px;
+  padding: 0;
   color: #e2e8f0;
   font-family: var(--font-mono);
   font-size: 12.5px;
+  overflow: hidden;
+}
+.qs-scroll {
   overflow-x: auto;
+  padding: 18px 88px 18px 20px;
+}
+.qs-scroll pre {
+  margin: 0;
+}
+.qs-wrap-prose {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 .qs-copy {
   position: absolute;
   top: 12px;
   right: 12px;
+  z-index: 2;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(255, 255, 255, 0.06);
   color: #e2e8f0;
@@ -739,7 +752,7 @@ main { position: relative; z-index: 2; }
 }
 
 /* FAQ Accordion (AEO) */
-.faq-list { display: grid; gap: 12px; max-width: 920px; }
+.faq-list { display: grid; gap: 12px; width: 100%; max-width: none; }
 .faq-item {
   border: 1px solid var(--border);
   border-radius: 10px;
