@@ -3,13 +3,13 @@ import Default from '@astrojs/starlight/components/Head.astro';
 import ssot from '../../data/ssot.json';
 
 const { entry, locale, lang } = Astro.locals.starlightRoute;
-const origin = 'https://jazzulu.github.io';
-const base = '/agent-offload';
+const origin = 'https://agentoffload.dev';
+const base = '';
 const currentPath = Astro.url.pathname.endsWith('/') ? Astro.url.pathname : `${Astro.url.pathname}/`;
 const canonicalUrl = `${origin}${currentPath}`;
 const isZh = locale === 'zh' || lang === 'zh-CN';
 
-const stripped = currentPath.replace(/^\/agent-offload/, '');
+const stripped = currentPath;
 const enPath = stripped.startsWith('/zh/') ? stripped.replace(/^\/zh/, '') : stripped;
 const zhPath = stripped.startsWith('/zh/') ? stripped : `/zh${stripped}`;
 
