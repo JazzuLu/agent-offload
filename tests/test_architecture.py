@@ -213,6 +213,56 @@ class ArchitectureGateTests(unittest.TestCase):
         for expected_leaf in ("stream_parser", "setup_wizard", "worktree"):
             self.assertIn(expected_leaf, imported, f"runner.py must delegate to extracted leaf '{expected_leaf}'")
 
+    def test_agents_md_receipt_and_direct_tag_regression_contract(self) -> None:
+        """Issue #161 regression gate: standing rules MUST mandate receipt/direct-tag in every non-trivial reply."""
+        import json
+
+        agents_md = (ROOT / "rules" / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertLessEqual(
+            len(agents_md),
+            2200,
+            f"rules/AGENTS.md exceeded 2200-char standing budget ({len(agents_md)} chars)",
+        )
+        low = agents_md.lower()
+        self.assertIn("⚡ ao:", low, "rules/AGENTS.md must require surfacing the verbatim `⚡ AO:` receipt")
+        self.assertIn("[l0|l1|l2|l3|g]", low, "rules/AGENTS.md must mandate direct-step `[L0|L1|L2|L3|G]` tags")
+        self.assertTrue(
+            "every non-trivial reply" in low or "every reply" in low,
+            "rules/AGENTS.md must explicitly mandate the receipt/tag tail in every (non-trivial) reply",
+        )
+        self.assertTrue(
+            "always" in low or "never omit" in low,
+            "rules/AGENTS.md receipt rule must use mandatory wording (ALWAYS / never omit)",
+        )
+
+        # Validate hook manifests structurally (matcher + pre_tool_guard command)
+        hook_expectations = {
+            ROOT / "hooks.json": ("agent-offload-guards", "PreToolUse", "run_command"),
+            ROOT / "hooks" / "antigravity.json": ("agent-offload-guards", "PreToolUse", "run_command"),
+            ROOT / "hooks" / "claude-code.json": ("hooks", "PreToolUse", "Bash"),
+            ROOT / "hooks" / "cursor.json": ("hooks", "preToolUse", "Shell"),
+        }
+        for path, (top_key, event_key, expected_shell_tool) in hook_expectations.items():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            self.assertIn(top_key, data, f"{path.name} missing top key {top_key}")
+            entries = data[top_key].get(event_key)
+            self.assertIsInstance(entries, list, f"{path.name} {event_key} must be a list")
+            matched_shell = False
+            invokes_guard = False
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                matcher_parts = [p.strip() for p in str(entry.get("matcher") or "").split("|") if p.strip()]
+                if expected_shell_tool in matcher_parts:
+                    matched_shell = True
+                if "pre_tool_guard.py" in str(entry.get("command") or ""):
+                    invokes_guard = True
+                for sub in entry.get("hooks") or []:
+                    if isinstance(sub, dict) and "pre_tool_guard.py" in str(sub.get("command") or ""):
+                        invokes_guard = True
+            self.assertTrue(matched_shell, f"{path.name} {event_key} matcher must cover {expected_shell_tool}")
+            self.assertTrue(invokes_guard, f"{path.name} {event_key} must invoke pre_tool_guard.py")
+
 
 if __name__ == "__main__":
     unittest.main()

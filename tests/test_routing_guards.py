@@ -49,10 +49,55 @@ class TestClassifyShell(unittest.TestCase):
             ("sed -i 's/a/b/' foo.py", "mutating"),
             # Unknown commands are never misclassified as explore/test
             ("custom_internal_tool --flag", "unknown"),
+            # Issue #161: exploratory python3 -c / heredoc inspection must classify as explore (not unknown)
+            ("python3 -c \"import pathlib; print(pathlib.Path('a.py').read_text())\"", "explore"),
+            ("python3 -c'print(open(\"a.py\").read())'", "explore"),
+            ("python3 -u -c \"print(open('audit.jsonl').read())\"", "explore"),
+            ("python3 -uc \"print(open('audit.jsonl').read())\"", "explore"),
+            ("python3 -c \"print(open('audit.jsonl', encoding='latin1').read())\"", "explore"),
+            ("python3 -c \"print(open('a.py').read().replace('x', 'y'))\"", "explore"),
+            ("python3 -c \"import pathlib; print(pathlib.Path('audit.jsonl').open('r').read())\"", "explore"),
+            ("python3 - <<'EOF'\nimport json, pathlib\nfor p in pathlib.Path('.').rglob('*.py'):\n    print(p.read_text()[:50])\nEOF", "explore"),
+            ("python3 - <<'EOF'\r\nimport pathlib\r\nprint(pathlib.Path('a.py').read_text())\r\nEOF\r\n", "explore"),
+            ("cd /tmp/repo && python3 - <<'EOF'\nimport pathlib\nprint(pathlib.Path('a.py').read_text())\nEOF", "explore"),
+            # Chained mutating before/after/same-line heredoc or inside env/time-prefixed shell wrappers MUST preserve mutating precedence
+            ("rm -rf build && python3 - <<'EOF'\nprint(open('a.py').read())\nEOF", "mutating"),
+            ("python3 - <<'EOF' && rm -rf build\nprint(open('a.py').read())\nEOF", "mutating"),
+            ("python3 - <<'EOF' | tee out.txt\nprint(open('a.py').read())\nEOF", "mutating"),
+            ("python3 - <<'EOF'\nprint(open('a.py').read())\nEOF\nrm -rf build", "mutating"),
+            ("bash -ec \"python3 -c 'print(open(\\\"a.py\\\").read())' && rm -rf build\"", "mutating"),
+            (["bash", "-ec", "python3 -c 'print(open(\"a.py\").read())' && rm -rf build"], "mutating"),
+            ("env bash -c \"cat a.py && rm -rf build\"", "mutating"),
+            (["env", "bash", "-c", "cat a.py && rm -rf build"], "mutating"),
+            ("time bash -lc \"rg foo . && rm -rf build\"", "mutating"),
+            # Script arguments named -c must NOT be misclassified as inline python -c
+            ("python3 scripts/tool.py -c \"open('a.py').read()\"", "unknown"),
+            ("python3 scripts/check_release.py -c \"open('x.txt', 'w')\"", "unknown"),
+            # Mutating inline python stays mutating; pure math/print stays unknown
+            ("python3 -c \"import pathlib; pathlib.Path('x.txt').write_text('hi')\"", "mutating"),
+            ("python3 -c \"open('x.txt', 'w').write('hi')\"", "mutating"),
+            ("python3 -c \"m='w'; open('x.txt', m).write('hi')\"", "mutating"),
+            ("python3 -c \"import os; print(open('a.py').read()); os.remove('a.py')\"", "mutating"),
+            ("python3 -c \"open('x.txt', encoding='utf-8', mode='a').write('hi')\"", "mutating"),
+            ("python3 -c \"import pathlib; pathlib.Path('x.txt').open('wb').write(b'hi')\"", "mutating"),
+            ("python3 -c \"print(1 + 2)\"", "unknown"),
+            ("python3 scripts/check_release.py --tag v1.12.2", "unknown"),
         ]
         for cmd, expected in cases:
             with self.subTest(cmd=cmd):
                 self.assertEqual(pre_tool_guard.classify_shell(cmd), expected)
+
+        # Simulate Windows (posix=False shlex) to prevent cross-platform quoting regressions
+        win_cases = [
+            ("bash -ec \"python3 -c 'print(open(\\\"a.py\\\").read())' && rm -rf build\"", "mutating"),
+            ("env bash -c \"cat a.py && rm -rf build\"", "mutating"),
+            ("python3 - <<'EOF'\r\nimport pathlib\r\nprint(pathlib.Path('a.py').read_text())\r\nEOF\r\n", "explore"),
+            ("python3 - <<'EOF' && rm -rf build\r\nprint(open('a.py').read())\r\nEOF", "mutating"),
+        ]
+        with mock.patch.object(platform_io, "is_windows", return_value=True):
+            for cmd, expected in win_cases:
+                with self.subTest(win_cmd=cmd):
+                    self.assertEqual(pre_tool_guard.classify_shell(cmd), expected)
 
 
 class TestRoutingGuardsBehavior(unittest.TestCase):
@@ -232,6 +277,18 @@ class TestRoutingGuardsBehavior(unittest.TestCase):
             self.assertTrue(stats_path.is_file())
             data = json.loads(stats_path.read_text(encoding="utf-8"))
             self.assertGreaterEqual(sum(r.get("direct_tool_calls", 0) for r in data.get("repos", {}).values()), 1)
+
+    def test_python_heredoc_and_inline_explore_trigger_shell_burst(self) -> None:
+        """Issue #161 negative bypass regression: repeated exploratory python3 -c/heredoc triggers shell_explore_burst."""
+        heredoc_cmd = "python3 - <<'EOF'\nimport pathlib\nprint(len(pathlib.Path('a.py').read_text()))\nEOF"
+        inline_cmd = "python3 -c \"import os; print(os.listdir('.'))\""
+        with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_DEPTH": "0", "AGENT_OFFLOAD_STRICT": "0"}):
+            self.assertEqual(self._decision(self._run_bash(heredoc_cmd, conv="conv-py")), "allow")
+            self.assertEqual(self._decision(self._run_bash(inline_cmd, conv="conv-py")), "allow")
+            self.assertEqual(self._decision(self._run_bash(heredoc_cmd, conv="conv-py")), "allow")
+            res4 = self._run_bash(inline_cmd, conv="conv-py")
+            self.assertEqual(self._decision(res4), "deny")
+            self.assertIn("shell exploration guard", res4["hookSpecificOutput"]["permissionDecisionReason"])
 
 
 if __name__ == "__main__":
