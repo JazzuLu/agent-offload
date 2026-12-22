@@ -381,11 +381,11 @@ All preferences live cleanly in `config.json`; dynamic metrics NEVER enter `conf
 **Complete Echo Templates (`style="v2"`, `compact` 1-line mode):**
 - **Worker normal**:
   - `en`: `⚡ AO: exec → pi/group:exec · 18.2s · shielded≈31.4k tok · quota protected (subscription) · score 86 (+1.2)`
-  - `zh`: `⚡ AO: 执行 → pi/group:exec · 18.2s · 屏蔽≈31.4k tok · 订阅额度模式 · 评分 86 (+1.2)`
+  - `zh`: `⚡ AO: 执行 → pi/group:exec · 18.2s · 主脑省≈31.4k tok · 订阅额度模式 · 评分 86 (+1.2)`
 - **Worker degraded** (`score < 50`, `n_eff >= 5`): append `· ⚠ run 'offload tune'` (`zh`: `· ⚠ 建议运行 'offload tune'`)
 - **Availability Fallback (Class A)**:
   - `en`: `⚡ AO: research → opencode/qwen3-coder [FALLBACK: pi/group:read -> opencode/qwen3-coder (http_429)] · 14.1s · shielded≈48.2k tok`
-  - `zh`: `⚡ AO: 调研 → opencode/qwen3-coder [FALLBACK: pi/group:read -> opencode/qwen3-coder (http_429)] · 14.1s · 屏蔽≈48.2k tok`
+  - `zh`: `⚡ AO: 调研 → opencode/qwen3-coder [FALLBACK: pi/group:read -> opencode/qwen3-coder (http_429)] · 14.1s · 主脑省≈48.2k tok`
 - **Quality Demotion (Class B, `auto_same_tier`)**:
   - `en`: `⚡ AO: exec → opencode/qwen3-coder [DEMOTED: pi/group:exec(44) -> opencode/qwen3-coder(82)] · 22.0s · score 83 (+1.0)`
   - `zh`: `⚡ AO: 执行 → opencode/qwen3-coder [DEMOTED: pi/group:exec(44) -> opencode/qwen3-coder(82)] · 22.0s · 评分 83 (+1.0)`
