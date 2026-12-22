@@ -810,7 +810,9 @@ def _record_direct_tool_call(cwd: str | None) -> None:
         pass
 
 
-def _handle_shell_burst(args: dict[str, Any], conv_id: str, *, strict: bool = False) -> dict[str, Any]:
+def _handle_shell_burst(
+    args: dict[str, Any], conv_id: str, *, strict: bool = False, host: str = "antigravity"
+) -> dict[str, Any]:
     raw_argv = args.get("_raw_argv")
     cmd_str = str(args.get("CommandLine") or "")
     cat = classify_shell(raw_argv if isinstance(raw_argv, list) else cmd_str)
@@ -872,28 +874,42 @@ def _handle_shell_burst(args: dict[str, Any], conv_id: str, *, strict: bool = Fa
             if strict:
                 st["recent_shell"] = (recent + [{"t": now, "c": cat}])[-30:]
                 _save_atomic(sf, st)
-                return {
-                    "decision": "deny",
-                    "reason": (
-                        f"agent-offload STRICT LEAD MODE (`shell_explore_burst`): {same_cat_count} repeated "
-                        f"`{cat}` shell commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
-                        "Offload via `offload.py run -s research` (or `exec`), or unset AGENT_OFFLOAD_STRICT."
-                    ),
-                }
+                reason = (
+                    f"agent-offload STRICT LEAD MODE (`shell_explore_burst`): {same_cat_count} repeated "
+                    f"`{cat}` shell commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
+                    "Offload via `offload.py run -s research` (or `exec`), or unset AGENT_OFFLOAD_STRICT."
+                )
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="shell_explore_burst",
+                        scene="research",
+                        backend=f"native:{host}",
+                        message=reason,
+                        cwd=cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": reason}
             if cat not in acked:
                 acked[cat] = now
                 st["recent_shell"] = (recent + [{"t": now, "c": cat}])[-30:]
                 st["shell_burst_acked_at"] = acked
                 _save_atomic(sf, st)
-                return {
-                    "decision": "deny",
-                    "reason": (
-                        f"agent-offload shell exploration guard (1-time soft nudge): {same_cat_count} `{cat}` "
-                        f"commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
-                        "Prefer `offload.py run -s research` / `offload(scene='research')` to protect Brain context. "
-                        "Retry once to continue directly."
-                    ),
-                }
+                reason = (
+                    f"agent-offload shell exploration guard (1-time soft nudge): {same_cat_count} `{cat}` "
+                    f"commands within {SHELL_BURST_WINDOW_SEC}s without offloading. "
+                    "Prefer `offload.py run -s research` / `offload(scene='research')` to protect Brain context. "
+                    "Retry once to continue directly."
+                )
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="shell_explore_burst",
+                        scene="research",
+                        backend=f"native:{host}",
+                        message=reason,
+                        cwd=cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": reason}
 
         recent.append({"t": now, "c": cat})
         st["recent_shell"] = recent[-30:]
@@ -1442,7 +1458,9 @@ def _handle_invoke_subagent(
     return {"decision": "deny", "reason": reason}
 
 
-def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str, Any]:
+def _handle_balanced_edit_burst(
+    args: dict[str, Any], conv_id: str, *, host: str = "antigravity"
+) -> dict[str, Any]:
     raw_paths = args.get("_paths")
     cwd = args.get("_cwd") if isinstance(args.get("_cwd"), str) else None
     paths: list[str] = [str(p) for p in raw_paths if p] if isinstance(raw_paths, list) else []
@@ -1537,15 +1555,22 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
             # Suppress l0_drift in the same window since edit_burst already fired.
             st["l0_drift_acked_at"] = now
             _save_atomic(sf, st)
-            return {
-                "decision": "deny",
-                "reason": (
-                    f"agent-offload multi-file edit guard (1-time soft nudge): editing {len(distinct)} distinct files "
-                    f"({target_bucket}) within {EDIT_BURST_WINDOW_SEC}s (`{pathlib.Path(path_str).name}`). "
-                    "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped multi-file edits + tests. "
-                    "Retry once to edit directly."
-                ),
-            }
+            reason = (
+                f"agent-offload multi-file edit guard (1-time soft nudge): editing {len(distinct)} distinct files "
+                f"({target_bucket}) within {EDIT_BURST_WINDOW_SEC}s (`{pathlib.Path(path_str).name}`). "
+                "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped multi-file edits + tests. "
+                "Retry once to edit directly."
+            )
+            _record_guard_telemetry(
+                audit.build_guardrail_event(
+                    reason="edit_burst",
+                    scene="exec",
+                    backend=f"native:{host}",
+                    message=reason,
+                    cwd=cwd,
+                )
+            )
+            return {"decision": "deny", "reason": reason}
 
         # Cumulative edit-only L0 -> L1/L2 drift check (code bucket only, 15-min window).
         if target_bucket == "code" and not l0_acked:
@@ -1560,16 +1585,23 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
                 st["l0_edits"] = l0_recent[-40:]
                 st["l0_drift_acked_at"] = now
                 _save_atomic(sf, st)
-                return {
-                    "decision": "deny",
-                    "reason": (
-                        f"agent-offload cumulative L0 edit drift guard (1-time soft nudge): touched "
-                        f"{len(code_l0_files)} code files / ~{code_l0_lines} changed lines within "
-                        f"{L0_DRIFT_WINDOW_SEC // 60}m without offloading. "
-                        "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped edits. "
-                        "Retry once to edit directly."
-                    ),
-                }
+                reason = (
+                    f"agent-offload cumulative L0 edit drift guard (1-time soft nudge): touched "
+                    f"{len(code_l0_files)} code files / ~{code_l0_lines} changed lines within "
+                    f"{L0_DRIFT_WINDOW_SEC // 60}m without offloading. "
+                    "Prefer `offload.py run -s exec` / `offload(scene='exec')` for scoped edits. "
+                    "Retry once to edit directly."
+                )
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="l0_drift",
+                        scene="exec",
+                        backend=f"native:{host}",
+                        message=reason,
+                        cwd=cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": reason}
 
         for p, k in tracked:
             recent.append({"t": now, "p": p, "k": k})
@@ -1583,13 +1615,13 @@ def _handle_balanced_edit_burst(args: dict[str, Any], conv_id: str) -> dict[str,
         return {"decision": "allow"}
 
 
-def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict[str, Any]:
+def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str, *, host: str = "antigravity") -> dict[str, Any]:
     if not _is_strict_mode(conv_id):
         if tool_name in ("edit_file", "write_file"):
             _record_direct_tool_call(args.get("_cwd") if isinstance(args.get("_cwd"), str) else None)
-            return _handle_balanced_edit_burst(args, conv_id)
+            return _handle_balanced_edit_burst(args, conv_id, host=host)
         if tool_name == "run_command":
-            return _handle_shell_burst(args, conv_id, strict=False)
+            return _handle_shell_burst(args, conv_id, strict=False, host=host)
         return {"decision": "allow"}
     if platform_io.is_windows():
         flag_hint = (
@@ -1601,7 +1633,7 @@ def _handle_mutating(tool_name: str, args: dict[str, Any], conv_id: str) -> dict
         flag_hint = f"{STATE_DIR}/strict_{_safe_conv(conv_id)}.flag (disable via `rm -f {STATE_DIR}/strict_*.flag` or unset AGENT_OFFLOAD_STRICT)"
     if tool_name == "run_command":
         if _is_strict_safe_command(str(args.get("CommandLine") or "")):
-            return _handle_shell_burst(args, conv_id, strict=True)
+            return _handle_shell_burst(args, conv_id, strict=True, host=host)
         return {
             "decision": "deny",
             "reason": (
@@ -1876,7 +1908,7 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
         # NEVER bypass STRICT LEAD MODE hard blocks on writes/edits/mutating shell.
         if not _is_strict_mode(conv_id) and _is_subagent_context(payload, host, conv_id):
             return format_response(host, "allow")
-        res = _handle_mutating(name, args, conv_id)
+        res = _handle_mutating(name, args, conv_id, host=host)
     else:
         res = {"decision": "allow"}
     return format_response(host, str(res.get("decision") or "allow"), str(res.get("reason") or ""))

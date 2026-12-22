@@ -848,14 +848,6 @@ def _record_budget_safe(
         pass
 
 
-_VERIFIED_TAG_RE = re.compile(r"\[VERIFIED\]", re.IGNORECASE)
-_URL_STRIP_RE = re.compile(r"https?://\S+", re.IGNORECASE)
-_CITED_PATH_LINE_RE = re.compile(
-    r"(?<![A-Za-z0-9_./\\-])"
-    r"((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|"
-    r"[A-Za-z0-9_-]+\.(?:py|ts|tsx|js|jsx|mjs|cjs|md|json|ya?ml|toml|sh|go|rs|java|kt|c|h|cpp|hpp|rb|php|css|html|sql|txt|cfg|ini|xml))"
-    r":(\d+)(?:-(\d+))?"
-)
 _API_NEVER_INLINE_SCENES: frozenset[str] = frozenset({
     "review-diff",
     "check-plan",
@@ -866,61 +858,10 @@ _API_NEVER_INLINE_SCENES: frozenset[str] = frozenset({
 
 
 def verify_cited_paths(text: str, cwd: str) -> list[str]:
-    """Verify local `path:line` pointers cited on `[VERIFIED]` lines against `cwd`.
+    """Delegate `[VERIFIED]` path:line verification to leaf module `snapshot.py`."""
+    from snapshot import verify_cited_paths as _verify_cited_paths
 
-    Command outputs and URLs without local `path:line` pointers are ignored (zero
-    false positives); missing files or out-of-range line numbers are returned as
-    concise failure descriptions so Brain sees an explicit `[UNVERIFIED_PATH]` flag.
-    """
-    if not text or not cwd:
-        return []
-    try:
-        root = pathlib.Path(cwd).expanduser().resolve()
-    except OSError:
-        return []
-    if not root.is_dir():
-        return []
-
-    line_counts: dict[pathlib.Path, int] = {}
-    issues: list[str] = []
-    seen: set[str] = set()
-
-    for raw_line in text.splitlines():
-        if not _VERIFIED_TAG_RE.search(raw_line):
-            continue
-        cleaned = _URL_STRIP_RE.sub("", raw_line)
-        for m in _CITED_PATH_LINE_RE.finditer(cleaned):
-            rel_str, start_s, end_s = m.group(1), m.group(2), m.group(3)
-            start_ln = int(start_s)
-            end_ln = int(end_s) if end_s else None
-            label = f"{rel_str}:{start_ln}" + (f"-{end_ln}" if end_ln is not None else "")
-            if label in seen:
-                continue
-            seen.add(label)
-
-            try:
-                cand = (root / rel_str).resolve()
-                cand.relative_to(root)
-            except (OSError, ValueError):
-                issues.append(f"{label} (outside workspace)")
-                continue
-
-            if not cand.is_file():
-                issues.append(f"{label} (file not found)")
-                continue
-
-            if cand not in line_counts:
-                try:
-                    line_counts[cand] = len(cand.read_text(encoding="utf-8", errors="replace").splitlines())
-                except OSError:
-                    issues.append(f"{label} (unreadable)")
-                    continue
-            total = line_counts[cand]
-            if start_ln < 1 or start_ln > total:
-                issues.append(f"{label} (line {start_ln} > {total})")
-            elif end_ln is not None and (end_ln < start_ln or end_ln > total):
-                issues.append(f"{label} (invalid line range {start_ln}-{end_ln} for 1..{total})")
-    return issues
+    return _verify_cited_paths(text, cwd)
 
 
 _PROXY_PLACEHOLDER_TOKEN_RE = re.compile(

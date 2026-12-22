@@ -174,6 +174,46 @@ class TestRoutingGuardsBehavior(unittest.TestCase):
             res_sub = pre_tool_guard.evaluate_payload(sub_payload)
             self.assertEqual(self._decision(res_sub), "deny")
 
+    def test_shell_edit_and_l0_nudges_emit_guardrail_audit_events(self) -> None:
+        import audit as _audit
+
+        recorded: list[dict] = []
+        f1 = self.repo_dir / "audit_a.py"
+        f1.write_text("x = 1\n", encoding="utf-8")
+        with (
+            mock.patch.dict(os.environ, {"AGENT_OFFLOAD_DEPTH": "0", "AGENT_OFFLOAD_STRICT": "0"}),
+            mock.patch.object(pre_tool_guard, "_record_guard_telemetry", side_effect=recorded.append),
+        ):
+            # Trigger shell_explore_burst
+            for _ in range(4):
+                self._run_bash("rg needle scripts/", conv="conv-audit-shell")
+            # Trigger l0_drift
+            big_new = "\n".join(f"v{i} = {i}" for i in range(45))
+            pre_tool_guard.evaluate_payload({
+                "hook_event_name": "PreToolUse",
+                "session_id": "conv-audit-l0",
+                "cwd": str(self.repo_dir),
+                "tool_name": "Edit",
+                "tool_input": {"file_path": str(f1), "old_string": "x = 1", "new_string": big_new},
+            })
+            # Trigger edit_burst (3 distinct files)
+            for idx in range(3):
+                fp = self.repo_dir / f"audit_eb_{idx}.py"
+                fp.write_text("x = 1\n", encoding="utf-8")
+                pre_tool_guard.evaluate_payload({
+                    "hook_event_name": "PreToolUse",
+                    "session_id": "conv-audit-eb",
+                    "cwd": str(self.repo_dir),
+                    "tool_name": "Edit",
+                    "tool_input": {"file_path": str(fp), "old_string": "x = 1", "new_string": "x = 2"},
+                })
+        reasons = [e.get("guardrail_reason") for e in recorded if isinstance(e, dict)]
+        self.assertIn("shell_explore_burst", reasons)
+        self.assertIn("l0_drift", reasons)
+        self.assertIn("edit_burst", reasons)
+        self.assertTrue(all(e.get("event") == "guardrail" and e.get("outcome") == "blocked" for e in recorded))
+        _ = _audit
+
     def test_antigravity_subagent_payload_and_direct_tool_stats(self) -> None:
         ag_sub = {
             "conversationId": "ag-conv-1",

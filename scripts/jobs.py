@@ -438,9 +438,22 @@ def _classify_status(result: Any) -> str:
     return "failed"
 
 
+def _extract_receipt_block(brain_text: str) -> str:
+    """Extract the trailing `⚡ AO:` receipt line (plus optional verbose `↳` line)."""
+    lines = (brain_text or "").splitlines()
+    for i in range(len(lines) - 1, -1, -1):
+        if lines[i].lstrip().startswith("⚡ AO:"):
+            return "\n".join(lines[i:]).strip()
+    return ""
+
+
 def _result_payload(result: Any) -> dict[str, Any]:
     payload = result.to_dict()
-    payload["brain_text"] = result.format_for_brain()
+    brain_text = result.format_for_brain()
+    payload["brain_text"] = brain_text
+    receipt = _extract_receipt_block(brain_text)
+    if receipt:
+        payload["receipt"] = receipt
     return payload
 
 

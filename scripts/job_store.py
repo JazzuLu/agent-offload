@@ -235,7 +235,7 @@ def job_result(job_id: str) -> dict[str, Any]:
             "log_path": view.get("log_path"),
             "trace_path": view.get("trace_path"),
         }
-    return {
+    out: dict[str, Any] = {
         "ready": True,
         "job_id": job_id,
         "status": view["status"],
@@ -246,6 +246,10 @@ def job_result(job_id: str) -> dict[str, Any]:
         "error": view.get("error"),
         "job_file": view["job_file"],
     }
+    receipt = str(result.get("receipt") or "").strip() if isinstance(result, dict) else ""
+    if receipt:
+        out["receipt"] = receipt
+    return out
 
 
 def format_status(view: dict[str, Any] | list[dict[str, Any]]) -> str:
@@ -271,9 +275,14 @@ def format_result(payload: dict[str, Any]) -> str:
     if not payload.get("ready"):
         return f"[job {payload['job_id']}] still working — poll `offload.py status {payload['job_id']}`"
     res = payload.get("result") or {}
-    text = str(res.get("text") or payload.get("error") or "").strip()
+    text = str(res.get("brain_text") or res.get("text") or payload.get("error") or "").strip()
     header = f"[job {payload['job_id']}] status={payload['status']}"
-    return f"{header}\n{text}" if text else header
+    if not text:
+        return header
+    receipt = str(res.get("receipt") or payload.get("receipt") or "").strip()
+    if receipt and "⚡ AO:" not in text:
+        text = f"{text}\n{receipt}"
+    return f"{header}\n{text}"
 
 
 # Private aliases for internal compatibility

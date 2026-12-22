@@ -229,6 +229,37 @@ class JobsHardeningTests(unittest.TestCase):
         self.assertEqual(view["status"], "completed")
         sig_mock.assert_not_called()
 
+    def test_async_result_emits_ao_receipt_in_text_and_json(self) -> None:
+        jid = "abcd1234ef56"
+        self._seed_job(jid, status="starting", pid=None, created_epoch=time.time())
+        fake_res = offload.OffloadResult(
+            ok=True,
+            scene="research",
+            access="read",
+            backend="pi",
+            model="magpie/group/worker",
+            thinking="medium",
+            text="Async brief summary",
+            duration_ms=4200,
+            turns=3,
+            tool_calls=4,
+            input_tokens=10000,
+            output_tokens=500,
+            shielded_tokens=9500,
+            cost_usd=0.05,
+        )
+        with mock.patch("jobs.run_offload", return_value=fake_res):
+            jobs.execute_job(jid)
+        payload = jobs.job_result(jid)
+        self.assertTrue(payload["ready"])
+        self.assertIn("receipt", payload)
+        self.assertTrue(payload["receipt"].startswith("⚡ AO:"))
+        self.assertEqual(payload["result"]["receipt"], payload["receipt"])
+        rendered = jobs.format_result(payload)
+        self.assertIn("Async brief summary", rendered)
+        receipt_lines = [ln for ln in rendered.splitlines() if ln.strip().startswith("⚡ AO:")]
+        self.assertEqual(len(receipt_lines), 1, rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -452,3 +453,123 @@ def run_verify_cmd(
             "output": out or f"verify_cmd timed out after {eff_timeout}s",
             "timed_out": True,
         }
+
+
+_VERIFIED_TAG_RE = re.compile(r"\[VERIFIED\]", re.IGNORECASE)
+_URL_STRIP_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+_CITED_PATH_LINE_RE = re.compile(
+    r"(?<![A-Za-z0-9_./\\-])"
+    r"((?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.-]+|"
+    r"[A-Za-z0-9_-]+\.(?:py|ts|tsx|js|jsx|mjs|cjs|md|json|ya?ml|toml|sh|go|rs|java|kt|c|h|cpp|hpp|rb|php|css|html|sql|txt|cfg|ini|xml))"
+    r":(\d+)(?:-(\d+))?"
+)
+
+
+def _index_workspace_basenames(root: pathlib.Path, max_files: int = WALK_MAX_FILES) -> dict[str, list[pathlib.Path]]:
+    idx: dict[str, list[pathlib.Path]] = {}
+    scanned = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in WALK_SKIP_DIRS]
+        base = pathlib.Path(dirpath)
+        for fn in filenames:
+            idx.setdefault(fn, []).append(base / fn)
+            scanned += 1
+            if scanned >= max_files:
+                return idx
+    return idx
+
+
+def verify_cited_paths(text: str, cwd: str) -> list[str]:
+    """Verify local `path:line` pointers cited on `[VERIFIED]` lines against `cwd`.
+
+    Command outputs and URLs without local `path:line` pointers are ignored (zero
+    false positives); bare basenames (e.g. `runner.py:42`) are resolved against
+    workspace files before flagging missing paths, while line ranges and truly
+    missing files remain strictly verified.
+    """
+    if not text or not cwd:
+        return []
+    try:
+        root = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return []
+    if not root.is_dir():
+        return []
+
+    line_counts: dict[pathlib.Path, int] = {}
+    basename_idx: dict[str, list[pathlib.Path]] | None = None
+    issues: list[str] = []
+    seen: set[str] = set()
+
+    def _get_lines(path_obj: pathlib.Path) -> int | None:
+        if path_obj not in line_counts:
+            try:
+                line_counts[path_obj] = len(path_obj.read_text(encoding="utf-8", errors="replace").splitlines())
+            except OSError:
+                return None
+        return line_counts[path_obj]
+
+    def _range_err(label: str, total: int, start_ln: int, end_ln: int | None) -> str | None:
+        if start_ln < 1 or start_ln > total:
+            return f"{label} (line {start_ln} > {total})"
+        if end_ln is not None and (end_ln < start_ln or end_ln > total):
+            return f"{label} (invalid line range {start_ln}-{end_ln} for 1..{total})"
+        return None
+
+    for raw_line in text.splitlines():
+        if not _VERIFIED_TAG_RE.search(raw_line):
+            continue
+        cleaned = _URL_STRIP_RE.sub("", raw_line)
+        for m in _CITED_PATH_LINE_RE.finditer(cleaned):
+            rel_str, start_s, end_s = m.group(1), m.group(2), m.group(3)
+            start_ln = int(start_s)
+            end_ln = int(end_s) if end_s else None
+            label = f"{rel_str}:{start_ln}" + (f"-{end_ln}" if end_ln is not None else "")
+            if label in seen:
+                continue
+            seen.add(label)
+
+            try:
+                cand = (root / rel_str).resolve()
+                cand.relative_to(root)
+            except (OSError, ValueError):
+                issues.append(f"{label} (outside workspace)")
+                continue
+
+            candidates: list[pathlib.Path]
+            if cand.is_file():
+                candidates = [cand]
+            elif "/" not in rel_str and "\\" not in rel_str:
+                if basename_idx is None:
+                    basename_idx = _index_workspace_basenames(root)
+                candidates = []
+                for p in basename_idx.get(rel_str, ()):
+                    try:
+                        rp = p.resolve()
+                        rp.relative_to(root)
+                        if rp.is_file():
+                            candidates.append(rp)
+                    except (OSError, ValueError):
+                        continue
+            else:
+                candidates = []
+
+            if not candidates:
+                issues.append(f"{label} (file not found)")
+                continue
+
+            first_err: str | None = None
+            matched_ok = False
+            for path_obj in candidates:
+                total = _get_lines(path_obj)
+                if total is None:
+                    first_err = first_err or f"{label} (unreadable)"
+                    continue
+                err = _range_err(label, total, start_ln, end_ln)
+                if err is None:
+                    matched_ok = True
+                    break
+                first_err = first_err or err
+            if not matched_ok and first_err:
+                issues.append(first_err)
+    return issues
