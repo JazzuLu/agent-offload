@@ -1,40 +1,40 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" fill="none">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1200" y2="630" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#0B0F17" />
-      <stop offset="100%" stop-color="#07090D" />
+      <stop offset="0%" stop-color="#1C1C1E" />
+      <stop offset="100%" stop-color="#131314" />
     </linearGradient>
     <linearGradient id="accent" x1="120" y1="120" x2="900" y2="500" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#10B981" />
-      <stop offset="100%" stop-color="#38BDF8" />
+      <stop offset="0%" stop-color="#C8102E" />
+      <stop offset="100%" stop-color="#EAE8E1" />
     </linearGradient>
     <pattern id="grid" width="60" height="60" patternUnits="userSpaceOnUse">
-      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="rgba(255,255,255,0.05)" stroke-width="1" />
+      <path d="M 60 0 L 0 0 0 60" fill="none" stroke="rgba(234,232,225,0.05)" stroke-width="1" />
     </pattern>
   </defs>
   <rect width="1200" height="630" fill="url(#bg)" />
   <rect width="1200" height="630" fill="url(#grid)" />
-  <circle cx="960" cy="110" r="320" fill="#38BDF8" opacity="0.09" />
-  <circle cx="220" cy="540" r="280" fill="#10B981" opacity="0.08" />
-  <rect x="44" y="44" width="1112" height="542" rx="18" stroke="rgba(255,255,255,0.12)" stroke-width="1.5" fill="rgba(16,20,28,0.6)" />
+  <circle cx="960" cy="110" r="320" fill="#C8102E" opacity="0.12" />
+  <circle cx="220" cy="540" r="280" fill="#B2AFA5" opacity="0.08" />
+  <rect x="44" y="44" width="1112" height="542" rx="18" stroke="rgba(234,232,225,0.14)" stroke-width="1.5" fill="rgba(28,28,30,0.68)" />
   <g transform="translate(92, 92)">
-    <rect width="84" height="84" rx="18" fill="#0B0E14" stroke="rgba(255,255,255,0.18)" stroke-width="2" />
-    <circle cx="28" cy="45" r="12" stroke="#F8FAFC" stroke-width="5.5" />
-    <path d="M40 30V57" stroke="#F8FAFC" stroke-width="5.5" stroke-linecap="round" />
+    <rect width="84" height="84" rx="18" fill="#131314" stroke="rgba(234,232,225,0.22)" stroke-width="2" />
+    <circle cx="28" cy="45" r="12" stroke="#EAE8E1" stroke-width="5.5" />
+    <path d="M40 30V57" stroke="#EAE8E1" stroke-width="5.5" stroke-linecap="round" />
     <circle cx="58" cy="45" r="12" stroke="url(#accent)" stroke-width="5.5" />
-    <circle cx="58" cy="45" r="3" fill="#10B981" />
+    <circle cx="58" cy="45" r="3" fill="#C8102E" />
   </g>
-  <text x="198" y="130" fill="#F8FAFC" font-family="ui-monospace, SFMono-Regular, monospace" font-size="30" font-weight="700">agent-offload</text>
-  <text x="198" y="162" fill="#10B981" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18">CLI-FIRST · 0 RUNTIME DEPS · PYTHON STDLIB</text>
-  <text x="92" y="290" fill="#F8FAFC" font-family="Georgia, serif" font-size="52" font-weight="600">Keep Your Flagship Brain Pinned.</text>
+  <text x="198" y="130" fill="#EAE8E1" font-family="ui-monospace, SFMono-Regular, monospace" font-size="30" font-weight="700">agent-offload</text>
+  <text x="198" y="162" fill="#C8102E" font-family="ui-monospace, SFMono-Regular, monospace" font-size="18">CLI-FIRST · 0 RUNTIME DEPS · PYTHON STDLIB</text>
+  <text x="92" y="290" fill="#EAE8E1" font-family="Georgia, serif" font-size="52" font-weight="600">Keep Your Flagship Brain Pinned.</text>
   <text x="92" y="362" fill="url(#accent)" font-family="Georgia, serif" font-style="italic" font-size="52" font-weight="600">Offload the Noise.</text>
-  <text x="92" y="428" fill="#94A3B8" font-family="Inter, -apple-system, sans-serif" font-size="24">Unbroken prefix KV cache · 2×2 routing guardrails · Any Brain × Any Worker</text>
+  <text x="92" y="428" fill="#9A9890" font-family="Inter, -apple-system, sans-serif" font-size="24">Unbroken prefix KV cache · 2×2 routing guardrails · Any Brain × Any Worker</text>
   <g transform="translate(92, 480)" font-family="ui-monospace, SFMono-Regular, monospace" font-size="17">
-    <rect width="224" height="52" rx="10" fill="rgba(16,185,129,0.12)" stroke="rgba(16,185,129,0.38)" />
-    <text x="20" y="32" fill="#6EE7B7">88% KV Cache Hit</text>
-    <rect x="244" width="262" height="52" rx="10" fill="rgba(56,189,248,0.10)" stroke="rgba(56,189,248,0.34)" />
-    <text x="264" y="32" fill="#7DD3FC">7.4× Lower Cold-Start</text>
-    <rect x="526" width="350" height="52" rx="10" fill="rgba(255,255,255,0.05)" stroke="rgba(255,255,255,0.16)" />
-    <text x="546" y="32" fill="#E2E8F0">Antigravity · Claude · Codex</text>
+    <rect width="224" height="52" rx="10" fill="rgba(200,16,46,0.16)" stroke="rgba(200,16,46,0.48)" />
+    <text x="20" y="32" fill="#EAE8E1">88% KV Cache Hit</text>
+    <rect x="244" width="262" height="52" rx="10" fill="rgba(178,175,165,0.12)" stroke="rgba(178,175,165,0.36)" />
+    <text x="264" y="32" fill="#EAE8E1">7.4× Lower Cold-Start</text>
+    <rect x="526" width="350" height="52" rx="10" fill="rgba(234,232,225,0.05)" stroke="rgba(234,232,225,0.18)" />
+    <text x="546" y="32" fill="#EAE8E1">Antigravity · Claude · Codex</text>
   </g>
 </svg>

@@ -1,41 +1,42 @@
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
 
+/* 13-PorscheChalk — Chalk (#EAE8E1) + Charcoal (#131314) + Carmine Red (#C8102E) */
 :root {
   --sl-font: 'Inter', 'Noto Sans SC', -apple-system, BlinkMacSystemFont, sans-serif;
   --sl-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
-  --sl-color-accent-low: #052e20;
-  --sl-color-accent: #10b981;
-  --sl-color-accent-high: #6ee7b7;
-  --sl-color-white: #f1f5f9;
-  --sl-color-gray-1: #e2e8f0;
-  --sl-color-gray-2: #94a3b8;
-  --sl-color-gray-3: #64748b;
-  --sl-color-gray-4: #334155;
-  --sl-color-gray-5: #171e2b;
-  --sl-color-gray-6: #0e121a;
-  --sl-color-black: #0a0c10;
-  --sl-color-bg-nav: rgba(10, 12, 16, 0.88);
-  --sl-color-bg-sidebar: #0c0f15;
-  --sl-color-hairline-light: rgba(255, 255, 255, 0.08);
-  --sl-color-hairline: rgba(255, 255, 255, 0.07);
+  --sl-color-accent-low: #3a0b14;
+  --sl-color-accent: #c8102e;
+  --sl-color-accent-high: #f58a9b;
+  --sl-color-white: #eae8e1;
+  --sl-color-gray-1: #dcd9d0;
+  --sl-color-gray-2: #9a9890;
+  --sl-color-gray-3: #6e6d67;
+  --sl-color-gray-4: #3e3e42;
+  --sl-color-gray-5: #242427;
+  --sl-color-gray-6: #1c1c1e;
+  --sl-color-black: #131314;
+  --sl-color-bg-nav: rgba(19, 19, 20, 0.9);
+  --sl-color-bg-sidebar: #18181a;
+  --sl-color-hairline-light: rgba(234, 232, 225, 0.1);
+  --sl-color-hairline: rgba(234, 232, 225, 0.08);
 }
 
 :root[data-theme='light'] {
-  --sl-color-accent-low: #d1fae5;
-  --sl-color-accent: #059669;
-  --sl-color-accent-high: #064e3b;
-  --sl-color-white: #0f172a;
-  --sl-color-gray-1: #1e293b;
-  --sl-color-gray-2: #475569;
-  --sl-color-gray-3: #64748b;
-  --sl-color-gray-4: #cbd5e1;
-  --sl-color-gray-5: #e2e8f0;
-  --sl-color-gray-6: #f1f5f9;
-  --sl-color-black: #fafaf8;
-  --sl-color-bg-nav: rgba(250, 250, 248, 0.9);
-  --sl-color-bg-sidebar: #f4f4f0;
-  --sl-color-hairline-light: rgba(15, 23, 42, 0.09);
-  --sl-color-hairline: rgba(15, 23, 42, 0.08);
+  --sl-color-accent-low: #fae0e5;
+  --sl-color-accent: #b30e29;
+  --sl-color-accent-high: #5e0715;
+  --sl-color-white: #151517;
+  --sl-color-gray-1: #262629;
+  --sl-color-gray-2: #52514c;
+  --sl-color-gray-3: #73716b;
+  --sl-color-gray-4: #c6c4bc;
+  --sl-color-gray-5: #dfddd5;
+  --sl-color-gray-6: #e6e4dc;
+  --sl-color-black: #eae8e1;
+  --sl-color-bg-nav: rgba(234, 232, 225, 0.92);
+  --sl-color-bg-sidebar: #e2e0d8;
+  --sl-color-hairline-light: rgba(21, 21, 23, 0.11);
+  --sl-color-hairline: rgba(21, 21, 23, 0.09);
 }
 
 header.header {
