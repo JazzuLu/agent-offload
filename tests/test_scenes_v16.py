@@ -136,6 +136,18 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         self.assertIn("[UNVERIFIED_PATH]", rendered)
         self.assertIn("src/missing.py:10", rendered)
 
+    def test_verify_cited_paths_resolves_workspace_basenames_without_masking_hallucinations(self) -> None:
+        text = (
+            "- [VERIFIED] `app.py:2` resolves to existing `src/app.py` (3 lines).\n"
+            "- [VERIFIED] `app.py:99` still catches out-of-range lines on resolved basename.\n"
+            "- [VERIFIED] `ghost_nonexistent.py:5` still flags truly missing files.\n"
+        )
+        issues = offload.verify_cited_paths(text, str(self.tmp))
+        joined = " | ".join(issues)
+        self.assertEqual(len(issues), 2, issues)
+        self.assertIn("app.py:99 (line 99 > 3)", joined)
+        self.assertIn("ghost_nonexistent.py:5 (file not found)", joined)
+
     def test_api_backend_rejected_on_tool_dependent_scenes_but_allows_fast_and_inline_research(self) -> None:
         fake_api = backends.BackendInfo("api", True, "urllib", False, False, False, "gpt-5-mini", "gpt-5-mini")
 
