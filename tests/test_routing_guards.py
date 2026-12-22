@@ -87,6 +87,18 @@ class TestClassifyShell(unittest.TestCase):
             with self.subTest(cmd=cmd):
                 self.assertEqual(pre_tool_guard.classify_shell(cmd), expected)
 
+        # Simulate Windows (posix=False shlex) to prevent cross-platform quoting regressions
+        win_cases = [
+            ("bash -ec \"python3 -c 'print(open(\\\"a.py\\\").read())' && rm -rf build\"", "mutating"),
+            ("env bash -c \"cat a.py && rm -rf build\"", "mutating"),
+            ("python3 - <<'EOF'\r\nimport pathlib\r\nprint(pathlib.Path('a.py').read_text())\r\nEOF\r\n", "explore"),
+            ("python3 - <<'EOF' && rm -rf build\r\nprint(open('a.py').read())\r\nEOF", "mutating"),
+        ]
+        with mock.patch.object(platform_io, "is_windows", return_value=True):
+            for cmd, expected in win_cases:
+                with self.subTest(win_cmd=cmd):
+                    self.assertEqual(pre_tool_guard.classify_shell(cmd), expected)
+
 
 class TestRoutingGuardsBehavior(unittest.TestCase):
     def setUp(self) -> None:

@@ -556,7 +556,7 @@ def _extract_shell_wrapper_inner(toks: list[str]) -> str | None:
             if flag == "--":
                 break
             if flag.startswith("-") and not flag.startswith("--") and "c" in flag[1:]:
-                return cur[idx + 1]
+                return " ".join(cur[idx + 1 :])
     elif base in ("pwsh", "powershell"):
         for idx in range(1, len(cur) - 1):
             if cur[idx].lower() in ("-c", "-command"):
