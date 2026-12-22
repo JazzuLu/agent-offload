@@ -3,6 +3,18 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.12.2] — 2026-12-22
+
+**Patch Release — Clearer Chinese `主脑省≈` Receipt Copy & PorscheChalk Portal Polish**
+
+### Fixed
+- **Chinese `⚡ AO:` v2 receipt & `stats` copy (`scripts/i18n.py`, `docs/specs/routing-intelligence.md`, `tests/test_receipt_v2.py`, PR #157)**: refined Chinese `屏蔽≈` to `主脑省≈` to match `主脑直办`/`主脑接管` terminology clearly while keeping English `shielded≈` unchanged for parser stability.
+
+### Changed
+- **Portal v2 polish (`scripts/sync_docs_ssot.py`, `website/`, PR #156)**: applied PorscheChalk palette, centered 4-quadrant 2×2 crosshair, hybrid desktop/mobile horizontal scroll UX, and expanded bilingual user docs.
+
+---
+
 ## [1.12.1] — 2026-12-22
 
 **Patch Release — Async `⚡ AO` Receipts, Default Localized v2 Receipts, Parallel Burst Coalescing, Zero-Verdict `max_rounds` Rollback & Style A Portal v2**
