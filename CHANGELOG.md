@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.12.3] — 2026-12-22
+
+**Patch Release — Restored Mandatory Brain Receipt Rule, Closed `python3` `shell_explore_burst` Bypasses & Custom Domain Portal**
+
+### Fixed
+- **Mandatory Brain receipt / direct-tag rule restored (`rules/AGENTS.md`, `#161`/`#164`)**: re-instated the Brain receipt & direct-tag guardrail with an architecture regression contract and structural hook manifest checks so receipt handling cannot silently regress.
+- **Exploratory `python3 -c` / heredoc `shell_explore_burst` bypasses closed (`scripts/pre_tool_guard.py`, `scripts/pi_guard_ext.ts`, `#161`/`#164`)**: exploratory `python3 -c` and heredoc invocations are now classified as exploration, plus a Windows `posix=False` bash wrapper quoting fix.
+
+### Changed
+- **Bilingual portal custom domain & docs polish (`website/`, `scripts/sync_docs_ssot.py`, `#159`/`#160`)**: migrated the bilingual docs portal to `https://agentoffload.dev`, shipped widescreen layout polish, pinned copy button, full-width FAQ, and complete Chinese docs.
+
+---
+
 ## [1.12.2] — 2026-12-22
 
 **Patch Release — Clearer Chinese `主脑省≈` Receipt Copy & PorscheChalk Portal Polish**
