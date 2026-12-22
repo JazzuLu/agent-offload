@@ -3,8 +3,7 @@ import starlight from '@astrojs/starlight';
 import sitemap from '@astrojs/sitemap';
 
 export default defineConfig({
-  site: 'https://jazzulu.github.io',
-  base: '/agent-offload',
+  site: 'https://agentoffload.dev',
   trailingSlash: 'always',
   image: {
     service: {

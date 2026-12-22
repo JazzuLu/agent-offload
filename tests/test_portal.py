@@ -119,11 +119,15 @@ class PortalSSOTSyncTests(unittest.TestCase):
             llms_txt = (dir_a / "public" / "llms.txt").read_text(encoding="utf-8")
             self.assertIn(f"v{plugin_ver}", llms_txt)
             self.assertIn("llms-full.txt", llms_txt)
+            self.assertIn("https://agentoffload.dev/", llms_txt)
+            self.assertNotIn("jazzulu.github.io/agent-offload", llms_txt)
 
             robots = (dir_a / "public" / "robots.txt").read_text(encoding="utf-8")
             self.assertIn("GPTBot", robots)
             self.assertIn("ClaudeBot", robots)
             self.assertIn("sitemap-index.xml", robots)
+            self.assertIn("https://agentoffload.dev/", robots)
+            self.assertNotIn("jazzulu.github.io/agent-offload", robots)
 
     def test_sync_refuses_unsafe_target_directories(self) -> None:
         with self.assertRaisesRegex(ValueError, "Refusing"):
@@ -158,6 +162,9 @@ class PortalSSOTSyncTests(unittest.TestCase):
         self.assertTrue((ROOT / "website" / "public" / "ao-logo.svg").is_file())
         self.assertTrue((ROOT / "website" / "public" / "favicon.svg").is_file())
         self.assertTrue((ROOT / "website" / "public" / "og-card.png").is_file())
+        cname = ROOT / "website" / "public" / "CNAME"
+        self.assertTrue(cname.is_file())
+        self.assertEqual(cname.read_text(encoding="utf-8").strip(), "agentoffload.dev")
 
         # Regression: inline JSON-LD / JSON script blocks must escape '<' to prevent </script> breakout
         for tpl in (

@@ -2,7 +2,7 @@
 import Default from '@astrojs/starlight/components/PageTitle.astro';
 
 const { id, locale, lang } = Astro.locals.starlightRoute;
-const base = '/agent-offload';
+const base = '';
 const isZh = locale === 'zh' || lang === 'zh-CN';
 const homeHref = isZh ? `${base}/zh/` : `${base}/`;
 

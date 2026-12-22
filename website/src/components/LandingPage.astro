@@ -8,8 +8,8 @@ interface Props {
 
 const { lang } = Astro.props;
 const isZh = lang === 'zh';
-const base = '/agent-offload';
-const origin = 'https://jazzulu.github.io';
+const base = '';
+const origin = 'https://agentoffload.dev';
 const canonicalUrl = isZh ? `${origin}${base}/zh/` : `${origin}${base}/`;
 const altLangHref = isZh ? `${base}/` : `${base}/zh/`;
 const docsHref = isZh ? `${base}/zh/docs/` : `${base}/docs/`;

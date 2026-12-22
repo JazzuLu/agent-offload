@@ -4,9 +4,9 @@
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 [![Release](https://img.shields.io/badge/release-v1.12.2-blue)](https://github.com/JazzuLu/agent-offload/releases)
-[![Docs Portal](https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://jazzulu.github.io/agent-offload/zh/)
+[![Docs Portal](https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://agentoffload.dev/zh/)
 
-[English](README.md) | **简体中文** | [文档门户](https://jazzulu.github.io/agent-offload/zh/)
+[English](README.md) | **简体中文** | [文档门户](https://agentoffload.dev/zh/)
 
 > **Any Brain × Any Worker：** 旗舰 Brain 钉在同一个模型上，前缀 KV Cache 不断；重读、审查和限定范围的修改，卸载到任意廉价本地 agent CLI，并由代码级护栏兜底。
 

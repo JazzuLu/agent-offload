@@ -25,8 +25,8 @@ from typing import Any
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/JazzuLu/agent-offload"
-SITE_ORIGIN = "https://jazzulu.github.io"
-BASE_PATH = "/agent-offload"
+SITE_ORIGIN = "https://agentoffload.dev"
+BASE_PATH = ""
 PORTAL_URL = f"{SITE_ORIGIN}{BASE_PATH}/"
 SKILLS_SH_URL = "https://skills.sh/jazzulu/agent-offload/agent-offload"
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$")
@@ -194,7 +194,7 @@ def _rewrite_links(md: str, lang: str = "en") -> str:
     """Rewrite relative repository links & images to valid Starlight/GitHub URLs."""
     prefix = f"{BASE_PATH}/zh/docs" if lang == "zh" else f"{BASE_PATH}/docs"
 
-    # Images in docs/assets -> /agent-offload/assets/
+    # Images in docs/assets -> /assets/
     md = re.sub(
         r"\]\((?:\./|\.\./)*docs/assets/([^)]+)\)",
         lambda m: f"]({BASE_PATH}/assets/{m.group(1)})",
