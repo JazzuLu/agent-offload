@@ -237,11 +237,14 @@ def check_backends_and_role_pool() -> dict[str, Any]:
         if has_pools
         else "legacy per-backend bindings (run `offload.py tune` or `setup -i --write` to bind role pools)"
     )
+    tips = role_pool.native_harness_tips(cfg, installed_names)
+    fix_hint = tips[0] if tips else None
     return _check(
         "backends_and_role_pool",
         "Backends & role pool",
         "PASS",
         f"installed=[{', '.join(installed_names)}] ready=[{', '.join(ready_names)}] · {pool_note}",
+        fix_hint,
     )
 
 

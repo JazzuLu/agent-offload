@@ -1142,9 +1142,12 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
                 output_tokens += cand_t
             if input_tokens == 0 and output_tokens == 0 and isinstance(ev.get("usage"), dict):
                 u = ev["usage"]
-                input_tokens = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
-                output_tokens = int(u.get("completion_tokens") or u.get("output_tokens") or 0)
-                cache_read_tokens = int(u.get("cached_tokens") or u.get("cache_read_input_tokens") or 0)
+                raw_in = int(u.get("prompt_tokens") or u.get("input_tokens") or 0)
+                cached_incl = int(u.get("cached_tokens") or u.get("cached_input_tokens") or 0)
+                cached_excl = int(u.get("cache_read_input_tokens") or 0)
+                cache_read_tokens += cached_incl if cached_incl > 0 else cached_excl
+                input_tokens += max(0, raw_in - cached_incl) if cached_incl > 0 else raw_in
+                output_tokens += int(u.get("completion_tokens") or u.get("output_tokens") or 0)
             continue
 
         # Claude single-object JSON output
@@ -1224,13 +1227,16 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
 
             if etype == "turn.completed":
                 turns = max(turns, 1)
-            input_tokens += _to_int(usage_obj.get("input_tokens") or usage_obj.get("prompt_tokens"))
+            raw_in = _to_int(usage_obj.get("input_tokens") or usage_obj.get("prompt_tokens"))
+            cached_inclusive = _to_int(usage_obj.get("cached_input_tokens") or usage_obj.get("cached_tokens"))
+            cached_anthropic = _to_int(usage_obj.get("cache_read_input_tokens"))
+            if cached_inclusive > 0:
+                input_tokens += max(0, raw_in - cached_inclusive)
+                cache_read_tokens += cached_inclusive
+            else:
+                input_tokens += raw_in
+                cache_read_tokens += cached_anthropic
             output_tokens += _to_int(usage_obj.get("output_tokens") or usage_obj.get("completion_tokens"))
-            cache_read_tokens += _to_int(
-                usage_obj.get("cached_input_tokens")
-                or usage_obj.get("cache_read_input_tokens")
-                or usage_obj.get("cached_tokens")
-            )
             cache_write_tokens += _to_int(
                 usage_obj.get("cache_creation_input_tokens") or usage_obj.get("cache_write_tokens")
             )

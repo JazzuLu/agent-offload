@@ -307,6 +307,8 @@ def build_api_request(
     sys_prompt: str,
     user_prompt: str,
     max_tokens: int,
+    inlined_prefix: str = "",
+    prompt_cache_key: str | None = None,
 ) -> tuple[str, dict[str, str], dict[str, Any]]:
     """Build (url, headers, json_body) for the selected wire protocol."""
     base = base_url.rstrip("/")
@@ -340,6 +342,8 @@ def build_api_request(
             ],
             "stream": False,
         }
+        if provider == "openai" and prompt_cache_key:
+            body["prompt_cache_key"] = str(prompt_cache_key)
         return url, headers, body
 
     if provider == "anthropic":
@@ -347,12 +351,40 @@ def build_api_request(
         if api_key:
             headers["x-api-key"] = api_key
         headers["anthropic-version"] = "2023-06-01"
-        body = {
-            "model": model,
-            "max_tokens": max(256, int(max_tokens)),
-            "system": sys_prompt,
-            "messages": [{"role": "user", "content": user_prompt}],
-        }
+        # Attach ephemeral cache_control only when static prefix meets Anthropic's >=1024-token floor (~4096 chars).
+        inlined_clean = (inlined_prefix or "").strip()
+        static_chars = len(sys_prompt or "") + len(inlined_clean)
+        if static_chars >= 4096:
+            if inlined_clean:
+                dyn_part = user_prompt
+                if dyn_part.startswith(inlined_clean):
+                    dyn_part = dyn_part[len(inlined_clean) :].lstrip()
+                user_blocks: list[dict[str, Any]] = [
+                    {"type": "text", "text": inlined_clean, "cache_control": {"type": "ephemeral"}},
+                ]
+                if dyn_part:
+                    user_blocks.append({"type": "text", "text": dyn_part})
+                body = {
+                    "model": model,
+                    "max_tokens": max(256, int(max_tokens)),
+                    "messages": [{"role": "user", "content": user_blocks}],
+                }
+                if (sys_prompt or "").strip():
+                    body["system"] = [{"type": "text", "text": sys_prompt}]
+            else:
+                body = {
+                    "model": model,
+                    "max_tokens": max(256, int(max_tokens)),
+                    "system": [{"type": "text", "text": sys_prompt, "cache_control": {"type": "ephemeral"}}],
+                    "messages": [{"role": "user", "content": user_prompt}],
+                }
+        else:
+            body = {
+                "model": model,
+                "max_tokens": max(256, int(max_tokens)),
+                "system": sys_prompt,
+                "messages": [{"role": "user", "content": user_prompt}],
+            }
         return url, headers, body
 
     if provider == "gemini":
@@ -521,6 +553,7 @@ def call_api_backend(
     max_chars: int,
     timeout: int,
     user_config: dict[str, Any] | None = None,
+    prompt_cache_key: str | None = None,
 ) -> dict[str, Any]:
     """Execute one zero-cold-start HTTP completion call against the configured API provider."""
     settings = resolve_api_settings(model, user_config=user_config)
@@ -546,7 +579,9 @@ def call_api_backend(
         }
 
     inlined, warnings = inline_files_for_api(files, cwd=cwd)
-    full_user_prompt = f"{user_prompt}{inlined}" if inlined else user_prompt
+    inlined_clean = inlined.strip() if inlined else ""
+    # Static [INLINED_FILES] MUST precede dynamic user_prompt so repeated queries share KV prefix (#162).
+    full_user_prompt = f"{inlined_clean}\n\n{user_prompt}" if inlined_clean else user_prompt
     # Derive sensible max_tokens budget from scene max_chars (Anthropic requires explicit max_tokens)
     max_tokens = max(512, min(8192, int(max_chars)))
 
@@ -558,6 +593,8 @@ def call_api_backend(
         sys_prompt=sys_prompt,
         user_prompt=full_user_prompt,
         max_tokens=max_tokens,
+        inlined_prefix=inlined_clean,
+        prompt_cache_key=prompt_cache_key,
     )
 
     req = urllib.request.Request(
