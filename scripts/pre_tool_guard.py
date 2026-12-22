@@ -1549,8 +1549,10 @@ def _handle_balanced_edit_burst(
                 nudged[p] = now
             for p, k in tracked:
                 l0_recent.append({"t": now, "p": p, "k": k, "l": changed_lines})
+            acked_map[target_bucket] = now
             st["recent_edits"] = recent[-30:]
             st["edit_nudged"] = nudged
+            st["edit_burst_acked_at"] = acked_map
             st["l0_edits"] = l0_recent[-40:]
             # Suppress l0_drift in the same window since edit_burst already fired.
             st["l0_drift_acked_at"] = now
@@ -1839,6 +1841,8 @@ def _handle_read_file(args: dict[str, Any], conv_id: str, host: str = "antigravi
                 why = f"{len(bucket_recent) + 1} {read_label} {kind} files totaling {bucket_cum // 1024}KB within {BURST_WINDOW_SEC}s"
                 nudge_kind = "burst"
             nudged[path_key] = {"t": now, "r": nudge_kind}
+            if nudge_kind == "burst":
+                acked_map[kind] = now
             st["recent_reads"] = recent[-30:]
             st["nudged"] = nudged
             st["read_burst_acked_at"] = acked_map

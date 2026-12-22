@@ -503,28 +503,64 @@ _SCENE_ZH_LABELS: dict[str, str] = {
 }
 
 
-def get_receipt_config(user_config: dict[str, object] | None = None) -> dict[str, object]:
-    """Normalize declarative ``receipt`` settings from config.json (never mutates input)."""
+def detect_text_lang(text: str | None) -> str | None:
+    """Return ``"zh"`` if ``text`` contains >= 2 CJK ideographs, else ``None``.
+
+    Purely content-driven (never reads OS locale), deterministic across CI hosts.
+    """
+    if not text:
+        return None
+    cjk = 0
+    for ch in text:
+        code = ord(ch)
+        if 0x4E00 <= code <= 0x9FFF or 0x3400 <= code <= 0x4DBF:
+            cjk += 1
+            if cjk >= 2:
+                return "zh"
+    return None
+
+
+def get_receipt_config(
+    user_config: dict[str, object] | None = None,
+    *,
+    cli_lang: str | None = None,
+    sample_text: str = "",
+) -> dict[str, object]:
+    """Normalize declarative ``receipt`` settings from config.json (never mutates input).
+
+    ``receipt.style`` defaults to ``"v2"`` (explicit ``"v1"`` opt-out preserved).
+    Language precedence: explicit ``cli_lang`` -> ``config.receipt.lang`` ->
+    ``AGENT_OFFLOAD_LANG`` -> content CJK detection (``sample_text``) -> ``"en"``.
+    """
     cfg = user_config if isinstance(user_config, dict) else {}
     raw = cfg.get("receipt")
     rec = raw if isinstance(raw, dict) else {}
 
-    style = str(rec.get("style") or "v1").strip().lower()
+    style = str(rec.get("style") or "v2").strip().lower()
     if style not in ("v1", "v2"):
-        style = "v1"
+        style = "v2"
 
     mode = str(rec.get("mode") or "compact").strip().lower()
     if mode not in ("compact", "verbose"):
         mode = "compact"
 
+    raw_cli = str(cli_lang or "").strip().lower()
     raw_lang = str(rec.get("lang") or "auto").strip().lower()
     if raw_lang in ("en", "zh"):
         lang_setting = raw_lang
-        resolved_lang = raw_lang
     else:
         lang_setting = "auto"
-        # Precedence: config.receipt.lang -> AGENT_OFFLOAD_LANG -> "en" (no OS locale guessing).
-        resolved_lang = resolve_lang(None)
+
+    if raw_cli:
+        resolved_lang = resolve_lang(raw_cli)
+    elif lang_setting in ("en", "zh"):
+        resolved_lang = lang_setting
+    else:
+        env_lang = os.environ.get("AGENT_OFFLOAD_LANG")
+        if env_lang and env_lang.strip():
+            resolved_lang = resolve_lang(env_lang)
+        else:
+            resolved_lang = detect_text_lang(sample_text) or "en"
 
     show_score = bool(rec.get("show_score", True))
     redact_targets = bool(rec.get("redact_targets", True))
@@ -675,6 +711,8 @@ def format_ao_receipt_v2(
         segments.append(status_note)
     clean_tune = (tune_hint or "").strip()
     if clean_tune:
+        if loc == "zh" and clean_tune == "⚠ run 'offload tune'":
+            clean_tune = "⚠ 建议运行 'offload tune'"
         segments.append(clean_tune)
     clean_notice = (update_notice or "").strip()
     if clean_notice:
@@ -795,6 +833,7 @@ def format_batch_summary(
     wall_ms: int | None = None,
     update_notice: str | None = None,
     user_config: dict[str, object] | None = None,
+    lang: str | None = None,
 ) -> str:
     """Format multi-task batch output with strictly ONE summary ⚡ AO receipt."""
     esc_count = sum(1 for _, r in items if getattr(r, "ok", False) and getattr(r, "needs_brain_decision", False))
@@ -814,7 +853,11 @@ def format_batch_summary(
         total_cost = sum(getattr(r, "cost_usd", 0.0) for _, r in items if getattr(r, "cost_usd", 0.0) > 0)
         elapsed_ms = wall_ms if wall_ms is not None else max((getattr(r, "duration_ms", 0) for _, r in items), default=0)
         status_note = f"{ok_count}/{len(items)} ok" if ok_count < len(items) else ""
-        rec_cfg = get_receipt_config(user_config)
+        sample = "\n".join(
+            f"{getattr(r, 'lang_hint', '') or ''} {getattr(r, 'text', '') or ''}"[:400]
+            for _, r in items
+        )
+        rec_cfg = get_receipt_config(user_config, cli_lang=lang, sample_text=sample)
         sections.append(
             "\n"
             + format_ao_receipt(

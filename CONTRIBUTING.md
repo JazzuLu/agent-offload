@@ -6,7 +6,7 @@ Single source of truth for external contributors, maintainers, and local AI agen
 
 - **Issue-First**: Open or get approval on an issue before sending large feature PRs. Unsolicited large code dumps or drive-by reformatting PRs are closed without review.
 - **Bug vs Feature**:
-  - **Bug**: Tracked solely in GitHub Issues (`bug`). Must include exact repro steps/command and expected vs actual behavior.
+  - **Bug**: Tracked solely in GitHub Issues (`bug`). Must include runtime environment (OS, host/orchestrator such as Antigravity under Mira / Claude Code / Codex / Cursor, AO version), Brain model + worker backend/model, exact repro steps/command, and expected vs actual behavior (follow `.github/ISSUE_TEMPLATE/bug_report.yml` for both external and internal issues).
   - **Feature**: High-level direction lives in `ROADMAP.md`; complex/multi-module specs live in `docs/specs/<slug>.md` (<=1 page: Goal, Contract, Non-Goals, Acceptance) and link from the GitHub Issue (`feature`). Small features keep acceptance criteria directly in the Issue.
 - **Security**: Report vulnerabilities privately via **GitHub Security Advisories** — never via public issues.
 - **Labels (3 orthogonal axes)**:

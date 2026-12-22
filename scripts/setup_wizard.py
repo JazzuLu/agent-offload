@@ -857,7 +857,7 @@ def format_show_report(
         t(
             "show.guardrail_receipt_telemetry",
             loc,
-            style=rec_d.get("style", "v1"),
+            style=rec_d.get("style", "v2"),
             mode=rec_d.get("mode", "compact"),
             redact="on" if rec_d.get("redact_targets", True) else "off",
             local="on" if tel_d.get("local_learning", True) else "off",
