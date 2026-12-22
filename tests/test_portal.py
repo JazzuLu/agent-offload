@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for zero-dependency SSOT portal sync & AEO/SEO generator (#148)."""
+"""Unit tests for zero-dependency SSOT portal sync & SEO/AEO generator (#148)."""
 
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ import sync_docs_ssot  # noqa: E402
 
 
 class PortalSSOTSyncTests(unittest.TestCase):
-    def test_sync_is_deterministic_and_covers_all_ssots_and_aeo(self) -> None:
+    def test_sync_is_deterministic_and_covers_all_public_docs_with_zh_parity(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             dir_a = pathlib.Path(td) / "web_a"
             dir_b = pathlib.Path(td) / "web_b"
@@ -27,7 +27,6 @@ class PortalSSOTSyncTests(unittest.TestCase):
             meta_b = sync_docs_ssot.sync_docs_ssot(dir_b, ROOT)
             self.assertEqual(meta_a, meta_b)
 
-            # Verify deterministic bytes across repeated runs
             for rel in (
                 *meta_a["docs"],
                 *meta_a["raw"],
@@ -43,33 +42,57 @@ class PortalSSOTSyncTests(unittest.TestCase):
                     f"Non-deterministic synced output for {rel}",
                 )
 
-            # EN & ZH Starlight docs parity
             self.assertGreaterEqual(meta_a["doc_count"], 40)
             self.assertGreaterEqual(meta_a["scene_count"], 7)
-            self.assertEqual(meta_a["spec_count"], 5)
 
-            en_matrix = (dir_a / "src" / "content" / "docs" / "docs" / "matrix.md").read_text(encoding="utf-8")
-            zh_matrix = (dir_a / "src" / "content" / "docs" / "zh" / "docs" / "matrix.md").read_text(encoding="utf-8")
+            docs_root = dir_a / "src" / "content" / "docs"
+            # All core public docs must exist in BOTH EN & ZH with substantial parity (no silent ZH drops)
+            for slug, min_lines in (
+                ("quickstart.md", 120),
+                ("modes.md", 40),
+                ("workflows.md", 35),
+                ("cli-reference.md", 40),
+                ("troubleshooting.md", 20),
+                ("comparison.md", 45),
+                ("guardrails.md", 15),
+                ("architecture.md", 25),
+                ("matrix.md", 45),
+            ):
+                en_p = docs_root / "docs" / slug
+                zh_p = docs_root / "zh" / "docs" / slug
+                self.assertTrue(en_p.is_file(), f"Missing EN doc: {slug}")
+                self.assertTrue(zh_p.is_file(), f"Missing ZH doc: {slug}")
+                en_lines = len(en_p.read_text(encoding="utf-8").splitlines())
+                zh_lines = len(zh_p.read_text(encoding="utf-8").splitlines())
+                self.assertGreaterEqual(en_lines, min_lines, f"EN {slug} unexpectedly thin ({en_lines} lines)")
+                self.assertGreaterEqual(zh_lines, min_lines, f"ZH {slug} silently dropped content ({zh_lines} lines)")
+
+            # Regression: ZH quickstart must include '快速上手' and never leave broken '#快速开始' anchor
+            zh_qs = (docs_root / "zh" / "docs" / "quickstart.md").read_text(encoding="utf-8")
+            self.assertIn("## 快速上手", zh_qs)
+            self.assertNotIn("(#快速开始)", zh_qs)
+
+            # Verify all 7 scenes synced in EN + ZH
+            for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "fact-check"):
+                self.assertTrue((docs_root / "docs" / "scenes" / f"{scene}.md").is_file())
+                self.assertTrue((docs_root / "zh" / "docs" / "scenes" / f"{scene}.md").is_file())
+
+            # Public docs must NOT dump raw internal RFC specs or internal review notes
+            self.assertFalse((docs_root / "docs" / "specs").exists())
+            self.assertFalse((docs_root / "zh" / "docs" / "specs").exists())
+            for md_file in docs_root.rglob("*.md"):
+                txt = md_file.read_text(encoding="utf-8")
+                self.assertNotIn("Claude Opus 5.5", txt, f"Internal model name leaked in {md_file}")
+                self.assertNotIn("Pre-Implementation", txt, f"Internal RFC status leaked in {md_file}")
+                self.assertNotIn("AEO Ready", txt, f"Internal jargon leaked in {md_file}")
+
+            # Verify matrix & AEO corpus
+            en_matrix = (docs_root / "docs" / "matrix.md").read_text(encoding="utf-8")
+            zh_matrix = (docs_root / "zh" / "docs" / "matrix.md").read_text(encoding="utf-8")
             for marker in ("L0-tiny", "L1-noise", "G-trusted", "strong_review", "Antigravity", "Cursor"):
                 self.assertIn(marker, en_matrix)
                 self.assertIn(marker, zh_matrix)
 
-            # Verify all 7 scenes & 5 specs synced
-            for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "fact-check"):
-                self.assertTrue((dir_a / "src" / "content" / "docs" / "docs" / "scenes" / f"{scene}.md").is_file())
-                self.assertTrue((dir_a / "src" / "content" / "docs" / "zh" / "docs" / "scenes" / f"{scene}.md").is_file())
-
-            for spec in (
-                "routing-intelligence",
-                "native-subagent-offload",
-                "acp-adapter",
-                "multi-registry-distribution",
-                "auto-update-check",
-            ):
-                self.assertTrue((dir_a / "src" / "content" / "docs" / "docs" / "specs" / f"{spec}.md").is_file())
-                self.assertTrue((dir_a / "src" / "content" / "docs" / "zh" / "docs" / "specs" / f"{spec}.md").is_file())
-
-            # AEO outputs: llms.txt, llms-full.txt, robots.txt, ssot.json
             ssot = json.loads((dir_a / "src" / "data" / "ssot.json").read_text(encoding="utf-8"))
             plugin_ver = json.loads((ROOT / "plugin.json").read_text(encoding="utf-8"))["version"]
             self.assertEqual(ssot["version"], plugin_ver)

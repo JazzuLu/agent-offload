@@ -2,11 +2,10 @@
 """Zero-dependency SSOT documentation & AEO/SEO sync engine for ``agent-offload``.
 
 100% Python 3.10+ stdlib (strict leaf module, zero third-party or sibling imports).
-Synchronizes all repository Single Sources of Truth (SSOT) into the isolated
-``website/`` Astro + Starlight portal so documentation, 2x2 matrices, compatibility
-tables, scenes, architecture specs, changelogs, and ``llms.txt`` AEO bundles never
-drift from code or releases — while keeping the Python runtime & ``.mcpb`` 100%
-free of third-party dependencies.
+Synchronizes public-facing documentation directly from repository Single Sources
+of Truth (SSOT) into the isolated ``website/`` Astro + Starlight portal — while
+keeping internal engineering RFCs out of the public user sidebar and preserving
+100% zero-dependency Python runtime & deterministic ``.mcpb`` packaging.
 
 Usage:
     python3 scripts/sync_docs_ssot.py --website-dir website
@@ -38,44 +37,6 @@ PORTAL_ASSETS = (
     "architecture.png",
     "guardrails-demo.png",
     "setup-smoke.png",
-)
-
-SPEC_META: tuple[tuple[str, str, str, str, str], ...] = (
-    (
-        "routing-intelligence",
-        "docs/specs/routing-intelligence.md",
-        "Routing Intelligence, Beta Scoring & Route Groups",
-        "路由智能、Beta 评分与虚拟路由组",
-        "Formal 2x2 routing matrix, anti-hoarding PreToolUse burst/drift guards, 14-day decayed Beta posterior scoring, fail-closed virtual route_groups, and cold-path inventory/tune.",
-    ),
-    (
-        "native-subagent-offload",
-        "docs/specs/native-subagent-offload.md",
-        "Host-Native Cheap Subagent Offload",
-        "宿主原生便宜子代理卸载",
-        "Compile user-scope read-only cheap subagents (ao-research, ao-review-diff, ao-plan) across Cursor, Claude Code, Codex, and Antigravity with SHA-256 anti-shadowing.",
-    ),
-    (
-        "acp-adapter",
-        "docs/specs/acp-adapter.md",
-        "Universal ACP Protocol Adapter",
-        "通用 ACP 协议适配器",
-        "Zero-dependency JSON-RPC stdio Agent Client Protocol adapter with declarative agents.json, Layer-2 permission interception, and fail-closed cheap-model read-back.",
-    ),
-    (
-        "multi-registry-distribution",
-        "docs/specs/multi-registry-distribution.md",
-        "Multi-Registry Zero-Dependency Distribution",
-        "多渠道零依赖分发规范",
-        "Packaging and verification architecture for skills.sh, Claude Code Plugin Marketplace, Official MCP Registry (.mcpb), and one-command macOS/Linux/Windows installers.",
-    ),
-    (
-        "auto-update-check",
-        "docs/specs/auto-update-check.md",
-        "Cold-Path Auto-Update Check",
-        "冷路径自动更新检查",
-        "Privacy-preserving cold-path version freshness checks with zero hot-path latency impact and zero background daemons.",
-    ),
 )
 
 FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
@@ -119,7 +80,7 @@ FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
             "a": "默认推荐 CLI-First（0 MCP schema token 税、0 常驻进程）；如果希望不配额外 API Key 直接复用宿主订阅池，可用 offload.py init-host 编译只读原生便宜子代理（ao-research / ao-review-diff）；仅在桌面端或 Bash 审批严格的宿主再启用 --mode mcp 或 .mcpb。",
         },
         {
-            "q": "重构后的官网和文档站会污染核心 Python 零依赖或 .mcpb 包吗？",
+            "q": "官网和文档站会污染核心 Python 零依赖或 .mcpb 发布包吗？",
             "a": "完全不会。Astro + Starlight 官网工具链物理隔离在 website/ 目录，仅在 GitHub Pages CI 构建期运行；用户安装的本地脚本、Hook、本地审计面板 offload.py ui 与确定性 .mcpb 发布包始终保持 100% Python stdlib 零第三方依赖。",
         },
     ],
@@ -239,18 +200,17 @@ def _rewrite_links(md: str, lang: str = "en") -> str:
         lambda m: f"]({BASE_PATH}/assets/{m.group(1)})",
         md,
     )
-    # Relative spec links
+    # Engineering RFC links point directly to GitHub so internal drafts stay off the user sidebar
     md = re.sub(
-        r"\]\((?:\./)?specs/([a-z0-9-]+)\.md(#[^)]+)?\)",
-        lambda m: f"]({prefix}/specs/{m.group(1)}/{m.group(2) or ''})",
+        r"\]\((?:\./)?(?:docs/)?specs/([a-z0-9-]+)\.md(#[^)]+)?\)",
+        lambda m: f"]({REPO_URL}/blob/main/docs/specs/{m.group(1)}.md{m.group(2) or ''})",
         md,
     )
-    md = re.sub(
-        r"\]\((?:\./)?docs/specs/([a-z0-9-]+)\.md(#[^)]+)?\)",
-        lambda m: f"]({prefix}/specs/{m.group(1)}/{m.group(2) or ''})",
-        md,
-    )
-    # Direct repo markdown links
+    # Fix README internal anchors that differ when sliced
+    md = md.replace("(#快速开始)", "(#快速上手)")
+    md = md.replace("(#常见问题)", f"({BASE_PATH}/zh/docs/troubleshooting/)")
+    md = md.replace("(#troubleshooting)", f"({BASE_PATH}/docs/troubleshooting/)")
+
     replacements = {
         "ROADMAP.md": f"{prefix}/roadmap/",
         "CHANGELOG.md": f"{prefix}/changelog/",
@@ -465,7 +425,6 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     raw_dir = public_dir / "raw"
     assets_out = public_dir / "assets"
 
-    # Clean generated directories to prevent stale orphaned docs
     for generated in (docs_root, raw_dir):
         if generated.exists():
             shutil.rmtree(generated)
@@ -473,7 +432,7 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     data_dir.mkdir(parents=True, exist_ok=True)
     assets_out.mkdir(parents=True, exist_ok=True)
 
-    # 1. Read core manifests
+    # 1. Read core manifests & SSOT files
     plugin = json.loads(_read_text(root / "plugin.json"))
     version = str(plugin["version"]).strip()
     if not SEMVER_RE.match(version):
@@ -513,40 +472,36 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     if not capability_bands:
         raise ValueError("Failed to parse 4-band rubric from docs/routing-baseline.md")
 
-    # Helper to emit both Starlight doc page and raw LLM markdown endpoint
-    raw_manifest: list[tuple[str, str, str]] = []  # (slug, title, raw_path)
+    raw_manifest: list[tuple[str, str, str]] = []
 
     def emit_doc(rel_path: str, title: str, desc: str, body: str, raw_slug: str | None = None, lang: str = "en") -> None:
         cleaned = _rewrite_links(_strip_leading_h1(body), lang=lang)
         _write_file(docs_root / rel_path, _make_doc_page(title, desc, cleaned))
         if raw_slug is not None:
             raw_rel = f"raw/{raw_slug}.md"
-            _write_file(public_dir / raw_rel, f"# {title}\n\n> Canonical source: {PORTAL_URL}{rel_path.removesuffix('.md').removesuffix('/index')}/\n\n{cleaned}")
+            _write_file(
+                public_dir / raw_rel,
+                f"# {title}\n\n> Canonical source: {PORTAL_URL}{rel_path.removesuffix('.md').removesuffix('/index')}/\n\n{cleaned}",
+            )
             raw_manifest.append((raw_slug, title, raw_rel))
 
-    # 4. Split README EN & ZH into focused Starlight pages
     en_secs = _split_h2_sections(readme_en)
     zh_secs = _split_h2_sections(readme_zh)
 
-    # --- Overview (EN + ZH) ---
+    # --- 1. Overview (EN + ZH) ---
     en_overview = f"""
 `agent-offload` (**v{version}**) is a **zero-dependency** (100% Python 3.10+ stdlib) Brain-Hands task offloading engine for AI coding agents — Antigravity, Claude Code, Codex, Cursor, and any MCP host.
 
 Keep your flagship Brain model **and** reasoning tier pinned with an unbroken prefix KV cache, while delegating high-noise scans, blind plans, adversarial diff reviews, and scoped edit-test loops to cheap local CLIs, ACP agents, or host-native subagents under deterministic code guardrails.
 
-## Start Reading
+## Recommended Reading Path
 
-- **[Quickstart (60s)]({BASE_PATH}/docs/quickstart/)** — Install via AI Agent Prompt, `skills.sh`, Claude Marketplace, `.mcpb`, or 1-command macOS/Linux/Windows scripts.
-- **[Three Dispatch Modes]({BASE_PATH}/docs/modes/)** — CLI-First (default, 0 MCP tax), Host-Native Cheap Subagents, and optional 3-tool MCP.
-- **[Brain-Hands Playbook (`SKILL.md`)]({BASE_PATH}/docs/playbook/)** — Reusable brief templates, §2×2 reason codes, and KV-cache hygiene.
-- **[2×2 & Compatibility Matrix]({BASE_PATH}/docs/matrix/)** — Live reason codes, 4-band capability rubric, host hooks, worker sandbox tiers, and ACP agents.
-- **[Architecture Specifications]({BASE_PATH}/docs/specs/routing-intelligence/)** — Deep-dive engineering specs synced directly from `docs/specs/*.md`.
-
-## For AI Agents & LLMs (AEO)
-
-- Machine-readable index: [`/llms.txt`]({BASE_PATH}/llms.txt)
-- Full single-file corpus: [`/llms-full.txt`]({BASE_PATH}/llms-full.txt)
-- Every page supports **Copy for LLM (.md)** at the top of the article.
+1. **[Quickstart & Host Setup]({BASE_PATH}/docs/quickstart/)** — 60-second install, model binding (`setup`), host integration, and `doctor` verification.
+2. **[Three Dispatch Modes]({BASE_PATH}/docs/modes/)** — Choose between CLI-First (default), Host-Native Subagents, and optional 3-tool MCP.
+3. **[Best Practices & Daily Workflows]({BASE_PATH}/docs/workflows/)** — KV-cache hygiene, flagship-author + cheap-review loops, and common anti-patterns.
+4. **[CLI Command Reference]({BASE_PATH}/docs/cli-reference/)** — Every `offload.py` command, flag, and environment variable in one place.
+5. **[2×2 & Compatibility Matrix]({BASE_PATH}/docs/matrix/)** — Live reason codes, 4-band capability rubric, host hooks, worker sandbox tiers, and ACP agents.
+6. **[Troubleshooting & Error Codes]({BASE_PATH}/docs/troubleshooting/)** — Quick fixes for `[UNVERIFIED_PATH]`, `[MAX_ROUNDS_EXCEEDED]`, `config_error`, and platform quirks.
 
 ![agent-offload architecture]({BASE_PATH}/assets/architecture.png)
 """
@@ -555,34 +510,51 @@ Keep your flagship Brain model **and** reasoning tier pinned with an unbroken pr
 
 把旗舰大脑锁死在单一模型与推理档位上以保住前缀 KV Cache，同时用代码级机械护栏把多文件扫描、盲方案、对抗式 Diff 审查与限定范围编辑派发给本机便宜 CLI、ACP 或宿主原生便宜子代理。
 
-## 核心阅读入口
+## 推荐阅读路径
 
-- **[60 秒快速安装]({BASE_PATH}/zh/docs/quickstart/)** — 支持 AI 自动安装指令、`skills.sh`、Claude Marketplace、`.mcpb` 及 macOS/Linux/Windows 一键安装。
-- **[三种派发模式]({BASE_PATH}/zh/docs/modes/)** — CLI-First（默认 0 MCP 税）、宿主原生便宜子代理、可选 3 工具 MCP。
-- **[Brain-Hands Playbook (`SKILL.md`)]({BASE_PATH}/zh/docs/playbook/)** — 可复用 Brief 模板、§2×2 理由码与 KV Cache 保护铁律。
-- **[2×2 理由码与兼容矩阵]({BASE_PATH}/zh/docs/matrix/)** — 实时同步的理由码、4 档能力基线、宿主 Hook 与 Worker 只读隔离分层。
-- **[核心架构规范]({BASE_PATH}/zh/docs/specs/routing-intelligence/)** — 全量同步自仓库 `docs/specs/*.md`。
-
-## AI 爬虫与大模型直读入口（AEO）
-
-- 结构化索引：[`/llms.txt`]({BASE_PATH}/llms.txt)
-- 全量单文件语料：[`/llms-full.txt`]({BASE_PATH}/llms-full.txt)
-- 每篇文档标题下方均提供 **Copy for LLM (.md)** 一键复制原始 Markdown。
+1. **[快速上手与宿主配置]({BASE_PATH}/zh/docs/quickstart/)** — 60 秒安装、首次便宜模型绑定（`setup`）、分宿主接入与 `doctor` 体检。
+2. **[三种派发模式]({BASE_PATH}/zh/docs/modes/)** — 按需组合 CLI-First（默认 0 MCP 税）、宿主原生便宜子代理与可选 3 工具 MCP。
+3. **[最佳实践与日常工作流]({BASE_PATH}/zh/docs/workflows/)** — KV Cache 保护铁律、两套实测分工配方与避坑清单。
+4. **[CLI 命令速查手册]({BASE_PATH}/zh/docs/cli-reference/)** — `offload.py` 全部子命令、高频参数与环境变量速查。
+5. **[2×2 理由码与兼容矩阵]({BASE_PATH}/zh/docs/matrix/)** — 实时同步的理由码、4 档能力基线、宿主 Hook 与 Worker 只读隔离分层。
+6. **[排障与护栏码手册]({BASE_PATH}/zh/docs/troubleshooting/)** — Linux/`nvm`/Windows 环境问题及全部护栏拦截码速查解法。
 
 ![agent-offload 本地审计仪表盘]({BASE_PATH}/assets/dashboard-zh.png)
 """
     emit_doc("docs/index.md", "Documentation Overview", "Zero-dependency Brain-Hands task offloading documentation portal synced from repository SSOTs.", en_overview, raw_slug="docs-overview", lang="en")
     emit_doc("zh/docs/index.md", "文档总览", "agent-offload 双语文档门户总览，自动同步自仓库唯一真源（SSOT）。", zh_overview, lang="zh")
 
-    # --- Quickstart (EN + ZH) ---
-    en_qs = _pick_sections(en_secs, ("Install in 60 Seconds", "Quick Start"))
-    zh_qs = _pick_sections(zh_secs, ("60 秒", "快速安装", "快速开始", "安装"))
-    if not zh_qs.strip():
-        zh_qs = _strip_leading_h1(readme_zh)
-    emit_doc("docs/quickstart.md", "Quickstart (60 Seconds)", "Install and configure agent-offload in 60 seconds via AI prompt, skills.sh, Marketplace, .mcpb, or zero-dep shell scripts.", en_qs, raw_slug="quickstart", lang="en")
-    emit_doc("zh/docs/quickstart.md", "60 秒快速安装", "通过 AI 自动安装指令、skills.sh、Claude Marketplace、.mcpb 或一键零依赖脚本完成安装与体检。", zh_qs, lang="zh")
+    # --- 2. Quickstart & Host Setup (EN + ZH — fixed ZH heading match!) ---
+    host_setup_en = """
+## Host-by-Host Setup Notes
 
-    # --- Three Dispatch Modes (EN + ZH) ---
+| Host | Recommended Mode | Hook / Subagent Wiring | Verify Command |
+| --- | --- | --- | --- |
+| **Antigravity** | CLI-First (default) | Native `hooks/antigravity.json` + optional `init-host antigravity --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` |
+| **Claude Code** | CLI-First or Marketplace Plugin | `hooks/claude-code.json` + optional `/plugin install agent-offload@jazzulu-agent-offload` | `python3 ~/.local/share/agent-offload/scripts/offload.py show` |
+| **Cursor** | CLI-First + Host-Native Subagents | `hooks/cursor.json` + `offload.py init-host cursor --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` |
+| **Codex CLI** | CLI-First | Normalized `apply_patch` / `Bash` / `spawn_agent` guard + `init-host codex --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py show` |
+
+> **Tip (Allowlist once):** Allowlist `python3 ~/.local/share/agent-offload/scripts/offload.py *` in your host shell rules so routine read-only `show` / `run -s research` calls run smoothly without repetitive approval popups.
+"""
+    host_setup_zh = """
+## 分宿主接入要点
+
+| 宿主 | 推荐模式 | Hook / 原生子代理接线 | 验收命令 |
+| --- | --- | --- | --- |
+| **Antigravity** | CLI-First（默认） | 原生 `hooks/antigravity.json` + 可选 `init-host antigravity --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` |
+| **Claude Code** | CLI-First 或插件市场 | `hooks/claude-code.json` + 可选 `/plugin install agent-offload@jazzulu-agent-offload` | `python3 ~/.local/share/agent-offload/scripts/offload.py show` |
+| **Cursor** | CLI-First + 宿主原生子代理 | `hooks/cursor.json` + `offload.py init-host cursor --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` |
+| **Codex CLI** | CLI-First | 自动归一化 `apply_patch` / `Bash` / `spawn_agent` 护栏 + `init-host codex --mode native` | `python3 ~/.local/share/agent-offload/scripts/offload.py show` |
+
+> **提示（一次加白名单）：** 建议在宿主命令白名单里放行 `python3 ~/.local/share/agent-offload/scripts/offload.py *`，避免每次只读 `show` / `run -s research` 都弹确认框。
+"""
+    en_qs = _pick_sections(en_secs, ("Install in 60 Seconds", "Quick Start")) + "\n" + host_setup_en
+    zh_qs = _pick_sections(zh_secs, ("60 秒快速安装", "快速上手")) + "\n" + host_setup_zh
+    emit_doc("docs/quickstart.md", "Quickstart & Host Setup", "Install and configure agent-offload in 60 seconds across Antigravity, Claude Code, Cursor, and Codex.", en_qs, raw_slug="quickstart", lang="en")
+    emit_doc("zh/docs/quickstart.md", "快速上手与宿主配置", "60 秒完成零依赖安装、便宜模型绑定、分宿主接入与 doctor 环境体检。", zh_qs, lang="zh")
+
+    # --- 3. Three Dispatch Modes (EN + ZH — fixed ZH Story match!) ---
     en_modes = f"""
 `agent-offload` supports three composable dispatch modes — pick any combination without changing your coding harness:
 
@@ -632,38 +604,333 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
 
 - 面向桌面端或 Bash 审批严格宿主按需开启，仅暴露 `offload`、`offload_batch`、`offload_job` 三个精简工具（schema 体积较 v1.5 缩减 71.5%）。
 
-{_pick_sections(zh_secs, ("本地审计", "仪表盘", "背后的故事", "设计理念"))}
+{_pick_sections(zh_secs, ("本地审计", "从哪来"))}
 """
     emit_doc("docs/modes.md", "Three Dispatch Modes", "Compare CLI-First, Host-Native Cheap Subagents, and Optional 3-Tool Concurrent MCP modes.", en_modes, raw_slug="modes", lang="en")
     emit_doc("zh/docs/modes.md", "三种派发模式", "对比 CLI-First、宿主原生便宜子代理与可选 3 工具并发 MCP 模式。", zh_modes, lang="zh")
 
-    # --- Comparison, Recipes & Benchmarks (EN + ZH) ---
-    en_cmp = _pick_sections(en_secs, ("How `agent-offload` Compares", "Battle-Tested Multi-Model Recipes", "Measured Cold-Start"))
-    zh_cmp = _pick_sections(zh_secs, ("横向对比", "对比", "实战", "多模型", "实测", "基准"))
-    if not zh_cmp.strip():
-        zh_cmp = en_cmp
-    emit_doc("docs/comparison.md", "Comparison, Recipes & Benchmarks", "Candid comparison with multi-agent tools, KV-cache multi-model recipes, and measured dogfooding benchmarks.", en_cmp, raw_slug="comparison", lang="en")
-    emit_doc("zh/docs/comparison.md", "生态对比、多模型配方与实测基准", "与主流多 Agent 编排工具的坦诚对比、KV-Cache 保护实战配方及实测冷启动/命中率数据。", zh_cmp, lang="zh")
+    # --- 4. NEW: Best Practices & Daily Workflows (EN + ZH) ---
+    en_workflows = """
+Practical patterns refined from daily dogfooding across large codebases.
 
-    # --- Mechanical Guardrails (EN + ZH) ---
+## 1. The Golden Rule: Pin Both Model AND Effort Tier
+
+- **Never toggle to a cheaper model mid-conversation** for wrap-up chores or small edits — doing so invalidates the entire prefix KV cache and forces expensive full-context recomputation.
+- **Never toggle `reasoning` / `effort` tiers mid-session** on the same flagship model either — most providers key prefix caches on model + reasoning config.
+- Instead, keep Brain pinned and delegate low-SNR scans, diff reviews, and scoped edits to cheap workers via `agent-offload`.
+
+## 2. Three Proven Daily Workflows
+
+### Workflow A — Flagship Author + Heterogeneous Cheap Review (Complex Features)
+1. Design and implement subtle architecture, concurrency, or security logic directly in your flagship Brain (`L3`).
+2. Before opening a PR, run cross-family adversarial review under the hard `max_rounds=2` cap:
+   ```bash
+   python3 ~/.local/share/agent-offload/scripts/offload.py run -s review-diff --council --cwd . -p "Review git diff main...HEAD"
+   ```
+3. Adjudicate consensus vs. divergence in Brain, fix verified defects, and run at most one Round-2 confirmation.
+
+### Workflow B — Cheap-First + Structured Escalation (Refactors & Grunt Work)
+1. Let a cheap worker gather facts first (`research`) across multi-file call graphs or CI logs.
+2. Hand off the distilled brief to a scoped write task (`exec`) with explicit file boundaries and a fast verification command — pass **goal, constraints, and file paths**, never a 200-line pseudocode essay:
+   ```bash
+   python3 ~/.local/share/agent-offload/scripts/offload.py run -s exec --files src/a.py src/b.py --verify-cmd "pytest -q tests/test_a.py" -p "Refactor token parser to reject empty expiry"
+   ```
+3. If the worker emits `[NEEDS_BRAIN_DECISION]` or `[STALL_DETECTED]`, Brain steps in with structured failure context.
+
+### Workflow C — Long Tasks & Stage-1 → Stage-2 Handoff Capsules
+- For jobs that might exceed host shell timeouts, launch detached (`<50ms` return) and pass Stage 1's output directly to Stage 2 without bloating Brain's context window:
+  ```bash
+  python3 ~/.local/share/agent-offload/scripts/offload.py start -s research --cwd . -p "Audit all config readers"
+  python3 ~/.local/share/agent-offload/scripts/offload.py status <job_id>
+  python3 ~/.local/share/agent-offload/scripts/offload.py run -s exec --handoff-from <job_id> --files scripts/cfg.py -p "Normalize env precedence"
+  ```
+
+## 3. Common Anti-Patterns to Avoid
+
+| Anti-Pattern | Why It Hurts | Better Pattern |
+| --- | --- | --- |
+| Offloading high-density PRDs / editorial briefs | Lossy worker compression drops crucial framing nuance | Read primary prose directly in Brain (`L3-primary`) |
+| Offloading a 1-line `git status` or 5-line typo fix | Process spawn overhead exceeds direct execution cost | Handle directly in Brain (`L0-tiny`) |
+| Passing huge unscoped diffs at `--thinking high` | Workers over-think and hit 150s timeouts | Split large diffs by module or pass `--thinking low` |
+| Using `--backend api` on `review-diff` or `research` | Tool-less HTTP API cannot read files or run `git diff` | Use `pi`/`codex`/`claude` for tool scenes; reserve `api` for `fast` |
+| Pasting Brain's draft into `independent-plan` | Anchors the worker and destroys blind diversity | Keep `independent-plan` blind; pass drafts to `check-plan` instead |
+"""
+    zh_workflows = """
+以下实战习惯提炼自 `agent-offload` 自身及多仓日常高频 Dogfooding。
+
+## 1. 第一铁律：锁死旗舰模型 + 推理档位
+
+- **绝不在同一会话中途切小模型做收尾**：哪怕只剩几行收尾小改，切换模型也会立刻击穿整条对话的前缀 KV Cache，引发全量上下文冷重算。
+- **也不要在同一旗舰模型上中途切 `effort` / 思考档位**：多数推理后端的缓存键包含推理档位，中途切档同样失效。
+- **正确做法**：大脑全程锁死不动，把多文件扫描、Diff 审查、机械补单测等高噪音子任务通过 `agent-offload` 甩给便宜子进程。
+
+## 2. 三套高频日常工作流
+
+### 工作流 A — 旗舰主笔 + 便宜异构对抗审查（复杂特性首选）
+1. 架构设计、并发安全与核心业务逻辑留在旗舰大脑直写（`L3`）。
+2. 提交 PR 前，派两个不同家族便宜模型并行做对抗审查（受 `max_rounds=2` 硬上限保护）：
+   ```bash
+   python3 ~/.local/share/agent-offload/scripts/offload.py run -s review-diff --council --cwd . -p "审查 git diff main...HEAD"
+   ```
+3. 大脑根据双模型共识与分歧裁决真 Bug、修复并补单测，最多复核第 2 轮即可合入。
+
+### 工作流 B — 便宜手脚先行 + 结构化升级大脑（重构/批改/补单测）
+1. 先派 `research` 只读扫描跨文件调用链或长 CI 日志，避免原始噪音刷爆大脑上下文。
+2. 再派 `exec` 限定文件边界并附带快速校验命令——只传**目标、硬约束与精确文件清单**，不要写几百行伪代码：
+   ```bash
+   python3 ~/.local/share/agent-offload/scripts/offload.py run -s exec --files src/a.py src/b.py --verify-cmd "pytest -q tests/test_a.py" -p "重构 token 解析并拒绝空过期时间"
+   ```
+3. 一旦手脚撞墙输出 `[NEEDS_BRAIN_DECISION]` 或 `[STALL_DETECTED]`，大脑带着结构化失败上下文接管最难的那一步。
+
+### 工作流 C — 长任务异步化 + 阶段间交接胶囊
+- 可能超出宿主 Shell 超时上限的任务用 `start` 异步派发（`<50ms` 返回），再用 `--handoff-from` 把阶段 1 结果直接交给阶段 2，不经大脑中转膨胀上下文：
+  ```bash
+  python3 ~/.local/share/agent-offload/scripts/offload.py start -s research --cwd . -p "梳理全部配置读取入口"
+  python3 ~/.local/share/agent-offload/scripts/offload.py status <job_id>
+  python3 ~/.local/share/agent-offload/scripts/offload.py run -s exec --handoff-from <job_id> --files scripts/cfg.py -p "统一环境变量优先级"
+  ```
+
+## 3. 避坑反模式清单
+
+| 常见反模式 | 为什么吃亏 | 推荐替代做法 |
+| --- | --- | --- |
+| 把高密度 PRD / 写作 Brief 丢给 `research` 压缩 | 便宜模型有损压缩会丢掉关键 framing 细节 | 一手高密度文档留在旗舰大脑直读（`L3-primary`） |
+| 连 `git status` 或 5 行明确小改都卸载 | 子进程冷启动开销大于直接执行 | 极小操作大脑直办（`L0-tiny`） |
+| 超大 diff 直接开 `--thinking high` 一次性审 | 便宜模型容易单轮过度思考触发 150s 超时 | 按目录拆分切片，或加 `--thinking low` |
+| 用 `--backend api` 跑 `review-diff` / `research` | 纯 HTTP API 无文件与 Shell 工具会报 `[API_REQUIRES_TOOLS]` | 需读文件用 `pi`/`codex`/`claude`；`api` 专用于 `<1s` 的 `fast` |
+| 把大脑方案贴给 `independent-plan` | 锚定偏见会毁掉盲审的多样性 | 盲拟走 `independent-plan`，查验已有方案走 `check-plan` |
+"""
+    emit_doc("docs/workflows.md", "Best Practices & Daily Workflows", "Proven Brain-Hands workflows, KV-cache pinning discipline, async handoff capsules, and anti-patterns.", en_workflows, raw_slug="workflows", lang="en")
+    emit_doc("zh/docs/workflows.md", "最佳实践与日常工作流", "KV Cache 保护铁律、三套高频分工工作流与常见反模式避坑清单。", zh_workflows, lang="zh")
+
+    # --- 5. NEW: CLI Command Reference (EN + ZH) ---
+    en_cli = r"""
+Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py` (100% Python 3.10+ stdlib).
+
+## Core Execution Commands
+
+| Command | Purpose | Common Flags |
+| --- | --- | --- |
+| `offload.py show` | Inspect active cheap workers, scenes, guard policy & syntax | `--cwd <dir>`, `--json`, `--lang en\|zh` |
+| `offload.py run` | Execute a synchronous offloaded scene | `-s <scene>`, `-p "<brief>"`, `--cwd <dir>`, `-b <backend>`, `--thinking low\|medium\|high`, `--files <paths...>`, `--verify-cmd "<cmd>"`, `--worktree`, `--council`, `--handoff-from <job_id>`, `--force` |
+| `offload.py batch` | Run 2–6 independent tasks in parallel (blocks overlapping writes) | `--tasks-json <file\|->` |
+| `offload.py start` | Launch a detached async worker (`<50ms` return, zero daemon) | Same flags as `run` |
+| `offload.py status [job_id]` | Check running/completed async job states | `--json` |
+| `offload.py result <job_id>` | Collect finished output & receipt from an async job | `--json` |
+| `offload.py cancel <job_id>` | Terminate an async worker and preserve partial brief | — |
+
+## Setup, Diagnostics & Governance
+
+| Command | Purpose | Common Flags |
+| --- | --- | --- |
+| `offload.py setup` | Scan installed CLIs, bind cheap worker/fast models, emit snippets | `-i` / `--interactive`, `--bind <backend>=<model>`, `--write`, `--smoke`, `--json` |
+| `offload.py doctor` | Run full environment, PATH/nvm, permissions, hook & MCP self-check | `--lang en\|zh`, `--json` |
+| `offload.py discover` | List detected local backends and available built-in/custom scenes | `--json` |
+| `offload.py ui` | Open zero-dependency loopback audit & savings dashboard (`127.0.0.1`) | `--port <port>`, `--no-open` |
+| `offload.py stats` | Show token savings, KV-cache hit rate & scene attribution funnel | `--7d`, `--30d`, `--breakdown`, `--json` |
+| `offload.py budget` | View or update daily/session USD & token caps (`budget.json`) | `--daily-usd <n>`, `--session-usd <n>`, `--reset` |
+| `offload.py policy` | Manage standalone `PreToolUse` guard profile (`balanced` / `prose` / `bypass`) | `show`, `set <profile>`, `clear` |
+| `offload.py trust-repo` | SHA-256 pin project-local `.agent-offload/scenes/` | `[<dir>]`, `--revoke` |
+| `offload.py init-host` | Compile read-only host-native cheap subagents (`ao-research`, `ao-review-diff`) | `<cursor\|claude-code\|codex\|antigravity> --mode native` |
+| `offload.py inventory` | Collect sanitized offline snapshot for cold-path routing tuning | `--json`, `--smoke` |
+| `offload.py tune` | Validate, apply (CAS + TTY gated), or roll back a routing plan | `--validate <plan.json>`, `--apply <plan.json>`, `--rollback` |
+| `offload.py feedback` | Record explicit quality feedback (`--up` / `--down`) for Beta scoring | `--up\|--down <run_id>` |
+| `offload.py scores` | Inspect or reset local 14-day decayed Beta posterior scores | `reset [<target_key>\|--all]` |
+| `offload.py update` | Cold-path version freshness check or snooze | `--check`, `--snooze <X.Y.Z>`, `--disable` |
+| `offload.py uninstall` | Surgical one-click removal of hooks, native agents & optional MCP entries | `--dry-run` |
+
+## Key Environment Variables
+
+| Variable | Description |
+| --- | --- |
+| `AGENT_OFFLOAD_CONFIG` | Custom path to `config.json` (default: `~/.config/agent-offload/config.json`) |
+| `AGENT_OFFLOAD_STATE_ROOT` | Custom private state directory (default: `$XDG_STATE_HOME/agent-offload`) |
+| `AGENT_OFFLOAD_LANG` | Force CLI & receipt language (`en` or `zh`) |
+| `AGENT_OFFLOAD_STRICT` | Set `1` to enforce hard blocking on repeated explore/test loops |
+| `OFFLOAD_BACKEND` | Override default worker backend (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `api`, `acp`, `custom`) |
+| `OFFLOAD_WORKER_MODEL` / `OFFLOAD_FAST_MODEL` | Override bound worker/fast cheap model IDs |
+| `OFFLOAD_CUSTOM_CMD` | Shell command template for `custom` backend (e.g. `ollama run qwen2.5-coder:14b {prompt}`) |
+| `OFFLOAD_FORBIDDEN_MODELS` | Comma-separated extra flagship model patterns blocked from worker dispatch |
+"""
+    zh_cli = r"""
+`python3 ~/.local/share/agent-offload/scripts/offload.py` 完整命令参考（100% Python 3.10+ 标准库）。
+
+## 核心执行命令
+
+| 命令 | 用途 | 常用参数 |
+| --- | --- | --- |
+| `offload.py show` | 查看当前已绑定的便宜 Worker、可用场景、护栏策略与语法 | `--cwd <dir>`、`--json`、`--lang en\|zh` |
+| `offload.py run` | 同步执行单个卸载场景 | `-s <scene>`、`-p "<brief>"`、`--cwd <dir>`、`-b <backend>`、`--thinking low\|medium\|high`、`--files <paths...>`、`--verify-cmd "<cmd>"`、`--worktree`、`--council`、`--handoff-from <job_id>`、`--force` |
+| `offload.py batch` | 并行运行 2–6 个独立任务（自动阻断重叠文件写冲突） | `--tasks-json <file\|->` |
+| `offload.py start` | 异步拉起独立子进程（`<50ms` 立即返回，零常驻守护进程） | 参数同 `run` |
+| `offload.py status [job_id]` | 查看异步任务运行状态 | `--json` |
+| `offload.py result <job_id>` | 拉取异步任务最终输出与回执 | `--json` |
+| `offload.py cancel <job_id>` | 中止异步任务并保留已产出部分摘要 | — |
+
+## 安装配置、体检与治理命令
+
+| 命令 | 用途 | 常用参数 |
+| --- | --- | --- |
+| `offload.py setup` | 并行扫描本机 CLI、区分便宜/旗舰模型并写入配置与接入片段 | `-i` / `--interactive`、`--bind <backend>=<model>`、`--write`、`--smoke`、`--json` |
+| `offload.py doctor` | 一键体检 Python、PATH/nvm、权限、Hook 与 MCP 启动状态 | `--lang en\|zh`、`--json` |
+| `offload.py discover` | 列出本机可用后端与内置/自定义场景 | `--json` |
+| `offload.py ui` | 按需打开零依赖本地审计与省钱面板（仅监听 `127.0.0.1`） | `--port <port>`、`--no-open` |
+| `offload.py stats` | 统计省流 Token、KV 命中率与场景归因漏斗 | `--7d`、`--30d`、`--breakdown`、`--json` |
+| `offload.py budget` | 查看或配置跨 CLI 每日/单会话预算软预警与硬上限 | `--daily-usd <n>`、`--session-usd <n>`、`--reset` |
+| `offload.py policy` | 管理独立 `PreToolUse` 护栏策略（`balanced` / `prose` / `bypass`） | `show`、`set <profile>`、`clear` |
+| `offload.py trust-repo` | 对项目级 `.agent-offload/scenes/` 做 SHA-256 信任锁定 | `[<dir>]`、`--revoke` |
+| `offload.py init-host` | 为宿主编译只读原生便宜子代理（`ao-research`、`ao-review-diff`） | `<cursor\|claude-code\|codex\|antigravity> --mode native` |
+| `offload.py inventory` | 采集脱敏离线本地快照供冷路径路由调优 | `--json`、`--smoke` |
+| `offload.py tune` | 校验、原子应用（CAS + TTY 保护）或回滚路由方案 | `--validate <plan.json>`、`--apply <plan.json>`、`--rollback` |
+| `offload.py feedback` | 为某次运行记录人工质量反馈（`--up` / `--down`）更新 Beta 分数 | `--up\|--down <run_id>` |
+| `offload.py scores` | 查看或重置本地 14 天衰减 Beta 能力评分 | `reset [<target_key>\|--all]` |
+| `offload.py update` | 冷路径检查新版本或延迟提醒 | `--check`、`--snooze <X.Y.Z>`、`--disable` |
+| `offload.py uninstall` | 一键精准卸载 Hook、原生子代理与可选 MCP 配置（不误删无关项） | `--dry-run` |
+
+## 常用环境变量
+
+| 环境变量 | 说明 |
+| --- | --- |
+| `AGENT_OFFLOAD_CONFIG` | 自定义 `config.json` 路径（默认 `~/.config/agent-offload/config.json`） |
+| `AGENT_OFFLOAD_STATE_ROOT` | 自定义私有状态目录（默认 `$XDG_STATE_HOME/agent-offload`） |
+| `AGENT_OFFLOAD_LANG` | 指定 CLI 与回执语言（`en` 或 `zh`） |
+| `AGENT_OFFLOAD_STRICT` | 设为 `1` 时对重复探索/测试循环执行硬拦截 |
+| `OFFLOAD_BACKEND` | 临时覆盖默认后端（`pi`/`codex`/`claude`/`opencode`/`kimi`/`gemini`/`api`/`acp`/`custom`） |
+| `OFFLOAD_WORKER_MODEL` / `OFFLOAD_FAST_MODEL` | 临时覆盖绑定的便宜 Worker / Fast 模型 ID |
+| `OFFLOAD_CUSTOM_CMD` | `custom` 后端自定义命令模板（如 `ollama run qwen2.5-coder:14b {prompt}`） |
+| `OFFLOAD_FORBIDDEN_MODELS` | 逗号分隔的额外禁止派发旗舰模型名 |
+"""
+    emit_doc("docs/cli-reference.md", "CLI Command Reference", "Complete CLI subcommands, flags, and environment variables for offload.py.", en_cli, raw_slug="cli-reference", lang="en")
+    emit_doc("zh/docs/cli-reference.md", "CLI 命令速查手册", "offload.py 全部核心执行命令、治理工具与环境变量速查表。", zh_cli, lang="zh")
+
+    # --- 6. NEW: Troubleshooting & Guardrail Codes (EN + ZH) ---
+    guard_codes_en = """
+## Guardrail & Diagnostic Markers
+
+| Marker / Error | Meaning | How to Resolve |
+| --- | --- | --- |
+| `[FLAGSHIP_LEAK_DETECTED]` | Worker resolved to a forbidden flagship tier or unbound bare CLI default | Bind a cheap model via `offload.py setup -i --write` or check `route_groups` |
+| `[READ_ONLY_VIOLATION]` | Read-only worker modified files in the repository | Inspect `git status` / `git diff`, discard unwanted edits, and prefer `codex` or `pi` for pre-execution read-only sandboxing |
+| `[TRUST_VIOLATION]` | Scoped `exec` worker edited files outside declared `--files` | Review out-of-scope diffs and pass exact owned paths via `--files` |
+| `[UNVERIFIED_PATH]` | Worker cited a `[VERIFIED]` file:line that does not match disk | Verify the symbol directly in code before acting on it |
+| `[API_REQUIRES_TOOLS]` | Tool-less `backend=api` was called on a tool-dependent scene (`research`, `review-diff`, etc.) | Switch to a CLI/ACP backend (`pi`, `codex`, `claude`) or use `scene=fast` |
+| `[MAX_ROUNDS_EXCEEDED]` | Scene reached its persisted `max_rounds=2` cap in `rounds.json` | Escalate and decide in Brain instead of looping (pass `--force` only to start a deliberate new cycle) |
+| `[STALL_DETECTED]` / `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]` | Worker stalled, looped on identical errors, or tripped the failure breaker | Escalate to Brain with the structured error context; reset breaker only after fixing root cause |
+| `[DIRECT_READ_RECOMMENDED]` / `[PROXY_MASKING_DETECTED]` | Primary source is too dense or masked for lossy summary | Read the source file directly in Brain |
+| `config_error` (401/403/missing login) | Auth or CLI login failure (fast-fails in `<1s` without poisoning breaker) | Run `offload.py doctor` and re-authenticate the target CLI |
+| Mid-thinking 150s timeout | Worker over-thought a large diff on a single turn | Split into smaller file slices or lower `--thinking low` |
+"""
+    guard_codes_zh = """
+## 护栏标记与常见错误码对照
+
+| 标记 / 报错 | 含义 | 处理方法 |
+| --- | --- | --- |
+| `[FLAGSHIP_LEAK_DETECTED]` | Worker 命中禁止派发的旗舰模型或未绑定的裸 CLI 默认值 | 运行 `offload.py setup -i --write` 绑定便宜模型，或检查 `route_groups` 配置 |
+| `[READ_ONLY_VIOLATION]` | 只读场景下 Worker 改动了仓库文件 | 用 `git status` / `git diff` 核查并清理越权改动，优先用 `codex` 或 `pi` 获得执行前只读隔离 |
+| `[TRUST_VIOLATION]` | `exec` 写入越出了 `--files` 声明的文件边界 | 检查越界改动并精确传入 `--files` 列表 |
+| `[UNVERIFIED_PATH]` | Worker 标 `[VERIFIED]` 的文件或行号在磁盘上校验不通过 | 动手前先由大脑直接核验真实代码行 |
+| `[API_REQUIRES_TOOLS]` | 无工具 HTTP `backend=api` 被用于需要读文件/命令的场景 | 改用 `pi` / `codex` / `claude` 等 CLI 后端，或仅在纯文本 `fast` 场景使用 `api` |
+| `[MAX_ROUNDS_EXCEEDED]` | 审查/校验场景触达 `rounds.json` 持久化的 `max_rounds=2` 硬上限 | 停止死循环并交回大脑拍板（仅明确开启新一轮周期时才传 `--force`） |
+| `[STALL_DETECTED]` / `[CIRCUIT_BREAKER: ESCALATE_TO_BRAIN]` | Worker 陷入重复报错卡死或触发熔断 | 带着结构化错误上下文交由旗舰大脑处理；排查根因后再重置熔断器 |
+| `[DIRECT_READ_RECOMMENDED]` / `[PROXY_MASKING_DETECTED]` | 原文信息密度过高或存在代理遮蔽，不宜二次压缩 | 由旗舰大脑直接读取一手文件 |
+| `config_error`（401/403/未登录） | 鉴权或模型配置缺失（`<1s` 快速失败，不污染 30 分钟熔断器） | 运行 `offload.py doctor` 检查对应 CLI 登录与模型绑定 |
+| 思考超时（150s timeout） | 单次任务/diff 过大导致便宜模型单轮思考过久 | 按目录切片拆小，或显式降为 `--thinking low` |
+"""
+    en_ts = _pick_sections(en_secs, ("Troubleshooting",)) + "\n" + guard_codes_en
+    zh_ts = _pick_sections(zh_secs, ("常见问题",)) + "\n" + guard_codes_zh
+    emit_doc("docs/troubleshooting.md", "Troubleshooting & Error Codes", "Environment fixes (Linux, nvm, Windows, non-git) and resolution guide for all agent-offload guardrail markers.", en_ts, raw_slug="troubleshooting", lang="en")
+    emit_doc("zh/docs/troubleshooting.md", "排障与护栏码手册", "Linux/nvm/Windows 环境排障及全部护栏拦截码速查解决方案。", zh_ts, lang="zh")
+
+    # --- 7. Comparison & Benchmarks (EN + ZH — fixed ZH heading match!) ---
+    en_cmp = _pick_sections(en_secs, ("How `agent-offload` Compares", "Battle-Tested Multi-Model Recipes", "Measured Cold-Start"))
+    zh_cmp = _pick_sections(zh_secs, ("和谁比", "实战验证的多模型分工配方", "实测冷启动"))
+    emit_doc("docs/comparison.md", "Comparison & Benchmarks", "Candid comparison with multi-agent tools, KV-cache multi-model recipes, and measured dogfooding benchmarks.", en_cmp, raw_slug="comparison", lang="en")
+    emit_doc("zh/docs/comparison.md", "生态对比与实测基准", "与主流多 Agent 编排工具的坦诚对比、多模型分工配方与实测冷启动/命中率数据。", zh_cmp, lang="zh")
+
+    # --- 8. Mechanical Guardrails (EN + ZH) ---
     en_guard = _pick_sections(en_secs, ("Mechanical Guardrails",))
-    zh_guard = _pick_sections(zh_secs, ("护栏", "安全", "成本治理"))
-    if not zh_guard.strip():
-        zh_guard = en_guard
+    zh_guard = _pick_sections(zh_secs, ("机械护栏",))
     emit_doc("docs/guardrails.md", "Mechanical Guardrails & Cost Governance", "Code-enforced flagship protection, tiered read-only verification, max_rounds=2 caps, budget ledger, and 3-tier scene trust policy.", en_guard, raw_slug="guardrails", lang="en")
     emit_doc("zh/docs/guardrails.md", "机械护栏与成本治理", "代码级旗舰防误烧、分层只读验证、max_rounds=2 硬上限、跨 CLI 预算账本与三层场景信任策略。", zh_guard, lang="zh")
 
-    # --- Playbook (SKILL.md) ---
-    emit_doc("docs/playbook.md", "Brain-Hands Playbook (SKILL.md)", "Canonical on-demand Agent Skill playbook: scene selection matrix, reusable brief templates, §2x2 reason codes, and troubleshooting.", skill_body, raw_slug="playbook", lang="en")
-    zh_playbook_intro = "> 本页自动同步自仓库 `skills/agent-offload/SKILL.md`（Agent 实际加载的英文权威指令集，保持原文零漂移）。\n\n"
-    emit_doc("zh/docs/playbook.md", "Brain-Hands Playbook (SKILL.md)", "同步自仓库 skills/agent-offload/SKILL.md 的权威作战手册与 §2×2 路由理由码。", zh_playbook_intro + skill_body, lang="zh")
+    # --- 9. NEW: Clean Public Architecture Overview (replaces raw internal RFC dumps in sidebar) ---
+    en_arch = f"""
+`agent-offload` is built around strict **Cold-Path / Hot-Path separation** and **100% Python 3.10+ stdlib zero-dependency execution**.
 
-    # --- 4-Band Baseline (docs/routing-baseline.md) ---
+## 1. Cold-Path vs. Hot-Path Invariant
+
+- **Hot Path (`<= 5ms` in-process · offline · read-only config):**
+  - `pre_tool_guard.py` observes X-axis noise signals (`read_burst`, `edit_burst`, `shell_explore_burst`, `l0_drift`) and appends lockless candidate events to `routing_events.jsonl`.
+  - `runner.py` resolves `role_pool` / virtual `route_groups`, enforces read-only isolation + `rounds.json` caps, writes `audit.jsonl`, updates decayed Beta posteriors, and prints a concise `⚡ AO:` receipt.
+  - The hot path **never** calls an extra LLM to route, **never** hits the network for scoring, and **never** mutates `config.json`.
+- **Cold Path (low-frequency · user-triggered):**
+  - `offload.py inventory --json` gathers a sanitized local snapshot (`base_config_sha256`, local `routing_scores`, gateway warnings).
+  - Your own flagship Brain proposes a 2–3 tier heterogeneous fallback ladder against the [4-Band Capability Baseline]({BASE_PATH}/docs/routing-baseline/).
+  - `offload.py tune --validate` & `tune --apply` enforce fail-closed CAS checksum verification and interactive TTY confirmation for security-sensitive keys.
+
+## 2. Empirical Decayed Beta Scoring & Virtual `route_groups`
+
+- **14-Day Half-Life Beta Posterior (`scripts/routing_scores.py`):** Scores stay strictly bounded in `(0, 100)` (`100 * α_d / (α_d + β_d)`), eliminating fixed-delta inflation. Gray-zone runs use an isolated `<scene>@gray` bucket, and `review-diff` / `check-plan` never auto-earn positive score merely for returning `NO_ISSUES_FOUND`.
+- **Fail-Closed `route_groups`:** Logical gateway aliases (LiteLLM, OpenRouter, custom routers) declare capability band, billing mode, and failover ownership in a top-level map rejected safely by older builds, backed by runtime `[FLAGSHIP_LEAK_DETECTED]` checks.
+- **Two-Class Outage-Only Fallback:** `role_pool` switches to backup strictly on external availability outages (`429` / `5xx` / missing CLI) on read scenes — never on write scenes, timeouts, or silent flagship upgrades.
+
+## 3. Dual-Core Offload: External CLIs / ACP + Host-Native Subagents
+
+- **External CLIs & Universal ACP (`scripts/acp_client.py`):** Spawn any local CLI (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `custom`), zero-dep `<1s` HTTP `api`, or declarative JSON-RPC stdio ACP agents (`agents.json`).
+- **Host-Native Cheap Subagents (`scripts/host_compiler.py`):** Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) for Cursor, Claude Code, Codex, and Antigravity with SHA-256 anti-shadowing verification.
+
+## 4. Private State & Zero-Dependency Isolation
+
+- Runtime logs, traces, round counters, budget ledger, and routing scores default to `$XDG_STATE_HOME/agent-offload` (`0700`/`0600`), never shared `/tmp`.
+- This documentation site lives strictly in `website/` for GitHub Pages CI; the local CLI, MCP server, local dashboard (`offload.py ui`), and `.mcpb` bundle remain 100% Python stdlib with zero third-party packages.
+
+> **Contributor Engineering RFCs:** Deep implementation specs and acceptance criteria live in [`docs/specs/` on GitHub]({REPO_URL}/tree/main/docs/specs).
+"""
+    zh_arch = f"""
+`agent-offload` 围绕**冷热路径严格分离**与 **100% Python 3.10+ 标准库零依赖**构建。
+
+## 1. 冷热路径分离铁律
+
+- **热路径（进程内 `<= 5ms` · 纯离线 · 绝不改写 `config.json`）：**
+  - `pre_tool_guard.py` 观测 X 轴高噪音信号（`read_burst`、`edit_burst`、`shell_explore_burst`、`l0_drift`），并以无锁 `O_APPEND` 记录返工候选事件。
+  - `runner.py` 解析 `role_pool` 与虚拟 `route_groups`，执行分层只读隔离与 `rounds.json` 轮次上限，落盘 `audit.jsonl` 并输出可读 `⚡ AO:` 回执。
+  - 热路径**绝不**额外调 LLM 做路由、**绝不**为评分发网络请求、**绝不**静默改动用户配置文件。
+- **冷路径（低频 · 人工触发）：**
+  - `offload.py inventory --json` 离线采集脱敏快照（含 `base_config_sha256`、本地实证 `routing_scores` 与单点故障预警）。
+  - 由你的旗舰大脑结合 [4 档能力基线]({BASE_PATH}/zh/docs/routing-baseline/) 生成 2–3 级异构回退阶梯。
+  - `offload.py tune --validate` 与 `tune --apply` 通过 CAS 哈希校验与安全键交互式 TTY 确认，fail-closed 原子落盘并支持一键 `--rollback`。
+
+## 2. 14 天衰减 Beta 评分与虚拟路由组
+
+- **反通胀 Beta 后验（`scripts/routing_scores.py`）：** 分数严格有界在 `(0, 100)`，自然衰减半衰期 14 天；灰区使用独立 `<scene>@gray` 分桶防止评分震荡；审查类场景（`review-diff`、`check-plan`）严禁因直接返回 `NO_ISSUES_FOUND` 而自动加分。
+- **Fail-Closed 虚拟 `route_groups`：** 原生适配 LiteLLM、OpenRouter 与私有网关别名，声明能力档位、计费池与容灾归属，叠加运行时 `[FLAGSHIP_LEAK_DETECTED]` 校验。
+- **仅宕机回退（Outage-Only Fallback）：** `role_pool` 仅在只读场景遭遇 `429`/`5xx`/CLI 缺失等外部故障时切备选，绝不在写场景、超时或质量失败时静默升级旗舰。
+
+## 3. 双核卸载：外部 CLI / ACP + 宿主原生便宜子代理
+
+- **外部 CLI 与通用 ACP（`scripts/acp_client.py`）：** 统一调度本机 `pi`、`codex`、`claude`、`opencode`、`kimi`、`gemini`、`custom`、`<1s` 纯标准库 HTTP `api` 以及声明式 JSON-RPC stdio ACP Agent（`agents.json`）。
+- **宿主原生便宜子代理（`scripts/host_compiler.py`）：** 为 Cursor、Claude Code、Codex、Antigravity 一键编译只读便宜子代理，并强制 SHA-256 防同名劫持校验。
+
+## 4. 私有状态隔离与零依赖红线
+
+- 日志、审计轨迹、轮次计数、预算账本与评分数据默认存入 `$XDG_STATE_HOME/agent-offload`（权限 `0700`/`0600`），不再放进共享 `/tmp`。
+- 本官网与文档站源码物理隔离在 `website/` 供 GitHub Pages 构建；用户本地运行的 CLI、MCP、本地仪表盘（`offload.py ui`）与 `.mcpb` 发布包始终保持 100% Python stdlib 零第三方依赖。
+
+> **贡献者深度工程 RFC：** 如需查阅完整实现规格与验收契约，可直接访问 GitHub 仓库的 [`docs/specs/` 目录]({REPO_URL}/tree/main/docs/specs)。
+"""
+    emit_doc("docs/architecture.md", "Architecture Overview", "Cold-path / hot-path separation, 14-day decayed Beta scoring, virtual route_groups, ACP adapter, and zero-dep isolation.", en_arch, raw_slug="architecture", lang="en")
+    emit_doc("zh/docs/architecture.md", "系统架构与冷热路径", "冷热路径分离铁律、14 天衰减 Beta 评分、虚拟路由组、双核卸载与零依赖物理隔离。", zh_arch, lang="zh")
+
+    # --- 10. Playbook (SKILL.md) & 4-Band Baseline ---
+    emit_doc("docs/playbook.md", "Agent Skill Playbook (SKILL.md)", "Canonical on-demand Agent Skill playbook: scene selection matrix, reusable brief templates, §2x2 reason codes, and troubleshooting.", skill_body, raw_slug="playbook", lang="en")
+    zh_playbook_intro = "> 本页同步自仓库 `skills/agent-offload/SKILL.md`（Agent 按需加载的英文权威指令集，保持原文零漂移）。人类日常阅读建议优先看 [最佳实践与日常工作流](/agent-offload/zh/docs/workflows/)。\n\n"
+    emit_doc("zh/docs/playbook.md", "Agent 作战手册 (SKILL.md)", "同步自仓库 skills/agent-offload/SKILL.md 的权威指令集与 §2×2 路由理由码。", zh_playbook_intro + skill_body, lang="zh")
+
     emit_doc("docs/routing-baseline.md", "4-Band Capability Baseline & Cold-Path Tuning", "4-band capability admission rubric, strict decision precedence, and offline inventory -> Brain -> tune workflow.", baseline_raw, raw_slug="routing-baseline", lang="en")
-    zh_base_intro = "> 本页自动同步自仓库 `docs/routing-baseline.md`（4 档模型能力准入基线与冷路径 `inventory → tune` 规范）。\n\n"
+    zh_base_intro = "> 本页同步自仓库 `docs/routing-baseline.md`（4 档模型能力准入基线与冷路径 `inventory → tune` 规范）。\n\n"
     emit_doc("zh/docs/routing-baseline.md", "4 档能力基线与冷路径调优", "同步自 docs/routing-baseline.md：fast/read/exec/strong_review 四档准入标准与离线调优工作流。", zh_base_intro + baseline_raw, lang="zh")
 
-    # --- 2x2 & Compatibility Matrix (EN + ZH) ---
+    # --- 11. 2x2 & Compatibility Matrix (EN + ZH) ---
     def render_matrix_md(lang: str) -> str:
         is_zh = lang == "zh"
         lines: list[str] = []
@@ -710,7 +977,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
     emit_doc("docs/matrix.md", "2×2 Routing & Compatibility Matrix", "Live 2x2 routing reason codes, 4-band capability rubric, host integration hooks, worker sandbox tiers, and ACP agents.", render_matrix_md("en"), raw_slug="matrix", lang="en")
     emit_doc("zh/docs/matrix.md", "2×2 理由码与兼容矩阵", "实时同步的 2×2 路由理由码、4 档能力基线、宿主 Hook 兼容表、Worker 沙箱分层与 ACP 声明清单。", render_matrix_md("zh"), lang="zh")
 
-    # --- Built-in Scenes (index + 7 pages, EN + ZH) ---
+    # --- 12. Built-in Scenes (index + 7 pages, EN + ZH) ---
     def render_scenes_index(lang: str) -> str:
         is_zh = lang == "zh"
         p = f"{BASE_PATH}/zh/docs/scenes" if is_zh else f"{BASE_PATH}/docs/scenes"
@@ -762,26 +1029,15 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
         emit_doc(f"docs/scenes/{sc['name']}.md", f"Scene: {sc['name']}", desc, meta_table_en, raw_slug=f"scene-{sc['name']}", lang="en")
         emit_doc(f"zh/docs/scenes/{sc['name']}.md", f"场景：{sc['name']}", desc, meta_table_zh, lang="zh")
 
-    # --- 5 Architecture Specs (EN + ZH) ---
-    for slug, rel_src, title_en, title_zh, desc in SPEC_META:
-        spec_path = root / rel_src
-        if not spec_path.is_file():
-            raise FileNotFoundError(f"Missing required architecture spec: {rel_src}")
-        spec_raw = _read_text(spec_path)
-        emit_doc(f"docs/specs/{slug}.md", title_en, desc, spec_raw, raw_slug=f"spec-{slug}", lang="en")
-        zh_note = f"> **英文架构规范原文同步（SSOT：`{rel_src}`）**：为确保架构契约与代码 100% 零漂移，正文直接同步自仓库规范文件；可使用右上角或正文顶部的 **Copy for LLM (.md)** 让 AI 助手即时解读。\n\n"
-        emit_doc(f"zh/docs/specs/{slug}.md", title_zh, desc, zh_note + spec_raw, lang="zh")
-
-    # --- Changelog & Roadmap (EN + ZH) ---
+    # --- 13. Changelog & Roadmap (EN + ZH) ---
     emit_doc("docs/changelog.md", "Changelog", f"Full release timeline for agent-offload through v{version}.", changelog_raw, raw_slug="changelog", lang="en")
     emit_doc("zh/docs/changelog.md", "更新日志 (Changelog)", f"agent-offload 至 v{version} 的完整版本演进记录（同步自 CHANGELOG.md）。", changelog_raw, lang="zh")
     emit_doc("docs/roadmap.md", "Roadmap & Anti-Roadmap", "Shipped milestones, active backlog, and explicit non-goals synced from ROADMAP.md.", roadmap_raw, raw_slug="roadmap", lang="en")
     emit_doc("zh/docs/roadmap.md", "路线图与非目标清单", "已交付里程碑、待办规划与明确 Anti-Roadmap（同步自 ROADMAP.md）。", roadmap_raw, lang="zh")
 
-    # Also expose AGENT-INSTALL-PROMPT.md as raw endpoint
     _write_file(raw_dir / "agent-install-prompt.md", install_prompt)
 
-    # 5. Generate structured ssot.json for Landing Page & interactive islands
+    # 5. Structured ssot.json for Landing Page
     ssot_payload: dict[str, Any] = {
         "version": version,
         "tag": f"v{version}",
@@ -792,13 +1048,9 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
         "mcpb_url": f"{REPO_URL}/releases/download/v{version}/agent-offload-v{version}.mcpb",
         "release_url": f"{REPO_URL}/releases/tag/v{version}",
         "scene_count": len(scenes),
-        "spec_count": len(SPEC_META),
         "acp_count": len(acp_agents),
         "assets": copied_assets,
-        "scenes": [
-            {k: v for k, v in sc.items() if k not in ("body", "raw")}
-            for sc in scenes
-        ],
+        "scenes": [{k: v for k, v in sc.items() if k not in ("body", "raw")} for sc in scenes],
         "reason_codes": reason_codes,
         "capability_bands": capability_bands,
         "hosts": hosts,
@@ -809,7 +1061,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
     }
     _write_file(data_dir / "ssot.json", json.dumps(ssot_payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
 
-    # 6. Generate AEO / SEO artifacts: llms.txt, llms-full.txt, robots.txt, .nojekyll
+    # 6. Silent machine-readable SEO/AEO endpoints (llms.txt, llms-full.txt, robots.txt, .nojekyll)
     llms_lines = [
         f"# agent-offload (v{version})",
         "",
@@ -823,7 +1075,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
         f"- One-prompt AI installation runbook: {SITE_ORIGIN}{BASE_PATH}/raw/agent-install-prompt.md",
         f"- Complete single-file documentation corpus: {SITE_ORIGIN}{BASE_PATH}/llms-full.txt",
         "",
-        "## Documentation & Specs (Markdown for LLMs)",
+        "## Documentation (Markdown)",
     ]
     for slug, title, raw_rel in raw_manifest:
         llms_lines.append(f"- [{title}]({SITE_ORIGIN}{BASE_PATH}/{raw_rel})")
@@ -834,20 +1086,21 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
     llms_lines.append(f"- [Agent Skills Registry]({SKILLS_SH_URL})")
     _write_file(public_dir / "llms.txt", "\n".join(llms_lines) + "\n")
 
-    # Single-file llms-full.txt
+    # Single-file llms-full.txt (clean public corpus only — no internal RFC drafts)
     full_chunks = [
-        f"# agent-offload v{version} — Full Documentation Corpus for LLMs\n",
+        f"# agent-offload v{version} — Full Public Documentation Corpus\n",
         f"Canonical Portal: {PORTAL_URL}\nRepository: {REPO_URL}\n",
         "---\n\n## README\n\n" + readme_en.strip(),
+        "---\n\n## Best Practices & Daily Workflows\n\n" + en_workflows.strip(),
+        "---\n\n## CLI Command Reference\n\n" + en_cli.strip(),
+        "---\n\n## Architecture Overview\n\n" + en_arch.strip(),
+        "---\n\n## Troubleshooting & Guardrail Codes\n\n" + en_ts.strip(),
         "---\n\n## Playbook (SKILL.md)\n\n" + skill_body.strip(),
-        "---\n\n## 4-Band Capability Baseline (docs/routing-baseline.md)\n\n" + baseline_raw.strip(),
+        "---\n\n## 4-Band Capability Baseline\n\n" + baseline_raw.strip(),
         "---\n\n## Built-in Scenes (scenes/*.md)\n\n" + "\n\n".join(f"### Scene: {s['name']}\n\n{s['raw'].strip()}" for s in scenes),
     ]
-    for slug, rel_src, title_en, _, _ in SPEC_META:
-        full_chunks.append(f"---\n\n## Spec: {title_en} ({rel_src})\n\n{_read_text(root / rel_src).strip()}")
     _write_file(public_dir / "llms-full.txt", "\n\n".join(full_chunks) + "\n")
 
-    # robots.txt welcoming search & AI answer engines
     robots_txt = (
         "# agent-offload bilingual portal — search & AI answer engine friendly\n"
         "User-agent: *\n"
@@ -870,7 +1123,6 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
         "doc_count": len(doc_files),
         "raw_count": len(raw_files),
         "scene_count": len(scenes),
-        "spec_count": len(SPEC_META),
         "assets": copied_assets,
         "docs": doc_files,
         "raw": raw_files,
@@ -903,19 +1155,18 @@ def verify_sync(root: pathlib.Path = REPO_ROOT) -> dict[str, Any]:
             if pa.read_bytes() != pb.read_bytes():
                 raise ValueError(f"Non-deterministic bytes for synced output: {rel}")
 
-        # Verify AEO & SSOT completeness markers
         llms = _read_text(dir_a / "public" / "llms.txt")
         if f"v{meta_a['version']}" not in llms or "llms-full.txt" not in llms:
             raise ValueError("public/llms.txt missing version or llms-full.txt pointer")
         llms_full = _read_text(dir_a / "public" / "llms-full.txt")
-        for required in ("L0-tiny", "L1-noise", "G-trusted", "strong_review", "review-diff"):
+        for required in ("L0-tiny", "L1-noise", "G-trusted", "strong_review", "review-diff", "offload.py doctor"):
             if required not in llms_full:
                 raise ValueError(f"public/llms-full.txt missing expected SSOT marker: {required}")
         return meta_a
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Sync agent-offload SSOT docs & AEO/SEO files into website/.")
+    parser = argparse.ArgumentParser(description="Sync agent-offload SSOT docs & SEO/AEO files into website/.")
     parser.add_argument("--website-dir", default=None, help="Target website directory (default: <repo>/website)")
     parser.add_argument("--check", action="store_true", help="Verify deterministic SSOT sync in a temp directory")
     args = parser.parse_args(argv)
@@ -925,7 +1176,7 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[sync_docs_ssot] OK v{meta['version']}: "
             f"{meta['doc_count']} docs (EN+ZH), {meta['raw_count']} raw LLM md, "
-            f"{meta['scene_count']} scenes, {meta['spec_count']} specs"
+            f"{meta['scene_count']} scenes"
         )
         return 0
 

@@ -49,9 +49,9 @@ const copy = isZh
       archH2: '热路径零延迟拦截，冷路径由大脑离线调优',
       archSub:
         '向下滚动观察 SVG 电路路径按序点亮，向上回滚自动平滑恢复原状。热路径（<=5ms）绝不调用额外 LLM、绝不联网、绝不修改 config.json。',
-      hTag: '[ fig. 2 — Horizontal Scroll Gallery · 滚轮驱动横向浏览 ]',
+      hTag: '[ fig. 2 — Core Mechanical Guardrails ]',
       hH2: '六个代码级硬核护栏，拒绝全靠 Prompt 祈祷',
-      hSub: '桌面端向下滚动自动横向推进 6 张工程卡片，向上滚动丝滑倒带恢复原状。',
+      hSub: '桌面端滚轮驱动横向卷轴并带起止停顿缓冲；手机端原生 60fps 左右横滑（或轻点箭头切换）。',
       mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
       mH2: '真正的 2×2 路由坐标系：可点击、可拖动 Beta 灰区阈值',
       mSub:
@@ -62,9 +62,9 @@ const copy = isZh
       qsTag: '[ fig. 5 — Install in 60 Seconds ]',
       qsH2: '60 秒完成零依赖安装',
       qsSub: '默认 CLI-First（0 常驻 MCP 进程、0 MCP schema token 税），仅在需要时按需开启 MCP 或宿主原生便宜子代理。',
-      faqTag: '[ fig. 6 — Answer-First FAQ · AEO Ready ]',
+      faqTag: '[ fig. 6 — FAQ ]',
       faqH2: '常见问题与架构边界',
-      faqSub: '面向开发者与 AI 搜索引擎的结构化直答；另提供 /llms.txt 与 /llms-full.txt 供大模型一站式拉取。',
+      faqSub: '关于缓存机制、模式选择与零依赖隔离的高频疑问。',
       footerNote: `100% Python stdlib 运行时零依赖 · MIT 协议 · 自动同步自仓库 SSOT (v${ssot.version})`,
     }
   : {
@@ -97,9 +97,9 @@ const copy = isZh
       archH2: 'Deterministic Hot Path. Brain-Assisted Cold Path.',
       archSub:
         'Scroll down to watch the SVG circuit paths draw in sequence; scroll back up to reverse cleanly. Hot path (<=5ms) never invokes an LLM, never hits the network, and never mutates config.json.',
-      hTag: '[ fig. 2 — Horizontal Scroll Gallery · Scrubbed & Reversible ]',
+      hTag: '[ fig. 2 — Core Mechanical Guardrails ]',
       hH2: 'Six Code-Enforced Guardrails — Not Prompt Wishes',
-      hSub: 'On desktop, vertical scrolling smoothly glides horizontally across all 6 engineering cards and rewinds cleanly when scrolling up.',
+      hSub: 'Desktop glides horizontally via GSAP ScrollTrigger with start/end dwell; mobile uses native 60fps snap swipe with arrow controls.',
       mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
       mH2: 'True 2×2 Routing Coordinate System — Interactive + Live Beta Gate',
       mSub:
@@ -110,9 +110,9 @@ const copy = isZh
       qsTag: '[ fig. 5 — Install in 60 Seconds ]',
       qsH2: 'Install Zero-Dep in 60 Seconds',
       qsSub: 'CLI-First by default (0 idle MCP processes, 0 MCP schema token tax). Opt into Host-Native Subagents or 3-tool MCP only when you need them.',
-      faqTag: '[ fig. 6 — Answer-First FAQ · AEO Ready ]',
+      faqTag: '[ fig. 6 — FAQ ]',
       faqH2: 'Frequently Asked Questions',
-      faqSub: 'Concise, quotable engineering answers for developers and AI answer engines — backed by /llms.txt and /llms-full.txt.',
+      faqSub: 'Common questions on prefix KV cache protection, dispatch modes, and zero-dependency isolation.',
       footerNote: `100% zero-dep Python stdlib runtime · MIT License · Auto-synced from repo SSOT (v${ssot.version})`,
     };
 
@@ -308,36 +308,42 @@ const hCards = isZh
         num: '01 / PREFIX KV-CACHE LOCK',
         title: '锁死旗舰模型与推理档位',
         desc: '同一会话中途切便宜模型或降 effort 档位都会立刻击穿前缀 KV Cache。AO 用隔离短命子进程承担噪音，让大脑全程保持高命中。',
+        chips: ['模型锁死', 'Effort 锁死', '88% 实测命中'],
         code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
       },
       {
         num: '02 / PURE CLI-FIRST',
         title: '默认 0 常驻进程 · <800 常驻 Token',
         desc: '默认安装不含根 mcp_config.json：零闲置 MCP 进程、零 schema token 税，SKILL.md 严格按需加载，git pull 即时生效。',
+        chips: ['0 常驻进程', '0 MCP 税', '按需加载 SKILL'],
         code: 'rules/AGENTS.md <= 2,200 chars (~550 tok)\nMCP schema tax = 0 tok (opt-in --mode mcp)',
       },
       {
         num: '03 / TIERED READ-ONLY ISOLATION',
         title: '分层只读隔离 + 全后端 SHA-256 审计',
         desc: 'codex OS 沙箱、pi 运行时 Hook、claude plan 模式、acp 权限拦截，叠加全后端 git porcelain + 脏文件 SHA-256 核查。',
+        chips: ['OS Sandbox', 'Runtime Hook', 'SHA-256 审计'],
         code: '[READ_ONLY_VIOLATION] -> fail-closed\n[FLAGSHIP_LEAK_DETECTED] -> blocked',
       },
       {
         num: '04 / EMPIRICAL BETA POSTERIOR',
         title: '14 天衰减 Beta 后验评分防通胀',
         desc: '替代固定加减分漂移：25% 卡死率自动收敛至 60 分；review 场景严禁橡皮图章自动加分，必须由真实证据驱动。',
+        chips: ['14d 半衰期', '反橡皮图章', '灰区独立分桶'],
         code: 'score = 100 * α_d / (α_d + β_d)\nTrusted: score >= 80 && n_eff >= 5',
       },
       {
         num: '05 / VIRTUAL ROUTE GROUPS',
         title: '一等虚拟路由组与仅宕机回退',
         desc: '原生支持 LiteLLM / OpenRouter / 私有网关别名，老版本 fail-closed 拦截；role_pool 仅在 429/5xx 外部故障时切换备选。',
+        chips: ['Fail-Closed', '仅 429/5xx 切备', '零静默升级'],
         code: 'role_pool: ["group:worker", "pi/flash"]\n[FALLBACK: A -> B] · outage-only',
       },
       {
         num: '06 / LOCAL AUDIT DASHBOARD',
         title: '零依赖本地审计与省钱面板 (offload.py ui)',
         desc: '按需拉起 127.0.0.1 标准库本地面板：订阅额度 KPI、场景归因漏斗 SVG、任务链、异步任务板与右侧详情抽屉。',
+        chips: ['127.0.0.1', '零云端遥测', '中英切换'],
         img: dashImg,
         wide: true,
       },
@@ -347,36 +353,42 @@ const hCards = isZh
         num: '01 / PREFIX KV-CACHE LOCK',
         title: 'Pin Model & Effort Tier',
         desc: 'Switching models—or even effort tiers—mid-conversation destroys prefix KV caches. AO isolates noisy work in short-lived subprocesses so Brain stays hot.',
+        chips: ['Model Pinned', 'Effort Pinned', '88% KV Hit'],
         code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
       },
       {
         num: '02 / PURE CLI-FIRST',
         title: '0 Idle Processes · <800 Standing Tokens',
         desc: 'Default checkout ships zero root mcp_config.json: zero idle processes, zero MCP schema tax, SKILL.md loads on demand, instant git pull updates.',
+        chips: ['0 Idle Procs', '0 MCP Tax', 'On-Demand Skill'],
         code: 'rules/AGENTS.md <= 2,200 chars (~550 tok)\nMCP schema tax = 0 tok (opt-in --mode mcp)',
       },
       {
         num: '03 / TIERED READ-ONLY ISOLATION',
         title: 'Layered Sandboxes + Post-Run SHA-256',
         desc: 'OS sandbox (codex), runtime hook (pi), plan mode (claude), Layer-2 JSON-RPC intercept (acp), backed by universal git porcelain + SHA-256 verification.',
+        chips: ['OS Sandbox', 'Runtime Hook', 'SHA-256 Audit'],
         code: '[READ_ONLY_VIOLATION] -> fail-closed\n[FLAGSHIP_LEAK_DETECTED] -> blocked',
       },
       {
         num: '04 / EMPIRICAL BETA POSTERIOR',
         title: '14-Day Decayed Beta Scoring',
         desc: 'Eliminates fixed-delta inflation: a 25% stall rate converges to 60 (never Trusted), and review scenes never auto-earn +alpha for rubber-stamping.',
+        chips: ['14d Half-Life', 'Anti-Rubber-Stamp', 'scene@gray'],
         code: 'score = 100 * α_d / (α_d + β_d)\nTrusted: score >= 80 && n_eff >= 5',
       },
       {
         num: '05 / VIRTUAL ROUTE GROUPS',
         title: 'First-Class route_groups & Outage Fallback',
         desc: 'Supports LiteLLM, OpenRouter & gateway aliases with fail-closed legacy safety; role_pool falls back strictly on 429/5xx/missing CLI outages.',
+        chips: ['Fail-Closed', 'Outage-Only', 'No Silent Upgrade'],
         code: 'role_pool: ["group:worker", "pi/flash"]\n[FALLBACK: A -> B] · outage-only',
       },
       {
         num: '06 / LOCAL AUDIT DASHBOARD',
         title: 'Zero-Dep Local Audit UI (offload.py ui)',
         desc: 'On-demand 127.0.0.1 stdlib viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, async job board, and trace inspector.',
+        chips: ['127.0.0.1', 'Zero Telemetry', 'EN / 中文'],
         img: dashImg,
         wide: true,
       },
@@ -478,7 +490,14 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     <header class="site-nav">
       <div class="nav-inner">
         <a class="brand" href={isZh ? `${base}/zh/` : `${base}/`}>
-          <img src={`${base}/ao-logo.svg`} alt="ao logo" width="30" height="30" />
+          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="30" height="30" fill="none" role="img" aria-label="ao logo">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="1.8" />
+            <path d="M10 12h4M12 10v4M50 52h4M52 50v4" stroke="var(--accent)" stroke-opacity="0.55" stroke-width="1.4" stroke-linecap="round" />
+            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.4" />
+            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.4" stroke-linecap="round" />
+            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4" />
+            <circle cx="44.5" cy="34" r="2.4" fill="var(--blue)" />
+          </svg>
           <span>agent-offload</span>
           <span class="ver-pill">{ssot.tag}</span>
         </a>
@@ -557,14 +576,14 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <div>
                   <div class="kv-head">
                     <span>{copy.kvGood}</span>
-                    <strong style="color:#34d399;" id="kvGoodVal">88% HIT</strong>
+                    <strong style="color:var(--accent);" id="kvGoodVal">88% HIT</strong>
                   </div>
                   <div class="kv-track"><div class="kv-fill good" id="kvGoodBar" style="width:88%"></div></div>
                 </div>
                 <div>
                   <div class="kv-head">
                     <span>{copy.kvBad}</span>
-                    <strong style="color:#fb7185;" id="kvBadVal">0% COLD</strong>
+                    <strong style="color:var(--red);" id="kvBadVal">0% COLD</strong>
                   </div>
                   <div class="kv-track"><div class="kv-fill bad" id="kvBadBar" style="width:6%"></div></div>
                 </div>
@@ -586,13 +605,13 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
           <div class="arch-card">
             <svg class="arch-svg" viewBox="0 0 1120 390" fill="none" role="img" aria-label="Hot Path vs Cold Path Architecture">
               <!-- Layer Bands -->
-              <rect x="14" y="14" width="1092" height="174" rx="12" fill="rgba(16,185,129,0.04)" stroke="rgba(16,185,129,0.22)" stroke-dasharray="5 5" />
-              <text x="32" y="38" fill="#10b981" font-family="var(--font-mono)" font-size="12" font-weight="600">
+              <rect x="14" y="14" width="1092" height="174" rx="12" fill="color-mix(in srgb, var(--accent) 5%, transparent)" stroke="color-mix(in srgb, var(--accent) 30%, transparent)" stroke-dasharray="5 5" />
+              <text x="32" y="38" fill="var(--accent)" font-family="var(--font-mono)" font-size="12" font-weight="600">
                 HOT PATH · &lt;= 5ms IN-PROCESS · OFFLINE · NEVER EDITS config.json
               </text>
 
-              <rect x="14" y="212" width="1092" height="164" rx="12" fill="rgba(56,189,248,0.04)" stroke="rgba(56,189,248,0.22)" stroke-dasharray="5 5" />
-              <text x="32" y="236" fill="#38bdf8" font-family="var(--font-mono)" font-size="12" font-weight="600">
+              <rect x="14" y="212" width="1092" height="164" rx="12" fill="color-mix(in srgb, var(--blue) 5%, transparent)" stroke="color-mix(in srgb, var(--blue) 30%, transparent)" stroke-dasharray="5 5" />
+              <text x="32" y="236" fill="var(--blue)" font-family="var(--font-mono)" font-size="12" font-weight="600">
                 COLD PATH · USER-TRIGGERED SETUP / TUNE · FAIL-CLOSED CAS + TTY
               </text>
 
@@ -601,66 +620,66 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <rect x="38" y="64" width="196" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--border-strong)" />
                 <text x="56" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">Flagship Brain</text>
                 <text x="56" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Model &amp; effort pinned</text>
-                <text x="56" y="138" fill="#10b981" font-family="var(--font-mono)" font-size="11">Prefix KV Cache intact</text>
+                <text x="56" y="138" fill="var(--accent)" font-family="var(--font-mono)" font-size="11">Prefix KV Cache intact</text>
               </g>
 
               <g class="scrub-node-hot">
-                <rect x="312" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="rgba(16,185,129,0.45)" />
+                <rect x="312" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="color-mix(in srgb, var(--accent) 50%, transparent)" />
                 <text x="330" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">pre_tool_guard.py</text>
                 <text x="330" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">X-axis burst &amp; l0_drift</text>
-                <text x="330" y="138" fill="#fbbf24" font-family="var(--font-mono)" font-size="11">Lockless O_APPEND events</text>
+                <text x="330" y="138" fill="var(--amber)" font-family="var(--font-mono)" font-size="11">Lockless O_APPEND events</text>
               </g>
 
               <g class="scrub-node-hot">
-                <rect x="608" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="rgba(56,189,248,0.45)" />
+                <rect x="608" y="64" width="218" height="92" rx="10" fill="var(--bg-elev)" stroke="color-mix(in srgb, var(--blue) 50%, transparent)" />
                 <text x="626" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">runner.py + role_pool</text>
                 <text x="626" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">pi / codex / acp / api</text>
-                <text x="626" y="138" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">RO sandbox + rounds.json</text>
+                <text x="626" y="138" fill="var(--blue)" font-family="var(--font-mono)" font-size="11">RO sandbox + rounds.json</text>
               </g>
 
               <g class="scrub-node-hot">
-                <rect x="900" y="64" width="182" height="92" rx="10" fill="rgba(16,185,129,0.12)" stroke="#10b981" />
-                <text x="918" y="96" fill="#6ee7b7" font-family="var(--font-mono)" font-size="13" font-weight="600">⚡ AO Receipt</text>
+                <rect x="900" y="64" width="182" height="92" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" />
+                <text x="918" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">⚡ AO Receipt</text>
                 <text x="918" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">audit.jsonl + Beta</text>
                 <text x="918" y="138" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Concise fact brief</text>
               </g>
 
               <!-- Hot Path Scrubbed Circuit Lines -->
-              <path class="scrub-draw-path scrub-draw-hot" d="M 234 110 L 312 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
-              <path class="scrub-draw-path scrub-draw-hot" d="M 530 110 L 608 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
-              <path class="scrub-draw-path scrub-draw-hot" d="M 826 110 L 900 110" stroke="#10b981" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-hot" d="M 234 110 L 312 110" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-hot" d="M 530 110 L 608 110" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-hot" d="M 826 110 L 900 110" stroke="var(--accent)" stroke-width="2.5" stroke-linecap="round" />
 
               <!-- Cold Path Nodes -->
               <g class="scrub-node-cold">
                 <rect x="38" y="258" width="270" height="90" rx="10" fill="var(--bg-elev)" stroke="var(--border-strong)" />
                 <text x="56" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">1. offload.py inventory</text>
                 <text x="56" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Sanitized offline local snapshot</text>
-                <text x="56" y="332" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">routing_scores + base_sha256</text>
+                <text x="56" y="332" fill="var(--blue)" font-family="var(--font-mono)" font-size="11">routing_scores + base_sha256</text>
               </g>
 
               <g class="scrub-node-cold">
-                <rect x="414" y="258" width="286" height="90" rx="10" fill="var(--bg-elev)" stroke="rgba(167,139,250,0.45)" />
+                <rect x="414" y="258" width="286" height="90" rx="10" fill="var(--bg-elev)" stroke="color-mix(in srgb, var(--purple) 50%, transparent)" />
                 <text x="432" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">2. User Flagship Brain</text>
                 <text x="432" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Reads 4-band rubric + scores</text>
-                <text x="432" y="332" fill="#c4b5fd" font-family="var(--font-mono)" font-size="11">Proposes 2-3 tier fallback ladder</text>
+                <text x="432" y="332" fill="var(--purple)" font-family="var(--font-mono)" font-size="11">Proposes 2-3 tier fallback ladder</text>
               </g>
 
               <g class="scrub-node-cold">
-                <rect x="804" y="258" width="278" height="90" rx="10" fill="var(--bg-elev)" stroke="rgba(56,189,248,0.5)" />
+                <rect x="804" y="258" width="278" height="90" rx="10" fill="var(--bg-elev)" stroke="color-mix(in srgb, var(--blue) 55%, transparent)" />
                 <text x="822" y="290" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">3. tune --apply / rollback</text>
                 <text x="822" y="312" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Fail-closed Python patch gate</text>
-                <text x="822" y="332" fill="#38bdf8" font-family="var(--font-mono)" font-size="11">CAS sha256 + TTY security gate</text>
+                <text x="822" y="332" fill="var(--blue)" font-family="var(--font-mono)" font-size="11">CAS sha256 + TTY security gate</text>
               </g>
 
               <!-- Cold Path Scrubbed Circuit Lines + Vertical Feedback Bridge -->
-              <path class="scrub-draw-path scrub-draw-cold" d="M 308 303 L 414 303" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
-              <path class="scrub-draw-path scrub-draw-cold" d="M 700 303 L 804 303" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
-              <path class="scrub-draw-path scrub-draw-cold" d="M 943 258 L 943 200 L 717 200 L 717 156" stroke="#a78bfa" stroke-width="2" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-cold" d="M 308 303 L 414 303" stroke="var(--blue)" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-cold" d="M 700 303 L 804 303" stroke="var(--blue)" stroke-width="2.5" stroke-linecap="round" />
+              <path class="scrub-draw-path scrub-draw-cold" d="M 943 258 L 943 200 L 717 200 L 717 156" stroke="var(--purple)" stroke-width="2" stroke-linecap="round" />
             </svg>
             <div class="arch-legend">
-              <span><i class="legend-dot" style="background:#10b981;"></i>Hot Path (&lt;=5ms deterministic)</span>
-              <span><i class="legend-dot" style="background:#38bdf8;"></i>Cold Path (inventory → Brain → tune)</span>
-              <span><i class="legend-dot" style="background:#a78bfa;"></i>Verified CAS Patch → role_pool</span>
+              <span><i class="legend-dot" style="background:var(--accent);"></i>Hot Path (&lt;=5ms deterministic)</span>
+              <span><i class="legend-dot" style="background:var(--blue);"></i>Cold Path (inventory → Brain → tune)</span>
+              <span><i class="legend-dot" style="background:var(--purple);"></i>Verified CAS Patch → role_pool</span>
             </div>
           </div>
         </div>
@@ -675,10 +694,16 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
               <h2 class="sec-h2">{copy.hH2}</h2>
               <p class="sec-sub" style="margin-bottom:0;">{copy.hSub}</p>
             </div>
-            <div class="hscroll-progress-wrap">
-              <span id="hscrollCounter">01 / 06</span>
-              <div class="hscroll-bar-track">
-                <div class="hscroll-bar-fill" id="hscrollFill"></div>
+            <div class="hscroll-controls">
+              <div class="hscroll-progress-wrap">
+                <span id="hscrollCounter">01 / 06</span>
+                <div class="hscroll-bar-track">
+                  <div class="hscroll-bar-fill" id="hscrollFill"></div>
+                </div>
+              </div>
+              <div class="hscroll-nav-btns">
+                <button class="hscroll-nav-btn" id="hscrollPrev" type="button" aria-label="Previous card">←</button>
+                <button class="hscroll-nav-btn" id="hscrollNext" type="button" aria-label="Next card">→</button>
               </div>
             </div>
           </div>
@@ -692,15 +717,22 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                     <h3 style="margin-top:8px;">{card.title}</h3>
                     <p style="margin-top:8px;">{card.desc}</p>
                   </div>
+                  {card.chips && (
+                    <div class="h-card-meta">
+                      {card.chips.map((c) => <span class="h-card-chip">{c}</span>)}
+                    </div>
+                  )}
                   {card.code && <pre class="h-card-code">{card.code}</pre>}
                   {card.img && (
-                    <img
-                      src={card.img}
-                      alt={card.title}
-                      loading="lazy"
-                      width="480"
-                      height="270"
-                    />
+                    <div class="h-card-media">
+                      <img
+                        src={card.img}
+                        alt={card.title}
+                        loading="lazy"
+                        width="440"
+                        height="112"
+                      />
+                    </div>
                   )}
                 </article>
               ))}
@@ -720,75 +752,86 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
           <div class="matrix-layout">
             <div class="bp-card">
-              <svg class="coord-svg" viewBox="0 0 620 420" role="img" aria-label="2x2 Brain-Worker Routing Coordinate System">
+              <svg class="coord-svg" viewBox="0 0 640 440" role="img" aria-label="2x2 Brain-Worker Routing Coordinate System">
                 <defs>
                   <pattern id="grayHatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-                    <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(245,158,11,0.22)" stroke-width="2" />
+                    <line x1="0" y1="0" x2="0" y2="8" stroke="rgba(214,158,78,0.2)" stroke-width="2" />
                   </pattern>
                   <marker id="aoArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="currentColor" opacity="0.65" />
+                    <path d="M 0 1.5 L 8 5 L 0 8.5 z" fill="currentColor" opacity="0.72" />
                   </marker>
                 </defs>
 
-                <rect x="64" y="34" width="256" height="162" fill="rgba(167,139,250,0.06)" />
-                <rect x="320" y="34" width="268" height="162" fill="url(#grayHatch)" />
-                <rect x="64" y="196" width="256" height="162" fill="rgba(148,163,184,0.05)" />
-                <rect x="320" y="196" width="268" height="162" fill="rgba(16,185,129,0.08)" />
+                <!-- 4 Symmetrical Quadrants around Center Origin (320, 218) -->
+                <rect x="44" y="42" width="276" height="176" rx="4" fill="color-mix(in srgb, var(--purple) 8%, transparent)" />
+                <rect x="320" y="42" width="276" height="176" rx="4" fill="url(#grayHatch)" />
+                <rect x="44" y="218" width="276" height="176" rx="4" fill="rgba(234,232,225,0.03)" />
+                <rect x="320" y="218" width="276" height="176" rx="4" fill="color-mix(in srgb, var(--accent) 10%, transparent)" />
 
-                <line x1="320" y1="34" x2="320" y2="358" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="4 4" />
-                <line x1="64" y1="196" x2="588" y2="196" stroke="currentColor" stroke-opacity="0.22" stroke-dasharray="4 4" />
+                <!-- Outer Hairline Coordinate Frame -->
+                <rect x="44" y="42" width="552" height="352" rx="6" fill="none" stroke="currentColor" stroke-opacity="0.14" stroke-width="1" />
 
-                <!-- Scroll-Scrubbed True X & Y Axes -->
-                <path class="coord-axis-draw" d="M 64 358 L 594 358" stroke="currentColor" stroke-opacity="0.65" stroke-width="1.8" marker-end="url(#aoArrow)" />
-                <path class="coord-axis-draw" d="M 64 358 L 64 24" stroke="currentColor" stroke-opacity="0.65" stroke-width="1.8" marker-end="url(#aoArrow)" />
+                <!-- True Center-Crossing '+' Axes (Scroll-Scrubbed Bidirectionally) -->
+                <path class="coord-axis-draw" d="M 44 218 L 604 218" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.8" marker-end="url(#aoArrow)" />
+                <path class="coord-axis-draw" d="M 320 394 L 320 34" stroke="currentColor" stroke-opacity="0.7" stroke-width="1.8" marker-end="url(#aoArrow)" />
+                <circle cx="320" cy="218" r="3.5" fill="var(--bg-panel)" stroke="currentColor" stroke-opacity="0.75" stroke-width="1.6" />
 
-                <text x="588" y="392" text-anchor="end" fill="currentColor" opacity="0.8" font-family="var(--font-mono)" font-size="11.5">
-                  {isZh ? 'X 轴：上下文污染 / 执行噪音（Guard 机械强制） →' : 'X-Axis: Context Noise / Pollution (Guard-enforced) →'}
+                <!-- Axis Polarity Labels (Low <-> High) -->
+                <text x="320" y="22" text-anchor="middle" fill="currentColor" opacity="0.86" font-family="var(--font-mono)" font-size="11.5" font-weight="600">
+                  {isZh ? '▲ 高判断 / 高验证成本（Brain 建议分级）' : '▲ HIGH JUDGMENT / VERIFICATION COST'}
                 </text>
-                <text x="20" y="196" text-anchor="middle" transform="rotate(-90 20 196)" fill="currentColor" opacity="0.8" font-family="var(--font-mono)" font-size="11.5">
-                  {isZh ? 'Y 轴：验证与判断成本（Brain 建议分级） →' : 'Y-Axis: Verification & Judgment Cost (Advisory) →'}
+                <text x="320" y="418" text-anchor="middle" fill="currentColor" opacity="0.62" font-family="var(--font-mono)" font-size="11">
+                  {isZh ? '▼ 低判断成本（单测 / Lint 可机械验证）' : '▼ LOW COST (MECHANICALLY VERIFIABLE)'}
                 </text>
-
-                <text x="76" y="54" fill="#a78bfa" font-family="var(--font-mono)" font-size="11" font-weight="600">
-                  {isZh ? 'TOP-LEFT · L3 旗舰留守' : 'TOP-LEFT · L3 BRAIN MANDATORY'}
+                <text x="48" y="208" text-anchor="start" fill="currentColor" opacity="0.6" font-family="var(--font-mono)" font-size="10.5">
+                  {isZh ? '← 低噪音' : '← LOW NOISE'}
                 </text>
-                <text x="576" y="54" text-anchor="end" fill="#f59e0b" font-family="var(--font-mono)" font-size="11" font-weight="600">
-                  {isZh ? 'TOP-RIGHT · G 动态灰区' : 'TOP-RIGHT · G GRAY ZONE'}
-                </text>
-                <text x="76" y="346" fill="currentColor" opacity="0.55" font-family="var(--font-mono)" font-size="11">
-                  {isZh ? 'BOTTOM-LEFT · L0 极小直办' : 'BOTTOM-LEFT · L0 BRAIN DIRECT'}
-                </text>
-                <text x="576" y="346" text-anchor="end" fill="#10b981" font-family="var(--font-mono)" font-size="11" font-weight="600">
-                  {isZh ? 'BOTTOM-RIGHT · L1/L2 默认卸载' : 'BOTTOM-RIGHT · L1/L2 OFFLOAD'}
+                <text x="592" y="208" text-anchor="end" fill="currentColor" opacity="0.86" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
+                  {isZh ? '高噪音 / 上下文污染（Guard 强控） →' : 'HIGH CONTEXT NOISE (GUARD) →'}
                 </text>
 
-                <g class="coord-node" data-node="l3" transform="translate(178, 110)">
-                  <circle class="ring" r="18" fill="none" stroke="#a78bfa" opacity="0.35" />
-                  <circle class="core" r="8" fill="#a78bfa" />
+                <!-- Quadrant Corner Tags -->
+                <text x="58" y="64" fill="var(--purple)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
+                  {isZh ? 'Q2 · L3 旗舰留守' : 'Q2 · L3 BRAIN MANDATORY'}
+                </text>
+                <text x="582" y="64" text-anchor="end" fill="var(--amber)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
+                  {isZh ? 'Q1 · G 动态灰区' : 'Q1 · G GRAY ZONE'}
+                </text>
+                <text x="58" y="382" fill="currentColor" opacity="0.58" font-family="var(--font-mono)" font-size="10.5">
+                  {isZh ? 'Q3 · L0 极小直办' : 'Q3 · L0 BRAIN DIRECT'}
+                </text>
+                <text x="582" y="382" text-anchor="end" fill="var(--accent)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
+                  {isZh ? 'Q4 · L1/L2 默认卸载' : 'Q4 · L1/L2 DEFAULT OFFLOAD'}
+                </text>
+
+                <!-- Interactive Nodes Placed Cleanly in Each Quadrant -->
+                <g class="coord-node" data-node="l3" transform="translate(180, 128)">
+                  <circle class="ring" r="18" fill="none" stroke="var(--purple)" opacity="0.4" />
+                  <circle class="core" r="8" fill="var(--purple)" />
                   <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L3-arch / primary</text>
                 </g>
 
-                <g class="coord-node" data-node="gray" transform="translate(454, 114)">
-                  <circle id="grayRing" class="ring" r="20" fill="none" stroke="#f59e0b" opacity="0.45" />
-                  <circle id="grayCore" class="core" r="9" fill="#f59e0b" />
+                <g class="coord-node" data-node="gray" transform="translate(462, 128)">
+                  <circle id="grayRing" class="ring" r="20" fill="none" stroke="var(--amber)" opacity="0.48" />
+                  <circle id="grayCore" class="core" r="9" fill="var(--amber)" />
                   <text id="grayLabel" y="34" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">G-split (Beta 72)</text>
                 </g>
 
-                <g class="coord-node" data-node="l0" transform="translate(168, 276)">
-                  <circle class="ring" r="16" fill="none" stroke="#94a3b8" opacity="0.35" />
-                  <circle class="core" r="7.5" fill="#94a3b8" />
+                <g class="coord-node" data-node="l0" transform="translate(180, 304)">
+                  <circle class="ring" r="16" fill="none" stroke="var(--fg-muted)" opacity="0.38" />
+                  <circle class="core" r="7.5" fill="var(--fg-muted)" />
                   <text y="30" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L0-tiny</text>
                 </g>
 
-                <g class="coord-node active" data-node="l1" transform="translate(402, 262)">
-                  <circle class="ring" r="19" fill="none" stroke="#38bdf8" opacity="0.55" />
-                  <circle class="core" r="8.5" fill="#38bdf8" />
+                <g class="coord-node active" data-node="l1" transform="translate(410, 290)">
+                  <circle class="ring" r="19" fill="none" stroke="var(--blue)" opacity="0.58" />
+                  <circle class="core" r="8.5" fill="var(--blue)" />
                   <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L1-noise</text>
                 </g>
 
-                <g class="coord-node" data-node="l2" transform="translate(514, 294)">
-                  <circle class="ring" r="18" fill="none" stroke="#10b981" opacity="0.45" />
-                  <circle class="core" r="8.5" fill="#10b981" />
+                <g class="coord-node" data-node="l2" transform="translate(524, 326)">
+                  <circle class="ring" r="18" fill="none" stroke="var(--accent)" opacity="0.48" />
+                  <circle class="core" r="8.5" fill="var(--accent)" />
                   <text y="32" text-anchor="middle" fill="currentColor" font-family="var(--font-mono)" font-size="11.5" font-weight="600">L2-exec</text>
                 </g>
               </svg>
@@ -811,7 +854,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
               </div>
               <div>
                 <div class="ins-label">⚡ AO v2 Receipt</div>
-                <div class="ins-code" style="color:#a7f3d0;" id="insReceipt"></div>
+                <div class="ins-code" style="color:var(--fg);" id="insReceipt"></div>
               </div>
               <div>
                 <div class="ins-label">Active Guardrails</div>
@@ -917,7 +960,13 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     <footer class="site-footer">
       <div class="wrap footer-inner">
         <div style="display:flex;align-items:center;gap:10px;">
-          <img src={`${base}/ao-logo.svg`} alt="ao" width="22" height="22" />
+          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="22" height="22" fill="none" aria-hidden="true">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="2" />
+            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.8" />
+            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.8" stroke-linecap="round" />
+            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.8" />
+            <circle cx="44.5" cy="34" r="2.6" fill="var(--blue)" />
+          </svg>
           <span>{copy.footerNote}</span>
         </div>
         <div class="footer-links">

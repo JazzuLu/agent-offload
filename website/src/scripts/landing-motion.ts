@@ -52,15 +52,13 @@ export function initLandingExperience() {
     }
   }
 
-  // 4. GSAP ScrollTrigger Bidirectional Animations (Vertical Reverse + SVG Scrub + Horizontal Pinned Scroll)
+  // 4. GSAP ScrollTrigger Bidirectional Animations (Vertical Reverse + SVG Scrub + Horizontal Pinned Scroll on Mobile & Desktop)
   if (!reduced) {
-    const mm = gsap.matchMedia();
-
     // 4a. Vertical bidirectional reveals (scroll down -> play, scroll back up -> reverse cleanly)
     gsap.utils.toArray<HTMLElement>('.v-reveal').forEach((el) => {
       gsap.fromTo(
         el,
-        { y: 28, opacity: 0 },
+        { y: 34, opacity: 0 },
         {
           y: 0,
           opacity: 1,
@@ -68,7 +66,7 @@ export function initLandingExperience() {
           ease: 'power3.out',
           scrollTrigger: {
             trigger: el,
-            start: 'top 84%',
+            start: 'top 86%',
             end: 'top 35%',
             toggleActions: 'play none none reverse',
           },
@@ -88,24 +86,24 @@ export function initLandingExperience() {
       const archTl = gsap.timeline({
         scrollTrigger: {
           trigger: archTrigger,
-          start: 'top 78%',
-          end: 'bottom 42%',
-          scrub: 0.7,
+          start: 'top 82%',
+          end: 'center 32%',
+          scrub: 0.55,
         },
       });
       archTl
-        .to('.scrub-draw-hot', { strokeDashoffset: 0, stagger: 0.12, ease: 'none' }, 0)
+        .to('.scrub-draw-hot', { strokeDashoffset: 0, stagger: 0.14, ease: 'none' }, 0)
         .fromTo(
           '.scrub-node-hot',
-          { opacity: 0.35, scale: 0.96, transformOrigin: 'center center' },
-          { opacity: 1, scale: 1, stagger: 0.12, ease: 'power2.out' },
-          0.08
+          { opacity: 0.22, y: 12, scale: 0.95, transformOrigin: 'center center' },
+          { opacity: 1, y: 0, scale: 1, stagger: 0.14, ease: 'power2.out' },
+          0.05
         )
-        .to('.scrub-draw-cold', { strokeDashoffset: 0, stagger: 0.12, ease: 'none' }, 0.35)
+        .to('.scrub-draw-cold', { strokeDashoffset: 0, stagger: 0.14, ease: 'none' }, 0.36)
         .fromTo(
           '.scrub-node-cold',
-          { opacity: 0.35, scale: 0.96, transformOrigin: 'center center' },
-          { opacity: 1, scale: 1, stagger: 0.12, ease: 'power2.out' },
+          { opacity: 0.22, y: 12, scale: 0.95, transformOrigin: 'center center' },
+          { opacity: 1, y: 0, scale: 1, stagger: 0.14, ease: 'power2.out' },
           0.42
         );
     }
@@ -121,18 +119,18 @@ export function initLandingExperience() {
       const mTl = gsap.timeline({
         scrollTrigger: {
           trigger: matrixTrigger,
-          start: 'top 76%',
-          end: 'top 25%',
-          scrub: 0.6,
+          start: 'top 80%',
+          end: 'top 22%',
+          scrub: 0.55,
         },
       });
       mTl
         .to('.coord-axis-draw', { strokeDashoffset: 0, stagger: 0.15, ease: 'none' }, 0)
         .fromTo(
           '.coord-node',
-          { opacity: 0.25, scale: 0.75, transformOrigin: 'center center' },
-          { opacity: 1, scale: 1, stagger: 0.08, ease: 'back.out(1.4)' },
-          0.2
+          { opacity: 0.18, scale: 0.55, transformOrigin: 'center center' },
+          { opacity: 1, scale: 1, stagger: 0.08, ease: 'back.out(1.5)' },
+          0.18
         );
     }
 
@@ -153,38 +151,91 @@ export function initLandingExperience() {
         }
       );
     });
+  }
 
-    // 4e. Desktop Horizontal Pinned Scroll Track (scroll down -> slide right, scroll up -> rewind!)
-    mm.add('(min-width: 961px)', () => {
-      const section = document.getElementById('hscrollSection');
-      const track = document.getElementById('hscrollTrack');
-      const fill = document.getElementById('hscrollFill');
-      const counter = document.getElementById('hscrollCounter');
-      if (!section || !track) return;
+  // 4e. Option 1 Hybrid UX: Desktop = GSAP Pinned Horizontal Scroll with start/end dwell; Mobile/Reduced-Motion = native snap swipe
+  const section = document.getElementById('hscrollSection');
+  const viewport = section?.querySelector<HTMLElement>('.hscroll-viewport');
+  const track = document.getElementById('hscrollTrack');
+  const fill = document.getElementById('hscrollFill');
+  const counter = document.getElementById('hscrollCounter');
+  const prevBtn = document.getElementById('hscrollPrev');
+  const nextBtn = document.getElementById('hscrollNext');
 
-      const getDistance = () => Math.max(0, track.scrollWidth - window.innerWidth + 140);
-      const totalCards = track.querySelectorAll('.h-card').length;
+  if (section && viewport && track) {
+    const cards = Array.from(track.querySelectorAll<HTMLElement>('.h-card'));
+    const totalCards = cards.length;
+    const updateProgressUI = (progress: number) => {
+      const p = Math.min(1, Math.max(0, progress));
+      if (fill) fill.style.width = `${Math.max(16.6, Math.round(p * 100))}%`;
+      if (counter) {
+        const cur = Math.min(totalCards, Math.max(1, Math.round(p * (totalCards - 1)) + 1));
+        counter.textContent = `${String(cur).padStart(2, '0')} / ${String(totalCards).padStart(2, '0')}`;
+      }
+    };
 
-      gsap.to(track, {
-        x: () => -getDistance(),
-        ease: 'none',
-        scrollTrigger: {
-          trigger: section,
-          start: 'top top+=60',
-          end: () => `+=${getDistance()}`,
-          pin: true,
-          scrub: 0.9,
-          invalidateOnRefresh: true,
-          onUpdate: (self) => {
-            if (fill) fill.style.width = `${Math.max(12, Math.round(self.progress * 100))}%`;
-            if (counter) {
-              const cur = Math.min(totalCards, Math.max(1, Math.round(self.progress * (totalCards - 1)) + 1));
-              counter.textContent = `${String(cur).padStart(2, '0')} / ${String(totalCards).padStart(2, '0')}`;
-            }
+    const bindNativeCarousel = () => {
+      gsap.set(track, { clearProps: 'transform' });
+      const onNativeScroll = () => {
+        const maxScroll = Math.max(1, viewport.scrollWidth - viewport.clientWidth);
+        updateProgressUI(viewport.scrollLeft / maxScroll);
+      };
+      const stepBy = (dir: number) => {
+        const cardW = (cards[0]?.getBoundingClientRect().width || 300) + 12;
+        viewport.scrollBy({ left: dir * cardW, behavior: reduced ? 'auto' : 'smooth' });
+      };
+      const onPrev = () => stepBy(-1);
+      const onNext = () => stepBy(1);
+
+      viewport.addEventListener('scroll', onNativeScroll, { passive: true });
+      prevBtn?.addEventListener('click', onPrev);
+      nextBtn?.addEventListener('click', onNext);
+      onNativeScroll();
+
+      return () => {
+        viewport.removeEventListener('scroll', onNativeScroll);
+        prevBtn?.removeEventListener('click', onPrev);
+        nextBtn?.removeEventListener('click', onNext);
+      };
+    };
+
+    if (reduced) {
+      bindNativeCarousel();
+    } else {
+      const mm = gsap.matchMedia();
+
+      // Desktop (>= 961px): Pinned horizontal scroll with 16% start/end dwell so Card 1 & Card 6 stay crisp & readable
+      mm.add('(min-width: 961px)', () => {
+        const getDistance = () => Math.max(0, track.scrollWidth - viewport.clientWidth);
+        const tl = gsap.timeline({
+          scrollTrigger: {
+            trigger: section,
+            start: 'top top+=60',
+            end: () => `+=${Math.round(getDistance() * 1.25 + 240)}`,
+            pin: true,
+            pinSpacing: true,
+            anticipatePin: 1,
+            scrub: 0.75,
+            invalidateOnRefresh: true,
           },
-        },
+        });
+        tl.to({}, { duration: 0.16 })
+          .to(track, {
+            x: () => -getDistance(),
+            duration: 0.68,
+            ease: 'none',
+            onUpdate: () => {
+              const dist = getDistance();
+              const curX = Math.abs(Number(gsap.getProperty(track, 'x')) || 0);
+              updateProgressUI(dist > 0 ? curX / dist : 0);
+            },
+          })
+          .to({}, { duration: 0.16 });
       });
-    });
+
+      // Mobile (<= 960px): Native 60fps scroll-snap swipe + live progress bar + arrow buttons
+      mm.add('(max-width: 960px)', bindNativeCarousel);
+    }
   }
 
   // 5. Interactive Hero CLI Terminal
@@ -291,7 +342,7 @@ export function initLandingExperience() {
     const core = document.getElementById('grayCore');
     const ring = document.getElementById('grayRing');
     const lbl = document.getElementById('grayLabel');
-    const color = trusted ? '#10b981' : '#f59e0b';
+    const color = trusted ? '#c8102e' : '#d69e4e';
 
     if (numEl) numEl.textContent = `${val} / 100`;
     if (badgeEl) {

@@ -11,11 +11,15 @@ const slugMap: Record<string, string> = {
   docs: 'docs-overview',
   'docs/quickstart': 'quickstart',
   'docs/modes': 'modes',
-  'docs/comparison': 'comparison',
-  'docs/guardrails': 'guardrails',
-  'docs/playbook': 'playbook',
-  'docs/routing-baseline': 'routing-baseline',
+  'docs/workflows': 'workflows',
+  'docs/cli-reference': 'cli-reference',
   'docs/matrix': 'matrix',
+  'docs/guardrails': 'guardrails',
+  'docs/troubleshooting': 'troubleshooting',
+  'docs/architecture': 'architecture',
+  'docs/routing-baseline': 'routing-baseline',
+  'docs/comparison': 'comparison',
+  'docs/playbook': 'playbook',
   'docs/scenes': 'scenes-index',
   'docs/changelog': 'changelog',
   'docs/roadmap': 'roadmap',
@@ -24,8 +28,6 @@ const slugMap: Record<string, string> = {
 let rawSlug = slugMap[normId];
 if (!rawSlug && normId.startsWith('docs/scenes/')) {
   rawSlug = `scene-${normId.replace('docs/scenes/', '')}`;
-} else if (!rawSlug && normId.startsWith('docs/specs/')) {
-  rawSlug = `spec-${normId.replace('docs/specs/', '')}`;
 }
 const rawUrl = rawSlug ? `${base}/raw/${rawSlug}.md` : `${base}/llms-full.txt`;
 ---
