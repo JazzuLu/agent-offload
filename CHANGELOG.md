@@ -3,6 +3,27 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.12.1] — 2026-12-22
+
+**Patch Release — Async `⚡ AO` Receipts, Default Localized v2 Receipts, Parallel Burst Coalescing, Zero-Verdict `max_rounds` Rollback & Style A Portal v2**
+
+### Fixed
+- **Async `offload.py result` `⚡ AO:` receipt, guardrail telemetry & basename path checks (`scripts/jobs.py`, `scripts/job_store.py`, `scripts/pre_tool_guard.py`, `scripts/snapshot.py`, `#151` PR #152)**:
+  - Persist and emit the trailing `⚡ AO:` receipt block in both CLI `offload.py result <job_id>` and `--json` (`receipt` field), matching sync `offload.py run`.
+  - Record `audit.jsonl` guardrail telemetry on `shell_explore_burst`, `edit_burst`, and `l0_drift` denies (matching `context_rot_nudge`).
+  - Delegate `verify_cited_paths()` to leaf `scripts/snapshot.py` with bounded workspace basename lookup so bare citations like `runner.py:42` resolve cleanly without false `[UNVERIFIED_PATH]` alarms while preserving symlink containment and line-range checks.
+- **Routing dogfooding fixes — zero-verdict `max_rounds` rollback, parallel burst coalescing, default v2 auto-localized receipts & pre-wrap thinking downgrade (`scripts/runner.py`, `scripts/council.py`, `scripts/pre_tool_guard.py`, `scripts/i18n.py`, `scripts/pi_guard_ext.ts`, `scripts/doctor.py`, `scripts/offload.py`, `#150` PR #153)**:
+  - Roll back `rounds.json` via `decrement_round()` on canceled, zero-verdict timed-out, empty-error, and all-failed council runs so aborted runs no longer exhaust the `max_rounds=2` budget.
+  - Set bucket-level `edit_burst_acked_at` / `read_burst_acked_at` immediately on the first 1-time soft nudge so parallel tool batches in the same turn are not all denied together.
+  - Promote default `receipt.style` from `v1` to `v2` (explicit `v1` opt-out preserved) with `--lang` propagation, CJK content-language auto-detection (`prompt` + output), and localized `⚠ 建议运行 'offload tune'` hints.
+  - Proactively dial down thinking (`low`/`minimal`) at `isPreWrap` (`[WRAP_UP_SOON]`) in `pi_guard_ext.ts` and surface `review_pool` / `offload.py tune` hints in `doctor`.
+
+### Changed
+- **Bilingual Portal v2 redesign (`scripts/sync_docs_ssot.py`, `website/`, `#148` PR #149)**: replaced `scripts/build_portal.py` with Astro + Starlight + Pagefind bilingual docs portal, GSAP scroll/SVG motion, interactive 2×2 routing matrix, and zero-dep `sync_docs_ssot.py` SSOT + SEO/AEO pipeline.
+- **Standardized bug report template (`.github/ISSUE_TEMPLATE/bug_report.yml`, `CONTRIBUTING.md`, `#150` PR #153)**: require both Runtime Environment (OS, host/orchestrator) and Brain/Worker model fields on all bug reports.
+
+---
+
 ## [1.12.0] — 2026-12-21
 
 **Minor Release — Zero-Dependency Bilingual GitHub Pages Portal & Automated CI SSOT Sync**
