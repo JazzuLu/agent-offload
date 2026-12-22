@@ -144,12 +144,14 @@ def _cli() -> int:
     pr.add_argument("--verify-cmd", default=None, help="Independent post-exec verification command run by offload after worker completes")
     pr.add_argument("--council", action="store_true", help="For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2")
     pr.add_argument("--council-models", action="append", default=None, help="Explicit heterogeneous reviewer pairs, e.g. pi:deepseek-v3,opencode:qwen3-coder")
+    pr.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Receipt language: en|zh")
     pr.add_argument("--json", action="store_true")
 
     pb = sub.add_parser("batch", help="Run 1-6 offloaded tasks concurrently")
     pb.add_argument("--tasks-json", required=True, help="Path to JSON array of task dicts or '-' for stdin")
     pb.add_argument("--cwd", default=None)
     pb.add_argument("--max-concurrency", type=int, default=4)
+    pb.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Receipt language: en|zh")
     pb.add_argument("--json", action="store_true")
 
     pstart = sub.add_parser("start", help="Dispatch one offloaded task in the background and return a job_id immediately (<50ms)")
@@ -839,7 +841,7 @@ def _cli() -> int:
                     print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2))
                 else:
                     upd_seg = _cli_update_status().get("receipt_segment")
-                    print(cres.format_for_brain(update_notice=upd_seg))
+                    print(cres.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
                 return 0 if cres.ok else 1
             res = run_offload(
                 prompt=args.prompt,
@@ -869,7 +871,7 @@ def _cli() -> int:
                 print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
             else:
                 upd_seg = _cli_update_status().get("receipt_segment")
-                print(res.format_for_brain(update_notice=upd_seg))
+                print(res.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
             return 0 if res.ok else 1
         if args.cmd == "batch":
             raw = sys.stdin.read() if args.tasks_json == "-" else pathlib.Path(args.tasks_json).read_text(encoding="utf-8")
@@ -879,7 +881,7 @@ def _cli() -> int:
                 print(json.dumps({lbl: r.to_dict() for lbl, r in items}, ensure_ascii=False, indent=2))
             else:
                 upd_seg = _cli_update_status().get("receipt_segment")
-                print(format_batch_for_brain(items, update_notice=upd_seg))
+                print(format_batch_for_brain(items, update_notice=upd_seg, lang=getattr(args, "lang", None)))
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")

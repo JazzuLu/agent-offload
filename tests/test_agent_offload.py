@@ -891,6 +891,37 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 entries = runner._load_breaker_state()["entries"]
                 self.assertTrue(entries)
                 self.assertGreaterEqual(max(int(v.get("failures", 0)) for v in entries.values()), 1)
+                # Issue #150: zero-verdict timeout must NOT burn max_rounds
+                rounds_p = job_store.STATE_DIR / "rounds.json"
+                if rounds_p.exists():
+                    rounds = json.loads(rounds_p.read_text(encoding="utf-8"))
+                    self.assertEqual(rounds.get("entries", {}), {})
+            finally:
+                job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
+
+    def test_cancelled_and_empty_runs_do_not_consume_max_rounds(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            old_s, old_l, old_sess = job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR
+            try:
+                job_store.STATE_DIR = pathlib.Path(td) / "state"
+                job_store.LOG_DIR = pathlib.Path(td) / "logs"
+                job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
+                # 1. Canceled run rolls back rounds.json
+                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=runner.OffloadCancelledError("user cancel")):
+                    with self.assertRaises(runner.OffloadCancelledError):
+                        offload.run_offload("review changes", scene="review-diff", cwd=td)
+                rounds = json.loads((job_store.STATE_DIR / "rounds.json").read_text(encoding="utf-8"))
+                self.assertEqual(rounds.get("entries", {}), {})
+
+                # 2. Empty non-zero failure rolls back rounds.json
+                empty_proc = subprocess.CompletedProcess(["pi"], 1, stdout="", stderr="transient boom")
+                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                     mock.patch.object(runner, "_run_subprocess_pgkill", return_value=empty_proc):
+                    res_empty = offload.run_offload("review changes", scene="review-diff", cwd=td)
+                self.assertFalse(res_empty.ok)
+                rounds = json.loads((job_store.STATE_DIR / "rounds.json").read_text(encoding="utf-8"))
+                self.assertEqual(rounds.get("entries", {}), {})
             finally:
                 job_store.STATE_DIR, job_store.LOG_DIR, job_store.SESSION_DIR = old_s, old_l, old_sess
 

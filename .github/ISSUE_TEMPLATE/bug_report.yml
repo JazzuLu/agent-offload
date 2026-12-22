@@ -9,8 +9,17 @@ body:
   - type: input
     id: version
     attributes:
-      label: Version & Environment
-      placeholder: "e.g. v1.4.0, Python 3.12, macOS 15, host=Claude Code"
+      label: Version & Runtime Environment
+      description: Include agent-offload version, Python version, OS, and host/orchestrator (e.g. Antigravity under Mira, Claude Code, Codex, Cursor).
+      placeholder: "e.g. v1.12.0, Python 3.12, macOS 15, host=Antigravity (under Mira)"
+    validations:
+      required: true
+  - type: input
+    id: models
+    attributes:
+      label: Brain Model & Worker Backend / Model
+      description: Specify the flagship Brain model and the worker backend/model (or route group / native subagent) used during reproduction.
+      placeholder: "e.g. Brain=Gemini / Claude Opus; Worker=pi (deepseek-v3:low or group:worker)"
     validations:
       required: true
   - type: textarea

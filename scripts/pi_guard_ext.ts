@@ -523,6 +523,8 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
     activateHardWrap();
   }
 
+  let preWrapThinkingDropped = false;
+
   function activateExecSoftWrap(): void {
     if (execSoftWrapActivated || hardWrapActivated) {
       return;
@@ -544,6 +546,11 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
       activateHardWrap();
     } else if (cfg.mode === "exec" && isSoftWrap(nowMs)) {
       activateExecSoftWrap();
+    } else if (isPreWrap(nowMs) && !preWrapThinkingDropped) {
+      // Proactively dial down thinking before the final wrap-up turn so
+      // slow-thinking models don't exhaust the timeout mid-thought (#150).
+      preWrapThinkingDropped = true;
+      setThinkingWithFallback(actions, ["low", "minimal"]);
     }
   }
 
@@ -616,7 +623,7 @@ export function createGuardHandler(cfg: GuardConfig, actions?: GuardRuntimeActio
             ...event.content,
             {
               type: "text",
-              text: "\n\n[WRAP_UP_SOON: Final exploration window — stop broad searching and prepare your concise final report; tools will be disabled on wrap-up.]",
+              text: "\n\n[WRAP_UP_SOON: Final exploration window — stop broad searching, keep reasoning minimal, and prepare your concise final report now; tools will be disabled on wrap-up.]",
             },
           ],
         };

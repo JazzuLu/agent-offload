@@ -208,6 +208,7 @@ def check_backends_and_role_pool() -> dict[str, Any]:
     ]
     worker_pool = role_pool.get_role_pool("worker", cfg)
     fast_pool = role_pool.get_role_pool("fast", cfg)
+    review_pool = role_pool.get_role_pool("review_pool", cfg)
 
     installed_names = [b.name for b in installed]
     ready_names = [b.name for b in ready]
@@ -230,10 +231,11 @@ def check_backends_and_role_pool() -> dict[str, Any]:
             "Run `python3 scripts/offload.py setup --interactive` (or `--write` / `--bind <cli>=<model> --write`).",
         )
 
+    has_pools = bool(worker_pool or fast_pool or review_pool)
     pool_note = (
-        f"role_pool(worker={len(worker_pool)}, fast={len(fast_pool)})"
-        if (worker_pool or fast_pool)
-        else "legacy per-backend bindings"
+        f"role_pool(worker={len(worker_pool)}, fast={len(fast_pool)}, review={len(review_pool)})"
+        if has_pools
+        else "legacy per-backend bindings (run `offload.py tune` or `setup -i --write` to bind role pools)"
     )
     return _check(
         "backends_and_role_pool",

@@ -478,6 +478,38 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
         )
         self.assertEqual(third_py["decision"], "deny")
 
+    def test_parallel_edit_and_read_burst_nudges_once_per_window(self) -> None:
+        # Issue #150: parallel batch of 4 distinct edits/reads must not deny all calls in the batch.
+        policy_file = self.tmp / "empty_policy.json"
+        env = {"AGENT_OFFLOAD_GUARD_POLICY": str(policy_file)}
+
+        # Edit burst: 3rd file nudges once, 4th & 5th distinct files in same batch are allowed immediately
+        edit_decisions = [
+            _run_guard(
+                {"conversationId": "par-edit", "toolCall": {"name": "write_file", "args": {"Path": str(self.tmp / f"p_{i}.py")}}},
+                self.state,
+                env,
+            )["decision"]
+            for i in range(5)
+        ]
+        self.assertEqual(edit_decisions, ["allow", "allow", "deny", "allow", "allow"])
+
+        # Read burst: 2nd large-ish code file crosses 25KB -> nudges once; 3rd & 4th distinct files in same batch allowed
+        rfiles = []
+        for idx in range(4):
+            fp = self.tmp / f"par_r_{idx}.py"
+            fp.write_text("x = 123456\n" * 1400, encoding="utf-8")  # ~15KB each
+            rfiles.append(fp)
+        read_decisions = [
+            _run_guard(
+                {"conversationId": "par-read", "toolCall": {"name": "read_file", "args": {"Path": str(fp)}}},
+                self.state,
+                env,
+            )["decision"]
+            for fp in rfiles
+        ]
+        self.assertEqual(read_decisions, ["allow", "deny", "allow", "allow"])
+
         # Verify no legacy `offload_run` tool reference remains in pre_tool_guard.py
         src = (SCRIPTS / "pre_tool_guard.py").read_text(encoding="utf-8")
         self.assertNotIn("offload_run", src)

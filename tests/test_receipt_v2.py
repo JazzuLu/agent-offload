@@ -30,7 +30,7 @@ class TestReceiptAndTelemetryConfig(unittest.TestCase):
             rec = i18n.get_receipt_config(raw_cfg)
             tel = i18n.get_telemetry_config(raw_cfg)
         self.assertEqual(json.dumps(raw_cfg, sort_keys=True), before)
-        self.assertEqual(rec["style"], "v1")
+        self.assertEqual(rec["style"], "v2")
         self.assertEqual(rec["mode"], "compact")
         self.assertEqual(rec["lang"], "auto")
         self.assertEqual(rec["resolved_lang"], "en")
@@ -38,17 +38,54 @@ class TestReceiptAndTelemetryConfig(unittest.TestCase):
         self.assertTrue(rec["redact_targets"])
         self.assertTrue(tel["local_learning"])
         self.assertFalse(tel["community_opt_in"])
+        # Explicit v1 opt-out stays respected
+        self.assertEqual(i18n.get_receipt_config({"receipt": {"style": "v1"}})["style"], "v1")
 
-    def test_lang_precedence_config_over_env_over_en(self) -> None:
+    def test_lang_precedence_cli_config_env_cjk_auto_en(self) -> None:
         with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_LANG": "zh"}):
             rec_auto = i18n.get_receipt_config({"receipt": {"lang": "auto"}})
             self.assertEqual(rec_auto["resolved_lang"], "zh")
             rec_en = i18n.get_receipt_config({"receipt": {"lang": "en"}})
             self.assertEqual(rec_en["resolved_lang"], "en")
+            # Explicit cli_lang beats config.receipt.lang
+            rec_cli = i18n.get_receipt_config({"receipt": {"lang": "en"}}, cli_lang="zh")
+            self.assertEqual(rec_cli["resolved_lang"], "zh")
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("AGENT_OFFLOAD_LANG", None)
             rec_default = i18n.get_receipt_config({})
             self.assertEqual(rec_default["resolved_lang"], "en")
+            # Content-language auto-detection resolves Chinese when prompt/text contains CJK
+            rec_cjk = i18n.get_receipt_config({}, sample_text="请核查这两个 issue 的真实根因")
+            self.assertEqual(rec_cjk["resolved_lang"], "zh")
+            # Explicit config.receipt.lang="en" overrides CJK content auto-detection
+            rec_pin_en = i18n.get_receipt_config({"receipt": {"lang": "en"}}, sample_text="中文内容")
+            self.assertEqual(rec_pin_en["resolved_lang"], "en")
+            # OffloadResult.format_for_brain auto-localizes receipt on Chinese prompt/text
+            zh_res = runner.OffloadResult(
+                ok=True,
+                scene="research",
+                access="read",
+                backend="pi",
+                model="deepseek-v3",
+                thinking="low",
+                text="已完成分析",
+                duration_ms=4200,
+                shielded_tokens=12000,
+                cost_usd=0.03,
+            )
+            with mock.patch.object(runner, "load_user_config", return_value={}):
+                out_zh = zh_res.format_for_brain()
+            self.assertIn("⚡ AO: 调研 → pi/deepseek-v3:low · 4.2s · 屏蔽≈12.0k tok · $0.03", out_zh)
+            # English tune_hint from routing_scores is localized in zh v2 receipts
+            zh_degraded = runner.format_ao_receipt(
+                1,
+                ["pi/deepseek-v3:low"],
+                style="v2",
+                lang="zh",
+                scene="review-diff",
+                tune_hint="⚠ run 'offload tune'",
+            )
+            self.assertIn("⚠ 建议运行 'offload tune'", zh_degraded)
 
 
 class TestReceiptV2Formatting(unittest.TestCase):

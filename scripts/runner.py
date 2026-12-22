@@ -232,12 +232,14 @@ class OffloadResult:
     escalated_tag: str = ""
     resolved_model: str | None = None
     flagship_leak_detected: bool = False
+    lang_hint: str = ""
 
     def format_for_brain(
         self,
         *,
         update_notice: str | None = None,
         include_receipt: bool = True,
+        lang: str | None = None,
     ) -> str:
         parts: list[str] = []
         if self.circuit_breaker_tripped:
@@ -356,7 +358,8 @@ class OffloadResult:
             elif self.low_roi:
                 status_note = "low_roi"
             from i18n import get_receipt_config
-            rec_cfg = get_receipt_config(load_user_config())
+            sample_txt = f"{self.lang_hint}\n{(self.text or '')[:400]}"
+            rec_cfg = get_receipt_config(load_user_config(), cli_lang=lang, sample_text=sample_txt)
             fb_tag = (
                 f"[FALLBACK: {self.fallback_from} -> {self.fallback_to}"
                 f"{f' ({self.fallback_reason})' if self.fallback_reason else ''}]"
@@ -1346,6 +1349,8 @@ def run_offload(
             budget_res["id"] = None
     if resolved_handoff_id:
         res.handoff_from = resolved_handoff_id
+    if not res.lang_hint and prompt:
+        res.lang_hint = prompt[:400]
     evt = build_run_event(
         scene=res.scene,
         access=res.access,
@@ -2293,6 +2298,10 @@ def _run_offload_impl_body(
                     raise
         finally:
             prompt_spill.cleanup()
+    except OffloadCancelledError:
+        if round_key:
+            decrement_round(round_key)
+        raise
     except subprocess.TimeoutExpired as exc:
         elapsed_ms = int((time.monotonic() - t0) * 1000)
         partial = _decode_stream(exc.stdout)
@@ -2374,6 +2383,8 @@ def _run_offload_impl_body(
                 worktree_path=timeout_wt_path,
             )
 
+        if round_key and not ro_violated:
+            decrement_round(round_key)
         recent_cwd_failures = record_breaker_outcome(
             fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
             err_msg=err_msg, log_path=log_path, access=scene_spec.access, cwd=work_dir,
@@ -2496,6 +2507,8 @@ def _run_offload_impl_body(
                 warnings=warnings,
             )
 
+        if round_key and not (text or "").strip():
+            decrement_round(round_key)
         err_trace = (
             _write_trace_card(
                 f"{scene_spec.name}-err", backend_info.name, resolved_model or "default",
@@ -2910,11 +2923,12 @@ def format_batch_for_brain(
     *,
     wall_ms: int | None = None,
     update_notice: str | None = None,
+    lang: str | None = None,
 ) -> str:
     from i18n import format_batch_summary
 
     return format_batch_summary(
-        items, wall_ms=wall_ms, update_notice=update_notice, user_config=load_user_config()
+        items, wall_ms=wall_ms, update_notice=update_notice, user_config=load_user_config(), lang=lang
     )
 
 

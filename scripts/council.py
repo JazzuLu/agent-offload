@@ -289,6 +289,7 @@ class CouncilResult:
     error: str | None = None
     total_cost_usd: float = 0.0
     total_shielded_tokens: int = 0
+    lang_hint: str = ""
     after_note: str = (
         "Reviewer findings are leads, not orders — Brain adjudicates agreements and "
         "divergences directly against code before fixing; cap review loops at 2 rounds."
@@ -314,6 +315,7 @@ class CouncilResult:
         *,
         max_per_reviewer_chars: int = DEFAULT_MAX_PER_REVIEWER_CHARS,
         update_notice: str | None = None,
+        lang: str | None = None,
     ) -> str:
         if self.error == "max_rounds_exceeded":
             return (
@@ -367,11 +369,20 @@ class CouncilResult:
             f"reviewers={rev_spec} | shielded≈{shield_k} tok | ${self.total_cost_usd:.4f}]"
         )
         if self.reviewers:
+            from i18n import get_receipt_config
             from runner import format_ao_receipt
 
             targets = [f"{r['backend']}/{r['model']}" for r in self.reviewers]
             ok_revs = sum(1 for r in self.reviewers if r.get("ok"))
             status_note = f"{ok_revs}/{len(self.reviewers)} ok" if ok_revs < len(self.reviewers) else ""
+            sample = "\n".join(
+                [self.lang_hint] + [str(r.get("text") or "")[:300] for r in self.reviewers]
+            )
+            rec_cfg = get_receipt_config(
+                backends.load_user_config(),
+                cli_lang=lang,
+                sample_text=sample,
+            )
             lines.append(
                 format_ao_receipt(
                     len(self.reviewers),
@@ -381,6 +392,12 @@ class CouncilResult:
                     label="council",
                     status_note=status_note,
                     update_notice=update_notice,
+                    style=str(rec_cfg["style"]),
+                    mode=str(rec_cfg["mode"]),
+                    lang=str(rec_cfg["resolved_lang"]),
+                    scene=self.scene,
+                    redact_targets=bool(rec_cfg["redact_targets"]),
+                    capability_band="read",
                 )
             )
         return "\n".join(lines)
@@ -471,6 +488,7 @@ def run_council_review(
                 "model": cand["model"],
                 "family": cand["family"],
                 "ok": res.ok,
+                "partial": bool(res.partial),
                 "error": res.error,
                 "config_error": res.config_error,
                 "cost_usd": float(res.cost_usd or 0.0),
@@ -507,7 +525,8 @@ def run_council_review(
             results[idx] = fut.result()
 
     final_reviewers = [r for r in results if r is not None]
-    if final_reviewers and all(r.get("config_error") for r in final_reviewers):
+    any_ok_or_partial = any(r.get("ok") or r.get("partial") for r in final_reviewers)
+    if final_reviewers and not any_ok_or_partial:
         runner.decrement_round(round_key)
 
     agreement = compute_council_agreement(final_reviewers)
@@ -526,4 +545,5 @@ def run_council_review(
         error=None if any_ok else "council_all_failed",
         total_cost_usd=total_cost,
         total_shielded_tokens=total_shield,
+        lang_hint=prompt[:400],
     )

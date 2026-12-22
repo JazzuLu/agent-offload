@@ -242,12 +242,13 @@ const wrapHandler = createGuardHandler(
 wrapHandler.onTurnStart(50000);
 assert.equal(wrapHandler.onToolResult({{ content: [{{ type: "text", text: "ok" }}] }}, 51000), undefined);
 assert.equal(toolCallsLog.length, 0);
-// Turn 2 within warnBeforeMs (92000 >= 90000): emits [WRAP_UP_SOON] once, does NOT strip tools yet
+// Turn 2 within warnBeforeMs (92000 >= 90000): emits [WRAP_UP_SOON] once, lowers thinking to "low", does NOT strip tools yet
 wrapHandler.onTurnStart(91000);
 const preRes1 = wrapHandler.onToolResult({{ content: [{{ type: "text", text: "slice" }}] }}, 92000);
 assert.ok(preRes1?.content.some((c) => c.text.includes("[WRAP_UP_SOON")));
 assert.equal(wrapHandler.onToolResult({{ content: [{{ type: "text", text: "slice2" }}] }}, 93000), undefined);
 assert.equal(toolCallsLog.length, 0);
+assert.deepEqual(thinkCallsLog, ["low"]);
 // Structured tool results are never mutated
 assert.equal(
   wrapHandler.onToolResult({{ content: [{{ type: "text", text: "x" }}], structuredContent: {{ a: 1 }} }}, 105000),
@@ -256,7 +257,7 @@ assert.equal(
 // Crossing wrapupAtMs on tool_result / turn_end strips tools ONCE and drops thinking to "off" ONCE
 assert.equal(toolCallsLog.length, 1);
 assert.deepEqual(toolCallsLog[0], []);
-assert.deepEqual(thinkCallsLog, ["off"]);
+assert.deepEqual(thinkCallsLog, ["low", "off"]);
 // onContext injects wrap-up cue once when no prior notice was delivered
 const ctxRes = wrapHandler.onContext({{ messages: [{{ role: "assistant", content: "thinking..." }}] }}, 106000);
 assert.ok(ctxRes?.messages.length === 2 && String(ctxRes.messages[1].content).includes("WRAP_UP_NOW"));
@@ -264,7 +265,7 @@ assert.ok(ctxRes?.messages.length === 2 && String(ctxRes.messages[1].content).in
 assert.equal(wrapHandler.onContext({{ messages: ctxRes.messages }}, 107000), undefined);
 wrapHandler.onTurnEnd(108000);
 assert.equal(toolCallsLog.length, 1);
-assert.equal(thinkCallsLog.length, 1);
+assert.equal(thinkCallsLog.length, 2);
 // Subsequent tool_call still blocked
 assert.ok(wrapHandler.onToolCall({{ toolName: "read", input: {{ path: "/repo/a.py" }} }}, 109000)?.reason.includes("WRAP_UP_NOW"));
 
