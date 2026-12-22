@@ -592,6 +592,82 @@ def mark_warm_holder(
     })
 
 
+def prepare_warm_prompt(
+    *,
+    state_dir: pathlib.Path,
+    scene_name: str,
+    scene_tier: str,
+    scene_prompt: str,
+    round2_prompt: str,
+    base_prompt: str,
+    trust_txt: str,
+    work_dir: str,
+    backend_name: str,
+    backend_binary: str | None,
+    supports_resume: bool,
+    model: str,
+    thinking: str,
+    clean_session: str | None,
+    active_round: int,
+    effective_timeout: int,
+    files: list[str] | None,
+    worktree: bool,
+    in_batch: bool,
+    fallback_idx: int,
+    route_group_def: dict[str, Any] | None,
+    user_config: dict[str, Any] | None,
+    warm_holder: dict[str, Any] | None,
+) -> tuple[str, str, dict[str, Any]]:
+    """Acquire optional warm session, preload Round-1 diff, and return `(sys_prompt, final_prompt, warm_info)`."""
+    cache_cfg = get_cache_config(user_config)
+    warm_info: dict[str, Any] = {"reused": False, "session_id": None, "changed_files_delta": []}
+    if clean_session is None and supports_resume and backend_name != "api":
+        sc_sha = hashlib.sha256((scene_prompt or "").encode("utf-8", errors="replace")).hexdigest()[:16]
+        warm_info = acquire_warm_session(
+            state_dir=state_dir,
+            scene=scene_name,
+            cwd=work_dir,
+            backend=backend_name,
+            model=model,
+            thinking=thinking,
+            scene_sha256=sc_sha,
+            round_num=active_round,
+            worktree=worktree,
+            in_batch=in_batch,
+            fallback_idx=fallback_idx,
+            route_group_def=route_group_def,
+            user_config=user_config,
+            lease_ttl_sec=effective_timeout + 60,
+        )
+        if warm_holder is not None and warm_info.get("lease_id"):
+            warm_holder.update(warm_info)
+            warm_holder["user_config"] = user_config
+
+    diff_preload = (
+        build_review_diff_preload(work_dir, binary=backend_binary)
+        if (
+            scene_name == "review-diff"
+            and active_round == 1
+            and not files
+            and not warm_info.get("reused")
+            and cache_cfg["diff_preload"]
+            and backend_name != "api"
+            and not worktree
+        )
+        else ""
+    )
+    final_prompt = build_user_envelope(
+        base_prompt=base_prompt,
+        static_context=diff_preload,
+        trust_constraint=trust_txt,
+        timeout_sec=effective_timeout if scene_tier != "fast" else None,
+        round_num=active_round,
+        round2_prompt=round2_prompt,
+        changed_files_delta=warm_info.get("changed_files_delta") or None,
+    )
+    return scene_prompt, final_prompt, warm_info
+
+
 def finalize_warm_holder(warm_holder: dict[str, Any] | None, *, state_dir: pathlib.Path) -> None:
     """Release warm_holder lease safely (fail-open for runner finally blocks)."""
     if not warm_holder or not warm_holder.get("lease_id"):

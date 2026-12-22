@@ -1729,70 +1729,29 @@ def _run_offload_impl_body(
 
     import prompt_cache as _pc
     _user_cfg_pc = load_user_config()
-    _cache_cfg = _pc.get_cache_config(_user_cfg_pc)
-    _warm_info: dict[str, Any] = {"reused": False, "session_id": None, "changed_files_delta": []}
-    if clean_session is None and backend_info.supports_resume and backend_info.name != "api":
-        _sc_sha = hashlib.sha256((scene_spec.prompt or "").encode("utf-8", errors="replace")).hexdigest()[:16]
-        _warm_info = _pc.acquire_warm_session(
-            state_dir=job_store.STATE_DIR,
-            scene=scene_spec.name,
-            cwd=work_dir,
-            backend=backend_info.name,
-            model=resolved_model or "default",
-            thinking=resolved_thinking,
-            scene_sha256=_sc_sha,
-            round_num=active_round,
-            worktree=worktree,
-            in_batch=_in_batch,
-            fallback_idx=_fallback_idx,
-            route_group_def=_route_group_def,
-            user_config=_user_cfg_pc,
-            lease_ttl_sec=effective_timeout + 60,
-        )
-        if _warm_holder is not None and _warm_info.get("lease_id"):
-            _warm_holder.update(_warm_info)
-            _warm_holder["user_config"] = _user_cfg_pc
-
-    effective_resume_id: str | None = clean_session or _warm_info.get("session_id")
-    if backend_info.name == "pi":
-        if effective_resume_id:
-            _ensure_private_dir(job_store.SESSION_DIR)
-            _gc_old_sessions()
-        elif scene_spec.tier != "fast":
-            _ensure_private_dir(job_store.SESSION_DIR)
-            _gc_old_sessions()
-            effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
-
-    # Issue #162: Keep sys_prompt strictly byte-stable (scene_spec.prompt only).
-    # All dynamic per-run fields (Round-2 delta, trust constraint, Time budget) are appended to user turn.
-    sys_prompt = scene_spec.prompt
     _trust_txt = (
         _trust.format_trust_prompt_constraint(scene_spec.trust, declared_scope)
         if (scene_spec.tier != "fast" or scene_spec.trust in ("scoped-write", "external"))
         else ""
     )
-    _diff_preload = (
-        _pc.build_review_diff_preload(work_dir, binary=backend_info.binary)
-        if (
-            scene_spec.name == "review-diff"
-            and active_round == 1
-            and not files
-            and not _warm_info.get("reused")
-            and _cache_cfg["diff_preload"]
-            and backend_info.name != "api"
-            and not worktree
-        )
-        else ""
+    sys_prompt, final_prompt, _warm_info = _pc.prepare_warm_prompt(
+        state_dir=job_store.STATE_DIR, scene_name=scene_spec.name, scene_tier=scene_spec.tier,
+        scene_prompt=scene_spec.prompt, round2_prompt=scene_spec.round2_prompt,
+        base_prompt=prompt.strip(), trust_txt=_trust_txt, work_dir=work_dir,
+        backend_name=backend_info.name, backend_binary=backend_info.binary,
+        supports_resume=backend_info.supports_resume, model=resolved_model or "default",
+        thinking=resolved_thinking, clean_session=clean_session, active_round=active_round,
+        effective_timeout=effective_timeout, files=files, worktree=worktree, in_batch=_in_batch,
+        fallback_idx=_fallback_idx, route_group_def=_route_group_def, user_config=_user_cfg_pc,
+        warm_holder=_warm_holder,
     )
-    final_prompt = _pc.build_user_envelope(
-        base_prompt=prompt.strip(),
-        static_context=_diff_preload,
-        trust_constraint=_trust_txt,
-        timeout_sec=effective_timeout if scene_spec.tier != "fast" else None,
-        round_num=active_round,
-        round2_prompt=scene_spec.round2_prompt,
-        changed_files_delta=_warm_info.get("changed_files_delta") or None,
-    )
+    effective_resume_id: str | None = clean_session or _warm_info.get("session_id")
+    if backend_info.name == "pi":
+        if effective_resume_id or scene_spec.tier != "fast":
+            _ensure_private_dir(job_store.SESSION_DIR)
+            _gc_old_sessions()
+        if not effective_resume_id and scene_spec.tier != "fast":
+            effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
     at_files: list[str] = []
     warnings: list[str] = list(extra_warnings or []) + policy_warnings
 
