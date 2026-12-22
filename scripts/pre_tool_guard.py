@@ -462,6 +462,110 @@ _SHELL_STATUS_EXES: frozenset[str] = frozenset({"ls", "pwd", "dir", "where", "wh
 _SHELL_TEST_EXES: frozenset[str] = frozenset({"pytest", "vitest", "jest", "mocha", "nosetests"})
 _SHELL_MUTATING_EXES: frozenset[str] = frozenset({"rm", "mv", "cp", "chmod", "chown", "mkdir", "rmdir", "touch", "tee", "del", "erase"})
 _ENV_ASSIGN_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=.*$")
+_PY_EXPLORE_READ_RE = re.compile(
+    r"(?:\.read_text\s*\(|\.read_bytes\s*\(|\bopen\s*\(|\bglob\s*\(|\brglob\s*\(|\bwalk\s*\(|\bscandir\s*\(|\blistdir\s*\(|\bsplitlines\s*\()",
+)
+_PY_EXPLORE_MUTATE_RE = re.compile(
+    r"(?:\.write_text\s*\(|\.write_bytes\s*\(|\bunlink\s*\(|\bmkdir\s*\(|\brmdir\s*\(|\btouch\s*\("
+    r"|(?<!stdout)(?<!stderr)\.write(?:lines)?\s*\("
+    r"|\bos\.(?:remove|unlink|rename|replace|makedirs|mkdir|rmdir|truncate|chmod|chown|system)\s*\("
+    r"|\bshutil\.(?:rmtree|move|copy|copy2|copyfile|copytree)\s*\("
+    r"|\bPath\([^)]*\)\.(?:replace|rename)\s*\("
+    r"|\bopen\s*\([^,)]+,\s*['\"][rbtUxwa+]*[wax+][rbtUxwa+]*['\"]"
+    r"|\bopen\s*\([^)]*,\s*mode\s*=\s*['\"][rbtUxwa+]*[wax+][rbtUxwa+]*['\"]"
+    r"|\.open\s*\(\s*(?:mode\s*=\s*)?['\"][rbtUxwa+]*[wax+][rbtUxwa+]*['\"])",
+)
+_PY_SHORT_FLAGS_BEFORE_C = frozenset("BbdEhiIJOqRsSuv")
+
+
+def _classify_python_inline_code(code: str) -> str:
+    """Classify inline `python -c` / heredoc code as explore, mutating, or unknown."""
+    body = str(code or "").strip()
+    if not body:
+        return "unknown"
+    if _PY_EXPLORE_MUTATE_RE.search(body):
+        return "mutating"
+    if _PY_EXPLORE_READ_RE.search(body):
+        return "explore"
+    return "unknown"
+
+
+def _extract_python_heredoc(cmd: str) -> tuple[str, str, str] | None:
+    """Extract (header_line, heredoc_body, trailing_lines) for a multiline heredoc, or None."""
+    norm = cmd.replace("\r\n", "\n").replace("\r", "\n")
+    if "\n" not in norm:
+        return None
+    first_line, rest = norm.split("\n", 1)
+    m = re.search(r"<<-?\s*['\"]?([A-Za-z_][A-Za-z0-9_]*)['\"]?", first_line)
+    if not m:
+        return None
+    delim = m.group(1)
+    lines = rest.split("\n")
+    body_lines: list[str] = []
+    trailing_lines: list[str] = []
+    found_delim = False
+    for idx, ln in enumerate(lines):
+        if ln.strip() == delim:
+            found_delim = True
+            trailing_lines = lines[idx + 1 :]
+            break
+        body_lines.append(ln)
+    body = "\n".join(body_lines)
+    trailing = "\n".join(trailing_lines).strip() if found_delim else ""
+    return first_line, body, trailing
+
+
+def _extract_shell_wrapper_inner(toks: list[str]) -> str | None:
+    """If `toks` is a shell wrapper (`bash -lc`, `env bash -ec`, `pwsh -Command`, `cmd /c`), return inner command string."""
+    cur = list(toks)
+    for _ in range(3):
+        while cur and _ENV_ASSIGN_RE.match(cur[0]):
+            cur = cur[1:]
+        if not cur:
+            return None
+        base = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+        if base == "env":
+            rest = cur[1:]
+            while rest and (rest[0].startswith("-") or _ENV_ASSIGN_RE.match(rest[0])):
+                if rest[0] in ("-u", "--unset") and len(rest) >= 2:
+                    rest = rest[2:]
+                else:
+                    rest = rest[1:]
+            cur = rest
+            continue
+        if base == "time":
+            rest = cur[1:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[1:]
+            cur = rest
+            continue
+        if base == "uv" and len(cur) >= 3 and cur[1].lower() == "run":
+            rest = cur[2:]
+            while rest and rest[0].startswith("-"):
+                rest = rest[1:]
+            cur = rest
+            continue
+        break
+
+    if len(cur) < 3:
+        return None
+    base = cur[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
+    if base in ("bash", "sh", "zsh", "dash"):
+        for idx in range(1, len(cur) - 1):
+            flag = cur[idx]
+            if flag == "--":
+                break
+            if flag.startswith("-") and not flag.startswith("--") and "c" in flag[1:]:
+                return cur[idx + 1]
+    elif base in ("pwsh", "powershell"):
+        for idx in range(1, len(cur) - 1):
+            if cur[idx].lower() in ("-c", "-command"):
+                return " ".join(cur[idx + 1 :])
+    elif base == "cmd":
+        for idx in range(1, len(cur) - 1):
+            if cur[idx].lower() in ("/c", "/k"):
+                return " ".join(cur[idx + 1 :])
+    return None
 
 
 def _split_shell_segments(cmd: str) -> list[str]:
@@ -609,6 +713,27 @@ def _classify_single_segment(seg: str, raw_argv: list[str] | None = None) -> str
         for idx in range(1, len(toks) - 1):
             if toks[idx] == "-m" and toks[idx + 1].lower() in ("pytest", "unittest"):
                 return "test"
+        # python -c "<inline code>" (including -uc and attached -c'code') exploratory check (#161)
+        idx = 1
+        while idx < len(toks):
+            flag = toks[idx]
+            if flag in ("--", "-", "-m") or not flag.startswith("-"):
+                break
+            if flag in ("-W", "-X", "-Q") and idx + 1 < len(toks):
+                idx += 2
+                continue
+            if flag.startswith("--") or len(flag) < 2:
+                idx += 1
+                continue
+            body_flags = flag[1:]
+            c_pos = body_flags.find("c")
+            if c_pos != -1 and all(ch in _PY_SHORT_FLAGS_BEFORE_C for ch in body_flags[:c_pos]):
+                if c_pos == len(body_flags) - 1:
+                    if idx + 1 < len(toks):
+                        return _classify_python_inline_code(toks[idx + 1])
+                    break
+                return _classify_python_inline_code(body_flags[c_pos + 1 :])
+            idx += 1
         return "unknown"
 
     if exe_base == "git":
@@ -668,30 +793,73 @@ def classify_shell(cmd: str | list[str]) -> str:
         toks = [str(x) for x in cmd if str(x).strip()]
         if not toks:
             return "unknown"
+        inner = _extract_shell_wrapper_inner(toks)
+        if inner is not None:
+            return classify_shell(inner)
         unwrapped = _unwrap_shell_tokens(toks, depth=0)
-        # If argv was e.g. ["bash", "-lc", "rg foo | head -n 20"], re-join inner command if shell wrapper had chained operators
-        if unwrapped and len(toks) >= 3 and toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe") in (
-            "bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"
-        ):
-            for idx in range(1, len(toks) - 1):
-                if toks[idx].lower() in ("-c", "-lc", "-command", "/c", "/k"):
-                    return classify_shell(" ".join(toks[idx + 1 :]))
         return _classify_single_segment("", raw_argv=unwrapped)
 
     text = str(cmd or "").strip()
     if not text:
         return "unknown"
-    # Fast-path single wrapper string like `bash -lc "rg foo | head"`
+
+    # Handle multiline `python ... <<EOF` heredoc without dropping chained/trailing commands (#161)
+    heredoc = _extract_python_heredoc(text)
+    if heredoc is not None:
+        header_line, heredoc_body, trailing = heredoc
+        redir_re = re.compile(r"<<-?\s*['\"]?[A-Za-z_][A-Za-z0-9_]*['\"]?")
+        hdr_segs = _split_shell_segments(header_line)
+        py_seg_idx: int | None = None
+        for seg_idx, seg in enumerate(hdr_segs):
+            if not redir_re.search(seg):
+                continue
+            seg_clean = redir_re.sub("", seg, count=1).strip()
+            try:
+                seg_toks = _unwrap_shell_tokens(_split_guard_command(seg_clean), depth=0)
+            except ValueError:
+                seg_toks = _unwrap_shell_tokens(seg_clean.split(), depth=0)
+            if seg_toks:
+                seg_exe = seg_toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+                if _PYTHON_BIN_NAME_RE.match(seg_exe):
+                    py_seg_idx = seg_idx
+            break
+        if py_seg_idx is not None:
+            non_trivial_hd: list[str] = []
+            for seg_idx, seg in enumerate(hdr_segs):
+                if seg_idx == py_seg_idx:
+                    non_trivial_hd.append(_classify_python_inline_code(heredoc_body))
+                    continue
+                try:
+                    ptoks = _split_guard_command(seg)
+                except ValueError:
+                    ptoks = seg.split()
+                ptoks_unw = _unwrap_shell_tokens(ptoks, depth=0)
+                if ptoks_unw and ptoks_unw[0].lower() in ("cd", "pushd", "popd", "set-location", "sl"):
+                    continue
+                non_trivial_hd.append(_classify_single_segment(seg))
+            if trailing:
+                for tline in trailing.splitlines():
+                    tline_s = tline.strip()
+                    if tline_s and not tline_s.startswith("#"):
+                        non_trivial_hd.append(classify_shell(tline_s))
+            if "mutating" in non_trivial_hd:
+                return "mutating"
+            if "test" in non_trivial_hd:
+                return "test"
+            if "explore" in non_trivial_hd:
+                return "explore"
+            if all(c == "status" for c in non_trivial_hd):
+                return "status"
+            return "unknown"
+
+    # Fast-path single wrapper string like `bash -lc "rg foo | head"` or `bash -ec "..."`
     try:
         top_toks = _split_guard_command(text)
     except ValueError:
         top_toks = []
-    if len(top_toks) >= 3:
-        first_base = top_toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower().removesuffix(".exe")
-        if first_base in ("bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"):
-            for idx in range(1, len(top_toks) - 1):
-                if top_toks[idx].lower() in ("-c", "-lc", "-command", "/c", "/k"):
-                    return classify_shell(" ".join(top_toks[idx + 1 :]))
+    inner_top = _extract_shell_wrapper_inner(top_toks)
+    if inner_top is not None:
+        return classify_shell(inner_top)
 
     segments = _split_shell_segments(text)
     if not segments:
