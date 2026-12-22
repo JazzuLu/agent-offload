@@ -75,7 +75,7 @@ class TestReceiptAndTelemetryConfig(unittest.TestCase):
             )
             with mock.patch.object(runner, "load_user_config", return_value={}):
                 out_zh = zh_res.format_for_brain()
-            self.assertIn("⚡ AO: 调研 → pi/deepseek-v3:low · 4.2s · 屏蔽≈12.0k tok · $0.03", out_zh)
+            self.assertIn("⚡ AO: 调研 → pi/deepseek-v3:low · 4.2s · 主脑省≈12.0k tok · $0.03", out_zh)
             # English tune_hint from routing_scores is localized in zh v2 receipts
             zh_degraded = runner.format_ao_receipt(
                 1,
@@ -184,7 +184,7 @@ class TestReceiptV2Formatting(unittest.TestCase):
         receipt_line = [ln for ln in batch_out.splitlines() if ln.startswith("⚡ AO:")][0]
         self.assertNotIn("secret-alias", receipt_line)
         self.assertIn("pi/group:worker", receipt_line)
-        self.assertIn("屏蔽≈", receipt_line)
+        self.assertIn("主脑省≈", receipt_line)
 
     def test_v2_fallback_demoted_exhausted_and_dirty_markers_stay_english_in_zh(self) -> None:
         fb = runner.format_ao_receipt(

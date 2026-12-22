@@ -318,20 +318,20 @@ CATALOG: dict[str, dict[str, str]] = {
         "stats.by_scene": "\n## 按场景",
         "stats.by_backend": "\n## 按后端",
         "stats.bucket_line": (
-            "- `{name}`: {runs} 次运行 ({ok} 成功) | 屏蔽≈{shielded} tok | "
+            "- `{name}`: {runs} 次运行 ({ok} 成功) | 主脑省≈{shielded} tok | "
             "worker=${worker:.4f} | 节省(估算)=${saved:.4f}"
         ),
         "stats.funnel_header": "\n## 场景耗时与 Token 归因漏斗",
         "stats.funnel_line": (
             "- `{scene}`: {runs} 次 ({ok} 成功, {failed} 失败{extra}) | "
             "耗时={dur_s:.1f}s ({dur_pct:.1f}%, 中位 {med_s:.1f}s) | "
-            "Token={tokens} ({tok_pct:.1f}%) | 屏蔽≈{shielded} ({sh_pct:.1f}%){cost_part}"
+            "Token={tokens} ({tok_pct:.1f}%) | 主脑省≈{shielded} ({sh_pct:.1f}%){cost_part}"
         ),
         "stats.funnel_empty": "- 当前时间窗口暂无场景运行记录。",
         "stats.chains_header": "\n## 多阶段任务链 (session / handoff)",
         "stats.chain_line": (
             "- `{chain_id}` [{repo}]: {stages} ({steps} 步) | "
-            "耗时={dur_s:.1f}s | Token={tokens} | 屏蔽≈{shielded}{extra}"
+            "耗时={dur_s:.1f}s | Token={tokens} | 主脑省≈{shielded}{extra}"
         ),
         "stats.chains_empty": "- 暂无多阶段任务链记录（使用 `--session-id` 或 `--handoff-from` 可自动串联阶段）。",
         "stats.skipped_footer": "\n> 注意: 账本中已跳过 {count} 行格式错误的 JSONL。",
@@ -686,7 +686,7 @@ def format_ao_receipt_v2(
         segments.append(f"{duration_ms / 1000.0:.1f}s")
     if shielded_tokens > 0:
         sh_k = _fmt_k_receipt(shielded_tokens)
-        segments.append(f"屏蔽≈{sh_k} tok" if loc == "zh" else f"shielded≈{sh_k} tok")
+        segments.append(f"主脑省≈{sh_k} tok" if loc == "zh" else f"shielded≈{sh_k} tok")
     if brain_billing in ("subscription", "free"):
         if loc == "zh":
             segments.append("订阅额度模式" if brain_billing == "subscription" else "免费额度模式")
