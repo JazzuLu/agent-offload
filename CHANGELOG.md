@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.13.0] — 2026-12-22
+
+**Minor Release — Worker KV Cache & Latency Optimization Engine, Native Grok Build CLI Backend & Token Accounting Fix**
+
+### Added
+- **Worker KV cache (90%+) & latency optimization engine (`scripts/prompt_cache.py` leaf module, `benchmarks/cache_bench.py`, #162/#166)**: byte-stable static `sys_prompt` with an append-only user envelope, 270s short-TTL warm session reuse with exclusive lease and dirty-tree/HEAD invalidation, bounded redacted Round-1 review-diff preload, Anthropic `cache_control` + OpenAI `prompt_cache_key`, and `cache_sticky` soft-ordering.
+- **First-class native Grok Build CLI (`grok`) worker backend adapter (#163/#167)**: allows `grok-4.7-build-fast` while blocking flagship `grok-4.7`, `--permission-mode plan` + tool allowlist + `--prompt-file` spill + native `--resume`; live A/B benchmark 93.2% overall / 96.5% warm KV cache hit, -79.8% uncached input, -40.1% cost. Also added cross-host Stop hook feasibility verdict (`docs/specs/stop-hook-feasibility.md`).
+
+### Fixed
+- **Codex/Kimi/Gemini inclusive-input token double-counting normalization (#162/#166)**: normalized inclusive input token reporting so cached input is not double-counted across these backends.
+
+---
+
 ## [1.12.3] — 2026-12-22
 
 **Patch Release — Restored Mandatory Brain Receipt Rule, Closed `python3` `shell_explore_burst` Bypasses & Custom Domain Portal**
