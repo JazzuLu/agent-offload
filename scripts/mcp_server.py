@@ -42,7 +42,7 @@ MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
 MCP_MAX_WORKERS = 8
 
-_BACKENDS = ["auto", "pi", "opencode", "kimi", "claude", "codex", "gemini", "api", "acp", "custom"]
+_BACKENDS = ["auto", "pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp", "custom"]
 _THINKING = ["low", "medium", "high"]
 
 TOOLS: list[dict[str, Any]] = [
