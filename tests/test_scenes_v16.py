@@ -100,8 +100,13 @@ class TestV16SceneProtocolsAndApiGuard(unittest.TestCase):
         cmd2_str = " ".join(captured_cmds[1])
         self.assertIn("adversarial READ-ONLY code reviewer", cmd1_str)
         self.assertNotIn("Round-2 re-check", cmd1_str)
+        # Issue #162: Round-2 preserves byte-stable Round-1 static sys_prompt and appends Round-2 instructions in user turn
+        self.assertIn("adversarial READ-ONLY code reviewer", cmd2_str)
         self.assertIn("Round-2 re-check", cmd2_str)
-        self.assertNotIn("adversarial READ-ONLY code reviewer", cmd2_str)
+        sys_idx1 = captured_cmds[0].index("--append-system-prompt") + 1
+        sys_idx2 = captured_cmds[1].index("--append-system-prompt") + 1
+        self.assertEqual(captured_cmds[0][sys_idx1], captured_cmds[1][sys_idx2])
+        self.assertIn("Round-2 re-check", captured_cmds[1][-1])
 
     def test_verify_cited_paths_flags_hallucinations_without_false_positives(self) -> None:
         text = (

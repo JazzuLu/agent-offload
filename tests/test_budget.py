@@ -178,18 +178,18 @@ class BudgetLedgerTests(unittest.TestCase):
         self.assertNotEqual(k1, k2)
         self.assertNotIn(":app", k1)
 
-        # Codex turn.completed usage parsing
+        # Codex turn.completed usage parsing (inclusive input_tokens normalized to uncached #162)
         codex_stream = "\n".join([
             json.dumps({"item": {"type": "agent_message", "text": "codex ok"}}),
             json.dumps({"type": "turn.completed", "usage": {"input_tokens": 1200, "cached_input_tokens": 400, "output_tokens": 150}}),
         ])
         parsed_codex = backends.parse_generic_output("codex", codex_stream)
         self.assertEqual(parsed_codex["text"], "codex ok")
-        self.assertEqual(parsed_codex["input_tokens"], 1200)
+        self.assertEqual(parsed_codex["input_tokens"], 800)
         self.assertEqual(parsed_codex["cache_read_tokens"], 400)
         self.assertEqual(parsed_codex["output_tokens"], 150)
 
-        # Kimi usage parsing
+        # Kimi usage parsing (inclusive prompt_tokens normalized to uncached #162)
         kimi_stream = json.dumps({
             "role": "assistant",
             "content": "kimi ok",
@@ -198,7 +198,7 @@ class BudgetLedgerTests(unittest.TestCase):
         })
         parsed_kimi = backends.parse_generic_output("kimi", kimi_stream)
         self.assertEqual(parsed_kimi["text"], "kimi ok")
-        self.assertEqual(parsed_kimi["input_tokens"], 800)
+        self.assertEqual(parsed_kimi["input_tokens"], 600)
         self.assertEqual(parsed_kimi["output_tokens"], 90)
         self.assertEqual(parsed_kimi["cache_read_tokens"], 200)
         self.assertAlmostEqual(parsed_kimi["cost_usd"], 0.0012, places=6)

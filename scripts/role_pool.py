@@ -349,6 +349,14 @@ def select_fallback_candidates(
         c_copy["target_key"] = tk
         eligible.append(c_copy)
 
+    # Issue #162: On multi-turn tool scenes, soft-deprioritize explicit `cache_sticky is False`
+    # route_groups behind direct models or cache-sticky targets (never drop sole candidate; keep "unknown" intact).
+    if requires_tools and len(eligible) >= 2:
+        sticky_or_unknown = [c for c in eligible if c.get("cache_sticky") is not False]
+        non_sticky = [c for c in eligible if c.get("cache_sticky") is False]
+        if sticky_or_unknown and non_sticky:
+            eligible = sticky_or_unknown + non_sticky
+
     demoted_tag = ""
     if fb_cfg["quality_demotion"] == "auto_same_tier" and len(eligible) >= 2:
         prim = eligible[0]
@@ -425,6 +433,35 @@ def audit_fallback_readiness(user_config: dict[str, Any] | None = None) -> list[
                     }
                 )
     return warnings
+
+
+def native_harness_tips(
+    user_config: dict[str, Any] | None = None,
+    installed_backends: list[str] | None = None,
+) -> list[str]:
+    """Return informational native-harness affinity tips for KV cache >=90% (#162)."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    installed = set(installed_backends or [])
+    tips: list[str] = []
+    groups = get_route_groups(cfg)
+    non_sticky = [gid for gid, gdef in groups.items() if gdef.get("cache_sticky") is not True]
+    if non_sticky:
+        tips.append(
+            "Native-harness tip: match models to their native CLI harness (e.g. codex/kimi/claude) or pin a single cache_sticky=true target "
+            f"for multi-turn scenes instead of non-sticky route_group(s): {', '.join(sorted(non_sticky))}."
+        )
+    unbound_native = [b for b in ("kimi", "codex", "claude") if b in installed]
+    backends_cfg = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
+    unbound_native = [
+        b for b in unbound_native
+        if not (isinstance(backends_cfg.get(b), dict) and (backends_cfg[b].get("worker_model") or backends_cfg[b].get("fast_model")))
+    ]
+    if unbound_native:
+        tips.append(
+            f"Installed native CLI harness(es) available for direct KV-cache affinity: {', '.join(unbound_native)} "
+            "(bind cheap models via `offload.py setup -i --write`)."
+        )
+    return tips
 
 
 def classify_outage_error(

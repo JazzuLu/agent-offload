@@ -1084,6 +1084,7 @@ def run_offload(
     _other_write_scopes: list[str] | None = None,
     _skip_round_check: bool = False,
     _round_num: int | None = None,
+    _in_batch: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
@@ -1170,6 +1171,8 @@ def run_offload(
     _use_budget_holder = _run_offload_impl is _REAL_RUN_OFFLOAD_IMPL
     if _use_budget_holder:
         call_kwargs["_budget_res"] = budget_res
+        if _in_batch:
+            call_kwargs["_in_batch"] = True
     try:
         if handoff_from and str(handoff_from).strip():
             import handoff as _handoff
@@ -1200,6 +1203,10 @@ def run_offload(
                 if failed_cand_for_gw is not None and _rp.should_skip_same_gateway(failed_cand_for_gw, cand):
                     continue
                 attempt_kwargs = dict(call_kwargs)
+                if _use_budget_holder:
+                    attempt_kwargs["_fallback_idx"] = idx
+                    if cand.get("kind") == "route_group":
+                        attempt_kwargs["_route_group_def"] = cand
                 if idx > 0:
                     # Do not double-count max_rounds when retrying an external outage on a backup model.
                     attempt_kwargs["_skip_round_check"] = True
@@ -1436,12 +1443,16 @@ def _run_offload_impl(
     _other_write_scopes: list[str] | None = None,
     _skip_round_check: bool = False,
     _round_num: int | None = None,
+    _in_batch: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
     _budget_res: dict[str, Any] | None = None,
+    _fallback_idx: int = 0,
+    _route_group_def: dict[str, Any] | None = None,
 ) -> OffloadResult:
     wt_holder: dict[str, Any] = {"info": None, "keep": False}
+    warm_holder: dict[str, Any] = {}
     owns_budget = _budget_res is None
     budget_holder = _budget_res if _budget_res is not None else {"id": None, "path": None}
     try:
@@ -1472,13 +1483,20 @@ def _run_offload_impl(
             _other_write_scopes=_other_write_scopes,
             _skip_round_check=_skip_round_check,
             _round_num=_round_num,
+            _in_batch=_in_batch,
             on_progress=on_progress,
             _capture_stream=_capture_stream,
             cancel_event=cancel_event,
             _wt_holder=wt_holder,
             _budget_res=budget_holder,
+            _fallback_idx=_fallback_idx,
+            _route_group_def=_route_group_def,
+            _warm_holder=warm_holder,
         )
     finally:
+        if warm_holder.get("lease_id"):
+            import prompt_cache as _pc
+            _pc.finalize_warm_holder(warm_holder, state_dir=job_store.STATE_DIR)
         if wt_holder["info"] is not None and not wt_holder["keep"]:
             remove_isolated_worktree(wt_holder["info"])
         if owns_budget and budget_holder["id"]:
@@ -1521,11 +1539,15 @@ def _run_offload_impl_body(
     _other_write_scopes: list[str] | None = None,
     _skip_round_check: bool = False,
     _round_num: int | None = None,
+    _in_batch: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
     _wt_holder: dict[str, Any] | None = None,
     _budget_res: dict[str, Any] | None = None,
+    _fallback_idx: int = 0,
+    _route_group_def: dict[str, Any] | None = None,
+    _warm_holder: dict[str, Any] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1705,26 +1727,31 @@ def _run_offload_impl_body(
         elif _round_num is None:
             active_round = max(1, peek_round_count(rk))
 
-    effective_resume_id: str | None = clean_session
+    import prompt_cache as _pc
+    _user_cfg_pc = load_user_config()
+    _trust_txt = (
+        _trust.format_trust_prompt_constraint(scene_spec.trust, declared_scope)
+        if (scene_spec.tier != "fast" or scene_spec.trust in ("scoped-write", "external"))
+        else ""
+    )
+    sys_prompt, final_prompt, _warm_info = _pc.prepare_warm_prompt(
+        state_dir=job_store.STATE_DIR, scene_name=scene_spec.name, scene_tier=scene_spec.tier,
+        scene_prompt=scene_spec.prompt, round2_prompt=scene_spec.round2_prompt,
+        base_prompt=prompt.strip(), trust_txt=_trust_txt, work_dir=work_dir,
+        backend_name=backend_info.name, backend_binary=backend_info.binary,
+        supports_resume=backend_info.supports_resume, model=resolved_model or "default",
+        thinking=resolved_thinking, clean_session=clean_session, active_round=active_round,
+        effective_timeout=effective_timeout, files=files, worktree=worktree, in_batch=_in_batch,
+        fallback_idx=_fallback_idx, route_group_def=_route_group_def, user_config=_user_cfg_pc,
+        warm_holder=_warm_holder,
+    )
+    effective_resume_id: str | None = clean_session or _warm_info.get("session_id")
     if backend_info.name == "pi":
-        if clean_session:
+        if effective_resume_id or scene_spec.tier != "fast":
             _ensure_private_dir(job_store.SESSION_DIR)
             _gc_old_sessions()
-        elif scene_spec.tier != "fast":
-            _ensure_private_dir(job_store.SESSION_DIR)
-            _gc_old_sessions()
+        if not effective_resume_id and scene_spec.tier != "fast":
             effective_resume_id = f"{scene_spec.name[0]}-{uuid.uuid4().hex[:8]}"
-
-    sys_prompt = scene_spec.prompt_for_round(active_round)
-    if scene_spec.tier != "fast" or scene_spec.trust in ("scoped-write", "external"):
-        sys_prompt += "\n\n" + _trust.format_trust_prompt_constraint(scene_spec.trust, declared_scope)
-    if scene_spec.tier != "fast":
-        sys_prompt += (
-            f"\n\nTime budget: ~{effective_timeout}s wall clock total. "
-            "Keep exploration lean and finish with a concise final report before timeout."
-        )
-
-    final_prompt = prompt.strip()
     at_files: list[str] = []
     warnings: list[str] = list(extra_warnings or []) + policy_warnings
 
@@ -1738,7 +1765,8 @@ def _run_offload_impl_body(
                 files=files,
                 max_chars=effective_max_chars,
                 timeout=effective_timeout,
-                user_config=load_user_config(),
+                user_config=_user_cfg_pc,
+                prompt_cache_key=_pc.compute_prompt_cache_key(work_dir, scene_spec.name),
             )
         except ApiPolicyError as exc:
             if round_key:
@@ -1924,7 +1952,7 @@ def _run_offload_impl_body(
                 model=resolved_model,
                 thinking=resolved_thinking,
                 session_dir=job_store.SESSION_DIR,
-                session_id=effective_resume_id if backend_info.name == "pi" else clean_session,
+                session_id=effective_resume_id if (backend_info.name == "pi" or _warm_info.get("reused")) else clean_session,
                 allow_read=allow_read,
                 web=web,
                 fff=use_fff,
@@ -2333,6 +2361,10 @@ def _run_offload_impl_body(
         timeout_resume = effective_resume_id or parsed.get("backend_session_id")
         if timeout_resume and backend_info.supports_resume:
             record_session_backend(timeout_resume, backend_info.name, work_dir)
+        _pc.mark_warm_holder(
+            _warm_holder, parsed=parsed, session_id=timeout_resume,
+            backend_name=backend_info.name, timed_out=True, poisoned=bool(ro_violated),
+        )
 
         if has_substantial_partial:
             # Neutral for circuit breaker (do not increment or reset); keep max_rounds consumed.
@@ -2534,6 +2566,8 @@ def _run_offload_impl_body(
                 + (f"\n\n{err_body}" if err_body else "")
             )
         trimmed, char_truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
+        if _warm_holder is not None and _warm_holder.get("lease_id"):
+            _warm_holder["poisoned"] = True
         err_wt_path: str | None = None
         if wt_info is not None and _git_dirty_summary(exec_cwd):
             if _wt_holder is not None:
@@ -2627,6 +2661,10 @@ def _run_offload_impl_body(
     final_ok = not ro_violated and not scope_violations and not verify_failed and not stall_detected
     if final_ok and not needs_decision:
         record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
+    _pc.mark_warm_holder(
+        _warm_holder, parsed=parsed, session_id=resolved_resume, backend_name=backend_info.name,
+        ok=bool(final_ok and not needs_decision), poisoned=bool(ro_violated or scope_violations or stall_detected),
+    )
 
     wt_path_out, wt_clean_warn = finalize_ephemeral_worktree_on_success(
         wt_info, exec_cwd, wt_holder=_wt_holder
@@ -2878,6 +2916,7 @@ def run_batch(
                 _skip_read_only_git_check=skip_ro_git,
                 _skip_scoped_write_git_check=skip_scoped_write_git,
                 _other_write_scopes=other_write_scopes or None,
+                _in_batch=True,
                 cancel_event=cancel_event,
             )
         except OffloadCancelledError:

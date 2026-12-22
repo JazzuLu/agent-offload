@@ -37,6 +37,7 @@ LEAF_MODULES = frozenset({
     "i18n.py",
     "job_store.py",
     "platform_io.py",
+    "prompt_cache.py",
     "role_pool.py",
     "routing_scores.py",
     "routing_tune.py",
@@ -129,6 +130,16 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_scores.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/routing_scores.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_prompt_cache_strict_leaf_import_allowlist(self) -> None:
+        """Issue #162: prompt_cache.py is a strict leaf allowed to import only platform_io & snapshot."""
+        allowed_local = {"platform_io", "snapshot"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "prompt_cache.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/prompt_cache.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:

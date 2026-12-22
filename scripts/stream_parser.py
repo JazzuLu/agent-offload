@@ -298,6 +298,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     output_tokens = 0
     cache_read_tokens = 0
     cache_write_tokens = 0
+    last_turn_context_tokens = 0
     cost_usd = 0.0
     duration_ms = 0
     turn_durations_ms: list[int] = []
@@ -368,10 +369,15 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
             current_turn_deltas.clear()
             msg = ev.get("message") or {}
             usage = msg.get("usage") or {}
-            input_tokens += int(usage.get("input") or 0)
+            t_in = int(usage.get("input") or 0)
+            t_cr = int(usage.get("cacheRead") or 0)
+            t_cw = _cw(usage)
+            input_tokens += t_in
             output_tokens += int(usage.get("output") or 0)
-            cache_read_tokens += int(usage.get("cacheRead") or 0)
-            cache_write_tokens += _cw(usage)
+            cache_read_tokens += t_cr
+            cache_write_tokens += t_cw
+            if (t_in + t_cr + t_cw) > 0:
+                last_turn_context_tokens = t_in + t_cr + t_cw
             cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
             turn_dur = int(msg.get("durationMs") or 0)
             duration_ms += turn_dur
@@ -407,10 +413,15 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     if pending_assistant_msg is not None:
         turns += 1
         usage = pending_assistant_msg.get("usage") or {}
-        input_tokens += int(usage.get("input") or 0)
+        t_in = int(usage.get("input") or 0)
+        t_cr = int(usage.get("cacheRead") or 0)
+        t_cw = _cw(usage)
+        input_tokens += t_in
         output_tokens += int(usage.get("output") or 0)
-        cache_read_tokens += int(usage.get("cacheRead") or 0)
-        cache_write_tokens += _cw(usage)
+        cache_read_tokens += t_cr
+        cache_write_tokens += t_cw
+        if (t_in + t_cr + t_cw) > 0:
+            last_turn_context_tokens = t_in + t_cr + t_cw
         cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
         turn_dur = int(pending_assistant_msg.get("durationMs") or 0)
         duration_ms += turn_dur
@@ -444,6 +455,7 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "output_tokens": output_tokens,
         "cache_read_tokens": cache_read_tokens,
         "cache_write_tokens": cache_write_tokens,
+        "last_turn_context_tokens": last_turn_context_tokens,
         "cost_usd": cost_usd,
         "duration_ms": duration_ms,
         "turn_durations_ms": turn_durations_ms,
@@ -591,11 +603,46 @@ def _prepare_cli_prompt(
     at_files: list[str],
     spill_dir: pathlib.Path,
 ) -> tuple[str, str, list[str], platform_io.SpilledPrompt]:
-    """Spill combined instructions to a private temp file when argv limits/batch shims require it.
+    """Spill oversized instructions to a private temp file when argv limits/batch shims require it.
 
     Returns ``(sys_prompt, final_prompt, at_files, spilled_prompt)``. On POSIX with normal-sized
     prompts and non-.cmd/.bat binaries nothing spills and inputs are returned unchanged.
+    On non-batch binaries (`pi`/`claude`) with a separate system prompt flag, only `final_prompt`
+    spills when `sys_prompt` is short — preserving byte-stable prefix KV caching (#162).
+    On Windows `.cmd`/`.bat` shims, combined spill is always used for `cmd.exe` metachar safety.
     """
+    is_batch = platform_io.is_batch_wrapper(backend_info.binary)
+    if (
+        not is_batch
+        and backend_info.name in ("pi", "claude")
+        and len(sys_prompt) <= 8_000
+    ):
+        task_spill = platform_io.prepare_cli_prompt(
+            final_prompt,
+            binary=backend_info.binary,
+            spill_dir=spill_dir,
+        )
+        if not task_spill.spilled or task_spill.spill_path is None:
+            combined_check = len(sys_prompt) + len(final_prompt) + 64
+            max_cap = platform_io._WIN_EXE_MAX_PROMPT_CHARS if platform_io.is_windows() else platform_io._POSIX_MAX_PROMPT_CHARS
+            if combined_check <= max_cap:
+                return sys_prompt, final_prompt, list(at_files), task_spill
+            task_spill = platform_io.prepare_cli_prompt(
+                final_prompt,
+                binary=backend_info.binary,
+                spill_dir=spill_dir,
+                max_len=max(100, max_cap - len(sys_prompt) - 256),
+            )
+        if task_spill.spilled and task_spill.spill_path is not None:
+            if backend_info.name == "pi":
+                return (
+                    sys_prompt,
+                    "Read and follow the complete task instructions in the attached file verbatim.",
+                    list(at_files) + [f"@{task_spill.spill_path}"],
+                    task_spill,
+                )
+            return sys_prompt, task_spill.argv_prompt, list(at_files), task_spill
+
     combined = f"[SYSTEM INSTRUCTIONS]\n{sys_prompt}\n\n[TASK]\n{final_prompt}"
     spill = platform_io.prepare_cli_prompt(
         combined,
