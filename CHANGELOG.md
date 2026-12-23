@@ -3,6 +3,24 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.14.0] — 2026-12-23
+
+**Minor Release — Routing v2 Hardening: Unified Safety Gate, Multi-Harness Observability, `route_groups` UX & Cold-Path Dynamic Price Sync**
+
+### Added
+- **Unified Model Policy & 2-Tier Safety Gate (`scripts/guard_policy.py`, #173)**: consolidated `parse_model_ref()` (tag preservation, exact-first lookup before date stripping, GUI display-label normalization), token-anchored `infer_model_family()` (`strict_verified=True` ignores `model_overrides.family`/`family_hint`/`local`), and unified 2-tier flagship/cheap gates (`_HARD_FLAGSHIP_TOKENS` + `_FLAGSHIP_STEMS` + `_EXPLICIT_CHEAP_EXCEPTIONS` + `_CHEAP_SUBAGENT_TOKENS`) across `backends.py`, `pre_tool_guard.py`, `host_compiler.py`, `catalog.py`, and `council.py`.
+- **Zero-Dep Opt-In Price Sync (`scripts/catalog_sync.py`, #176)**: new strict leaf (`platform_io` only, excluded from `pre_tool_guard.py`) with `offload.py catalog sync [--source openrouter|models.dev|all]` & `catalog status`, HTTPS/16MB/bounds guards, explicit-`:free` anti-bypass, atomic preservation on partial failure, and `OFFLOAD_OFFLINE=1` zero-network degradation.
+- **Honest `unpriced` Accounting & Fail-Closed USD Cap (`scripts/audit.py`, `scripts/budget.py`, `scripts/i18n.py`, #176)**: unpriced runs emit `cost_status="unpriced"`, `worker_cost_usd=None`, `est_saved_usd=None`, `metered=False`, render `unpriced · shielded≈Nk tok` in receipts, and charge fail-closed `unpriced_reserve_usd` / enforce `max_unmetered_runs` (with unmetered in-flight accounting) under active USD hard caps.
+- **`route_groups` UX Closure, `model_overrides` & Cold-Path EWMA Diagnostics (#175)**: `route_groups.<id>.billing` top precedence, `quota_pool` SPOF + inherited `base_url`, `setup_wizard`/`show`/`doctor`/`inventory`/`ui` surfacing, `--gray` bucket isolation (`scene@gray`), persistent `drift_alert`, and additive `SCHEMA_VERSION = 1` EWMA diagnostics (`ewma_duration_ms`, `ewma_cost_usd`, `ewma_cache_hit_pct`, `near_timeout_rate`, `unpriced_runs`).
+- **Persistent Flagship-Leak Circuit Breaker & `scores unblock` (`scripts/routing_scores.py`, `scripts/role_pool.py`, `scripts/offload.py`, #173)**: blocks leaking targets and same-`(backend, base_url)` siblings persistently without wiping historical Beta scores.
+
+### Fixed
+- **Multi-Harness Observability & Adapter Boundaries (#174)**: unified `resolved_model` & `reasoning_tokens` extraction across `grok`/`claude`/`gemini`/`api`/`codex`/`kimi` (all success/error/timeout/stall paths); explicit opacity (`resolved_model_observable=False`) for echoed/opaque gateway aliases; `opencode --standalone` default fixing 30s daemon hangs; `pi` `totalFromProvider: false` synthetic-cost rejection; `grok` headless MCP guard + `headless_mcp_permission_blocked` (`config`) classifier.
+- **Scoring, Canary, Rework, Outage & Council State Machines (#173, #175)**: unified `group:<bk>/<id>` keys; pure read-only `select_fallback_candidates()` + post-dispatch Canary (`demoted_skips >= 10` or `7d`); evidence-graded review scoring (`Δα=+0.35` clamped `<= 79.9` without unlock); crash-safe `os.replace()` rework rotation; shared outage needle table (`zero_progress_hang`/`cli_crash` + exponential backoff with `Retry-After`); post-run `verify_council_family_diversity()` enforcement; fixed `offload.py feedback` missing `read_audit_events` import + `group_id`/`is_gray` routing; stopped auto-flooring uncatalogued `*fast*` workers to `band="fast"`.
+- **Cold-Path High-Price Guardrail & `runner.py` Size Budget (#173–#176)**: `[HIGH_PRICE_MODEL_WARNING]` TTY/depth gate in `routing_tune.py`; dynamic `reference_brain_model` pricing; cumulative `scripts/runner.py` reduction (`126,516 B` → `124,661 B`, `-1,855 B`), `rules/AGENTS.md` zero growth (`2,199 chars`), 372/372 unit tests green.
+
+---
+
 ## [1.13.1] — 2026-12-23
 
 **Patch Release — `setup --bind` Fix, Measured v1.13.0 Benchmarks & CI Queue Reliability**
