@@ -27,55 +27,8 @@ _GROUP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
 _VALID_CAPABILITY_BANDS = ("fast", "read", "exec", "strong_review")
 _VALID_DEMOTION_MODES = ("warn", "auto_same_tier")
 
-# External availability outages only. Order matters for the first match.
-_OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = (
-    ("rate_limit", "http_429"),
-    ("rate limit", "http_429"),
-    ("too many requests", "http_429"),
-    ("http 429", "http_429"),
-    ("status 429", "http_429"),
-    ("error 429", "http_429"),
-    ("error code: 429", "http_429"),
-    ("429 too many", "http_429"),
-    ("429 rate", "http_429"),
-    ("service unavailable", "http_5xx"),
-    ("bad gateway", "http_5xx"),
-    ("upstream unavailable", "http_5xx"),
-    ("overloaded", "http_5xx"),
-    ("server_error", "http_5xx"),
-    ("error code: 504", "http_5xx"),
-    ("error code: 503", "http_5xx"),
-    ("error code: 502", "http_5xx"),
-    ("error code: 500", "http_5xx"),
-    ("http 504", "http_5xx"),
-    ("http 503", "http_5xx"),
-    ("http 502", "http_5xx"),
-    ("http 500", "http_5xx"),
-    ("status 504", "http_5xx"),
-    ("status 503", "http_5xx"),
-    ("status 502", "http_5xx"),
-    ("status 500", "http_5xx"),
-    ("500 internal", "http_5xx"),
-    ("insufficient_quota", "quota_exhausted"),
-    ("exceeded your current quota", "quota_exhausted"),
-    ("quota_exceeded", "quota_exhausted"),
-    ("quota exceeded", "quota_exhausted"),
-    ("quota_exhausted", "quota_exhausted"),
-    ("resource_exhausted", "quota_exhausted"),
-    ("resource exhausted", "quota_exhausted"),
-    ("credit balance", "quota_exhausted"),
-    ("billing error", "quota_exhausted"),
-    ("billing_hard_limit", "quota_exhausted"),
-    ("capacity exceeded", "quota_exhausted"),
-    ("not found on path", "cli_missing"),
-    ("command not found", "cli_missing"),
-    ("no such file or directory", "cli_missing"),
-    ("cli not found", "cli_missing"),
-    ("not installed", "cli_missing"),
-    ("is not available", "cli_missing"),
-    ("econnrefused", "provider_unavailable"),
-    ("connection refused", "provider_unavailable"),
-)
+# Single shared outage needle table with routing_scores.classify_signal (#173).
+_OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = routing_scores._OUTAGE_NEEDLES
 
 
 def _entry(backend: str, model: str, billing: str | None = None) -> dict[str, str]:
@@ -306,6 +259,18 @@ def should_skip_same_gateway(failed_cand: dict[str, Any], next_cand: dict[str, A
     return u1 == u2
 
 
+def _resolve_candidate_base_url(cand: dict[str, Any], user_config: dict[str, Any] | None = None) -> str:
+    direct = str(cand.get("base_url") or "").strip().rstrip("/").lower()
+    if direct:
+        return direct
+    if isinstance(user_config, dict):
+        bname = str(cand.get("backend") or "").strip().lower()
+        bcfg = (user_config.get("backends") or {}).get(bname)
+        if isinstance(bcfg, dict):
+            return str(bcfg.get("base_url") or "").strip().rstrip("/").lower()
+    return ""
+
+
 def select_fallback_candidates(
     pool: list[dict[str, Any]],
     *,
@@ -316,10 +281,15 @@ def select_fallback_candidates(
     respect_cooldown: bool = True,
     now: float | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], str]:
-    """Filter & order pool candidates per §5 (scene floor, tool floor, cooldowns, optional demotion)."""
+    """Filter & order pool candidates per §5 (scene floor, tool floor, breakers, cooldowns, optional demotion).
+
+    Pure read-only selector: NEVER writes to disk. Canary/demotion counters are returned
+    via candidate metadata (`_demoted_primary_key` / `_is_canary_run`) for post-dispatch update.
+    """
     fb_cfg = get_fallback_config(user_config)
     eligible: list[dict[str, Any]] = []
     skipped_notes: list[str] = []
+    now_ts = time.time() if now is None else float(now)
 
     for idx, cand in enumerate(pool):
         bname = str(cand.get("backend") or "").strip().lower()
@@ -329,24 +299,36 @@ def select_fallback_candidates(
         if requires_tools and bname == "api":
             skipped_notes.append(f"{_label(cand)}: api_requires_tools")
             continue
-        # Enforce scene floor against known/declared bands; never reject unknown custom user models.
+        # Enforce scene floor against known/declared bands; never falsely drop unknown custom models.
+        ov = catalog.get_model_override(cand.get("model"), user_config)
         is_known_or_group = (
             cand.get("kind") == "route_group"
+            or bool(cand.get("capability_band"))
+            or bool(ov.get("capability_band"))
             or bool(catalog.lookup_model(str(cand.get("model") or ""), user_config=user_config).get("known"))
-            or band == "fast"
         )
         if idx > 0 and is_known_or_group and not routing_scores.band_satisfies_scene(band, scene):
             skipped_notes.append(f"{_label(cand)}: band_below_floor({band}<{routing_scores.scene_min_band(scene)})")
             continue
         tk = candidate_target_key(cand)
+        cand_url = _resolve_candidate_base_url(cand, user_config)
+        # Persistent flagship-leak circuit breaker is ALWAYS enforced (regardless of respect_cooldown).
+        leak_blocked, leak_reason = routing_scores.is_flagship_leak_blocked(
+            tk, backend=bname, base_url=cand_url, state_dir=state_dir, now=now_ts
+        )
+        if leak_blocked:
+            skipped_notes.append(f"{tk}: flagship_leak_breaker({leak_reason})")
+            continue
         if respect_cooldown:
-            in_cd, rem, cd_reason = routing_scores.is_in_cooldown(tk, state_dir=state_dir, now=now)
+            in_cd, rem, cd_reason = routing_scores.is_in_cooldown(tk, state_dir=state_dir, now=now_ts)
             if in_cd:
                 skipped_notes.append(f"{tk}: cooldown({cd_reason}, {rem:.0f}s)")
                 continue
         c_copy = dict(cand)
         c_copy["capability_band"] = band
         c_copy["target_key"] = tk
+        if cand_url and not c_copy.get("base_url"):
+            c_copy["base_url"] = cand_url
         eligible.append(c_copy)
 
     # Issue #162: On multi-turn tool scenes, soft-deprioritize explicit `cache_sticky is False`
@@ -361,24 +343,30 @@ def select_fallback_candidates(
     if fb_cfg["quality_demotion"] == "auto_same_tier" and len(eligible) >= 2:
         prim = eligible[0]
         p_sc = routing_scores.get_score(
-            prim["target_key"], scene, capability_band=prim["capability_band"], state_dir=state_dir, user_config=user_config, now=now
+            prim["target_key"], scene, capability_band=prim["capability_band"], state_dir=state_dir, user_config=user_config, now=now_ts
         )
-        is_canary = int(p_sc.get("runs_total") or 0) > 0 and (int(p_sc["runs_total"]) % 10 == 0)
-        if p_sc["band"] == "degraded" and not is_canary:
-            for b_idx in range(1, len(eligible)):
-                bak = eligible[b_idx]
-                if not routing_scores.band_satisfies_scene(bak["capability_band"], scene):
-                    continue
-                b_sc = routing_scores.get_score(
-                    bak["target_key"], scene, capability_band=bak["capability_band"], state_dir=state_dir, user_config=user_config, now=now
-                )
-                if b_sc["score"] >= 65.0:
-                    eligible[0], eligible[b_idx] = eligible[b_idx], eligible[0]
-                    demoted_tag = (
-                        f"[DEMOTED: {prim['target_key']}({int(round(p_sc['score']))}) -> "
-                        f"{bak['target_key']}({int(round(b_sc['score']))})]"
+        if p_sc["band"] == "degraded":
+            dem_skips = int(p_sc.get("demoted_skips") or 0)
+            dem_since = float(p_sc.get("demoted_since_ts") or 0.0)
+            is_canary = (dem_skips >= 10) or (dem_since > 0.0 and (now_ts - dem_since) >= 7.0 * 86400.0)
+            if is_canary:
+                eligible[0]["_is_canary_run"] = True
+            else:
+                for b_idx in range(1, len(eligible)):
+                    bak = eligible[b_idx]
+                    if not routing_scores.band_satisfies_scene(bak["capability_band"], scene):
+                        continue
+                    b_sc = routing_scores.get_score(
+                        bak["target_key"], scene, capability_band=bak["capability_band"], state_dir=state_dir, user_config=user_config, now=now_ts
                     )
-                    break
+                    if b_sc["score"] >= 65.0 and (b_sc["n_eff"] >= 2.0 or p_sc["score"] < 40.0):
+                        eligible[0], eligible[b_idx] = eligible[b_idx], eligible[0]
+                        eligible[0]["_demoted_primary_key"] = prim["target_key"]
+                        demoted_tag = (
+                            f"[DEMOTED: {prim['target_key']}({int(round(p_sc['score']))}) -> "
+                            f"{bak['target_key']}({int(round(b_sc['score']))})]"
+                        )
+                        break
 
     return eligible[: fb_cfg["max_attempts"]], skipped_notes, demoted_tag
 
@@ -471,25 +459,47 @@ def classify_outage_error(
     config_error: bool = False,
     read_only_violation: bool = False,
     circuit_breaker_tripped: bool = False,
+    flagship_leak_detected: bool = False,
+    stall_detected: bool = False,
     cli_missing: bool = False,
+    turns: int | None = None,
+    total_tokens: int | None = None,
+    exit_code: int | None = None,
 ) -> str | None:
-    """Classify ONLY external availability outages as fallback-eligible.
+    """Classify ONLY external availability outages as fallback-eligible (aligned 1:1 with routing_scores).
 
-    Timeouts, read-only violations, and circuit-breaker trips ALWAYS return ``None``
-    (never fall back). Generic task/model failures and auth/config errors (401/403,
-    invalid model) also return ``None``.
+    Productive timeouts (`turns >= 1` or `total_tokens > 0`), read-only violations,
+    circuit-breaker trips, flagship leaks, stalls, and auth/config errors ALWAYS return ``None``.
+    Zero-progress hangs (`timed_out` + 0 turns + 0 tokens) and zero-progress CLI crashes
+    (`exit_code != 0` + 0 turns + 0 tokens) are fallback-eligible outages.
     """
-    if timed_out or read_only_violation or circuit_breaker_tripped:
+    if (
+        read_only_violation
+        or circuit_breaker_tripped
+        or flagship_leak_detected
+        or stall_detected
+        or config_error
+    ):
         return None
     if cli_missing:
         return "cli_missing"
-    if config_error:
-        return None
     haystack = (error_text or "").lower()
     if haystack.strip():
+        for needle in routing_scores._AUTH_CONFIG_PATTERNS:
+            if needle in haystack:
+                return None
+        for needle in routing_scores._CONTEXT_OVERFLOW_PATTERNS:
+            if needle in haystack:
+                return None
         for needle, label in _OUTAGE_PATTERNS:
             if needle in haystack:
                 return label
+    if timed_out:
+        if turns == 0 and total_tokens == 0:
+            return "zero_progress_hang"
+        return None
+    if exit_code is not None and exit_code != 0 and turns == 0 and total_tokens == 0:
+        return "cli_crash"
     return None
 
 

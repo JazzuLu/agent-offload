@@ -36,9 +36,14 @@ REWORK_WINDOW_SEC = 900.0
 REWORK_MIN_LINES = 20
 REWORK_MIN_EDITS = 2
 
-DEFAULT_OUTAGE_COOLDOWN_SEC = 120.0
+DEFAULT_OUTAGE_COOLDOWN_SEC = 60.0
 DEFAULT_RATE_LIMIT_COOLDOWN_SEC = 30.0
+MAX_OUTAGE_COOLDOWN_SEC = 600.0
 DRIFT_SHARE_THRESHOLD = 0.30
+REVIEW_EVIDENCED_DELTA_ALPHA = 0.35
+_REVIEW_UNTRUSTED_MAX_RATIO = 0.7985
+PENDING_REWORK_MAX = 200
+_RETRY_AFTER_RE = re.compile(r"retry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 
 REVIEW_SCENES: frozenset[str] = frozenset({"review-diff", "check-plan"})
 CAPABILITY_BANDS: tuple[str, ...] = ("fast", "read", "exec", "strong_review")
@@ -82,12 +87,18 @@ _OUTAGE_NEEDLES: tuple[tuple[str, str], ...] = (
     ("http 429", "http_429"),
     ("status 429", "http_429"),
     ("error 429", "http_429"),
+    ("error code: 429", "http_429"),
     ("429 too many", "http_429"),
+    ("429 rate", "http_429"),
     ("service unavailable", "http_5xx"),
     ("bad gateway", "http_5xx"),
     ("upstream unavailable", "http_5xx"),
     ("overloaded", "http_5xx"),
     ("server_error", "http_5xx"),
+    ("error code: 504", "http_5xx"),
+    ("error code: 503", "http_5xx"),
+    ("error code: 502", "http_5xx"),
+    ("error code: 500", "http_5xx"),
     ("http 504", "http_5xx"),
     ("http 503", "http_5xx"),
     ("http 502", "http_5xx"),
@@ -96,17 +107,26 @@ _OUTAGE_NEEDLES: tuple[tuple[str, str], ...] = (
     ("status 503", "http_5xx"),
     ("status 502", "http_5xx"),
     ("status 500", "http_5xx"),
+    ("500 internal", "http_5xx"),
     ("insufficient_quota", "quota_exhausted"),
+    ("exceeded your current quota", "quota_exhausted"),
     ("quota_exceeded", "quota_exhausted"),
     ("quota exceeded", "quota_exhausted"),
     ("quota_exhausted", "quota_exhausted"),
     ("resource_exhausted", "quota_exhausted"),
+    ("resource exhausted", "quota_exhausted"),
     ("credit balance", "quota_exhausted"),
+    ("billing error", "quota_exhausted"),
     ("billing_hard_limit", "quota_exhausted"),
+    ("capacity exceeded", "quota_exhausted"),
     ("econnrefused", "provider_unavailable"),
     ("connection refused", "provider_unavailable"),
     ("not found on path", "cli_missing"),
     ("command not found", "cli_missing"),
+    ("no such file or directory", "cli_missing"),
+    ("cli not found", "cli_missing"),
+    ("not installed", "cli_missing"),
+    ("is not available", "cli_missing"),
 )
 
 
@@ -309,6 +329,7 @@ def _empty_store(now_ts: float) -> dict[str, Any]:
         "recent_exec_files": [],
         "applied_reworks": [],
         "applied_feedback": [],
+        "pending_rework_events": [],
         "model_shares": {},
     }
 
@@ -351,7 +372,7 @@ def _load_store_raw(path: pathlib.Path, *, now_ts: float, for_write: bool) -> tu
     for k in ("entries", "availability", "model_shares"):
         if isinstance(raw.get(k), dict):
             store[k] = raw[k]
-    for k in ("recent_exec_files", "applied_reworks", "applied_feedback"):
+    for k in ("recent_exec_files", "applied_reworks", "applied_feedback", "pending_rework_events"):
         if isinstance(raw.get(k), list):
             store[k] = raw[k]
     store["updated_at"] = str(raw.get("updated_at") or _utc_iso(now_ts))
@@ -426,6 +447,38 @@ def _get_or_init_entry(
     return rec
 
 
+def _target_key_backend(target_key: str) -> str:
+    raw = str(target_key or "").strip().lower()
+    if ":" in raw:
+        rest = raw.split(":", 1)[1]
+        if "/" in rest:
+            return rest.split("/", 1)[0].strip()
+    return ""
+
+
+def _parse_retry_after_sec(evt: dict[str, Any]) -> float | None:
+    raw_ra = evt.get("retry_after")
+    if isinstance(raw_ra, (int, float)) and raw_ra > 0:
+        return float(raw_ra)
+    if isinstance(raw_ra, str) and raw_ra.strip():
+        try:
+            v = float(raw_ra.strip())
+            if v > 0:
+                return v
+        except ValueError:
+            pass
+    err_text = str(evt.get("error") or "")
+    m = _RETRY_AFTER_RE.search(err_text)
+    if m:
+        try:
+            v = float(m.group(1))
+            if v > 0:
+                return v
+        except ValueError:
+            pass
+    return None
+
+
 def record_run_outcome(
     evt: dict[str, Any],
     *,
@@ -434,6 +487,9 @@ def record_run_outcome(
     gray: bool = False,
     capability_band: str | None = None,
     resolved_model: str | None = None,
+    demoted_primary_key: str | None = None,
+    is_canary_run: bool = False,
+    base_url: str | None = None,
     state_dir: str | pathlib.Path | None = None,
     user_config: dict[str, Any] | None = None,
     now: float | None = None,
@@ -454,7 +510,24 @@ def record_run_outcome(
         if ro_forward:
             return {"category": cat, "reason": "forward_compat_readonly", "updated": False}
 
-        # Availability path: update outages & cooldown ONLY (zero capability change).
+        bucket = make_bucket(scene, gray=gray)
+        base_scene = (scene or "research").strip().lower().split("@", 1)[0]
+
+        def _update_canary_bookkeeping() -> None:
+            entries = store.get("entries") or {}
+            if demoted_primary_key and demoted_primary_key != target_key:
+                dem_rec = entries.get(entry_key(demoted_primary_key, bucket))
+                if isinstance(dem_rec, dict):
+                    dem_rec["demoted_skips"] = int(dem_rec.get("demoted_skips") or 0) + 1
+                    if float(dem_rec.get("demoted_since_ts") or 0.0) <= 0.0:
+                        dem_rec["demoted_since_ts"] = now_ts
+            if is_canary_run:
+                c_rec = entries.get(entry_key(target_key, bucket))
+                if isinstance(c_rec, dict):
+                    c_rec["demoted_skips"] = 0
+                    c_rec["demoted_since_ts"] = now_ts
+
+        # Availability path: update outages & bounded exponential cooldown ONLY (zero capability change).
         if cat == "availability":
             avail = store.setdefault("availability", {})
             arec = avail.get(target_key)
@@ -467,22 +540,33 @@ def record_run_outcome(
             arec["outages_7d"] = len(outages)
             arec["last_outage_at"] = _utc_iso(now_ts)
             arec["last_reason"] = reason
+            consec = int(arec.get("consecutive_outages") or 0) + 1
+            arec["consecutive_outages"] = consec
             fb_cfg = (user_config or {}).get("fallback") if isinstance(user_config, dict) else {}
             if not isinstance(fb_cfg, dict):
                 fb_cfg = {}
-            cd_sec = (
+            base_cd = (
                 float(fb_cfg.get("rate_limit_cooldown_sec", DEFAULT_RATE_LIMIT_COOLDOWN_SEC))
                 if reason == "http_429"
                 else float(fb_cfg.get("outage_cooldown_sec", DEFAULT_OUTAGE_COOLDOWN_SEC))
             )
+            exp_cd = min(MAX_OUTAGE_COOLDOWN_SEC, max(0.0, base_cd) * (2 ** (consec - 1)))
+            retry_after = _parse_retry_after_sec(evt)
+            cd_sec = min(MAX_OUTAGE_COOLDOWN_SEC, max(exp_cd, retry_after)) if retry_after is not None else exp_cd
             arec["cooldown_until"] = max(float(arec.get("cooldown_until") or 0.0), now_ts + max(0.0, cd_sec))
             avail[target_key] = arec
+            if is_canary_run:
+                _update_canary_bookkeeping()
             _save_store(path, store, now_ts)
-            return {"category": "availability", "reason": reason, "updated": True, "cooldown_until": arec["cooldown_until"]}
+            return {
+                "category": "availability",
+                "reason": reason,
+                "updated": True,
+                "cooldown_until": arec["cooldown_until"],
+                "consecutive_outages": consec,
+            }
 
         # Capability path: decayed Beta posterior update.
-        bucket = make_bucket(scene, gray=gray)
-        base_scene = (scene or "research").strip().lower().split("@", 1)[0]
         rec = _get_or_init_entry(store, target_key, bucket, capability_band=capability_band, now_ts=now_ts)
         pa = float(rec["prior_alpha"])
         pb = float(rec["prior_beta"])
@@ -499,7 +583,8 @@ def record_run_outcome(
         d_beta = 0.0
 
         if base_scene in REVIEW_SCENES:
-            # Anti-rubber-stamp rule (§3.4): review scenes NEVER earn automatic +alpha on ok.
+            # Evidence-graded review scoring (§5.1): bare ok gets Δα=0; evidenced clean review adds +0.35 clamped <= 79.9
+            # unless `review_trusted_unlocked` was unlocked via feedback --up or verified Round-2 catch.
             if reason == "flagship_leak":
                 d_beta = 2.5
             elif reason in ("stall_detected", "unproductive_timeout"):
@@ -511,6 +596,19 @@ def record_run_outcome(
                 d_beta = 0.75
             elif reason == "execution_failure":
                 d_beta = 1.5
+            elif reason == "ok":
+                if evt.get("review_round2_catch"):
+                    rec["review_trusted_unlocked"] = True
+                verified_cites = int(evt.get("verified_citations") or 0)
+                structured = bool(evt.get("structured_review", True))
+                if (
+                    verified_cites >= 1
+                    and structured
+                    and not evt.get("unverified_paths")
+                    and not evt.get("unparseable_verdict")
+                    and not evt.get("proxy_masking_notes")
+                ):
+                    d_alpha = REVIEW_EVIDENCED_DELTA_ALPHA
         else:
             if reason == "ok":
                 d_alpha = 1.0
@@ -532,6 +630,10 @@ def record_run_outcome(
         d_beta = min(MAX_RUN_DELTA_BETA, d_beta)
         new_alpha = prev["alpha"] + d_alpha
         new_beta = prev["beta"] + d_beta
+        if base_scene in REVIEW_SCENES and d_alpha > 0.0 and not rec.get("review_trusted_unlocked"):
+            max_alpha = (_REVIEW_UNTRUSTED_MAX_RATIO / (1.0 - _REVIEW_UNTRUSTED_MAX_RATIO)) * new_beta
+            if new_alpha > max_alpha:
+                new_alpha = max(prev["alpha"], max_alpha)
         after = compute_decayed_posterior(
             new_alpha, new_beta, pa, pb, last_event_ts=now_ts, now=now_ts
         )
@@ -540,6 +642,29 @@ def record_run_outcome(
         rec["runs_total"] = int(rec.get("runs_total") or 0) + 1
         rec["last_delta"] = round(after["score"] - old_score, 2)
         rec["last_event_at"] = _utc_iso(now_ts)
+
+        # Reset consecutive outage streak on first healthy `ok`.
+        if reason == "ok":
+            arec_ok = (store.get("availability") or {}).get(target_key)
+            if isinstance(arec_ok, dict) and arec_ok.get("consecutive_outages"):
+                arec_ok["consecutive_outages"] = 0
+
+        # Persistent flagship-leak circuit breaker (§4.3).
+        if reason == "flagship_leak":
+            avail = store.setdefault("availability", {})
+            arec_leak = avail.get(target_key)
+            if not isinstance(arec_leak, dict):
+                arec_leak = {"outages": [], "cooldown_until": 0.0, "last_outage_at": ""}
+            arec_leak["flagship_leak_blocked"] = True
+            arec_leak["flagship_leak_model"] = str(resolved_model or evt.get("resolved_model") or "")
+            arec_leak["flagship_leak_backend"] = _target_key_backend(target_key)
+            norm_url = str(base_url or evt.get("base_url") or "").strip().rstrip("/").lower()
+            if norm_url:
+                arec_leak["flagship_leak_base_url"] = norm_url
+            arec_leak["flagship_leak_at"] = _utc_iso(now_ts)
+            avail[target_key] = arec_leak
+
+        _update_canary_bookkeeping()
 
         drift_detected = False
         if resolved_model and str(resolved_model).strip():
@@ -611,7 +736,17 @@ def get_score(
     bucket = make_bucket(scene, gray=gray)
     pa, pb = prior_for_band(capability_band, bucket)
     neutral = compute_decayed_posterior(pa, pb, pa, pb, last_event_ts=now_ts, now=now_ts)
-    neutral.update({"target_key": target_key, "bucket": bucket, "runs_total": 0, "last_delta": 0.0, "cold_start": True})
+    neutral.update(
+        {
+            "target_key": target_key,
+            "bucket": bucket,
+            "runs_total": 0,
+            "last_delta": 0.0,
+            "demoted_skips": 0,
+            "demoted_since_ts": 0.0,
+            "cold_start": True,
+        }
+    )
     if not _local_learning_enabled(user_config):
         return neutral
     path = scores_path(state_dir)
@@ -637,10 +772,81 @@ def get_score(
             "reworks": int(rec.get("reworks") or 0),
             "stalls": int(rec.get("stalls") or 0),
             "last_delta": float(rec.get("last_delta") or 0.0),
+            "demoted_skips": int(rec.get("demoted_skips") or 0),
+            "demoted_since_ts": float(rec.get("demoted_since_ts") or 0.0),
+            "review_trusted_unlocked": bool(rec.get("review_trusted_unlocked", False)),
             "cold_start": False,
         }
     )
     return post
+
+
+def is_flagship_leak_blocked(
+    target_key: str,
+    *,
+    backend: str = "",
+    base_url: str = "",
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> tuple[bool, str]:
+    """Pure read returning ``(blocked, reason)`` for persistent flagship-leak circuit breaker (§4.3).
+
+    Blocks both the leaking `target_key` itself and any sibling sharing the same
+    non-empty `(backend, base_url)`.
+    """
+    now_ts = time.time() if now is None else float(now)
+    store, ro_forward = _load_store_raw(scores_path(state_dir), now_ts=now_ts, for_write=False)
+    if ro_forward:
+        return False, ""
+    avail = store.get("availability") or {}
+    arec = avail.get(target_key)
+    if isinstance(arec, dict) and arec.get("flagship_leak_blocked"):
+        return True, str(arec.get("flagship_leak_model") or "flagship_leak")
+
+    norm_bk = str(backend or _target_key_backend(target_key)).strip().lower()
+    norm_url = str(base_url or "").strip().rstrip("/").lower()
+    if norm_bk and norm_url:
+        for k, rec in avail.items():
+            if not isinstance(rec, dict) or not rec.get("flagship_leak_blocked"):
+                continue
+            rec_bk = str(rec.get("flagship_leak_backend") or _target_key_backend(str(k))).strip().lower()
+            rec_url = str(rec.get("flagship_leak_base_url") or "").strip().rstrip("/").lower()
+            if rec_bk == norm_bk and rec_url == norm_url:
+                return True, f"same_gateway:{k}"
+    return False, ""
+
+
+def unblock_flagship_leak(
+    target_key: str,
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Clear only the flagship-leak breaker for `target_key` without wiping historical Beta scores."""
+    tk = str(target_key or "").strip()
+    if not tk:
+        return {"ok": False, "reason": "target_key_required", "unblocked": False}
+    now_ts = time.time() if now is None else float(now)
+    path = scores_path(state_dir)
+    platform_io.ensure_private_dir(path.parent)
+    with platform_io.file_lock(path.with_suffix(".lock")):
+        store, ro_forward = _load_store_raw(path, now_ts=now_ts, for_write=True)
+        if ro_forward:
+            return {"ok": False, "reason": "forward_compat_readonly", "unblocked": False}
+        avail = store.get("availability") or {}
+        arec = avail.get(tk)
+        if not isinstance(arec, dict) or not arec.get("flagship_leak_blocked"):
+            return {"ok": True, "target_key": tk, "unblocked": False}
+        for key in (
+            "flagship_leak_blocked",
+            "flagship_leak_model",
+            "flagship_leak_base_url",
+            "flagship_leak_backend",
+            "flagship_leak_at",
+        ):
+            arec.pop(key, None)
+        _save_store(path, store, now_ts)
+        return {"ok": True, "target_key": tk, "unblocked": True}
 
 
 def is_in_cooldown(
@@ -670,12 +876,14 @@ def record_exec_files(
     repo_root: str,
     touched_files: list[str],
     *,
+    scene: str = "exec",
+    capability_band: str | None = None,
     is_worktree: bool = False,
     state_dir: str | pathlib.Path | None = None,
     user_config: dict[str, Any] | None = None,
     now: float | None = None,
 ) -> None:
-    """Record recently mutated files from a succeeded exec run for lazy rework folding."""
+    """Record recently mutated files from a succeeded write run for lazy rework folding."""
     if not _local_learning_enabled(user_config) or not run_id or not touched_files:
         return
     now_ts = time.time() if now is None else float(now)
@@ -692,10 +900,13 @@ def record_exec_files(
             if isinstance(r, dict) and float(r.get("completed_ts") or 0.0) >= cutoff
         ]
         norm_files = sorted({f.replace("\\", "/").lstrip("./") for f in touched_files if f})
+        norm_scene = (scene or "exec").strip().lower()
         recent.append(
             {
                 "run_id": str(run_id),
                 "target_key": target_key,
+                "scene": norm_scene,
+                "capability_band": capability_band or ("exec" if norm_scene == "exec" else None),
                 "repo_root": str(repo_root),
                 "touched_files": norm_files,
                 "is_worktree": bool(is_worktree),
@@ -750,33 +961,63 @@ def fold_rework_events(
 ) -> int:
     """Lazily fold ``routing_events.jsonl`` rework candidates into ``routing_scores.json``.
 
+    Uses atomic ``os.replace`` rotation (NEVER truncates ``routing_events.jsonl`` in place)
+    so concurrent lockless ``O_APPEND`` writers in ``pre_tool_guard.py`` lose zero events.
     Conservative anti-false-positive rules (§3.5):
-    - Exactly ONE recent non-worktree exec run touched the file in the same repo_root within 15 min.
+    - Exactly ONE recent non-worktree write run touched the file in the same repo_root within 15 min.
     - Both thresholds must be met: >= 20 cumulative changed lines AND >= 2 edits on that file.
-    - Applied at most once per ``run_id`` (``Δβ = +2.5``).
+    - Applied at most once per ``run_id`` (``Δβ = +2.5``), attributed to the matched run's actual ``scene``.
     """
     if not _local_learning_enabled(user_config):
         return 0
     ev_path = events_path(state_dir)
-    if not ev_path.is_file():
-        return 0
-    now_ts = time.time() if now is None else float(now)
     path = scores_path(state_dir)
+    leftover_rotated = sorted(ev_path.parent.glob("routing_events.processing.*.jsonl")) if ev_path.parent.is_dir() else []
+    has_ev_file = ev_path.is_file() and ev_path.stat().st_size > 0
+    if not has_ev_file and not leftover_rotated and not path.is_file():
+        return 0
+
+    now_ts = time.time() if now is None else float(now)
     platform_io.ensure_private_dir(path.parent)
     applied_count = 0
     with platform_io.file_lock(path.with_suffix(".lock")):
         store, ro_forward = _load_store_raw(path, now_ts=now_ts, for_write=True)
         if ro_forward:
             return 0
-        try:
-            raw_lines = ev_path.read_text(encoding="utf-8").splitlines()
-        except OSError:
-            return 0
-        if not raw_lines:
+
+        rotated_files: list[pathlib.Path] = (
+            sorted(ev_path.parent.glob("routing_events.processing.*.jsonl")) if ev_path.parent.is_dir() else []
+        )
+        if ev_path.is_file() and ev_path.stat().st_size > 0:
+            candidate_rot = ev_path.with_name(f"routing_events.processing.{os.getpid()}.{time.time_ns()}.jsonl")
+            try:
+                os.replace(str(ev_path), str(candidate_rot))
+                rotated_files.append(candidate_rot)
+            except OSError:
+                pass
+
+        raw_lines: list[str] = []
+        readable_rotated: list[pathlib.Path] = []
+        for rpath in rotated_files:
+            try:
+                raw_lines.extend(rpath.read_text(encoding="utf-8", errors="replace").splitlines())
+                readable_rotated.append(rpath)
+            except OSError:
+                # Preserve unreadable rotated file on disk for later recovery (never unlink on read failure).
+                continue
+
+        existing_pending = [
+            e for e in (store.get("pending_rework_events") or []) if isinstance(e, dict)
+        ]
+        if not raw_lines and not existing_pending:
+            for rpath in readable_rotated:
+                try:
+                    rpath.unlink()
+                except OSError:
+                    pass
             return 0
 
-        # Group events by (repo_root, file)
-        grouped: dict[tuple[str, str], list[dict[str, Any]]] = {}
+        new_events: list[dict[str, Any]] = []
         for line in raw_lines:
             line = line.strip()
             if not line:
@@ -785,42 +1026,52 @@ def fold_rework_events(
                 ev = json.loads(line)
             except ValueError:
                 continue
-            if not isinstance(ev, dict):
-                continue
+            if isinstance(ev, dict) and str(ev.get("repo_root") or "") and str(ev.get("file") or ""):
+                new_events.append(ev)
+
+        cutoff_ts = now_ts - REWORK_WINDOW_SEC
+        merged_events: list[dict[str, Any]] = [
+            e
+            for e in (existing_pending + new_events)
+            if float(e.get("ts") or 0.0) >= cutoff_ts
+        ][-PENDING_REWORK_MAX:]
+
+        grouped: dict[tuple[str, str], list[tuple[int, dict[str, Any]]]] = {}
+        for idx, ev in enumerate(merged_events):
             key = (str(ev.get("repo_root") or ""), str(ev.get("file") or ""))
             if key[0] and key[1]:
-                grouped.setdefault(key, []).append(ev)
+                grouped.setdefault(key, []).append((idx, ev))
 
         applied_set = set(str(x) for x in store.get("applied_reworks", []))
         recent_execs = [r for r in store.get("recent_exec_files", []) if isinstance(r, dict)]
+        consumed_indices: set[int] = set()
 
-        for (repo_root, rel_file), evs in grouped.items():
-            # Find matching exec runs in the same repo that touched this file.
+        for (repo_root, rel_file), indexed_evs in grouped.items():
             matching = [
                 r
                 for r in recent_execs
                 if r.get("repo_root") == repo_root and rel_file in (r.get("touched_files") or [])
             ]
-            # Ambiguous across multiple runs -> skip (never guess).
             if len(matching) != 1:
                 continue
             run_rec = matching[0]
             if run_rec.get("is_worktree"):
-                # Exclude --worktree runs being ported into main tree.
                 continue
             rid = str(run_rec.get("run_id") or "")
             if not rid or rid in applied_set:
                 continue
             completed_ts = float(run_rec.get("completed_ts") or 0.0)
             in_win = [
-                e
-                for e in evs
+                (idx, e)
+                for idx, e in indexed_evs
                 if completed_ts <= float(e.get("ts") or 0.0) <= completed_ts + REWORK_WINDOW_SEC
             ]
-            total_lines = sum(int(e.get("changed_lines") or 0) for e in in_win)
+            total_lines = sum(int(e.get("changed_lines") or 0) for _, e in in_win)
             if len(in_win) >= REWORK_MIN_EDITS and total_lines >= REWORK_MIN_LINES:
                 tk = str(run_rec.get("target_key") or "")
-                rec = _get_or_init_entry(store, tk, "exec", capability_band="exec", now_ts=now_ts)
+                run_scene = str(run_rec.get("scene") or "exec").strip().lower() or "exec"
+                cap_band = run_rec.get("capability_band") or ("exec" if run_scene == "exec" else None)
+                rec = _get_or_init_entry(store, tk, run_scene, capability_band=cap_band, now_ts=now_ts)
                 pa, pb = float(rec["prior_alpha"]), float(rec["prior_beta"])
                 prev = compute_decayed_posterior(
                     float(rec["alpha"]),
@@ -839,14 +1090,20 @@ def fold_rework_events(
                 rec["last_event_at"] = _utc_iso(now_ts)
                 applied_set.add(rid)
                 applied_count += 1
+                for idx, _ in in_win:
+                    consumed_indices.add(idx)
 
+        store["pending_rework_events"] = [
+            ev for idx, ev in enumerate(merged_events) if idx not in consumed_indices
+        ][-PENDING_REWORK_MAX:]
         store["applied_reworks"] = list(applied_set)[-200:]
+        # Only unlink rotated files AFTER _save_store persists pending/folded state safely.
         _save_store(path, store, now_ts)
-        # Clear folded events file safely.
-        try:
-            ev_path.write_text("", encoding="utf-8")
-        except OSError:
-            pass
+        for rpath in readable_rotated:
+            try:
+                rpath.unlink()
+            except OSError:
+                pass
     return applied_count
 
 
@@ -881,6 +1138,7 @@ def record_feedback(
         if fb_key in applied:
             return {"ok": False, "reason": "already_recorded"}
         bucket = make_bucket(scene, gray=gray)
+        base_scene = (scene or "research").strip().lower().split("@", 1)[0]
         rec = _get_or_init_entry(store, target_key, bucket, now_ts=now_ts)
         pa, pb = float(rec["prior_alpha"]), float(rec["prior_beta"])
         prev = compute_decayed_posterior(
@@ -896,6 +1154,8 @@ def record_feedback(
         after = compute_decayed_posterior(new_alpha, new_beta, pa, pb, last_event_ts=now_ts, now=now_ts)
         rec["alpha"] = round(new_alpha, 4)
         rec["beta"] = round(new_beta, 4)
+        if norm_dir == "up" and base_scene in REVIEW_SCENES:
+            rec["review_trusted_unlocked"] = True
         rec["last_delta"] = round(after["score"] - prev["score"], 2)
         rec["last_event_at"] = _utc_iso(now_ts)
         applied.append(fb_key)
@@ -1002,12 +1262,27 @@ def fold_and_record_result(
     """Thin post-run hook called by runner.py (folds pending reworks & records outcome into res)."""
     try:
         fold_rework_events(state_dir=state_dir, user_config=user_config)
-        tk = make_target_key(str(getattr(res, "backend", "") or ""), str(getattr(res, "model", "") or ""))
+        gid = str(getattr(res, "group_id", "") or "").strip() or None
+        tk = make_target_key(
+            str(getattr(res, "backend", "") or ""),
+            str(getattr(res, "model", "") or ""),
+            group_id=gid,
+        )
+        cap_band = str(getattr(res, "capability_band", "") or "").strip() or None
+        is_gray = bool(getattr(res, "is_gray", False))
+        dem_prim = str(getattr(res, "demoted_primary_key", "") or "").strip() or None
+        is_canary = bool(getattr(res, "is_canary_run", False))
+        b_url = str(getattr(res, "base_url", "") or "").strip() or None
         sc = record_run_outcome(
             evt,
             target_key=tk,
             scene=str(getattr(res, "scene", "research") or "research"),
+            gray=is_gray,
+            capability_band=cap_band,
             resolved_model=getattr(res, "resolved_model", None),
+            demoted_primary_key=dem_prim,
+            is_canary_run=is_canary,
+            base_url=b_url,
             state_dir=state_dir,
             user_config=user_config,
         )
@@ -1016,5 +1291,24 @@ def fold_and_record_result(
             res.score_delta = sc.get("score_delta")
             if sc.get("band") == "degraded":
                 res.tune_hint = "⚠ run 'offload tune'"
+        if (
+            getattr(res, "ok", False)
+            and str(getattr(res, "access", "") or "") == "write"
+            and getattr(res, "run_id", "")
+        ):
+            touched = list(getattr(res, "touched_files", None) or [])
+            repo_root = str(getattr(res, "repo_root", "") or "")
+            if touched and repo_root:
+                record_exec_files(
+                    str(res.run_id),
+                    tk,
+                    repo_root,
+                    touched,
+                    scene=str(getattr(res, "scene", "exec") or "exec"),
+                    capability_band=cap_band,
+                    is_worktree=bool(getattr(res, "worktree_path", None)),
+                    state_dir=state_dir,
+                    user_config=user_config,
+                )
     except Exception:
         pass

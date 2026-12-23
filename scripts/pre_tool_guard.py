@@ -96,7 +96,7 @@ _PY_LAUNCHER_VER_RE = re.compile(r"^-3(?:\.\d+)?$")
 PATCH_FILE_RE = re.compile(r"^\*\*\*\s+(?:Update|Add|Delete)\s+File:\s*(.+?)\s*$", re.MULTILINE)
 CLAUDE_CODE_TOOLS = {"Read", "Edit", "MultiEdit", "Write", "Bash", "Agent", "Task"}
 CODEX_TOOLS = {"apply_patch", "shell", "exec_command", "shell_command", "spawn_agent", "subagent"}
-ALLOWED_SUBAGENT_MODELS = {"flash", "flash_lite", "haiku", "claude-haiku", "claude-3-5-haiku", "claude-haiku-4-5"}
+ALLOWED_SUBAGENT_MODELS = set(guard_policy.ALLOWED_SUBAGENT_MODELS)
 EXPLORE_SUBAGENT_TYPES = {"research", "explore", "search", "explorer"}
 _EXPLORE_SUBAGENT_RE = re.compile(r"\b(?:research|researcher|explore|explorer|search)\b", re.IGNORECASE)
 CURSOR_TOOLS = {"Shell", "StrReplace"}
@@ -107,12 +107,9 @@ SUBAGENT_LEASE_TTL_SEC = 1800
 NATIVE_REVIEW_MAX_ROUNDS = 2
 NATIVE_ROUNDS_WINDOW_SEC = 7200
 
-# Cheap-model token matching: token must be delimited by start/end or [-_./:\s] and may be
-# followed by a version digit (e.g. `gpt-5.4-mini`, `grok-code-fast-1`, `flash_lite`, `haiku-3.5`).
-_CHEAP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:flash|flash_lite|haiku|fast|mini|nano|spark)(?:$|[-_./:\s0-9])")
-# Flagship tokens (opus/sonnet/pro) are NEVER allowed as cheap subagent models,
-# even when followed by a version digit (`claude-opus-4`, `gemini-2.5-pro`, `pro-fast`).
-_FLAGSHIP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:opus|sonnet|pro)(?:$|[-_./:\s0-9])")
+# Cheap & flagship model regexes delegated to unified single-source `guard_policy.py` (#173).
+_CHEAP_MODEL_TOKEN_RE = guard_policy._CHEAP_SUBAGENT_TOKEN_RE
+_FLAGSHIP_MODEL_TOKEN_RE = guard_policy._HARD_FLAGSHIP_RE
 
 
 def _extract_patch_paths(patch_text: str) -> list[str]:
@@ -1245,17 +1242,12 @@ def _state_file(conv_id: str) -> pathlib.Path:
 
 
 def _is_cheap_subagent_model(model: str, extra_allowed: set[str] | None = None) -> bool:
-    """Return True only for explicit cheap models (never flagship `opus`/`sonnet`/`pro`)."""
-    norm = str(model or "").strip().lower()
-    if not norm or norm == "inherit":
-        return False
-    if _FLAGSHIP_MODEL_TOKEN_RE.search(norm):
-        return False
-    if norm in ALLOWED_SUBAGENT_MODELS or norm in {"fast", "mini", "nano", "spark"}:
-        return True
-    if extra_allowed and norm in extra_allowed:
-        return True
-    return bool(_CHEAP_MODEL_TOKEN_RE.search(norm))
+    """Return True only for explicit cheap models via unified `guard_policy` 2-tier gate (#173)."""
+    return guard_policy.is_cheap_subagent_model(
+        model,
+        extra_allowed=extra_allowed,
+        allowed_models=ALLOWED_SUBAGENT_MODELS,
+    )
 
 
 def _guard_audit_path() -> pathlib.Path:

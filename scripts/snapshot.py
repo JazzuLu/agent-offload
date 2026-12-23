@@ -573,3 +573,200 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
             if not matched_ok and first_err:
                 issues.append(first_err)
     return issues
+
+
+_REVIEW_STRUCTURED_RE = re.compile(
+    r"(?im)^\s*(?:[-*+]|\d+[.)]|#+)?\s*\*{0,2}(?:\[(?:HIGH|MEDIUM|LOW)\]|VERDICT\s*:|NO_ISSUES_FOUND)\*{0,2}"
+)
+
+
+def has_structured_review_signal(text: str) -> bool:
+    """Return True if review output contains structured severity/verdict markers."""
+    return bool(_REVIEW_STRUCTURED_RE.search(text or ""))
+
+
+def count_verified_file_line_citations(text: str, cwd: str) -> int:
+    """Count distinct local `path:line` citations in `text` that resolve to real lines inside `cwd`."""
+    if not text or not cwd:
+        return 0
+    try:
+        root = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return 0
+    if not root.is_dir():
+        return 0
+
+    line_counts: dict[pathlib.Path, int] = {}
+    basename_idx: dict[str, list[pathlib.Path]] | None = None
+    seen: set[str] = set()
+    verified = 0
+
+    def _get_lines(path_obj: pathlib.Path) -> int | None:
+        if path_obj not in line_counts:
+            try:
+                line_counts[path_obj] = len(path_obj.read_text(encoding="utf-8", errors="replace").splitlines())
+            except OSError:
+                return None
+        return line_counts[path_obj]
+
+    for raw_line in text.splitlines():
+        cleaned = _URL_STRIP_RE.sub("", raw_line)
+        for m in _CITED_PATH_LINE_RE.finditer(cleaned):
+            rel_str, start_s, end_s = m.group(1), m.group(2), m.group(3)
+            start_ln = int(start_s)
+            end_ln = int(end_s) if end_s else None
+            label = f"{rel_str}:{start_ln}" + (f"-{end_ln}" if end_ln is not None else "")
+            if label in seen:
+                continue
+            seen.add(label)
+            try:
+                cand = (root / rel_str).resolve()
+                cand.relative_to(root)
+            except (OSError, ValueError):
+                continue
+
+            candidates: list[pathlib.Path]
+            if cand.is_file():
+                candidates = [cand]
+            elif "/" not in rel_str and "\\" not in rel_str:
+                if basename_idx is None:
+                    basename_idx = _index_workspace_basenames(root)
+                candidates = []
+                for p in basename_idx.get(rel_str, ()):
+                    try:
+                        rp = p.resolve()
+                        rp.relative_to(root)
+                        if rp.is_file():
+                            candidates.append(rp)
+                    except (OSError, ValueError):
+                        continue
+            else:
+                candidates = []
+
+            for path_obj in candidates:
+                total = _get_lines(path_obj)
+                if total is None:
+                    continue
+                if 1 <= start_ln <= total and (end_ln is None or start_ln <= end_ln <= total):
+                    verified += 1
+                    break
+    return verified
+
+
+_PROXY_PLACEHOLDER_TOKEN_RE = re.compile(
+    r"\{\{(?:PERSON|ADDRESS|SECRET|EMAIL|PHONE|IP|USER|USERNAME|HOST|HOSTNAME|BUCKET|ACCOUNT|PASSWORD|MAC)_[A-Za-z0-9]{4,}\}\}"
+)
+_PROXY_PLACEHOLDER_CLAIM_RE = re.compile(
+    r"(?:为占位符|占位符未还原|未还原[^\n]{0,16}占位符|多为占位符|"
+    r"placeholder[s]?\s+(?:not\s+restored|unresolved|unrestored|redacted)|"
+    r"replaced\s+with\s+(?:opaque\s+)?placeholders?)",
+    re.IGNORECASE,
+)
+_BACKTICK_PATH_RE = re.compile(r"`([^`\n]{2,200})`")
+
+
+def _collect_local_source_samples(
+    text: str,
+    cwd: str,
+    files: list[str] | None = None,
+    *,
+    max_files: int = 12,
+    max_bytes: int = 200_000,
+) -> list[str]:
+    """Read a bounded set of local source files referenced by the run to avoid false-positive proxy alerts."""
+    if not cwd:
+        return []
+    try:
+        root = pathlib.Path(cwd).expanduser().resolve()
+    except OSError:
+        return []
+    if not root.is_dir():
+        return []
+
+    candidates: list[pathlib.Path] = []
+    seen: set[pathlib.Path] = set()
+
+    def _add_candidate(raw: str) -> None:
+        raw_s = raw.strip().rstrip(".,;:)")
+        if not raw_s or "://" in raw_s:
+            return
+        brace_m = re.match(r"^([^{]+)\{([^}]+)\}$", raw_s)
+        if brace_m:
+            prefix = brace_m.group(1)
+            for part in brace_m.group(2).split(","):
+                _add_candidate(prefix + part.strip())
+            return
+        p = pathlib.Path(raw_s).expanduser()
+        cand = p if p.is_absolute() else (root / p)
+        try:
+            resolved = cand.resolve()
+            resolved.relative_to(root)
+        except (OSError, ValueError):
+            return
+        if resolved.is_dir():
+            for child in sorted(resolved.iterdir()):
+                if len(candidates) >= max_files:
+                    break
+                if child.is_file() and child.suffix.lower() in (".md", ".markdown", ".txt", ".mdx", ".rst"):
+                    if child not in seen:
+                        seen.add(child)
+                        candidates.append(child)
+            return
+        if resolved.is_file() and resolved not in seen and len(candidates) < max_files:
+            seen.add(resolved)
+            candidates.append(resolved)
+
+    for f in files or []:
+        _add_candidate(str(f))
+    if len(candidates) < max_files:
+        for m in _BACKTICK_PATH_RE.finditer(text):
+            if len(candidates) >= max_files:
+                break
+            token = m.group(1).strip()
+            if "/" in token or token.endswith((".md", ".txt", ".py", ".ts", ".js", ".json")):
+                _add_candidate(token)
+
+    samples: list[str] = []
+    for path in candidates[:max_files]:
+        try:
+            if path.stat().st_size > max_bytes:
+                continue
+            samples.append(path.read_text(encoding="utf-8", errors="replace"))
+        except OSError:
+            continue
+    return samples
+
+
+def detect_proxy_masking_artifacts(
+    text: str,
+    cwd: str,
+    files: list[str] | None = None,
+) -> list[str]:
+    """Detect upstream privacy-proxy masking artifacts in worker output."""
+    if not text:
+        return []
+    notes: list[str] = []
+    raw_tokens = sorted(set(_PROXY_PLACEHOLDER_TOKEN_RE.findall(text)))
+    has_claim = bool(_PROXY_PLACEHOLDER_CLAIM_RE.search(text))
+    if not raw_tokens and not has_claim:
+        return []
+
+    samples = _collect_local_source_samples(text, cwd, files=files)
+
+    if raw_tokens:
+        foreign_tokens = [tok for tok in raw_tokens if not any(tok in s for s in samples)]
+        if foreign_tokens:
+            shown = ", ".join(foreign_tokens[:4])
+            more = f" (+{len(foreign_tokens) - 4} more)" if len(foreign_tokens) > 4 else ""
+            notes.append(f"un-rehydrated proxy placeholder(s) in output: {shown}{more}")
+
+    if has_claim and samples:
+        source_has_placeholders = any(
+            _PROXY_PLACEHOLDER_TOKEN_RE.search(s) or "占位符" in s or "placeholder" in s.lower()
+            for s in samples
+        )
+        if not source_has_placeholders:
+            notes.append(
+                "worker reported unresolved placeholders not present in source files (likely upstream privacy-proxy masking)"
+            )
+    return notes

@@ -231,7 +231,19 @@ class OffloadResult:
     demoted_tag: str = ""
     escalated_tag: str = ""
     resolved_model: str | None = None
+    resolved_model_observable: bool | None = None
     flagship_leak_detected: bool = False
+    group_id: str | None = None
+    capability_band: str | None = None
+    is_gray: bool = False
+    demoted_primary_key: str | None = None
+    is_canary_run: bool = False
+    base_url: str | None = None
+    exit_code: int | None = None
+    verified_citations: int = 0
+    structured_review: bool = False
+    touched_files: list[str] = field(default_factory=list)
+    repo_root: str | None = None
     lang_hint: str = ""
 
     def format_for_brain(
@@ -867,18 +879,6 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
     return _verify_cited_paths(text, cwd)
 
 
-_PROXY_PLACEHOLDER_TOKEN_RE = re.compile(
-    r"\{\{(?:PERSON|ADDRESS|SECRET|EMAIL|PHONE|IP|USER|USERNAME|HOST|HOSTNAME|BUCKET|ACCOUNT|PASSWORD|MAC)_[A-Za-z0-9]{4,}\}\}"
-)
-_PROXY_PLACEHOLDER_CLAIM_RE = re.compile(
-    r"(?:为占位符|占位符未还原|未还原[^\n]{0,16}占位符|多为占位符|"
-    r"placeholder[s]?\s+(?:not\s+restored|unresolved|unrestored|redacted)|"
-    r"replaced\s+with\s+(?:opaque\s+)?placeholders?)",
-    re.IGNORECASE,
-)
-_BACKTICK_PATH_RE = re.compile(r"`([^`\n]{2,200})`")
-
-
 def _collect_local_source_samples(
     text: str,
     cwd: str,
@@ -887,69 +887,10 @@ def _collect_local_source_samples(
     max_files: int = 12,
     max_bytes: int = 200_000,
 ) -> list[str]:
-    """Read a bounded set of local source files referenced by the run to avoid false-positive proxy alerts."""
-    if not cwd:
-        return []
-    try:
-        root = pathlib.Path(cwd).expanduser().resolve()
-    except OSError:
-        return []
-    if not root.is_dir():
-        return []
+    """Delegate local source sampling to leaf module `snapshot.py`."""
+    from snapshot import _collect_local_source_samples as _impl
 
-    candidates: list[pathlib.Path] = []
-    seen: set[pathlib.Path] = set()
-
-    def _add_candidate(raw: str) -> None:
-        raw_s = raw.strip().rstrip(".,;:)")
-        if not raw_s or "://" in raw_s:
-            return
-        # Expand simple brace groups like `dir/{README.md,facts.md}`
-        brace_m = re.match(r"^([^{]+)\{([^}]+)\}$", raw_s)
-        if brace_m:
-            prefix = brace_m.group(1)
-            for part in brace_m.group(2).split(","):
-                _add_candidate(prefix + part.strip())
-            return
-        p = pathlib.Path(raw_s).expanduser()
-        cand = p if p.is_absolute() else (root / p)
-        try:
-            resolved = cand.resolve()
-            resolved.relative_to(root)
-        except (OSError, ValueError):
-            return
-        if resolved.is_dir():
-            for child in sorted(resolved.iterdir()):
-                if len(candidates) >= max_files:
-                    break
-                if child.is_file() and child.suffix.lower() in (".md", ".markdown", ".txt", ".mdx", ".rst"):
-                    if child not in seen:
-                        seen.add(child)
-                        candidates.append(child)
-            return
-        if resolved.is_file() and resolved not in seen and len(candidates) < max_files:
-            seen.add(resolved)
-            candidates.append(resolved)
-
-    for f in files or []:
-        _add_candidate(str(f))
-    if len(candidates) < max_files:
-        for m in _BACKTICK_PATH_RE.finditer(text):
-            if len(candidates) >= max_files:
-                break
-            token = m.group(1).strip()
-            if "/" in token or token.endswith((".md", ".txt", ".py", ".ts", ".js", ".json")):
-                _add_candidate(token)
-
-    samples: list[str] = []
-    for path in candidates[:max_files]:
-        try:
-            if path.stat().st_size > max_bytes:
-                continue
-            samples.append(path.read_text(encoding="utf-8", errors="replace"))
-        except OSError:
-            continue
-    return samples
+    return _impl(text, cwd, files=files, max_files=max_files, max_bytes=max_bytes)
 
 
 def detect_proxy_masking_artifacts(
@@ -957,43 +898,10 @@ def detect_proxy_masking_artifacts(
     cwd: str,
     files: list[str] | None = None,
 ) -> list[str]:
-    """Detect upstream privacy-proxy masking artifacts in worker output.
+    """Delegate privacy-proxy artifact detection to leaf module `snapshot.py`."""
+    from snapshot import detect_proxy_masking_artifacts as _impl
 
-    Flags:
-    1. Un-rehydrated opaque proxy tokens (e.g. `{{PERSON_xxxx}}`, `{{SECRET_xxxx}}`)
-       that do not appear verbatim in inspected local source files.
-    2. Worker meta-claims reporting unresolved placeholders in source files when
-       inspected local source files contain neither `{{KIND_...}}` tokens nor literal
-       placeholder markers (e.g., an upstream privacy proxy masking public names
-       outbound and rehydrating inbound).
-    """
-    if not text:
-        return []
-    notes: list[str] = []
-    raw_tokens = sorted(set(_PROXY_PLACEHOLDER_TOKEN_RE.findall(text)))
-    has_claim = bool(_PROXY_PLACEHOLDER_CLAIM_RE.search(text))
-    if not raw_tokens and not has_claim:
-        return []
-
-    samples = _collect_local_source_samples(text, cwd, files=files)
-
-    if raw_tokens:
-        foreign_tokens = [tok for tok in raw_tokens if not any(tok in s for s in samples)]
-        if foreign_tokens:
-            shown = ", ".join(foreign_tokens[:4])
-            more = f" (+{len(foreign_tokens) - 4} more)" if len(foreign_tokens) > 4 else ""
-            notes.append(f"un-rehydrated proxy placeholder(s) in output: {shown}{more}")
-
-    if has_claim and samples:
-        source_has_placeholders = any(
-            _PROXY_PLACEHOLDER_TOKEN_RE.search(s) or "占位符" in s or "placeholder" in s.lower()
-            for s in samples
-        )
-        if not source_has_placeholders:
-            notes.append(
-                "worker reported unresolved placeholders not present in source files (likely upstream privacy-proxy masking)"
-            )
-    return notes
+    return _impl(text, cwd, files=files)
 
 
 def _check_api_tool_requirement(
@@ -1199,6 +1107,7 @@ def run_offload(
             last_round_num: int | None = _round_num
             import role_pool as _rp
             failed_cand_for_gw: dict[str, Any] | None = None
+            dem_prim_key = str(candidates[0].get("_demoted_primary_key") or "") or None
             for idx, cand in enumerate(candidates):
                 if failed_cand_for_gw is not None and _rp.should_skip_same_gateway(failed_cand_for_gw, cand):
                     continue
@@ -1230,6 +1139,7 @@ def run_offload(
                                 {"ok": False, "outcome": "failed", "error": str(exc), "turns": 0},
                                 target_key=_rp.candidate_target_key(cand),
                                 scene=scene,
+                                is_canary_run=bool(cand.get("_is_canary_run")),
                                 state_dir=job_store.STATE_DIR,
                                 user_config=user_cfg,
                             )
@@ -1244,8 +1154,18 @@ def run_offload(
                     raise
                 if res is None:  # pragma: no cover - defensive
                     continue
+                if cand.get("kind") == "route_group" or cand.get("group_id"):
+                    res.group_id = str(cand.get("group_id") or "") or None
+                if cand.get("capability_band"):
+                    res.capability_band = str(cand.get("capability_band"))
+                if cand.get("base_url"):
+                    res.base_url = str(cand.get("base_url"))
                 if demoted_tag and idx == 0:
                     res.demoted_tag = demoted_tag
+                if dem_prim_key and _rp.candidate_target_key(cand) != dem_prim_key:
+                    res.demoted_primary_key = dem_prim_key
+                if cand.get("_is_canary_run"):
+                    res.is_canary_run = True
                 if res.round_num > 0:
                     last_round_num = res.round_num
                 # Snapshot raw attempt spend BEFORE mutating res.* with cumulative prior_* totals below.
@@ -1273,6 +1193,11 @@ def run_offload(
                     config_error=res.config_error,
                     read_only_violation=res.read_only_violation,
                     circuit_breaker_tripped=res.circuit_breaker_tripped,
+                    flagship_leak_detected=res.flagship_leak_detected,
+                    stall_detected=res.stall_detected,
+                    turns=res.turns,
+                    total_tokens=(res.input_tokens or 0) + (res.output_tokens or 0),
+                    exit_code=res.exit_code,
                 )
                 if outage is None:
                     # Not an outage: do not fall back, return this result as-is.
@@ -1284,6 +1209,7 @@ def run_offload(
                         {"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns},
                         target_key=_rp.candidate_target_key(cand),
                         scene=scene,
+                        is_canary_run=bool(cand.get("_is_canary_run")),
                         state_dir=job_store.STATE_DIR,
                         user_config=user_cfg,
                     )
@@ -1396,6 +1322,14 @@ def run_offload(
     res.worker_billing = evt["worker_billing"]
     res.low_roi = evt["low_roi"]
     res.run_id = str(evt.get("run_id") or "")
+    evt["verified_citations"] = int(res.verified_citations or 0)
+    evt["structured_review"] = bool(res.structured_review)
+    evt["unverified_paths"] = list(res.unverified_paths or [])
+    evt["proxy_masking_notes"] = list(res.proxy_masking_notes or [])
+    if res.base_url:
+        evt["base_url"] = res.base_url
+    if res.resolved_model:
+        evt["resolved_model"] = res.resolved_model
     if res.resolved_model and is_forbidden_model(res.resolved_model)[0]:
         res.ok = False
         res.flagship_leak_detected = True
@@ -2042,6 +1976,8 @@ def _run_offload_impl_body(
         else None
     )
 
+    scoped_mutated_rels: list[str] = []
+
     def _check_scoped_write_mutation() -> tuple[list[str], str | None]:
         if scoped_write_git_before is None:
             return [], None
@@ -2058,6 +1994,7 @@ def _run_offload_impl_body(
         if a_kind != b_kind:
             return [], "[SCOPED_WRITE_UNVERIFIED: workspace snapshot kind changed]"
         mutated = diff_workspace_snapshots(scoped_write_git_before, after)
+        scoped_mutated_rels[:] = list(mutated)
         note: str | None = None
         if scoped_write_git_before.get("walk_capped") or after.get("walk_capped"):
             note = f"[SCOPED_WRITE_PARTIAL: walked first {WALK_MAX_FILES} files; extra files unhashed]"
@@ -2600,6 +2537,7 @@ def _run_offload_impl_body(
             error="read_only_violation" if ro_violated else err,
             warnings=warnings,
             worktree_path=err_wt_path,
+            exit_code=proc.returncode,
         )
 
     if stall_monitor is not None:
@@ -2674,6 +2612,20 @@ def _run_offload_impl_body(
 
     unverified_paths = verify_cited_paths(text, exec_cwd) if scene_spec.tier != "fast" else []
     proxy_masking_notes = detect_proxy_masking_artifacts(text, exec_cwd, files=files) if scene_spec.tier != "fast" else []
+    verified_cites = 0
+    struct_rev = False
+    if scene_spec.name in ("review-diff", "check-plan"):
+        from snapshot import count_verified_file_line_citations, has_structured_review_signal
+
+        verified_cites = count_verified_file_line_citations(text, exec_cwd)
+        struct_rev = has_structured_review_signal(text)
+    touched_out: list[str] = []
+    repo_root_out: str | None = None
+    if scene_spec.access == "write" and final_ok:
+        from snapshot import git_toplevel as _git_toplevel
+
+        repo_root_out = str(_git_toplevel(exec_cwd) or pathlib.Path(exec_cwd).resolve())
+        touched_out = list(scoped_mutated_rels) if scoped_mutated_rels else [str(f) for f in (files or []) if f]
     trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
     return OffloadResult(
         ok=final_ok,
@@ -2716,6 +2668,10 @@ def _run_offload_impl_body(
         proxy_masking_notes=proxy_masking_notes,
         round_num=active_round if scene_spec.max_rounds > 0 else 0,
         worktree_path=wt_path_out,
+        verified_citations=verified_cites,
+        structured_review=struct_rev,
+        touched_files=touched_out,
+        repo_root=repo_root_out,
     )
 
 

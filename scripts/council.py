@@ -19,6 +19,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import backends  # noqa: E402
 import catalog  # noqa: E402
+import guard_policy  # noqa: E402
 import role_pool  # noqa: E402
 
 _FAMILY_PATTERNS: tuple[tuple[str, str], ...] = (
@@ -59,62 +60,71 @@ _SEV_LINE_RE = re.compile(
 DEFAULT_MAX_PER_REVIEWER_CHARS = 2500
 
 
-def infer_model_family(model: str, backend: str = "", *, strict_verified: bool = False) -> str:
-    """Resolve a model's provider/architecture family using MODEL_CATALOG + heuristics.
+def infer_model_family(
+    model: str,
+    backend: str = "",
+    *,
+    strict_verified: bool = False,
+    user_config: dict[str, Any] | None = None,
+    family_hint: str | list[str] | None = None,
+) -> str:
+    """Resolve a model's provider/architecture family via unified `guard_policy` + catalog.
 
-    When ``strict_verified=True`` (§4.2), opaque provider prefixes and ``backend:*``
-    fallbacks return ``"unknown"`` so they NEVER falsely count as distinct families.
+    Skips `"unknown"` catalog entries so token-anchored `_FAMILY_PATTERNS` always run.
+    When ``strict_verified=True`` (§2.2/§4.4), ``model_overrides.family``, ``family_hint``,
+    opaque provider prefixes, and ``backend:*`` fallbacks are strictly ignored.
     """
-    entry = catalog.lookup_model(model or "")
-    if entry and entry.get("family"):
-        return str(entry["family"]).strip().lower()
-    low = (model or "").strip().lower()
-    for needle, family in _FAMILY_PATTERNS:
-        if needle in low:
-            return family
-    if strict_verified:
-        return "unknown"
-    if "/" in low:
-        prefix = low.split("/", 1)[0].strip()
-        if prefix:
-            return prefix
-    if backend:
-        return f"backend:{backend.strip().lower()}"
-    return "unknown"
+    entry = catalog.lookup_model(model or "", user_config=user_config)
+    return guard_policy.infer_model_family(
+        model,
+        backend,
+        strict_verified=strict_verified,
+        catalog_family=entry.get("family"),
+        user_config=user_config,
+        family_hint=family_hint,
+    )
 
 
 def verify_council_family_diversity(reviewers: list[dict[str, Any]]) -> tuple[bool, str]:
-    """Check whether reviewers have verified disjoint model families (§4.2)."""
-    seen_sets: list[set[str]] = []
-    declared_only = False
+    """Verify post-run whether reviewers have verified disjoint model families (§4.4).
+
+    Returns:
+      - ``(True, "")`` when all reviewers have verified disjoint families.
+      - ``(False, "[COUNCIL_SAME_FAMILY_WARNING: <family>]")`` when >=2 reviewers
+        resolve to the same verified family.
+      - ``(False, "[COUNCIL_FAMILY_UNVERIFIED]")`` when any reviewer is unverified,
+        opaque (``resolved_model_observable=False``), or relies only on hints/overrides.
+    """
+    verified_fams: list[str] = []
+    has_unverified = False
     for r in reviewers:
+        if r.get("resolved_model_observable") is False:
+            has_unverified = True
+            continue
         resolved = str(r.get("resolved_model") or "").strip()
         if resolved:
             fam = infer_model_family(resolved, strict_verified=True)
             if fam in ("unknown", "mixed", "") or fam.startswith("backend:"):
-                return False, "[COUNCIL_FAMILY_UNVERIFIED]"
-            seen_sets.append({fam})
+                has_unverified = True
+            else:
+                verified_fams.append(fam)
             continue
         if r.get("kind") == "route_group":
-            hint = r.get("family_hint", "unknown")
-            if isinstance(hint, list) and hint:
-                clean = {str(h).strip().lower() for h in hint if str(h).strip().lower() not in ("", "unknown", "mixed")}
-                if not clean:
-                    return False, "[COUNCIL_FAMILY_UNVERIFIED]"
-                declared_only = True
-                seen_sets.append(clean)
-                continue
-            return False, "[COUNCIL_FAMILY_UNVERIFIED]"
+            has_unverified = True
+            continue
         fam = infer_model_family(str(r.get("model") or ""), strict_verified=True)
         if fam in ("unknown", "mixed", "") or fam.startswith("backend:"):
-            return False, "[COUNCIL_FAMILY_UNVERIFIED]"
-        seen_sets.append({fam})
+            has_unverified = True
+        else:
+            verified_fams.append(fam)
 
-    for i in range(len(seen_sets)):
-        for j in range(i + 1, len(seen_sets)):
-            if seen_sets[i] & seen_sets[j]:
-                return False, "[COUNCIL_FAMILY_UNVERIFIED]"
-    if declared_only:
+    seen: set[str] = set()
+    for fam in verified_fams:
+        if fam in seen:
+            return False, f"[COUNCIL_SAME_FAMILY_WARNING: {fam}]"
+        seen.add(fam)
+
+    if has_unverified:
         return False, "[COUNCIL_FAMILY_UNVERIFIED]"
     return True, ""
 
@@ -161,7 +171,11 @@ def _gather_candidates(
         if key in seen:
             continue
         seen.add(key)
-        entry_rec: dict[str, Any] = {"backend": b, "model": m, "family": infer_model_family(m, b)}
+        entry_rec: dict[str, Any] = {
+            "backend": b,
+            "model": m,
+            "family": infer_model_family(m, b, user_config=cfg, family_hint=item.get("family_hint")),
+        }
         if item.get("kind") == "route_group":
             entry_rec["kind"] = "route_group"
             entry_rec["group_id"] = item.get("group_id")
@@ -289,6 +303,8 @@ class CouncilResult:
     error: str | None = None
     total_cost_usd: float = 0.0
     total_shielded_tokens: int = 0
+    diversity_verified: bool = True
+    diversity_warning: str = ""
     lang_hint: str = ""
     after_note: str = (
         "Reviewer findings are leads, not orders — Brain adjudicates agreements and "
@@ -307,6 +323,8 @@ class CouncilResult:
             "error": self.error,
             "total_cost_usd": round(self.total_cost_usd, 6),
             "total_shielded_tokens": self.total_shielded_tokens,
+            "diversity_verified": self.diversity_verified,
+            "diversity_warning": self.diversity_warning,
             "reviewers": self.reviewers,
         }
 
@@ -340,6 +358,8 @@ class CouncilResult:
                 f"SIGNAL: {status} ({counts}){trace_note}"
             )
         lines.append(f"- Consensus: **{self.agreement}**")
+        if self.diversity_warning:
+            lines.append(f"- Diversity: {self.diversity_warning}")
 
         for idx, rev in enumerate(self.reviewers):
             tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
@@ -374,7 +394,12 @@ class CouncilResult:
 
             targets = [f"{r['backend']}/{r['model']}" for r in self.reviewers]
             ok_revs = sum(1 for r in self.reviewers if r.get("ok"))
-            status_note = f"{ok_revs}/{len(self.reviewers)} ok" if ok_revs < len(self.reviewers) else ""
+            status_bits: list[str] = []
+            if ok_revs < len(self.reviewers):
+                status_bits.append(f"{ok_revs}/{len(self.reviewers)} ok")
+            if self.diversity_warning:
+                status_bits.append(self.diversity_warning)
+            status_note = " · ".join(status_bits)
             sample = "\n".join(
                 [self.lang_hint] + [str(r.get("text") or "")[:300] for r in self.reviewers]
             )
@@ -487,6 +512,11 @@ def run_council_review(
                 "backend": cand["backend"],
                 "model": cand["model"],
                 "family": cand["family"],
+                "kind": cand.get("kind"),
+                "group_id": cand.get("group_id"),
+                "family_hint": cand.get("family_hint"),
+                "resolved_model": getattr(res, "resolved_model", None),
+                "resolved_model_observable": getattr(res, "resolved_model_observable", None),
                 "ok": res.ok,
                 "partial": bool(res.partial),
                 "error": res.error,
@@ -505,6 +535,11 @@ def run_council_review(
                 "backend": cand["backend"],
                 "model": cand["model"],
                 "family": cand["family"],
+                "kind": cand.get("kind"),
+                "group_id": cand.get("group_id"),
+                "family_hint": cand.get("family_hint"),
+                "resolved_model": None,
+                "resolved_model_observable": None,
                 "ok": False,
                 "error": str(exc),
                 "config_error": False,
@@ -533,6 +568,7 @@ def run_council_review(
     any_ok = any(r.get("ok") for r in final_reviewers)
     total_cost = sum(float(r.get("cost_usd") or 0.0) for r in final_reviewers)
     total_shield = sum(int(r.get("shielded_tokens") or 0) for r in final_reviewers)
+    div_ok, div_warning = verify_council_family_diversity(final_reviewers)
 
     return CouncilResult(
         ok=any_ok,
@@ -545,5 +581,7 @@ def run_council_review(
         error=None if any_ok else "council_all_failed",
         total_cost_usd=total_cost,
         total_shielded_tokens=total_shield,
+        diversity_verified=div_ok,
+        diversity_warning=div_warning,
         lang_hint=prompt[:400],
     )
