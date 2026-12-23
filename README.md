@@ -182,13 +182,15 @@ A candid comparison against real-world multi-agent tools (verified against repo 
 
 ## Measured Cold-Start & Dogfooding Benchmarks
 
-Real measurements from dogfooding `agent-offload` v1.1 on itself:
+Real measurements from dogfooding `agent-offload` (`v1.1` → `v1.13`, reproducible via `benchmarks/cache_bench.py`):
 
 | Workload | Backend / Setting | Result |
 | --- | --- | --- |
+| **Native-harness warm A/B (`v1.13`)** | `grok` (`grok-4.7-build-fast:low`, 3-run `research`) | **67.0% → 93.2% overall / 96.5% warm KV hit**, **-79.8%** uncached input/run, **-64.5%** p90 latency (`15.0s`), **-40.1%** cost, **0%** timeout |
+| **Multi-provider warm A/B (`v1.13`)** | `pi` (fast pool, `research` & Round-2 `review-diff`) | **55.0% → 83.8%** (`87.6%` warm follow-ups, **91%** on Round-2 `review-diff`), p50 **9.76s**, **0%** timeout |
 | Minimal file read (`plugin.json`, 6 lines) | `pi` vs `opencode` | **`pi`: 4.4s / 6.9k tok** vs `opencode`: 14.0s / 51.1k tok (**7.4× lower cold-start context tax**) |
 | 3-way parallel market research + code audit | `offload.py batch` (`pi`, `medium`) | **1m42s wall clock** (3/3 succeeded, ~2.2× speedup vs serial, **73% KV cache hit** on code audit) |
-| Adversarial self-review (`review-diff`) | `offload.py run -s review-diff` (`pi`, `medium`) | **66.6s**, **88% KV cache hit** (237.6k cached read), caught **3 real bugs** in our own v1.1 diff |
+| Adversarial self-review (`review-diff`, v1.1) | `offload.py run -s review-diff` (`pi`, `medium`) | **66.6s**, **88% KV cache hit** (237.6k cached read), caught **3 real bugs** in our own v1.1 diff |
 | Unconfigured CLI fast-fail | `kimi` without `/login` | **0.7s** `[CONFIG_ERROR]` fast-fail (skips circuit breaker, suggests `--backend pi`) |
 | Connectivity smoke test | `setup --write --smoke` (`pi`, `fast`) | **1.1s–2.9s** `OK` |
 
