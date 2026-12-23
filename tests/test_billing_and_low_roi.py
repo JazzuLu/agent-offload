@@ -243,6 +243,19 @@ class BillingModesAndLowRoiTests(unittest.TestCase):
             )
             self.assertEqual(show_payload["billing"]["brain"], "free")
 
+    def test_runner_run_setup_forwards_billing_kwargs(self) -> None:
+        """Issue #169 regression: runner.run_setup wrapper must forward brain_billing & worker_billing."""
+        with mock.patch.object(setup_wizard, "run_setup", return_value={"ready": True}) as m_setup:
+            out = runner.run_setup(
+                write=False,
+                bind=["grok=grok-4.7-build-fast"],
+                brain_billing="subscription",
+                worker_billing="free",
+            )
+        self.assertEqual(out, {"ready": True})
+        self.assertEqual(m_setup.call_args.kwargs["brain_billing"], "subscription")
+        self.assertEqual(m_setup.call_args.kwargs["worker_billing"], "free")
+
 
 if __name__ == "__main__":
     unittest.main()
