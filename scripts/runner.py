@@ -143,6 +143,8 @@ from stream_parser import (  # noqa: E402
     _prepare_cli_prompt,
     _run_subprocess_pgkill,
     _save_log,
+    detect_headless_mcp_block,
+    resolve_observed_model,
     _write_trace_card,
     build_mid_thinking_diagnostic,
     normalize_stall_error,
@@ -460,10 +462,6 @@ class OffloadResult:
             "proxy_masking_notes": self.proxy_masking_notes,
             "worktree_path": self.worktree_path,
         }
-
-
-def _fmt_k(n: int) -> str:
-    return f"{n / 1000.0:.1f}k" if n >= 1000 else str(n)
 
 
 def _sanitize_session_id(session_id: str | None) -> str | None:
@@ -848,27 +846,14 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
 
 
 def _collect_local_source_samples(
-    text: str,
-    cwd: str,
-    files: list[str] | None = None,
-    *,
-    max_files: int = 12,
-    max_bytes: int = 200_000,
+    text: str, cwd: str, files: list[str] | None = None, *, max_files: int = 12, max_bytes: int = 200_000
 ) -> list[str]:
-    """Delegate local source sampling to leaf module `snapshot.py`."""
     from snapshot import _collect_local_source_samples as _impl
-
     return _impl(text, cwd, files=files, max_files=max_files, max_bytes=max_bytes)
 
 
-def detect_proxy_masking_artifacts(
-    text: str,
-    cwd: str,
-    files: list[str] | None = None,
-) -> list[str]:
-    """Delegate privacy-proxy artifact detection to leaf module `snapshot.py`."""
+def detect_proxy_masking_artifacts(text: str, cwd: str, files: list[str] | None = None) -> list[str]:
     from snapshot import detect_proxy_masking_artifacts as _impl
-
     return _impl(text, cwd, files=files)
 
 
@@ -916,6 +901,7 @@ def run_offload(
     allow_external: bool = False,
     worktree: bool = False,
     verify_cmd: str | None = None,
+    gray: bool = False,
     extra_warnings: list[str] | None = None,
     _skip_read_only_git_check: bool = False,
     _skip_scoped_write_git_check: bool = False,
@@ -1039,7 +1025,7 @@ def run_offload(
             failed_cand_for_gw: dict[str, Any] | None = None
             dem_prim_key = str(candidates[0].get("_demoted_primary_key") or "") or None
             for idx, cand in enumerate(candidates):
-                if failed_cand_for_gw is not None and _rp.should_skip_same_gateway(failed_cand_for_gw, cand):
+                if failed_cand_for_gw is not None and _rp.should_skip_same_gateway(failed_cand_for_gw, cand, user_config=user_cfg):
                     continue
                 attempt_kwargs = dict(call_kwargs)
                 if _use_budget_holder:
@@ -1069,6 +1055,7 @@ def run_offload(
                                 {"ok": False, "outcome": "failed", "error": str(exc), "turns": 0},
                                 target_key=_rp.candidate_target_key(cand),
                                 scene=scene,
+                                gray=gray,
                                 is_canary_run=bool(cand.get("_is_canary_run")),
                                 state_dir=job_store.STATE_DIR,
                                 user_config=user_cfg,
@@ -1139,6 +1126,7 @@ def run_offload(
                         {"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns},
                         target_key=_rp.candidate_target_key(cand),
                         scene=scene,
+                        gray=gray,
                         is_canary_run=bool(cand.get("_is_canary_run")),
                         state_dir=job_store.STATE_DIR,
                         user_config=user_cfg,
@@ -1212,6 +1200,8 @@ def run_offload(
             budget_res["id"] = None
     if resolved_handoff_id:
         res.handoff_from = resolved_handoff_id
+    if gray:
+        res.is_gray = True
     if not res.lang_hint and prompt:
         res.lang_hint = prompt[:400]
     evt = build_run_event(
@@ -1250,6 +1240,7 @@ def run_offload(
         resolved_model_observable=res.resolved_model_observable,
         cost_from_provider=res.cost_from_provider,
         reasoning_tokens=res.reasoning_tokens,
+        is_gray=res.is_gray,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
@@ -1261,6 +1252,10 @@ def run_offload(
     evt["structured_review"] = bool(res.structured_review)
     evt["unverified_paths"] = list(res.unverified_paths or [])
     evt["proxy_masking_notes"] = list(res.proxy_masking_notes or [])
+    try:
+        evt["scene_timeout_sec"] = int(timeout or get_scene(res.scene, cwd=cwd).default_timeout)
+    except Exception:
+        evt["scene_timeout_sec"] = int(timeout or 180)
     if res.headless_mcp_blocked:
         evt["headless_mcp_blocked"] = True
         evt["guardrail_reason"] = "headless_mcp_permission_blocked"
@@ -1650,9 +1645,7 @@ def _run_offload_impl_body(
         api_err, stop_truncated = _apply_stop_reason_status(
             stop_reason_api, api_res.get("error"), warnings
         )
-        from stream_parser import resolve_observed_model as _resolve_obs
-
-        obs_api_model, obs_api_flag = _resolve_obs(
+        obs_api_model, obs_api_flag = resolve_observed_model(
             parsed_api.get("resolved_model"),
             requested_model=resolved_model,
             is_route_group=bool(_route_group_def),
@@ -2198,10 +2191,8 @@ def _run_offload_impl_body(
                                 + "\n\n"
                                 + esc_text
                             )
-                        from stream_parser import resolve_observed_model as _resolve_obs_s
-
                         parsed_s = _parse(partial_s)
-                        obs_s_model, obs_s_flag = _resolve_obs_s(
+                        obs_s_model, obs_s_flag = resolve_observed_model(
                             parsed_s.get("resolved_model"),
                             requested_model=resolved_model,
                             is_route_group=bool(_route_group_def),
@@ -2240,9 +2231,7 @@ def _run_offload_impl_body(
         partial = _decode_stream(exc.stdout)
         stderr_partial = _decode_stream(exc.stderr)
         parsed = _parse(partial)
-        from stream_parser import resolve_observed_model as _resolve_obs_t
-
-        obs_to_model, obs_to_flag = _resolve_obs_t(
+        obs_to_model, obs_to_flag = resolve_observed_model(
             parsed.get("resolved_model"),
             requested_model=resolved_model,
             is_route_group=bool(_route_group_def),
@@ -2401,10 +2390,7 @@ def _run_offload_impl_body(
 
     wall_ms = int((time.monotonic() - t0) * 1000)
     parsed = _parse(proc.stdout)
-    from stream_parser import detect_headless_mcp_block as _detect_mcp_block
-    from stream_parser import resolve_observed_model as _resolve_obs
-
-    obs_cli_model, obs_cli_flag = _resolve_obs(
+    obs_cli_model, obs_cli_flag = resolve_observed_model(
         parsed.get("resolved_model"),
         requested_model=resolved_model,
         is_route_group=bool(_route_group_def),
@@ -2431,7 +2417,7 @@ def _run_offload_impl_body(
 
     if not ok:
         mcp_tool = (
-            _detect_mcp_block(err, proc.stderr, turns=parsed["turns"], output_tokens=parsed["output_tokens"])
+            detect_headless_mcp_block(err, proc.stderr, turns=parsed["turns"], output_tokens=parsed["output_tokens"])
             if backend_info.name == "grok"
             else None
         )

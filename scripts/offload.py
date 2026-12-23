@@ -144,6 +144,7 @@ def _cli() -> int:
     pr.add_argument("--verify-cmd", default=None, help="Independent post-exec verification command run by offload after worker completes")
     pr.add_argument("--council", action="store_true", help="For review-diff: dispatch 2 different cheap model families in parallel under max_rounds=2")
     pr.add_argument("--council-models", action="append", default=None, help="Explicit heterogeneous reviewer pairs, e.g. pi:deepseek-v3,opencode:qwen3-coder")
+    pr.add_argument("--gray", action="store_true", help="Isolate empirical scoring into the `scene@gray` bucket")
     pr.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Receipt language: en|zh")
     pr.add_argument("--json", action="store_true")
 
@@ -448,10 +449,25 @@ def _cli() -> int:
                     print("No local empirical routing scores recorded yet.")
                 else:
                     for r in rows:
+                        extras: list[str] = []
+                        if r.get("ewma_duration_ms") is not None:
+                            extras.append(f"ewma={r['ewma_duration_ms'] / 1000.0:.1f}s")
+                        if r.get("ewma_cost_usd") is not None:
+                            extras.append(f"${r['ewma_cost_usd']:.4f}")
+                        if r.get("ewma_cache_hit_pct") is not None:
+                            extras.append(f"cache={r['ewma_cache_hit_pct']:.0f}%")
+                        if r.get("near_timeout_rate") is not None:
+                            extras.append(f"near_to={r['near_timeout_rate'] * 100.0:.0f}%")
+                        if r.get("flagship_leak_blocked"):
+                            extras.append("FLAGSHIP_LEAK_BLOCKED")
+                        if isinstance(r.get("drift_alert"), dict):
+                            da = r["drift_alert"]
+                            extras.append(f"DRIFT({da.get('model')}@{int(round(float(da.get('share') or 0)*100))}%)")
+                        extra_s = (" · " + " ".join(extras)) if extras else ""
                         print(
                             f"- {r['target_key']} [{r['bucket']}]: score={r['score']:.1f} "
                             f"(band={r['band']}, n_eff={r['n_eff']:.1f}, runs={r['runs_total']}, "
-                            f"stalls={r['stalls']}, reworks={r['reworks']}, outages_7d={r['outages_7d']})"
+                            f"stalls={r['stalls']}, reworks={r['reworks']}, outages_7d={r['outages_7d']}){extra_s}"
                         )
             return 0
         if args.cmd == "feedback":
@@ -459,14 +475,20 @@ def _cli() -> int:
 
             target_key = args.target
             scene_name = args.scene
+            is_gray_fb = False
             if not target_key or not scene_name:
-                events, _ = read_audit_events(resolve_audit_path(job_store.STATE_DIR))
+                from audit import read_audit_events as _read_audit_events
+
+                events, _ = _read_audit_events(resolve_audit_path(job_store.STATE_DIR))
                 for ev in reversed(events):
                     if str(ev.get("run_id") or "") == str(args.run_id):
                         target_key = target_key or _rs.make_target_key(
-                            str(ev.get("backend") or ""), str(ev.get("model") or "")
+                            str(ev.get("backend") or ""),
+                            str(ev.get("model") or ""),
+                            group_id=str(ev.get("group_id") or "") or None,
                         )
                         scene_name = scene_name or str(ev.get("scene") or "research")
+                        is_gray_fb = bool(ev.get("is_gray", False))
                         break
             if not target_key:
                 raise OffloadPolicyError(f"run_id {args.run_id!r} not found in audit.jsonl; pass --target and --scene.")
@@ -483,6 +505,7 @@ def _cli() -> int:
                 scene_name or "research",
                 "up" if args.up else "down",
                 source=src,
+                gray=is_gray_fb,
                 state_dir=job_store.STATE_DIR,
                 user_config=load_user_config(),
             )
@@ -877,6 +900,7 @@ def _cli() -> int:
                 allow_external=args.allow_external,
                 worktree=args.worktree,
                 verify_cmd=args.verify_cmd,
+                gray=bool(args.gray),
             )
             if args.json:
                 print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))

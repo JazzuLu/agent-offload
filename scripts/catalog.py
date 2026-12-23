@@ -401,22 +401,41 @@ def get_worker_billing(
     backend: str | None,
     model: str | None = None,
     user_config: dict[str, Any] | None = None,
+    *,
+    group_id: str | None = None,
 ) -> str:
     """Resolve optional Worker billing mode (`api | subscription | free`, default `api`).
 
-    Precedence:
-      1. Matching role_pool entry (`backend` + `model`) with explicit `billing`.
-      2. `backends.<backend>.billing` in user config.
-      3. `worker_billing` global fallback in user config.
-      4. Host-native dispatches (`native:*`) default to `subscription`.
-      5. Default `api` for 100% backward compatibility.
+    Precedence (Spec §4.2):
+      1. `route_groups.<group_id>.billing` (or matching `(backend, model)` route_group).
+      2. Exact `(backend, model)` match in `role_pool` with explicit `billing`.
+      3. `model_overrides.<model>.billing`.
+      4. `backends.<backend>.billing` in user config.
+      5. Backend-level wildcard fallback in `role_pool`.
+      6. `worker_billing` global fallback in user config.
+      7. Host-native dispatches (`native:*`) default to `subscription`.
+      8. Default `api` for 100% backward compatibility.
     """
     bk = str(backend or "").strip().lower()
     mod = str(model or "").strip().lower()
+    gid = str(group_id or "").strip()
     if isinstance(user_config, dict):
+        # 1. route_groups.<group_id>.billing (top precedence)
+        rgs = user_config.get("route_groups")
+        if isinstance(rgs, dict):
+            if gid and isinstance(rgs.get(gid), dict) and rgs[gid].get("billing"):
+                return normalize_billing_mode(rgs[gid].get("billing"))
+            if bk and mod:
+                for gdef in rgs.values():
+                    if not isinstance(gdef, dict) or not gdef.get("billing"):
+                        continue
+                    gbk = str(gdef.get("backend") or "").strip().lower()
+                    gmod = str(gdef.get("model") or "").strip().lower()
+                    if gbk == bk and gmod == mod:
+                        return normalize_billing_mode(gdef.get("billing"))
         rp = user_config.get("role_pool")
         if isinstance(rp, dict) and bk and mod:
-            # Pass 1: exact (backend, model) match in role_pool takes top precedence.
+            # 2. Exact (backend, model) match in role_pool.
             for role in ("worker", "fast", "review_pool"):
                 entries = rp.get(role)
                 if not isinstance(entries, list):
@@ -428,6 +447,12 @@ def get_worker_billing(
                     emod = str(entry.get("model") or "").strip().lower()
                     if ebk == bk and emod and emod == mod:
                         return normalize_billing_mode(entry.get("billing"))
+        # 3. model_overrides.<model>.billing
+        if mod:
+            ov = get_model_override(model, user_config)
+            if ov.get("billing"):
+                return normalize_billing_mode(ov.get("billing"))
+        # 4. backends.<bk>.billing
         bmap = user_config.get("backends")
         if isinstance(bmap, dict) and bk:
             bcfg = bmap.get(bk) or bmap.get(str(backend or "").strip())

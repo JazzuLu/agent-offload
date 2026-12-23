@@ -374,6 +374,14 @@ def run_setup(
             bmap[bname] = cur
         proposed["backends"] = bmap
 
+    import role_pool as _rp
+    unmigrated_groups = _rp.detect_unmigrated_group_aliases(proposed)
+    for ug in unmigrated_groups:
+        setup_warnings.append(
+            f"Detected gateway group alias `{ug['model']}` on `{ug['source']}`; register `route_groups.{ug['suggested_group_id']}` "
+            f"and reference `group:{ug['suggested_group_id']}` in `role_pool` for accurate scoring, billing & failover."
+        )
+
     written_path: str | None = None
     write_skipped_reason: str | None = None
     if write:
@@ -688,6 +696,8 @@ def build_show_payload(
     import guard_policy as _guard_policy
     import host_compiler as _host_compiler
     import i18n as _i18n
+    import role_pool as _rp
+    import routing_scores as _rs
     receipt_cfg = _i18n.get_receipt_config(cfg)
     telemetry_cfg = _i18n.get_telemetry_config(cfg)
     eff_policy = _guard_policy.resolve_effective_policy(cwd=work_dir)
@@ -705,11 +715,34 @@ def build_show_payload(
         w_bill = _catalog.get_worker_billing(bname, b.get("worker_model") or b.get("fast_model"), cfg)
         b["billing"] = w_bill
         worker_bill_map[bname] = w_bill
+    score_rows = _rs.list_scores(state_dir=job_store.STATE_DIR, user_config=cfg)
+    obs_by_tk: dict[str, bool | None] = {}
+    for srow in score_rows:
+        tk_s = str(srow.get("target_key") or "")
+        if tk_s and srow.get("resolved_model_observable") is not None:
+            obs_by_tk[tk_s] = bool(srow.get("resolved_model_observable"))
+    route_groups_out: list[dict[str, Any]] = []
+    for gid, gdef in sorted(_rp.get_route_groups(cfg).items()):
+        gtk = _rp.candidate_target_key(gdef)
+        obs = obs_by_tk.get(gtk)
+        route_groups_out.append(
+            {
+                "group_id": gid,
+                "backend": gdef["backend"],
+                "model": gdef["model"],
+                "capability_band": gdef["capability_band"],
+                "billing": _catalog.get_worker_billing(gdef["backend"], gdef["model"], cfg, group_id=gid),
+                "cache_sticky": gdef["cache_sticky"],
+                "quota_pool": gdef.get("quota_pool") or "",
+                "resolved_model_observable": obs,
+            }
+        )
     return {
         "script": script_path,
         "cwd": work_dir,
         "ready_backends": ready,
         "pools": pools,
+        "route_groups": route_groups_out,
         "billing": {
             "brain": brain_bill,
             "workers": worker_bill_map,
@@ -791,6 +824,18 @@ def format_show_report(
         else none_lbl
     )
     lines.append(t("show.ready_backends", loc, backends=ready_str))
+    for rg in data.get("route_groups") or []:
+        obs_val = rg.get("resolved_model_observable")
+        obs_lbl = (
+            "observable"
+            if obs_val is True
+            else ("opaque (upstream unverified)" if obs_val is False else "unobserved")
+        )
+        sticky_lbl = f"sticky={rg.get('cache_sticky')}"
+        lines.append(
+            f"- `group:{rg['group_id']}` → `{rg['backend']}/{rg['model']}` "
+            f"[{rg['capability_band']}, {rg['billing']}, {sticky_lbl}, {obs_lbl}]"
+        )
     bill_info = data.get("billing") or {}
     bill_brain = str(bill_info.get("brain") or "api")
     bill_workers = bill_info.get("workers") or {}

@@ -702,6 +702,43 @@ def check_update_availability(
     return _check("release_update", "Release & update status", "PASS", detail)
 
 
+def check_fallback_readiness(
+    config: dict[str, Any] | None = None,
+    state_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Audit role_pool SPOF, empty pools, shared quota_pool, opaque route_groups, and active leak breakers."""
+    cfg = config if isinstance(config, dict) else backends.load_user_config()
+    sdir = state_dir if state_dir is not None else _live_state_dir()
+    warns = role_pool.audit_fallback_readiness(cfg, state_dir=sdir)
+    unmigrated = role_pool.detect_unmigrated_group_aliases(cfg)
+    if not warns and not unmigrated:
+        return _check(
+            "fallback_readiness",
+            "Fallback & route-group readiness",
+            "PASS",
+            "Role pools and route groups have healthy cross-provider fallback and no active flagship-leak breakers.",
+        )
+    parts = [w["message"] for w in warns[:4]]
+    if len(warns) > 4:
+        parts.append(f"(+{len(warns) - 4} more warning(s))")
+    if unmigrated:
+        aliases = ", ".join(f"{u['backend']}:{u['model']}" for u in unmigrated[:3])
+        parts.append(f"Unmigrated gateway alias(es): {aliases} (register under route_groups).")
+    has_breaker = any(w.get("code") == "flagship_leak_breaker_active" for w in warns)
+    fix_hint = (
+        "Fix upstream routing and run `offload.py scores unblock <target_key>`."
+        if has_breaker
+        else "Run `offload.py setup -i --write` or `offload.py inventory --json` to add cross-provider fallback & register route_groups."
+    )
+    return _check(
+        "fallback_readiness",
+        "Fallback & route-group readiness",
+        "WARN",
+        " | ".join(parts),
+        fix_hint,
+    )
+
+
 def run_doctor(
     *,
     cwd: str | None = None,
@@ -712,6 +749,7 @@ def run_doctor(
         check_python_version(),
         check_path_and_nvm(),
         check_backends_and_role_pool(),
+        check_fallback_readiness(),
         check_config_and_state_perms(),
         (
             check_mcp_boot_self_test(timeout=timeout)
