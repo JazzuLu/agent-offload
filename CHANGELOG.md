@@ -3,6 +3,19 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.13.1] — 2026-12-23
+
+**Patch Release — `setup --bind` Fix, Measured v1.13.0 Benchmarks & CI Queue Reliability**
+
+### Fixed
+- **`runner.run_setup()` billing kwargs forwarding (`scripts/runner.py`, #169/#170)**: forwarded `brain_billing` and `worker_billing` kwargs so `offload.py setup --bind` works cleanly.
+- **Release verify matrix (`release.yml`, #171)**: switched tag publish verification to `ubuntu` + `windows` to avoid GitHub macOS arm64 queue starvation blocking tag publishes (PR `test.yml` retains macOS).
+
+### Changed
+- **Bilingual portal & docs benchmarks (`website/`, README, SSOT FAQ, #171)**: updated the bilingual portal (https://agentoffload.dev), OG card, README and SSOT FAQ to measured v1.13.0 A/B benchmarks (93.2% overall / 96.5% warm native-harness KV hit on `grok-4.7-build-fast`, -79.8% uncached, -40.1% cost).
+
+---
+
 ## [1.13.0] — 2026-12-22
 
 **Minor Release — Worker KV Cache & Latency Optimization Engine, Native Grok Build CLI Backend & Token Accounting Fix**

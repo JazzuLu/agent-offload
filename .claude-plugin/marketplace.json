@@ -7,13 +7,13 @@
   },
   "metadata": {
     "description": "Brain-Hands task offloading plugin for Claude Code: CLI-First skill, balanced guardrails, host-native cheap subagents, and 3-tool MCP server.",
-    "version": "1.13.0"
+    "version": "1.13.1"
   },
   "plugins": [
     {
       "name": "agent-offload",
       "source": "./",
-      "version": "1.13.0",
+      "version": "1.13.1",
       "description": "Multi-backend Brain-Hands task offloading plugin (CLI-First, Host-Native Subagent & 3-tool MCP): keep your flagship model pinned with an unbroken KV cache while delegating scans, reviews, and scoped edits to cheap workers under code-enforced guardrails.",
       "author": {
         "name": "JazzuLu",
