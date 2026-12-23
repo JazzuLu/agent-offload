@@ -43,6 +43,7 @@ DRIFT_SHARE_THRESHOLD = 0.30
 REVIEW_EVIDENCED_DELTA_ALPHA = 0.35
 _REVIEW_UNTRUSTED_MAX_RATIO = 0.7985
 PENDING_REWORK_MAX = 200
+EWMA_GAMMA = 0.25
 _RETRY_AFTER_RE = re.compile(r"retry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
 _HEADLESS_MCP_PERM_RE = re.compile(r"permission\s+required\s*:\s*([A-Za-z0-9_.:/-]+)", re.IGNORECASE)
 
@@ -661,6 +662,34 @@ def record_run_outcome(
         rec["last_delta"] = round(after["score"] - old_score, 2)
         rec["last_event_at"] = _utc_iso(now_ts)
 
+        # Cold-path EWMA diagnostics (§5.2, γ = 0.25, strictly additive on schema_version=1).
+        def _ewma_upd(cur: Any, val: float) -> float:
+            if isinstance(cur, (int, float)) and not isinstance(cur, bool):
+                return round((1.0 - EWMA_GAMMA) * float(cur) + EWMA_GAMMA * float(val), 4)
+            return round(float(val), 4)
+
+        dur_ms = int(evt.get("duration_ms") or 0)
+        if dur_ms > 0:
+            rec["ewma_duration_ms"] = _ewma_upd(rec.get("ewma_duration_ms"), float(dur_ms))
+        cost_status = str(evt.get("cost_status") or "").strip().lower()
+        raw_wc = evt.get("worker_cost_usd")
+        if cost_status == "unpriced" or (raw_wc is None and "worker_cost_usd" in evt):
+            rec["unpriced_runs"] = int(rec.get("unpriced_runs") or 0) + 1
+        elif isinstance(raw_wc, (int, float)) and not isinstance(raw_wc, bool):
+            rec["ewma_cost_usd"] = round(_ewma_upd(rec.get("ewma_cost_usd"), float(raw_wc)), 6)
+        wtok = evt.get("worker_tokens") if isinstance(evt.get("worker_tokens"), dict) else {}
+        t_in = int(wtok.get("input") or evt.get("input_tokens") or 0)
+        t_cr = int(wtok.get("cache_read") or evt.get("cache_read_tokens") or 0)
+        t_cw = int(wtok.get("cache_write") or evt.get("cache_write_tokens") or 0)
+        denom_cache = t_in + t_cr + t_cw
+        if denom_cache > 0:
+            hit_pct = 100.0 * t_cr / denom_cache
+            rec["ewma_cache_hit_pct"] = round(_ewma_upd(rec.get("ewma_cache_hit_pct"), hit_pct), 2)
+        scene_to_sec = float(evt.get("scene_timeout_sec") or 0.0)
+        if scene_to_sec > 0.0 or evt.get("timed_out"):
+            near_flag = 1.0 if (evt.get("timed_out") or (scene_to_sec > 0.0 and dur_ms >= 0.8 * scene_to_sec * 1000.0)) else 0.0
+            rec["near_timeout_rate"] = round(_ewma_upd(rec.get("near_timeout_rate"), near_flag), 4)
+
         # Reset consecutive outage streak on first healthy `ok`.
         if reason == "ok":
             arec_ok = (store.get("availability") or {}).get(target_key)
@@ -736,6 +765,11 @@ def _update_model_share_drift(
     elif is_new and share >= DRIFT_SHARE_THRESHOLD:
         drift = True
         known.append(resolved_model)
+        grec["drift_alert"] = {
+            "model": resolved_model,
+            "share": round(share, 2),
+            "detected_at": _utc_iso(now_ts),
+        }
     grec["known_models"] = known[-20:]
     grec["weights"] = {k: round(v, 4) for k, v in weights.items()}
     grec["last_ts"] = now_ts
@@ -798,10 +832,40 @@ def get_score(
             "demoted_skips": int(rec.get("demoted_skips") or 0),
             "demoted_since_ts": float(rec.get("demoted_since_ts") or 0.0),
             "review_trusted_unlocked": bool(rec.get("review_trusted_unlocked", False)),
+            "ewma_duration_ms": rec.get("ewma_duration_ms"),
+            "ewma_cost_usd": rec.get("ewma_cost_usd"),
+            "ewma_cache_hit_pct": rec.get("ewma_cache_hit_pct"),
+            "near_timeout_rate": rec.get("near_timeout_rate"),
+            "unpriced_runs": int(rec.get("unpriced_runs") or 0),
+            "drift_alert": ((store.get("model_shares") or {}).get(target_key) or {}).get("drift_alert"),
             "cold_start": False,
         }
     )
     return post
+
+
+def list_flagship_leak_breakers(
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> list[dict[str, Any]]:
+    """Pure read returning all active persistent flagship-leak breakers."""
+    now_ts = time.time() if now is None else float(now)
+    store, ro_forward = _load_store_raw(scores_path(state_dir), now_ts=now_ts, for_write=False)
+    if ro_forward:
+        return []
+    out: list[dict[str, Any]] = []
+    for tk, arec in sorted((store.get("availability") or {}).items()):
+        if isinstance(arec, dict) and arec.get("flagship_leak_blocked"):
+            out.append(
+                {
+                    "target_key": str(tk),
+                    "model": str(arec.get("flagship_leak_model") or ""),
+                    "base_url": str(arec.get("flagship_leak_base_url") or ""),
+                    "detected_at": str(arec.get("flagship_leak_at") or ""),
+                }
+            )
+    return out
 
 
 def is_flagship_leak_blocked(
@@ -1227,6 +1291,8 @@ def list_scores(
         )
         tk = str(rec.get("target_key") or "")
         arec = avail.get(tk) if isinstance(avail.get(tk), dict) else {}
+        gshare = (store.get("model_shares") or {}).get(tk)
+        drift_alert = gshare.get("drift_alert") if isinstance(gshare, dict) else None
         out.append(
             {
                 "target_key": tk,
@@ -1239,8 +1305,15 @@ def list_scores(
                 "reworks": int(rec.get("reworks") or 0),
                 "last_delta": float(rec.get("last_delta") or 0.0),
                 "outages_7d": int(arec.get("outages_7d") or 0),
+                "flagship_leak_blocked": bool(arec.get("flagship_leak_blocked", False)),
                 "last_resolved_model": rec.get("last_resolved_model"),
                 "resolved_model_observable": rec.get("resolved_model_observable"),
+                "drift_alert": drift_alert,
+                "ewma_duration_ms": rec.get("ewma_duration_ms"),
+                "ewma_cost_usd": rec.get("ewma_cost_usd"),
+                "ewma_cache_hit_pct": rec.get("ewma_cache_hit_pct"),
+                "near_timeout_rate": rec.get("near_timeout_rate"),
+                "unpriced_runs": int(rec.get("unpriced_runs") or 0),
             }
         )
     out.sort(key=lambda r: (r["target_key"], r["bucket"]))

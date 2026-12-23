@@ -158,6 +158,7 @@ def build_run_event(
     resolved_model_observable: bool | None = None,
     cost_from_provider: bool | None = None,
     reasoning_tokens: int = 0,
+    is_gray: bool = False,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -202,13 +203,18 @@ def build_run_event(
 
     ref_brain = get_reference_brain(user_config)
     brain_billing = get_brain_billing(user_config)
-    worker_billing = get_worker_billing(backend, model, user_config)
+    worker_billing = get_worker_billing(backend, model, user_config, group_id=group_id)
     worker_info = lookup_model(model, user_config=user_config)
 
     raw_worker_cost = 0.0 if cost_from_provider is False else max(0.0, float(worker_cost_usd or 0.0))
     if raw_worker_cost > 0.0:
         effective_worker_cost = raw_worker_cost
         worker_cost_estimated = False
+        cost_status = "provider"
+    elif worker_billing == "free":
+        effective_worker_cost = 0.0
+        worker_cost_estimated = False
+        cost_status = "free"
     elif worker_total > 0 and worker_info.get("cost_per_1m") is not None:
         effective_worker_cost = estimate_cost_usd(
             worker_info["cost_per_1m"],
@@ -218,9 +224,15 @@ def build_run_event(
             cache_write_tokens=cw_tok,
         )
         worker_cost_estimated = True
+        cost_status = "user_override" if worker_info.get("pricing_overridden") else "builtin_catalog"
+    elif worker_total > 0:
+        effective_worker_cost = 0.0
+        worker_cost_estimated = False
+        cost_status = "unpriced"
     else:
         effective_worker_cost = 0.0
         worker_cost_estimated = False
+        cost_status = "unpriced" if worker_info.get("cost_per_1m") is None else "builtin_catalog"
 
     credit_savings = bool(
         ok
@@ -293,6 +305,7 @@ def build_run_event(
         "shielded_tokens": shielded_tokens,
         "worker_cost_usd": round(effective_worker_cost, 6),
         "worker_cost_estimated": worker_cost_estimated,
+        "cost_status": cost_status,
         "ref_brain_model": ref_brain["canonical"],
         "brain_billing": brain_billing,
         "worker_billing": worker_billing,
@@ -324,6 +337,8 @@ def build_run_event(
         evt["cost_from_provider"] = bool(cost_from_provider)
     if int(reasoning_tokens or 0) > 0:
         evt["worker_tokens"]["reasoning"] = int(reasoning_tokens)
+    if is_gray:
+        evt["is_gray"] = True
     return evt
 
 

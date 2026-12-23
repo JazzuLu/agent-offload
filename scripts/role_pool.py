@@ -79,13 +79,17 @@ def get_route_groups(user_config: dict[str, Any] | None = None) -> dict[str, dic
             family_hint = "mixed"
         else:
             family_hint = "unknown"
+        bcfg_map = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
+        bcfg_cur = bcfg_map.get(backend) if isinstance(bcfg_map.get(backend), dict) else {}
+        eff_base_url = str(spec.get("base_url") or bcfg_cur.get("base_url") or "").strip()
         entry: dict[str, Any] = {
             "kind": "route_group",
             "group_id": clean_id,
             "backend": backend,
             "model": model,
-            "base_url": str(spec.get("base_url") or "").strip(),
+            "base_url": eff_base_url,
             "capability_band": band,
+            "quota_pool": str(spec.get("quota_pool") or "").strip(),
             "handles_failover": bool(spec.get("handles_failover", False)),
             "cache_sticky": cache_sticky,
             "family_hint": family_hint,
@@ -246,7 +250,11 @@ def candidate_target_key(cand: dict[str, Any]) -> str:
     )
 
 
-def should_skip_same_gateway(failed_cand: dict[str, Any], next_cand: dict[str, Any]) -> bool:
+def should_skip_same_gateway(
+    failed_cand: dict[str, Any],
+    next_cand: dict[str, Any],
+    user_config: dict[str, Any] | None = None,
+) -> bool:
     """When a failed route_group has ``handles_failover=True``, skip same-(backend, base_url) candidates."""
     if not failed_cand.get("handles_failover"):
         return False
@@ -254,9 +262,9 @@ def should_skip_same_gateway(failed_cand: dict[str, Any], next_cand: dict[str, A
     b2 = str(next_cand.get("backend") or "").strip().lower()
     if not b1 or b1 != b2:
         return False
-    u1 = str(failed_cand.get("base_url") or "").strip().rstrip("/").lower()
-    u2 = str(next_cand.get("base_url") or "").strip().rstrip("/").lower()
-    return u1 == u2
+    u1 = _resolve_candidate_base_url(failed_cand, user_config)
+    u2 = _resolve_candidate_base_url(next_cand, user_config)
+    return bool(u1) and u1 == u2
 
 
 def _resolve_candidate_base_url(cand: dict[str, Any], user_config: dict[str, Any] | None = None) -> str:
@@ -371,11 +379,63 @@ def select_fallback_candidates(
     return eligible[: fb_cfg["max_attempts"]], skipped_notes, demoted_tag
 
 
-def audit_fallback_readiness(user_config: dict[str, Any] | None = None) -> list[dict[str, str]]:
-    """Return SPOF and route_group safety warnings for ``doctor`` / ``inventory`` (§5.3)."""
+_GATEWAY_GROUP_ALIAS_RE = re.compile(r"(?:^|/)(?:group/[^/\s]+|auto)$|^litellm/", re.IGNORECASE)
+
+
+def is_gateway_group_alias(model: str | None) -> bool:
+    """Return True if `model` looks like a proxy/gateway route-group alias (*/group/*, */auto, litellm/*)."""
+    return bool(_GATEWAY_GROUP_ALIAS_RE.search(str(model or "").strip()))
+
+
+def detect_unmigrated_group_aliases(user_config: dict[str, Any] | None = None) -> list[dict[str, str]]:
+    """Find bare proxy route-group aliases in `backends` / `role_pool` not yet registered in `route_groups`."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    registered = {
+        (str(g.get("backend") or "").strip().lower(), str(g.get("model") or "").strip().lower())
+        for g in get_route_groups(cfg).values()
+    }
+    found: list[dict[str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    bmap = cfg.get("backends") if isinstance(cfg.get("backends"), dict) else {}
+    for bname, bcfg in bmap.items():
+        if not isinstance(bcfg, dict):
+            continue
+        bk = str(bname).strip().lower()
+        for mkey in ("worker_model", "fast_model", "model"):
+            mval = str(bcfg.get(mkey) or "").strip()
+            if not mval or not is_gateway_group_alias(mval):
+                continue
+            pair = (bk, mval.lower())
+            if pair not in registered and pair not in seen:
+                seen.add(pair)
+                slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"{bk}-{mval.rsplit('/', 1)[-1]}").strip("-")[:48]
+                found.append({"backend": bk, "model": mval, "source": f"backends.{bk}.{mkey}", "suggested_group_id": slug})
+    for role in ROLE_NAMES:
+        for entry in get_role_pool(role, cfg):
+            if entry.get("kind") == "route_group":
+                continue
+            bk = str(entry.get("backend") or "").strip().lower()
+            mval = str(entry.get("model") or "").strip()
+            if not mval or not is_gateway_group_alias(mval):
+                continue
+            pair = (bk, mval.lower())
+            if pair not in registered and pair not in seen:
+                seen.add(pair)
+                slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"{bk}-{mval.rsplit('/', 1)[-1]}").strip("-")[:48]
+                found.append({"backend": bk, "model": mval, "source": f"role_pool.{role}", "suggested_group_id": slug})
+    return found
+
+
+def audit_fallback_readiness(
+    user_config: dict[str, Any] | None = None,
+    *,
+    state_dir: Any = None,
+) -> list[dict[str, str]]:
+    """Return SPOF, empty-pool, shared-quota, breaker, and route_group safety warnings for ``doctor`` / ``inventory`` (§4.2/§5.3)."""
     cfg = user_config if isinstance(user_config, dict) else {}
     warnings: list[dict[str, str]] = []
-    for gid, gdef in get_route_groups(cfg).items():
+    groups = get_route_groups(cfg)
+    for gid, gdef in groups.items():
         if gdef.get("cache_sticky") != True:  # noqa: E712
             warnings.append(
                 {
@@ -402,7 +462,15 @@ def audit_fallback_readiness(user_config: dict[str, Any] | None = None) -> list[
             )
     for role in ("worker", "fast"):
         pool = get_role_pool(role, cfg)
-        if len(pool) == 1:
+        if len(pool) == 0:
+            warnings.append(
+                {
+                    "code": "fallback_empty_pool",
+                    "target": f"role_pool.{role}",
+                    "message": f"role_pool.{role} is empty (no automatic outage fallback configured).",
+                }
+            )
+        elif len(pool) == 1:
             warnings.append(
                 {
                     "code": "fallback_spof",
@@ -411,13 +479,47 @@ def audit_fallback_readiness(user_config: dict[str, Any] | None = None) -> list[
                 }
             )
         elif len(pool) >= 2:
-            gws = {(e.get("backend"), str(e.get("base_url") or "").strip().lower()) for e in pool}
+            gws = {(e.get("backend"), _resolve_candidate_base_url(e, cfg)) for e in pool}
             if len(gws) == 1:
                 warnings.append(
                     {
                         "code": "fallback_correlated_gateway",
                         "target": f"role_pool.{role}",
                         "message": f"All candidates in role_pool.{role} share the same backend/gateway; add an independent backup.",
+                    }
+                )
+            qpools = [str(e.get("quota_pool") or "").strip().lower() for e in pool]
+            if all(qpools) and len(set(qpools)) == 1:
+                warnings.append(
+                    {
+                        "code": "fallback_shared_quota_pool",
+                        "target": f"role_pool.{role}",
+                        "message": f"All candidates in role_pool.{role} share quota_pool `{qpools[0]}` (correlated quota SPOF).",
+                    }
+                )
+    if state_dir is not None:
+        for brk in routing_scores.list_flagship_leak_breakers(state_dir=state_dir):
+            warnings.append(
+                {
+                    "code": "flagship_leak_breaker_active",
+                    "target": brk["target_key"],
+                    "message": (
+                        f"Active flagship-leak breaker on `{brk['target_key']}` "
+                        f"(leaked `{brk.get('model') or 'forbidden'}`); fix upstream routing then run "
+                        f"`offload.py scores unblock {brk['target_key']}`."
+                    ),
+                }
+            )
+        opaque_seen: set[str] = set()
+        for row in routing_scores.list_scores(state_dir=state_dir, user_config=cfg):
+            tk = str(row.get("target_key") or "")
+            if tk.startswith("group:") and row.get("resolved_model_observable") is False and tk not in opaque_seen:
+                opaque_seen.add(tk)
+                warnings.append(
+                    {
+                        "code": "route_group_opaque",
+                        "target": tk,
+                        "message": f"`{tk}` is opaque (upstream resolved_model unverified); runtime flagship-leak/drift checks cannot observe upstream identity.",
                     }
                 )
     return warnings

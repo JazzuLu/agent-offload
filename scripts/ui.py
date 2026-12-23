@@ -251,6 +251,23 @@ def collect_dashboard_snapshot(
     }
 
     attribution = audit.compute_attribution_from_events(raw_events, window=win)
+    import routing_scores as _rs
+
+    scores_rows = _rs.list_scores(state_dir=sdir, user_config=cfg)
+    obs_by_tk = {
+        str(r.get("target_key") or ""): r.get("resolved_model_observable")
+        for r in scores_rows
+        if r.get("resolved_model_observable") is not None
+    }
+    rg_rows = []
+    for gid, gdef in sorted(role_pool.get_route_groups(cfg).items()):
+        gtk = role_pool.candidate_target_key(gdef)
+        row = dict(gdef)
+        row["target_key"] = gtk
+        row["billing"] = _catalog.get_worker_billing(gdef["backend"], gdef["model"], cfg, group_id=gid)
+        row["resolved_model_observable"] = obs_by_tk.get(gtk)
+        rg_rows.append(row)
+    fb_warnings = role_pool.audit_fallback_readiness(cfg, state_dir=sdir)
     return {
         "window": win,
         "stats": stats,
@@ -265,6 +282,9 @@ def collect_dashboard_snapshot(
         "traces": _list_trace_files(ldir),
         "backends": discovered,
         "role_pool": pools,
+        "route_groups": rg_rows,
+        "scores": scores_rows,
+        "fallback_warnings": fb_warnings,
         "scenes": scenes.list_scenes_summary(cwd),
         "guardrails": {
             "breaker": breaker,
