@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import acp_client  # noqa: E402
 from api_client import api_backend_configured  # noqa: E402
+import guard_policy  # noqa: E402
 import platform_io  # noqa: E402
 
 USER_CONFIG_PATH = pathlib.Path(
@@ -77,8 +78,8 @@ DEFAULT_FORBIDDEN_MODELS = (
     "gemini-3-pro",
     "grok-4.7",
 )
-_CHEAP_VARIANT_TOKENS = frozenset({"mini", "nano", "flash", "lite", "micro", "haiku", "small"})
-_EXPLICIT_CHEAP_EXCEPTIONS = frozenset({"grok-4.7-build-fast"})
+_CHEAP_VARIANT_TOKENS = guard_policy._CHEAP_VARIANT_TOKENS
+_EXPLICIT_CHEAP_EXCEPTIONS = guard_policy._EXPLICIT_CHEAP_EXCEPTIONS
 
 NON_LISTABLE_HINTS: dict[str, dict[str, str]] = {
     "claude": {
@@ -268,23 +269,12 @@ def _matches_rule_tokens(cand_toks: list[str], r_toks: list[str], *, check_prefi
     return False
 
 
-def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None = None) -> tuple[bool, str]:
-    """Segment/word-boundary forbidden model matcher (avoids naive substring & cheap-variant false hits)."""
-    raw = (model or "").strip().lower()
-    if not raw:
-        return False, ""
-    rules = tuple(forbidden) if forbidden is not None else get_forbidden_models()
-    parts = [p for p in raw.split("/") if p]
-    if not parts:
-        return False, ""
-    leaf_base = parts[-1].split("@", 1)[0].split(":", 1)[0]
-    if forbidden is None and leaf_base in _EXPLICIT_CHEAP_EXCEPTIONS:
-        # Honor explicit user-added forbidden rules if the user manually banned this exact model.
-        cfg_forb = {str(x).strip().lower() for x in (load_user_config().get("forbidden_models") or [])}
-        if leaf_base not in cfg_forb and raw not in cfg_forb:
-            return False, ""
-    leaf_tokens = _tokenize_segment(parts[-1])
-
+def _match_forbidden_rules(
+    raw: str,
+    parts: list[str],
+    leaf_tokens: list[str],
+    rules: tuple[str, ...],
+) -> tuple[bool, str]:
     for rule in rules:
         r = rule.strip().lower()
         if not r:
@@ -304,6 +294,54 @@ def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None
             r_toks = _tokenize_segment(r)
             if _matches_rule_tokens(leaf_tokens, r_toks, check_prefix=True):
                 return True, rule
+    return False, ""
+
+
+def is_forbidden_model(model: str, forbidden: tuple[str, ...] | list[str] | None = None) -> tuple[bool, str]:
+    """Unified segment/word-boundary & 2-tier flagship model gate (spec §2.3)."""
+    raw = (model or "").strip().lower()
+    if not raw:
+        return False, ""
+    parts = [p for p in raw.split("/") if p]
+    if not parts:
+        return False, ""
+    leaf_tokens = _tokenize_segment(parts[-1])
+
+    # Explicit custom rule list passed by caller (e.g., unit tests / policy probes)
+    if forbidden is not None:
+        return _match_forbidden_rules(raw, parts, leaf_tokens, tuple(forbidden))
+
+    # 1. Collect explicit user-configured forbidden_models (absolute ceiling for exact/custom bans)
+    cfg = load_user_config()
+    user_rules: list[str] = [str(x).strip().lower() for x in (cfg.get("forbidden_models") or []) if str(x).strip()]
+    extra_env = os.environ.get("OFFLOAD_FORBIDDEN_MODELS", "").strip()
+    if extra_env:
+        user_rules.extend(x.strip().lower() for x in extra_env.split(",") if x.strip())
+    user_rules_set = set(user_rules)
+
+    # 2. Exact canonical match in _EXPLICIT_CHEAP_EXCEPTIONS -> allow unless explicitly banned by user
+    ref = guard_policy.parse_model_ref(raw)
+    if ref.leaf in _EXPLICIT_CHEAP_EXCEPTIONS or ref.canonical_base in _EXPLICIT_CHEAP_EXCEPTIONS:
+        for exact_cand in (raw, ref.leaf, ref.canonical_base):
+            if exact_cand and exact_cand in user_rules_set:
+                return True, exact_cand
+        return False, ""
+
+    # 3. Evaluate user-configured forbidden_models
+    if user_rules:
+        hit_u, rule_u = _match_forbidden_rules(raw, parts, leaf_tokens, tuple(dict.fromkeys(user_rules)))
+        if hit_u:
+            return True, rule_u
+
+    # 4. Built-in DEFAULT_FORBIDDEN_MODELS rules (preserves specific rule labels like `grok-4.7`)
+    hit_d, rule_d = _match_forbidden_rules(raw, parts, leaf_tokens, DEFAULT_FORBIDDEN_MODELS)
+    if hit_d:
+        return True, rule_d
+
+    # 5. Unified 2-tier flagship gate (hard flagship tokens + generation stems without cheap variant)
+    reason = guard_policy.flagship_match_reason(model)
+    if reason:
+        return True, reason
     return False, ""
 
 

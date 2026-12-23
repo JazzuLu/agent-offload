@@ -375,9 +375,9 @@ def _cli() -> int:
     pun.add_argument("--json", action="store_true")
     pun.add_argument("--lang", choices=["en", "zh"], default=None, help="Output language (en|zh)")
 
-    psc = sub.add_parser("scores", help="Inspect or reset local empirical routing scores (#131)")
-    psc.add_argument("action", nargs="?", choices=["list", "reset"], default="list")
-    psc.add_argument("target", nargs="?", default=None, help="Optional target_key to reset (or --all)")
+    psc = sub.add_parser("scores", help="Inspect, reset, or unblock local empirical routing scores (#131)")
+    psc.add_argument("action", nargs="?", choices=["list", "reset", "unblock"], default="list")
+    psc.add_argument("target", nargs="?", default=None, help="Optional target_key to reset/unblock (or --all)")
     psc.add_argument("--all", action="store_true", help="Reset all stored routing scores")
     psc.add_argument("--json", action="store_true")
 
@@ -421,6 +421,17 @@ def _cli() -> int:
         if args.cmd == "scores":
             import routing_scores as _rs
 
+            if args.action == "unblock":
+                if not args.target:
+                    print("Usage: offload.py scores unblock <target_key>", file=sys.stderr)
+                    return 2
+                res_ub = _rs.unblock_flagship_leak(args.target, state_dir=job_store.STATE_DIR)
+                if args.json:
+                    print(json.dumps(res_ub, ensure_ascii=False, indent=2))
+                else:
+                    status_s = "unblocked" if res_ub.get("unblocked") else "no active flagship-leak breaker"
+                    print(f"Flagship-leak breaker for {args.target}: {status_s}.")
+                return 0
             if args.action == "reset":
                 target_arg = None if args.all else args.target
                 res_sc = _rs.reset_scores(target_arg, state_dir=job_store.STATE_DIR)

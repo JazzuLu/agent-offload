@@ -312,7 +312,7 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
         )
 
         non_outage_results = [
-            ("timeout", offload.OffloadResult(ok=False, scene="research", access="read", backend="pi", model="cheap-a", thinking="medium", text="", error="timed out after 150s", timed_out=True)),
+            ("timeout", offload.OffloadResult(ok=False, scene="research", access="read", backend="pi", model="cheap-a", thinking="medium", text="", error="timed out after 150s", timed_out=True, turns=2, input_tokens=500)),
             ("task_fail", offload.OffloadResult(ok=False, scene="research", access="read", backend="pi", model="cheap-a", thinking="medium", text="", error="tests failed with exit code 1")),
             ("ro_violation", offload.OffloadResult(ok=False, scene="research", access="read", backend="pi", model="cheap-a", thinking="medium", text="", error="read-only violation", read_only_violation=True)),
             ("breaker", offload.OffloadResult(ok=False, scene="research", access="read", backend="pi", model="cheap-a", thinking="medium", text="", error="circuit breaker", circuit_breaker_tripped=True)),

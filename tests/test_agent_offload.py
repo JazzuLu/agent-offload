@@ -463,8 +463,8 @@ class TestV11Upgrades(unittest.TestCase):
         ):
             hit, _ = backends.is_forbidden_model(should_allow, forbidden=custom_rules)
             self.assertFalse(hit, f"Expected NO forbidden match for {should_allow}")
-        # Sonnet must NOT be classified as cheap
-        self.assertEqual(backends.classify_model("anthropic/claude-sonnet-4"), "unclassified")
+        # Sonnet is unified Tier-1 flagship (#173) and must NOT be classified as cheap
+        self.assertEqual(backends.classify_model("anthropic/claude-sonnet-4"), "flagship")
 
     def test_public_oss_setup_personas_single_model_claude_only_flagship_only_and_zero_cli(self) -> None:
         with tempfile.TemporaryDirectory() as td:

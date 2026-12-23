@@ -21,6 +21,7 @@ import json
 import os
 import pathlib
 import re
+from dataclasses import dataclass
 from typing import Any
 
 import platform_io
@@ -33,7 +34,255 @@ _DISPATCH_CAPABILITY_MATRIX: dict[str, dict[str, str]] = {
     "native": {"read_target": "native", "write_target": "brain", "council_target": "none"},
     "hybrid": {"read_target": "native", "write_target": "external", "council_target": "external"},
 }
-_FLAGSHIP_MODEL_TOKEN_RE = re.compile(r"(?:^|[-_./:\s])(?:opus|sonnet|pro)(?:$|[-_./:\s0-9])", re.IGNORECASE)
+_DATE_SUFFIX_RE = re.compile(r"-(?:20\d{2}-?\d{2}-?\d{2}|20\d{6}|\d{4})$")
+_GUI_EFFORT_SUFFIX_RE = re.compile(
+    r"\s*\((low|medium|high|xhigh|extra\s+high|minimal)\)\s*$",
+    re.IGNORECASE,
+)
+_EFFORT_TAGS: frozenset[str] = frozenset({"low", "medium", "high", "xhigh", "minimal"})
+_HARD_FLAGSHIP_TOKENS: frozenset[str] = frozenset({
+    "opus",
+    "sonnet",
+    "pro",
+    "carbon",
+    "neon",
+    "fable",
+    "astra",
+})
+_HARD_FLAGSHIP_RE = re.compile(
+    r"(?:^|[-_./:\s])(opus|sonnet|pro|carbon|neon|fable|astra)(?:$|[-_./:\s0-9])",
+    re.IGNORECASE,
+)
+_FLAGSHIP_MODEL_TOKEN_RE = _HARD_FLAGSHIP_RE
+_FLAGSHIP_STEM_RE = re.compile(
+    r"(?:^|[-_./:\s])((?:gpt|claude|grok)[-_.]?[456]|o[13])(?:$|[-_./:\s])",
+    re.IGNORECASE,
+)
+_FLAGSHIP_STEM_SET: frozenset[str] = frozenset({
+    "gpt-5",
+    "gpt-6",
+    "claude-4",
+    "claude-5",
+    "grok-4",
+    "o1",
+    "o3",
+})
+_CHEAP_VARIANT_TOKENS: frozenset[str] = frozenset({
+    "mini",
+    "nano",
+    "flash",
+    "flash_lite",
+    "haiku",
+    "lite",
+    "micro",
+    "small",
+})
+_CHEAP_VARIANT_TOKEN_RE = re.compile(
+    r"(?:^|[-_./:\s])(?:mini|nano|flash|flash_lite|haiku|lite|micro|small)(?:$|[-_./:\s0-9])",
+    re.IGNORECASE,
+)
+_CHEAP_SUBAGENT_TOKENS: frozenset[str] = frozenset({
+    "flash",
+    "flash_lite",
+    "haiku",
+    "fast",
+    "mini",
+    "nano",
+    "spark",
+    "helium",
+    "hydrogen",
+})
+_CHEAP_SUBAGENT_TOKEN_RE = re.compile(
+    r"(?:^|[-_./:\s])(?:flash|flash_lite|haiku|fast|mini|nano|spark|helium|hydrogen)(?:$|[-_./:\s0-9])",
+    re.IGNORECASE,
+)
+_EXPLICIT_CHEAP_EXCEPTIONS: frozenset[str] = frozenset({"grok-4.7-build-fast"})
+ALLOWED_SUBAGENT_MODELS: frozenset[str] = frozenset({
+    "flash",
+    "flash_lite",
+    "haiku",
+    "claude-haiku",
+    "claude-3-5-haiku",
+    "claude-haiku-4-5",
+    "gemini-helium",
+    "gemini-hydrogen",
+})
+
+_FAMILY_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"(?:^|[-_./:\s])(?:claude|opus|sonnet|haiku|fable)(?:$|[-_./:\s0-9])", re.IGNORECASE), "anthropic"),
+    (re.compile(r"(?:^|[-_./:\s])(?:gpt|codex|astra)(?:$|[-_./:\s0-9])", re.IGNORECASE), "openai"),
+    (re.compile(r"(?:^|[-_./:\s])o[134](?:$|[-_./:\s])", re.IGNORECASE), "openai"),
+    (re.compile(r"(?:^|[-_./:\s])(?:gemini|gemma|helium|hydrogen|neon|carbon)(?:$|[-_./:\s0-9])", re.IGNORECASE), "google"),
+    (re.compile(r"(?:^|[-_./:\s])grok(?:$|[-_./:\s0-9])", re.IGNORECASE), "xai"),
+    (re.compile(r"(?:^|[-_./:\s])deepseek(?:$|[-_./:\s0-9])", re.IGNORECASE), "deepseek"),
+    (re.compile(r"(?:^|[-_./:\s])(?:glm|zhipu)(?:$|[-_./:\s0-9])", re.IGNORECASE), "zhipu"),
+    (re.compile(r"(?:^|[-_./:\s])qwen(?:$|[-_./:\s0-9])", re.IGNORECASE), "qwen"),
+    (re.compile(r"(?:^|[-_./:\s])(?:kimi|moonshot)(?:$|[-_./:\s0-9])", re.IGNORECASE), "moonshot"),
+    (re.compile(r"(?:^|[-_./:\s])minimax(?:$|[-_./:\s0-9])", re.IGNORECASE), "minimax"),
+    (re.compile(r"(?:^|[-_./:\s])(?:step|stepfun)(?:$|[-_./:\s0-9])", re.IGNORECASE), "stepfun"),
+    (re.compile(r"(?:^|[-_./:\s])llama(?:$|[-_./:\s0-9])", re.IGNORECASE), "meta"),
+    (re.compile(r"(?:^|[-_./:\s])(?:mistral|devstral|codestral)(?:$|[-_./:\s0-9])", re.IGNORECASE), "mistral"),
+)
+
+
+@dataclass(frozen=True)
+class ModelRef:
+    raw: str
+    provider_prefix: str
+    leaf: str
+    tags: tuple[str, ...]
+    effort: str | None
+    has_free_tag: bool
+    canonical_base: str
+
+
+def parse_model_ref(raw: str | None) -> ModelRef:
+    """Parse a model ID or GUI display label into normalized structured components."""
+    raw_str = str(raw or "").strip()
+    if not raw_str:
+        return ModelRef("", "", "", (), None, False, "")
+
+    effort: str | None = None
+    working = raw_str
+    m_gui = _GUI_EFFORT_SUFFIX_RE.search(working)
+    if m_gui:
+        eff_raw = re.sub(r"\s+", " ", m_gui.group(1).strip().lower())
+        effort = "xhigh" if eff_raw == "extra high" else eff_raw
+        working = working[: m_gui.start()].strip()
+
+    lowered = re.sub(r"\s+", "-", working.lower())
+    if "/" in lowered:
+        provider_prefix, leaf_part = lowered.rsplit("/", 1)
+    else:
+        provider_prefix, leaf_part = "", lowered
+
+    tag_parts = leaf_part.split(":")
+    leaf_no_tag = tag_parts[0]
+    raw_tags = tuple(t.strip() for t in tag_parts[1:] if t.strip())
+    for tag in raw_tags:
+        if tag in _EFFORT_TAGS and effort is None:
+            effort = tag
+    has_free_tag = "free" in raw_tags
+    leaf = leaf_no_tag.split("@", 1)[0]
+    canonical_base = _DATE_SUFFIX_RE.sub("", leaf)
+    return ModelRef(
+        raw=raw_str,
+        provider_prefix=provider_prefix,
+        leaf=leaf,
+        tags=raw_tags,
+        effort=effort,
+        has_free_tag=has_free_tag,
+        canonical_base=canonical_base,
+    )
+
+
+def get_model_override(model: str | None, user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Return user `config.json` `model_overrides` dict matching raw, leaf, or canonical_base."""
+    if not model or not isinstance(user_config, dict):
+        return {}
+    overrides = user_config.get("model_overrides")
+    if not isinstance(overrides, dict):
+        return {}
+    ref = parse_model_ref(model)
+    lowered_map = {str(k).strip().lower(): v for k, v in overrides.items() if isinstance(v, dict)}
+    for cand in (ref.raw.lower(), f"{ref.provider_prefix}/{ref.leaf}" if ref.provider_prefix else ref.leaf, ref.leaf, ref.canonical_base):
+        if cand and cand in lowered_map:
+            return lowered_map[cand]
+    return {}
+
+
+def infer_model_family(
+    model: str | None,
+    backend: str = "",
+    *,
+    strict_verified: bool = False,
+    catalog_family: str | None = None,
+    user_config: dict[str, Any] | None = None,
+    family_hint: str | list[str] | None = None,
+) -> str:
+    """Derive model family with strict token-anchored patterns.
+
+    Security invariant: when ``strict_verified=True``, ``model_overrides.family``,
+    ``family_hint``, opaque provider prefixes, and ``backend:*`` fallbacks are
+    STRICTLY IGNORED so unverified aliases never falsely pass diversity checks.
+    """
+    ref = parse_model_ref(model)
+    if not strict_verified:
+        ov = get_model_override(model, user_config)
+        ov_fam = str(ov.get("family") or "").strip().lower()
+        if ov_fam not in ("", "unknown", "mixed"):
+            return ov_fam
+        if isinstance(family_hint, str):
+            hint_fam = family_hint.strip().lower()
+            if hint_fam not in ("", "unknown", "mixed"):
+                return hint_fam
+        elif isinstance(family_hint, list):
+            clean = [
+                str(h).strip().lower()
+                for h in family_hint
+                if str(h).strip().lower() not in ("", "unknown", "mixed")
+            ]
+            if len(clean) == 1:
+                return clean[0]
+
+    cat_fam = str(catalog_family or "").strip().lower()
+    if cat_fam not in ("", "unknown", "mixed", "local"):
+        return cat_fam
+
+    for probe in (ref.leaf, ref.canonical_base):
+        if not probe:
+            continue
+        for pat, family in _FAMILY_PATTERNS:
+            if pat.search(probe):
+                return family
+
+    if strict_verified:
+        return "unknown"
+
+    if cat_fam == "local":
+        return "local"
+
+    raw_low = ref.raw.lower()
+    if "/" in raw_low:
+        prefix = raw_low.split("/", 1)[0].strip()
+        if prefix:
+            return prefix
+    if backend:
+        return f"backend:{backend.strip().lower()}"
+    return "unknown"
+
+
+def _normalize_stem(raw_stem: str) -> str:
+    s = raw_stem.strip().lower()
+    s = re.sub(r"[_.]", "-", s)
+    if re.match(r"^(?:gpt|claude|grok)[456]$", s):
+        s = s[:-1] + "-" + s[-1]
+    return s
+
+
+def flagship_match_reason(model: str | None) -> str:
+    """Return non-empty reason if `model` is blocked by the unified 2-tier flagship gate."""
+    raw = str(model or "").strip()
+    if not raw:
+        return "empty"
+    if raw.lower() == "inherit":
+        return "inherit"
+    ref = parse_model_ref(raw)
+    if not ref.leaf:
+        return "empty"
+    if ref.leaf in _EXPLICIT_CHEAP_EXCEPTIONS or ref.canonical_base in _EXPLICIT_CHEAP_EXCEPTIONS:
+        return ""
+    m_hard = _HARD_FLAGSHIP_RE.search(ref.leaf)
+    if m_hard:
+        return f"hard_flagship:{m_hard.group(1).lower()}"
+    m_stem = _FLAGSHIP_STEM_RE.search(ref.leaf)
+    if m_stem:
+        norm_stem = _normalize_stem(m_stem.group(1))
+        if norm_stem in _FLAGSHIP_STEM_SET and not _CHEAP_VARIANT_TOKEN_RE.search(ref.leaf):
+            return f"flagship_stem:{norm_stem}"
+    return ""
+
+
 _DEFAULT_ALLOW_FRONTIER_BY_PROFILE: dict[str, bool] = {
     "balanced": False,
     "prose": True,
@@ -57,11 +306,33 @@ def resolve_capability_targets(dispatch_mode: str) -> dict[str, str]:
     return dict(_DISPATCH_CAPABILITY_MATRIX[mode])
 
 
-def is_flagship_model_token(model: str) -> bool:
-    norm = str(model or "").strip().lower()
-    if not norm or norm == "inherit":
+def is_flagship_model_token(model: str | None) -> bool:
+    """Return True if `model` is empty, `inherit`, or blocked by the 2-tier flagship gate."""
+    return bool(flagship_match_reason(model))
+
+
+def is_cheap_subagent_model(
+    model: str | None,
+    *,
+    extra_allowed: set[str] | frozenset[str] | None = None,
+    allowed_models: set[str] | frozenset[str] | None = None,
+) -> bool:
+    """Return True only for explicit cheap subagent models (fail-closed on flagship/inherit)."""
+    raw = str(model or "").strip()
+    if not raw or raw.lower() == "inherit":
+        return False
+    if is_flagship_model_token(raw):
+        return False
+    ref = parse_model_ref(raw)
+    if ref.leaf in _EXPLICIT_CHEAP_EXCEPTIONS or ref.canonical_base in _EXPLICIT_CHEAP_EXCEPTIONS:
         return True
-    return bool(_FLAGSHIP_MODEL_TOKEN_RE.search(norm))
+    base_allowed = ALLOWED_SUBAGENT_MODELS if allowed_models is None else allowed_models
+    candidates = {raw.lower(), ref.leaf, ref.canonical_base}
+    if candidates & set(base_allowed):
+        return True
+    if extra_allowed and (candidates & {str(x).strip().lower() for x in extra_allowed}):
+        return True
+    return bool(_CHEAP_SUBAGENT_TOKEN_RE.search(ref.leaf))
 
 
 def normalize_cheap_subagent_models(raw: Any) -> list[str]:

@@ -122,6 +122,16 @@ class ArchitectureGateTests(unittest.TestCase):
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_guard_policy_strict_leaf_import_allowlist(self) -> None:
+        """Issue #173: guard_policy.py is a strict leaf allowed to import only platform_io."""
+        allowed_local = {"platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "guard_policy.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/guard_policy.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_routing_scores_strict_leaf_import_allowlist(self) -> None:
         """Issue #131: routing_scores.py is a strict leaf allowed to import only platform_io & catalog."""
         allowed_local = {"catalog", "platform_io"}

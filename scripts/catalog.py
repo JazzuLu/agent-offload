@@ -13,6 +13,8 @@ import math
 import re
 from typing import Any
 
+import guard_policy
+
 CATALOG_VERSION = "2026-12"
 DEFAULT_REFERENCE_BRAIN = "claude-opus-4-5"
 
@@ -223,18 +225,46 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
     },
 }
 
-_DATE_SUFFIX_RE = re.compile(r"-(?:20\d{2}-?\d{2}-?\d{2}|20\d{6}|\d{4})$")
+_DATE_SUFFIX_RE = guard_policy._DATE_SUFFIX_RE
 _CJK_RE = re.compile(r"[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uac00-\ud7af]")
 _SORTED_CATALOG_KEYS = sorted(MODEL_CATALOG.keys(), key=len, reverse=True)
+_ULTRALIGHT_BAND_RE = re.compile(
+    r"(?:^|[-_./:\s])(?:flash-lite|flash_lite|nano|haiku|micro)(?:$|[-_./:\s0-9])",
+    re.IGNORECASE,
+)
 
 
-def _normalize_leaf(model: str) -> tuple[str, str]:
-    raw = model.strip().lower()
-    leaf = raw.rsplit("/", 1)[-1] if "/" in raw else raw
-    # Strip tag suffixes like `:14b` or `:latest`
-    leaf_no_tag = leaf.split(":", 1)[0]
-    leaf_clean = _DATE_SUFFIX_RE.sub("", leaf_no_tag)
-    return raw, leaf_clean
+def parse_model_ref(model: str | None) -> guard_policy.ModelRef:
+    return guard_policy.parse_model_ref(model)
+
+
+def get_model_override(model: str | None, user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    return guard_policy.get_model_override(model, user_config)
+
+
+def infer_model_family(
+    model: str | None,
+    backend: str = "",
+    *,
+    strict_verified: bool = False,
+    user_config: dict[str, Any] | None = None,
+    family_hint: str | list[str] | None = None,
+) -> str:
+    entry = lookup_model(model or "", user_config=user_config)
+    return guard_policy.infer_model_family(
+        model,
+        backend,
+        strict_verified=strict_verified,
+        catalog_family=entry.get("family"),
+        user_config=user_config,
+        family_hint=family_hint,
+    )
+
+
+def _normalize_leaf(model: str) -> tuple[str, str, str]:
+    ref = guard_policy.parse_model_ref(model)
+    raw = ref.raw.lower()
+    return raw, ref.leaf, ref.canonical_base
 
 
 def _sanitize_pricing_dict(raw: Any) -> dict[str, float] | None:
@@ -293,8 +323,11 @@ def lookup_model(model: str | None, user_config: dict[str, Any] | None = None) -
             "catalog_version": CATALOG_VERSION,
         }
 
-    raw, leaf_clean = _normalize_leaf(str(model))
-    matched_key = _match_catalog_key(raw, leaf_clean)
+    raw, leaf_exact, leaf_clean = _normalize_leaf(str(model))
+    # Exact-first lookup before date-suffix stripping (preserves snapshot-specific entries)
+    matched_key = _match_catalog_key(raw, leaf_exact)
+    if matched_key is None and leaf_clean != leaf_exact:
+        matched_key = _match_catalog_key(raw, leaf_clean)
 
     if matched_key is not None:
         base = MODEL_CATALOG[matched_key]
@@ -321,7 +354,7 @@ def lookup_model(model: str | None, user_config: dict[str, Any] | None = None) -
     # Merge user pricing overrides if present
     if isinstance(user_config, dict) and isinstance(user_config.get("pricing"), dict):
         pricing_map = {str(k).strip().lower(): v for k, v in user_config["pricing"].items()}
-        for cand in (raw, leaf_clean, entry["canonical"]):
+        for cand in (raw, leaf_exact, leaf_clean, entry["canonical"]):
             if cand in pricing_map:
                 override = _sanitize_pricing_dict(pricing_map[cand])
                 if override:
@@ -478,6 +511,10 @@ def infer_capability_band(
     user_config: dict[str, Any] | None = None,
 ) -> str:
     """Infer default 4-band capability tier (``fast|read|exec|strong_review``) for a raw model."""
+    ov = get_model_override(model, user_config)
+    ov_band = str(ov.get("capability_band") or "").strip().lower()
+    if ov_band in ("fast", "read", "exec", "strong_review"):
+        return ov_band
     info = lookup_model(model or "", user_config=user_config)
     tier = str(info.get("tier") or "")
     strengths = set(info.get("strengths") or [])
@@ -494,9 +531,10 @@ def infer_capability_band(
         return "read"
     if tier == "brain":
         return "strong_review"
-    low = (model or "").strip().lower()
-    if any(tok in low for tok in ("flash-lite", "flash_lite", "nano", "haiku", "mini", "fast")):
+    ref = guard_policy.parse_model_ref(model)
+    probe = ref.leaf or (model or "").strip().lower()
+    if _ULTRALIGHT_BAND_RE.search(probe):
         return "fast"
-    if any(tok in low for tok in ("coder", "deepseek-v3", "deepseek-chat", "glm-4")):
+    if any(tok in probe for tok in ("coder", "deepseek-v3", "deepseek-chat", "glm-4")):
         return "exec"
     return "read"
