@@ -44,6 +44,7 @@ REVIEW_EVIDENCED_DELTA_ALPHA = 0.35
 _REVIEW_UNTRUSTED_MAX_RATIO = 0.7985
 PENDING_REWORK_MAX = 200
 _RETRY_AFTER_RE = re.compile(r"retry[-_\s]?after\s*[:=]\s*(\d+(?:\.\d+)?)", re.IGNORECASE)
+_HEADLESS_MCP_PERM_RE = re.compile(r"permission\s+required\s*:\s*([A-Za-z0-9_.:/-]+)", re.IGNORECASE)
 
 REVIEW_SCENES: frozenset[str] = frozenset({"review-diff", "check-plan"})
 CAPABILITY_BANDS: tuple[str, ...] = ("fast", "read", "exec", "strong_review")
@@ -265,7 +266,23 @@ def classify_signal(evt: dict[str, Any]) -> tuple[str, str]:
     err_text = str(evt.get("error") or evt.get("message") or "").lower()
     guard_reason = str(evt.get("guardrail_reason") or "").strip().lower()
 
-    # 1. Config/auth/pre-exec breaker -> config (never pollutes capability OR outages_7d).
+    # 0. Runtime flagship leak ALWAYS takes highest priority (must trip persistent leak breaker).
+    if evt.get("flagship_leak_detected") or guard_reason == "flagship_leak_detected":
+        return "capability", "flagship_leak"
+
+    # 1. Config/auth/headless-MCP/pre-exec breaker -> config (never pollutes capability OR outages_7d).
+    turns_chk = int(evt.get("turns") or 0)
+    tok_chk = evt.get("worker_tokens")
+    out_tok_chk = int(tok_chk.get("output") or 0) if isinstance(tok_chk, dict) else int(evt.get("output_tokens") or 0)
+    mcp_m = _HEADLESS_MCP_PERM_RE.search(err_text) if (turns_chk <= 2 and out_tok_chk < 1000) else None
+    mcp_tool_ok = bool(mcp_m and any(s in mcp_m.group(1) for s in ("__", "/", ".", "mcp")))
+    if (
+        evt.get("headless_mcp_blocked")
+        or guard_reason == "headless_mcp_permission_blocked"
+        or "headless_mcp_permission_blocked" in err_text
+        or mcp_tool_ok
+    ):
+        return "config", "headless_mcp_permission_blocked"
     if evt.get("config_error") or outcome == "config_error" or guard_reason == "config_error":
         return "config", "config_error"
     if evt.get("circuit_breaker_tripped") or outcome == "circuit_breaker_tripped":
@@ -487,6 +504,7 @@ def record_run_outcome(
     gray: bool = False,
     capability_band: str | None = None,
     resolved_model: str | None = None,
+    resolved_model_observable: bool | None = None,
     demoted_primary_key: str | None = None,
     is_canary_run: bool = False,
     base_url: str | None = None,
@@ -667,6 +685,11 @@ def record_run_outcome(
         _update_canary_bookkeeping()
 
         drift_detected = False
+        obs_flag = resolved_model_observable
+        if obs_flag is None and evt.get("resolved_model_observable") is not None:
+            obs_flag = bool(evt.get("resolved_model_observable"))
+        if obs_flag is not None:
+            rec["resolved_model_observable"] = bool(obs_flag)
         if resolved_model and str(resolved_model).strip():
             rm = str(resolved_model).strip().lower()
             rec["last_resolved_model"] = rm
@@ -1217,6 +1240,7 @@ def list_scores(
                 "last_delta": float(rec.get("last_delta") or 0.0),
                 "outages_7d": int(arec.get("outages_7d") or 0),
                 "last_resolved_model": rec.get("last_resolved_model"),
+                "resolved_model_observable": rec.get("resolved_model_observable"),
             }
         )
     out.sort(key=lambda r: (r["target_key"], r["bucket"]))
@@ -1280,6 +1304,7 @@ def fold_and_record_result(
             gray=is_gray,
             capability_band=cap_band,
             resolved_model=getattr(res, "resolved_model", None),
+            resolved_model_observable=getattr(res, "resolved_model_observable", None),
             demoted_primary_key=dem_prim,
             is_canary_run=is_canary,
             base_url=b_url,

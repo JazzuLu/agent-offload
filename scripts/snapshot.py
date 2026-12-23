@@ -770,3 +770,73 @@ def detect_proxy_masking_artifacts(
                 "worker reported unresolved placeholders not present in source files (likely upstream privacy-proxy masking)"
             )
     return notes
+
+
+def paths_overlap(a: pathlib.Path, b: pathlib.Path) -> bool:
+    return a == b or a in b.parents or b in a.parents
+
+
+def check_parallel_write_overlap(
+    tasks: list[dict[str, Any]],
+    default_cwd: str | None,
+    *,
+    get_scene_fn: Any,
+) -> str | None:
+    """Return error message if parallel write tasks overlap on files/dirs, else None."""
+    write_entries: list[tuple[str, str, list[pathlib.Path]]] = []
+    for idx, spec in enumerate(tasks):
+        base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
+        scene_name = str(spec.get("scene") or spec.get("mode") or "research")
+        try:
+            sc = get_scene_fn(scene_name, cwd=base_cwd)
+        except ValueError:
+            continue
+        if sc.access != "write":
+            continue
+        label = str(spec.get("label") or f"task-{idx + 1}")
+        norm_paths: list[pathlib.Path] = []
+        seen: set[pathlib.Path] = set()
+        for f in spec.get("files") or []:
+            p = pathlib.Path(str(f))
+            if not p.is_absolute():
+                p = pathlib.Path(base_cwd) / p
+            rp = pathlib.Path(os.path.realpath(str(p)))
+            if rp not in seen:
+                seen.add(rp)
+                norm_paths.append(rp)
+        write_entries.append((label, base_cwd, norm_paths))
+
+    if len(write_entries) < 2:
+        return None
+
+    by_cwd: dict[str, list[tuple[str, list[pathlib.Path]]]] = {}
+    for label, base_cwd, paths in write_entries:
+        by_cwd.setdefault(base_cwd, []).append((label, paths))
+    for base_cwd, group in by_cwd.items():
+        if len(group) > 1:
+            missing = [lbl for lbl, paths in group if not paths]
+            if missing:
+                return (
+                    f"Parallel write tasks in the same cwd ({base_cwd}) must declare disjoint `files` "
+                    f"(missing `files` on: {', '.join(missing)})."
+                )
+
+    conflicts: list[str] = []
+    for i in range(len(write_entries)):
+        lbl_a, cwd_a, paths_a = write_entries[i]
+        eff_a = paths_a or [pathlib.Path(cwd_a)]
+        for j in range(i + 1, len(write_entries)):
+            lbl_b, cwd_b, paths_b = write_entries[j]
+            eff_b = paths_b or [pathlib.Path(cwd_b)]
+            for pa in eff_a:
+                for pb in eff_b:
+                    if paths_overlap(pa, pb):
+                        desc = str(pa) if pa == pb else f"{pa} <-> {pb}"
+                        conflicts.append(f"{desc} ({lbl_a}, {lbl_b})")
+
+    if conflicts:
+        return (
+            f"Overlapping files/directories assigned to parallel write tasks: {'; '.join(conflicts)}. "
+            "Split disjoint file ownership or run sequentially."
+        )
+    return None

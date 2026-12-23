@@ -1089,6 +1089,8 @@ def build_backend_command(
 
     if bname == "opencode":
         cmd = [backend.binary, "run", "--format", "json", "--archived"]
+        if os.environ.get("OFFLOAD_OPENCODE_USE_DAEMON", "").strip().lower() not in ("1", "true", "yes", "on"):
+            cmd.append("--standalone")
         if model:
             cmd.extend(["--model", model])
         if session_id:
@@ -1119,7 +1121,14 @@ def build_backend_command(
         return cmd, False, warnings
 
     if bname == "grok":
-        # Native Grok Build CLI (#163): isolate from cross-session memory, subagents, and unapproved MCP tools.
+        # Native Grok Build CLI (#163, #174): isolate from cross-session memory, subagents, and external MCP tools.
+        grok_rules = sys_prompt
+        if access == "read":
+            grok_rules = (
+                f"{sys_prompt}\n\n"
+                "Headless mode: use ONLY built-in file tools (`read_file`, `grep`, `glob`, `list_dir`); "
+                "NEVER call external MCP tools."
+            )
         cmd = [
             backend.binary,
             "-p",
@@ -1128,7 +1137,7 @@ def build_backend_command(
             "--no-memory",
             "--no-subagents",
             "--rules",
-            sys_prompt,
+            grok_rules,
         ]
         if model:
             cmd.extend(["--model", model])
@@ -1260,6 +1269,28 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             events = decoded_objs if not events else events + [o for o in decoded_objs if o not in events]
 
     json_events = len(events)
+    resolved_model: str | None = None
+    reasoning_tokens = 0
+
+    def _pick_top_model_from_usage(usage_map: dict[str, Any]) -> str | None:
+        best_model: str | None = None
+        best_total = -1
+        for mkey, mval in usage_map.items():
+            name = str(mkey or "").strip()
+            if not name or not isinstance(mval, dict):
+                continue
+            toks = mval.get("tokens") if isinstance(mval.get("tokens"), dict) else mval
+            total = (
+                int(toks.get("prompt") or toks.get("input") or toks.get("inputTokens") or toks.get("input_tokens") or 0)
+                + int(toks.get("candidates") or toks.get("output") or toks.get("outputTokens") or toks.get("output_tokens") or 0)
+                + int(toks.get("cached") or toks.get("cacheReadInputTokens") or toks.get("cache_read_input_tokens") or 0)
+                + int(toks.get("cacheCreationInputTokens") or toks.get("cache_creation_input_tokens") or 0)
+                + int(toks.get("thoughts") or toks.get("reasoning") or 0)
+            )
+            if total > best_total:
+                best_total = total
+                best_model = name
+        return best_model
 
     for ev in events:
         # Capture session id if backend emits one (opencode / kimi / claude / gemini)
@@ -1280,6 +1311,14 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
                 error_msg = ev["error"]
             stats = ev.get("stats") if isinstance(ev.get("stats"), dict) else {}
             models_stats = stats.get("models") if isinstance(stats.get("models"), dict) else {}
+            if models_stats:
+                top_gem = _pick_top_model_from_usage(models_stats)
+                if top_gem:
+                    resolved_model = top_gem
+            elif not resolved_model:
+                mv = str(ev.get("modelVersion") or ev.get("model") or "").strip()
+                if mv:
+                    resolved_model = mv
             for m_obj in models_stats.values():
                 if not isinstance(m_obj, dict):
                     continue
@@ -1287,6 +1326,7 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
                 prompt_t = int(toks.get("prompt") or toks.get("input") or 0)
                 cached_t = int(toks.get("cached") or 0)
                 cand_t = int(toks.get("candidates") or toks.get("output") or 0)
+                reasoning_tokens += int(toks.get("thoughts") or toks.get("reasoning") or 0)
                 cache_read_tokens += cached_t
                 input_tokens += max(0, prompt_t - cached_t)
                 output_tokens += cand_t
@@ -1318,6 +1358,13 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             sr = ev.get("stop_reason") or ev.get("stopReason")
             if sr:
                 stop_reason = str(sr)
+            model_usage = ev.get("modelUsage")
+            if isinstance(model_usage, dict) and model_usage:
+                top_m = _pick_top_model_from_usage(model_usage)
+                if top_m:
+                    resolved_model = top_m
+            if not resolved_model and isinstance(ev.get("model"), str) and ev["model"].strip():
+                resolved_model = ev["model"].strip()
             usage = ev.get("usage")
             if isinstance(usage, dict) and usage:
                 input_tokens = int(usage.get("input_tokens") or usage.get("inputTokens") or 0)
@@ -1329,6 +1376,14 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
         # OpenCode JSON events: {"type":"text","part":{"text":"..."}} / step_finish / tool_use
         etype = str(ev.get("type") or "")
         part = ev.get("part") if isinstance(ev.get("part"), dict) else {}
+        for oc_m in (part.get("model"), part.get("modelID"), ev.get("model"), ev.get("modelID")):
+            if isinstance(oc_m, str) and oc_m.strip():
+                resolved_model = oc_m.strip()
+                break
+        if isinstance(ev.get("response"), dict):
+            resp_m = ev["response"].get("model")
+            if isinstance(resp_m, str) and resp_m.strip():
+                resolved_model = resp_m.strip()
         if etype == "text" and isinstance(part.get("text"), str):
             text_chunks.append(part["text"])
         elif etype == "step_finish":
@@ -1336,6 +1391,7 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
             tokens = part.get("tokens") if isinstance(part.get("tokens"), dict) else {}
             input_tokens += int(tokens.get("input") or 0)
             output_tokens += int(tokens.get("output") or 0)
+            reasoning_tokens += int(tokens.get("reasoning") or 0)
             cache_obj = tokens.get("cache") if isinstance(tokens.get("cache"), dict) else {}
             cache_read_tokens += int(cache_obj.get("read") or 0)
             cache_write_tokens += int(cache_obj.get("write") or 0)
@@ -1417,7 +1473,10 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
         "output_tokens": output_tokens,
         "cache_read_tokens": cache_read_tokens,
         "cache_write_tokens": cache_write_tokens,
+        "reasoning_tokens": reasoning_tokens,
         "cost_usd": cost_usd,
+        "cost_from_provider": None,
+        "resolved_model": resolved_model,
         "duration_ms": duration_ms,
         "turn_durations_ms": [],
         "stop_reason": stop_reason,
@@ -1428,3 +1487,71 @@ def parse_generic_output(backend_name: str, raw_stdout: str) -> dict[str, Any]:
         "thinking_chars": 0,
         "backend_session_id": extracted_session_id,
     }
+
+
+def resolve_model_and_thinking(
+    scene_tier: str,
+    scene_default_thinking: str | None,
+    backend: BackendInfo,
+    *,
+    model_override: str | None = None,
+    thinking_override: str | None = None,
+    allow_brain: bool = False,
+    allow_default_model: bool = False,
+    offload_cli_script: str = "offload.py",
+    is_forbidden_fn: Any = None,
+    user_config_path_fn: Any = None,
+) -> tuple[str | None, str]:
+    """Resolve effective model and thinking level; raises ValueError on policy violations."""
+    default_model = (
+        (backend.default_fast_model or backend.default_worker_model)
+        if scene_tier == "fast"
+        else backend.default_worker_model
+    )
+    model = (model_override or default_model or "").strip() or None
+    explicit_thinking = (thinking_override or "").strip()
+    thinking = (explicit_thinking or scene_default_thinking or ("low" if scene_tier == "fast" else "high")).strip().lower()
+
+    if not model and backend.name != "custom" and not allow_default_model:
+        tier_key = "fast_model" if scene_tier == "fast" else "worker_model"
+        hint = NON_LISTABLE_HINTS.get(backend.name)
+        cfg_path = user_config_path_fn() if user_config_path_fn is not None else user_config_path()
+        cfg_exists = cfg_path.exists()
+        if hint or cfg_exists:
+            bind_ex = hint["bind_example"] if hint else f"{backend.name}=<cheap-model>"
+            fix_line = (
+                f"Fix: bind a cheap model via `python3 {offload_cli_script} setup --bind {bind_ex} --write`, "
+                f"set `backends.{backend.name}.{tier_key}` in `{cfg_path}`, "
+                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
+            )
+        else:
+            fix_line = (
+                f"Fix: run `python3 {offload_cli_script} setup --write`, "
+                f"bind `backends.{backend.name}.{tier_key}` in `{cfg_path}`, "
+                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
+            )
+        raise ValueError(
+            f"Blocked unbound default model on backend '{backend.name}' (tier={scene_tier}): "
+            "omitting `--model` risks silently burning the CLI's flagship default model.\n"
+            + fix_line
+        )
+
+    if model and not allow_brain:
+        checker = is_forbidden_fn if is_forbidden_fn is not None else is_forbidden_model
+        hit, bad = checker(model)
+        if hit:
+            raise ValueError(
+                f"Blocked model {model!r}: offloading from Brain to frontier tier {bad!r} burns quota twice. "
+                "Use a cheap worker/fast model (or pass allow_brain=True explicitly)."
+            )
+
+    if thinking not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
+        raise ValueError(f"Unsupported thinking level: {thinking!r}")
+
+    if scene_tier == "worker":
+        if thinking in ("off", "minimal"):
+            thinking = "medium"
+        elif thinking == "low" and not explicit_thinking:
+            thinking = "medium"
+
+    return model, thinking

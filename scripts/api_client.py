@@ -413,10 +413,27 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
     cache_write_tokens = 0
     stop_reason: str | None = None
     error_msg: str | None = None
+    resolved_model: str | None = None
+    reasoning_tokens = 0
+    cost_usd = 0.0
+    cost_from_provider: bool | None = None
+
+    def _safe_nonneg_float(raw_v: Any) -> float | None:
+        if isinstance(raw_v, bool) or raw_v is None:
+            return None
+        try:
+            v = float(raw_v)
+        except (TypeError, ValueError):
+            return None
+        if v == v and v >= 0.0 and v != float("inf"):
+            return v
+        return None
 
     effective_wire = "openai" if (provider == "ollama" and base_url.rstrip("/").endswith("/v1")) else provider
 
     if effective_wire == "openai":
+        if isinstance(data.get("model"), str) and data["model"].strip():
+            resolved_model = data["model"].strip()
         choices = data.get("choices") or []
         if choices and isinstance(choices[0], dict):
             msg = choices[0].get("message") or {}
@@ -441,14 +458,23 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
             ptd = usage.get("prompt_tokens_details") or {}
             if isinstance(ptd, dict):
                 cache_read_tokens = int(ptd.get("cached_tokens") or 0)
+            ctd = usage.get("completion_tokens_details") or {}
+            if isinstance(ctd, dict):
+                reasoning_tokens = int(ctd.get("reasoning_tokens") or 0)
             # Some OpenAI-compatible gateways report prompt_cache_hit_tokens directly
             if cache_read_tokens == 0 and usage.get("prompt_cache_hit_tokens"):
                 cache_read_tokens = int(usage.get("prompt_cache_hit_tokens") or 0)
             # Subtract cached tokens from uncached input if provider reports prompt_tokens as inclusive
             if cache_read_tokens > 0 and input_tokens >= cache_read_tokens:
                 input_tokens -= cache_read_tokens
+            c_val = _safe_nonneg_float(usage.get("cost"))
+            if c_val is not None:
+                cost_usd = c_val
+                cost_from_provider = True
 
     elif effective_wire == "anthropic":
+        if isinstance(data.get("model"), str) and data["model"].strip():
+            resolved_model = data["model"].strip()
         blocks = data.get("content") or []
         if isinstance(blocks, list):
             text = "\n".join(
@@ -461,8 +487,15 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
             output_tokens = int(usage.get("output_tokens") or 0)
             cache_read_tokens = int(usage.get("cache_read_input_tokens") or 0)
             cache_write_tokens = int(usage.get("cache_creation_input_tokens") or 0)
+            c_val = _safe_nonneg_float(usage.get("cost"))
+            if c_val is not None:
+                cost_usd = c_val
+                cost_from_provider = True
 
     elif effective_wire == "gemini":
+        mv = data.get("modelVersion") or data.get("model")
+        if isinstance(mv, str) and mv.strip():
+            resolved_model = mv.strip()
         cands = data.get("candidates") or []
         if cands and isinstance(cands[0], dict):
             parts = ((cands[0].get("content") or {}).get("parts")) or []
@@ -476,9 +509,12 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
             prompt_toks = int(um.get("promptTokenCount") or 0)
             output_tokens = int(um.get("candidatesTokenCount") or 0)
             cache_read_tokens = int(um.get("cachedContentTokenCount") or 0)
+            reasoning_tokens = int(um.get("thoughtsTokenCount") or 0)
             input_tokens = max(0, prompt_toks - cache_read_tokens)
 
     elif effective_wire == "ollama":
+        if isinstance(data.get("model"), str) and data["model"].strip():
+            resolved_model = data["model"].strip()
         msg = data.get("message") or {}
         if isinstance(msg, dict) and isinstance(msg.get("content"), str):
             text = msg["content"].strip()
@@ -505,7 +541,10 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
         "output_tokens": max(0, output_tokens),
         "cache_read_tokens": max(0, cache_read_tokens),
         "cache_write_tokens": max(0, cache_write_tokens),
-        "cost_usd": 0.0,
+        "reasoning_tokens": max(0, reasoning_tokens),
+        "cost_usd": cost_usd,
+        "cost_from_provider": cost_from_provider,
+        "resolved_model": resolved_model,
         "duration_ms": 0,
         "turn_durations_ms": [],
         "stop_reason": stop_reason,
@@ -519,6 +558,61 @@ def parse_api_response(provider: str, data: dict[str, Any], *, base_url: str = "
     }
 
 
+def validate_api_tool_requirement(
+    scene_name: str,
+    requires_tools: bool,
+    files: list[str] | None,
+    work_dir: str,
+    *,
+    never_inline_scenes: frozenset[str],
+    is_sensitive_fn: Any,
+) -> str | None:
+    """Return policy error message if tool-less `backend='api'` cannot serve `scene_name`, else None."""
+    if not requires_tools:
+        return None
+    if scene_name in never_inline_scenes:
+        return (
+            f"[API_REQUIRES_TOOLS] Scene '{scene_name}' requires agent tools (git/search/web/repo inspection) "
+            "that tool-less backend='api' cannot execute. Use a CLI worker backend (pi, claude, codex, opencode, gemini) "
+            "or scene='fast'."
+        )
+    if not files:
+        return (
+            f"[API_REQUIRES_TOOLS] Scene '{scene_name}' requires tools and no explicit files were supplied "
+            "for complete inline context. Pass a tool-capable CLI backend, use scene='fast', or supply explicit small files."
+        )
+    root = pathlib.Path(work_dir).resolve()
+    total_bytes = 0
+    for f in files:
+        raw_p = pathlib.Path(f)
+        cand = raw_p if raw_p.is_absolute() else (root / raw_p)
+        try:
+            resolved = cand.resolve()
+            resolved.relative_to(root)
+        except (OSError, ValueError):
+            return f"[API_REQUIRES_TOOLS] Target file {f!r} escapes workspace {work_dir!r}."
+        if resolved.is_dir():
+            return (
+                f"[API_REQUIRES_TOOLS] Scene '{scene_name}' cannot inline directory {f!r} on tool-less backend='api'. "
+                "Use a tool-capable CLI backend."
+            )
+        if not resolved.is_file():
+            return f"[API_REQUIRES_TOOLS] Target file {f!r} does not exist for inline context on backend='api'."
+        if is_sensitive_fn(resolved):
+            return f"[API_REQUIRES_TOOLS] Target file {f!r} is blocked as a sensitive path on backend='api'."
+        try:
+            size = resolved.stat().st_size
+        except OSError:
+            return f"[API_REQUIRES_TOOLS] Cannot stat target file {f!r} for backend='api'."
+        total_bytes += size
+        if total_bytes > API_INLINE_MAX_BYTES:
+            return (
+                f"[API_REQUIRES_TOOLS] Declared files exceed backend='api' {API_INLINE_MAX_BYTES // 1024} KiB inline cap "
+                f"for tool-dependent scene '{scene_name}'. Use a tool-capable CLI backend."
+            )
+    return None
+
+
 def _empty_parsed(error: str | None = None) -> dict[str, Any]:
     return {
         "text": "",
@@ -529,7 +623,10 @@ def _empty_parsed(error: str | None = None) -> dict[str, Any]:
         "output_tokens": 0,
         "cache_read_tokens": 0,
         "cache_write_tokens": 0,
+        "reasoning_tokens": 0,
         "cost_usd": 0.0,
+        "cost_from_provider": None,
+        "resolved_model": None,
         "duration_ms": 0,
         "turn_durations_ms": [],
         "stop_reason": None,
