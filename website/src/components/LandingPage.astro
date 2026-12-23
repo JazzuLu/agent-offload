@@ -39,8 +39,8 @@ const copy = isZh
       ctaMatrix: '体验 2×2 坐标系',
       kpi1v: '0 deps',
       kpi1l: '核心运行时 100% stdlib',
-      kpi2v: '88%',
-      kpi2l: 'review-diff 实测 KV 命中',
+      kpi2v: '93.2%',
+      kpi2l: '原生 Harness 实测 KV 命中（暖续接 96.5%）',
       kpi3v: '7.4×',
       kpi3l: 'pi 冷启动上下文省流',
       kvGood: 'agent-offload · 旗舰大脑锁定',
@@ -87,8 +87,8 @@ const copy = isZh
       ctaMatrix: 'Explore 2×2 Matrix',
       kpi1v: '0 deps',
       kpi1l: '100% Python stdlib runtime',
-      kpi2v: '88%',
-      kpi2l: 'Measured review-diff KV hit',
+      kpi2v: '93.2%',
+      kpi2l: 'Native-harness KV hit (96.5% warm)',
       kpi3v: '7.4×',
       kpi3l: 'Lower cold-start tax (pi)',
       kvGood: 'agent-offload · Brain Pinned',
@@ -119,19 +119,19 @@ const copy = isZh
 const terminalScenes = isZh
   ? {
       research: {
-        good: [88, '88% HIT'],
+        good: [93, '93.2% HIT'],
         bad: [6, '0% COLD'],
         lines: [
-          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research --thinking medium -p '映射 auth token 校验链路'" },
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research -b grok --thinking low -p '映射 auth token 校验链路'" },
           { cls: 't-dim', text: '[guard] PreToolUse OK (1.8ms) · 旗舰大脑已锁定（Prefix KV 完整无击穿）' },
-          { cls: 't-dim', text: '[spawn] pi/deepseek-chat · 只读运行时沙箱 + git porcelain SHA-256 审计' },
+          { cls: 't-dim', text: '[cache] 静态 sys_prompt + 270s 暖会话续接 · 原生 grok-4.7-build-fast' },
           { cls: 't-ok', text: '✓ [VERIFIED] src/auth/jwt.py:42-98 verify_bearer_token()' },
           { cls: 't-ok', text: '✓ [VERIFIED] src/middleware/session.py:114 refresh_sliding_ttl()' },
-          { cls: 't-receipt', text: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS' },
+          { cls: 't-receipt', text: '⚡ AO: research → grok/grok-4.7-build-fast · 11.85s (p50) · 96.5% 暖 KV 命中 · [L1-noise]' },
         ],
       },
       guard: {
-        good: [91, '91% HIT'],
+        good: [96, '96.5% WARM'],
         bad: [12, 'POLLUTED'],
         lines: [
           { cls: 't-dim', text: "[brain] rg 'token' src/  ->  rg 'session' src/  ->  连读 4 个文件 (10m 内第 4 次)" },
@@ -142,33 +142,33 @@ const terminalScenes = isZh
         ],
       },
       council: {
-        good: [88, '88% HIT'],
+        good: [91, '91% HIT'],
         bad: [8, '2× COST'],
         lines: [
           { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s review-diff --council -p '审查 git diff HEAD~1'" },
-          { cls: 't-dim', text: '[council] 并行派发异构双模型家族：pi/deepseek-chat + codex/gpt-5-mini' },
+          { cls: 't-dim', text: '[council] 并行派发异构双模型家族：pi/deepseek-v4.1-flash + grok/grok-4.7-build-fast' },
           { cls: 't-dim', text: '[rounds.json] 共享硬上限记录：Round 1 / 2（重述 Prompt 无法绕过）' },
           { cls: 't-ok', text: '✓ 双模型共识 [HIGH]: scripts/runner.py:418 缺少并发写锁冲突校验' },
-          { cls: 't-warn', text: '△ 家族分歧 [MEDIUM]: 仅 codex 指出 Windows 路径大小写归一化边界' },
-          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 66.6s · 88% KV hit · 抓出 3 个真 Bug · [L2-exec]' },
+          { cls: 't-warn', text: '△ 家族分歧 [MEDIUM]: 仅 grok 指出 tool-less 场景需空白名单封堵 MCP' },
+          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 双家族互审 · 88%–89% KV 命中 · 抓出 5 个真 Bug · [L2-exec]' },
         ],
       },
     }
   : {
       research: {
-        good: [88, '88% HIT'],
+        good: [93, '93.2% HIT'],
         bad: [6, '0% COLD'],
         lines: [
-          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research --thinking medium -p 'Map auth token validation'" },
+          { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s research -b grok --thinking low -p 'Map auth token validation'" },
           { cls: 't-dim', text: '[guard] PreToolUse OK (1.8ms) · Brain pinned (prefix KV cache intact)' },
-          { cls: 't-dim', text: '[spawn] pi/deepseek-chat · runtime RO hook + git porcelain SHA-256 audit' },
+          { cls: 't-dim', text: '[cache] Static sys_prompt + 270s warm session · native grok-4.7-build-fast' },
           { cls: 't-ok', text: '✓ [VERIFIED] src/auth/jwt.py:42-98 verify_bearer_token()' },
           { cls: 't-ok', text: '✓ [VERIFIED] src/middleware/session.py:114 refresh_sliding_ttl()' },
-          { cls: 't-receipt', text: '⚡ AO: research → pi/deepseek-chat · 4.4s · 6.9k tok · [L1-noise] · RO-guard PASS' },
+          { cls: 't-receipt', text: '⚡ AO: research → grok/grok-4.7-build-fast · 11.85s (p50) · 96.5% warm KV hit · [L1-noise]' },
         ],
       },
       guard: {
-        good: [91, '91% HIT'],
+        good: [96, '96.5% WARM'],
         bad: [12, 'POLLUTED'],
         lines: [
           { cls: 't-dim', text: "[brain] rg 'token' src/  ->  rg 'session' src/  ->  4 file reads (burst #4 in 10m)" },
@@ -179,15 +179,15 @@ const terminalScenes = isZh
         ],
       },
       council: {
-        good: [88, '88% HIT'],
+        good: [91, '91% HIT'],
         bad: [8, '2× COST'],
         lines: [
           { cls: 't-cmd', pre: '$ ', text: "python3 scripts/offload.py run -s review-diff --council -p 'Review git diff HEAD~1'" },
-          { cls: 't-dim', text: '[council] Parallel heterogeneous families: pi/deepseek-chat + codex/gpt-5-mini' },
+          { cls: 't-dim', text: '[council] Parallel heterogeneous families: pi/deepseek-v4.1-flash + grok/grok-4.7-build-fast' },
           { cls: 't-dim', text: '[rounds.json] Persisted shared cap: Round 1 / 2 (immune to prompt rewording)' },
           { cls: 't-ok', text: '✓ Consensus [HIGH]: scripts/runner.py:418 missing concurrent write-lock guard' },
-          { cls: 't-warn', text: '△ Divergence [MEDIUM]: codex flagged Windows path case-normalization edge case' },
-          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 66.6s · 88% KV hit · caught 3 real bugs · [L2-exec]' },
+          { cls: 't-warn', text: '△ Divergence [MEDIUM]: grok flagged empty tool allowlist for MCP isolation' },
+          { cls: 't-receipt', text: '⚡ AO: review-diff --council · 2 families · 88%–89% KV hit · caught 5 real bugs · [L2-exec]' },
         ],
       },
     };
@@ -306,10 +306,10 @@ const hCards = isZh
   ? [
       {
         num: '01 / PREFIX KV-CACHE LOCK',
-        title: '锁死旗舰模型与推理档位',
-        desc: '同一会话中途切便宜模型或降 effort 档位都会立刻击穿前缀 KV Cache。AO 用隔离短命子进程承担噪音，让大脑全程保持高命中。',
-        chips: ['模型锁死', 'Effort 锁死', '88% 实测命中'],
-        code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
+        title: '锁死旗舰模型 · 静态前缀 + 270s 暖续接',
+        desc: '主脑锁定单模型与 effort 不击穿前缀；Worker 侧通过字节级静态 sys_prompt、270s 短 TTL 暖会话与原生 CLI Harness，把实测命中率从 67% 推至 93.2%（暖续接 96.5%）。',
+        chips: ['模型/Effort 锁死', '270s 暖续接', '93.2% / 96.5% 实测'],
+        code: 'Brain: Opus (Pinned · Intact Prefix)\nWorker: grok-4.7-build-fast (93.2% / 96.5% KV Hit)',
       },
       {
         num: '02 / PURE CLI-FIRST',
@@ -351,10 +351,10 @@ const hCards = isZh
   : [
       {
         num: '01 / PREFIX KV-CACHE LOCK',
-        title: 'Pin Model & Effort Tier',
-        desc: 'Switching models—or even effort tiers—mid-conversation destroys prefix KV caches. AO isolates noisy work in short-lived subprocesses so Brain stays hot.',
-        chips: ['Model Pinned', 'Effort Pinned', '88% KV Hit'],
-        code: 'Brain: Opus (Pinned · 88% KV Hit)\nWorker: pi/deepseek-chat (Isolated)',
+        title: 'Pin Brain · Static Prefix + 270s Warm Sessions',
+        desc: 'Keep Brain model and effort pinned while Workers pair byte-stable static sys_prompt, 270s warm sessions, and native CLI harnesses — lifting KV hits from 67.0% to 93.2% (96.5% warm).',
+        chips: ['Model & Effort Pinned', '270s Warm Reuse', '93.2% / 96.5% Hit'],
+        code: 'Brain: Opus (Pinned · Intact Prefix)\nWorker: grok-4.7-build-fast (93.2% / 96.5% KV Hit)',
       },
       {
         num: '02 / PURE CLI-FIRST',
@@ -576,9 +576,9 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <div>
                   <div class="kv-head">
                     <span>{copy.kvGood}</span>
-                    <strong style="color:var(--accent);" id="kvGoodVal">88% HIT</strong>
+                    <strong style="color:var(--accent);" id="kvGoodVal">93.2% HIT</strong>
                   </div>
-                  <div class="kv-track"><div class="kv-fill good" id="kvGoodBar" style="width:88%"></div></div>
+                  <div class="kv-track"><div class="kv-fill good" id="kvGoodBar" style="width:93%"></div></div>
                 </div>
                 <div>
                   <div class="kv-head">
@@ -896,18 +896,18 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
             </div>
 
             <div class="bp-card v-reveal">
-              <div class="ins-label">{isZh ? '对抗式自审 (review-diff) 与并行加速' : 'Adversarial Self-Review & Batch Speedup'}</div>
+              <div class="ins-label">{isZh ? 'v1.13 原生 Harness 暖会话与自审基准' : 'v1.13 Native-Harness Warm KV Cache & Review Benchmarks'}</div>
               <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:10px;">
-                <span>review-diff KV Cache Hit</span>
-                <strong style="color:var(--accent);">88% (237.6k cached · 3 real bugs)</strong>
+                <span>{isZh ? '原生 grok-4.7-build-fast (暖续接)' : 'Native grok-4.7-build-fast (warm)'}</span>
+                <strong style="color:var(--accent);">93.2% avg / 96.5% warm (-79.8% uncached · -40.1% $)</strong>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:88%"></div></div>
+              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:96%"></div></div>
 
               <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:14px;">
-                <span>3-way offload.py batch</span>
-                <strong style="color:var(--blue);">2.2× speedup · 73% KV hit</strong>
+                <span>{isZh ? '多节点快池暖续接 (research / review-diff)' : 'Multi-provider pool warm (research / review-diff)'}</span>
+                <strong style="color:var(--blue);">55.0% → 83.8% avg (87.6% warm · 91% R2 review-diff)</strong>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:73%"></div></div>
+              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:91%"></div></div>
             </div>
           </div>
         </div>

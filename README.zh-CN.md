@@ -189,13 +189,15 @@ MCP Server 和 CLI 两端完全解耦。厂商、harness、账单池可以混用
 
 ## 实测冷启动与自举基准
 
-以下为用 `agent-offload` v1.1 在自身仓库上自举测得的真实数据：
+以下为 `agent-offload`（`v1.1` → `v1.13`）在自身仓库上自举测得的真实数据（`v1.13` A/B 可通过 `benchmarks/cache_bench.py` 复现）：
 
 | 负载 | Backend / 设置 | 结果 |
 | --- | --- | --- |
+| **原生 Harness 暖会话 A/B（`v1.13`）** | `grok`（`grok-4.7-build-fast:low`，3 轮 `research`） | **KV 命中 67.0% → 93.2% 整体 / 96.5% 暖续接**，未缓存输入 **-79.8%**，p90 延迟 **-64.5%**（`15.0s`），费用 **-40.1%**，超时 **0%** |
+| **多节点快池暖会话 A/B（`v1.13`）** | `pi`（快模型池，`research` & Round-2 `review-diff`） | **KV 命中 55.0% → 83.8%**（暖续接 **87.6%**，Round-2 `review-diff` 实测 **91%**），p50 **9.76s**，超时 **0%** |
 | 最小文件读取（`plugin.json`，6 行） | `pi` vs `opencode` | **`pi`：4.4s / 6.9k tok**；`opencode`：14.0s / 51.1k tok（**冷启动上下文税低 7.4×**） |
 | 三路并行市场调研 + 代码审计 | `offload.py batch`（`pi`，`medium`） | **墙钟 1m42s**（3/3 成功，相对串行约 2.2×，代码审计 **KV Cache 命中 73%**） |
-| 对抗式自审（`review-diff`） | `offload.py run -s review-diff`（`pi`，`medium`） | **66.6s**，**KV Cache 命中 88%**（缓存读 237.6k），在我们自己的 v1.1 diff 里抓到 **3 个真 bug** |
+| 对抗式自审（`review-diff`，v1.1） | `offload.py run -s review-diff`（`pi`，`medium`） | **66.6s**，**KV Cache 命中 88%**（缓存读 237.6k），在我们自己的 v1.1 diff 里抓到 **3 个真 bug** |
 | 未配置 CLI 快失败 | 未 `/login` 的 `kimi` | **0.7s** `[CONFIG_ERROR]` 快失败（不计入熔断器，并建议 `--backend pi`） |
 | 连通性冒烟 | `setup --write --smoke`（`pi`，`fast`） | **1.1s–2.9s** `OK` |
 

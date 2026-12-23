@@ -47,7 +47,7 @@ FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
         },
         {
             "q": "How does agent-offload protect prefix KV cache compared to switching models mid-session?",
-            "a": "Switching to a cheaper model or even changing reasoning effort tiers inside the same flagship conversation invalidates the entire prefix KV cache and forces full-context recomputation. agent-offload keeps your flagship Brain model and effort tier pinned, spawning isolated cheap worker subprocesses for high-noise subtasks and returning concise structured briefs with transparent ⚡ AO receipts.",
+            "a": "Switching to a cheaper model or even changing reasoning effort tiers inside the same flagship conversation invalidates the entire prefix KV cache and forces full-context recomputation. agent-offload keeps your flagship Brain model and effort tier pinned, while pairing byte-stable static Worker system prompts, 270s warm session reuse, and native CLI harnesses (measured 93.2% overall / 96.5% warm KV hit on grok-4.7-build-fast, -79.8% uncached input) to return concise structured briefs with transparent ⚡ AO receipts.",
         },
         {
             "q": "How is agent-offload different from heavyweight multi-agent worktree orchestrators?",
@@ -69,7 +69,7 @@ FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
         },
         {
             "q": "为什么不直接在会话中途切小模型省钱，而要用 agent-offload？",
-            "a": "在同一旗舰会话中途切换便宜模型——甚至只在同一模型上切换 reasoning/effort 档位——都会立刻击穿整个前缀 KV Cache，触发全量上下文冷重算。agent-offload 通过隔离短命子进程执行高噪音任务，让旗舰大脑缓存持续保持高命中（实测 review-diff 达 88% KV 命中），并返回精炼事实摘要与可读 ⚡ AO 回执。",
+            "a": "在同一旗舰会话中途切换便宜模型——甚至只在同一模型上切换 reasoning/effort 档位——都会立刻击穿整个前缀 KV Cache，触发全量上下文冷重算。agent-offload 把旗舰大脑锁死在单一模型与档位，同时在 Worker 侧通过字节级静态 sys_prompt、270s 短 TTL 暖续接与原生 CLI Harness（v1.13 实测原生 grok-4.7-build-fast 达 93.2% 整体 / 96.5% 暖续接 KV 命中、未缓存输入 -79.8%），返回精炼事实摘要与可读 ⚡ AO 回执。",
         },
         {
             "q": "agent-offload 和重型多 Agent / worktree 编排工具有什么区别？",
