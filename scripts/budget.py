@@ -331,7 +331,7 @@ def _apply_backend_delta(
 def record_spend(
     *,
     backend: str,
-    cost_usd: float,
+    cost_usd: float | None,
     tokens: int,
     metered: bool | None = None,
     session_key: str | None = None,
@@ -339,15 +339,36 @@ def record_spend(
     budget_path: pathlib.Path | None = None,
     now: float | None = None,
     reservation_id: str | None = None,
+    config: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Record one run's cost/tokens (or unmetered run) and atomically release any pre-flight reservation."""
+    """Record one run's cost/tokens (or unmetered/unpriced run) and release any pre-flight reservation.
+
+    Null-safe (§6.2): when `cost_usd is None` (unpriced model), NEVER calls `float(None)`,
+    always increments `unmetered_runs`, and when a hard USD cap (`daily_usd` / `session_usd`)
+    is active, charges `unpriced_reserve_usd` (default `DEFAULT_RESERVE_USD`) fail-closed.
+    """
     path = budget_path if budget_path is not None else resolve_budget_path()
     ts = time.time() if now is None else now
     key = derive_session_key(cwd=cwd, explicit_session=session_key, now=ts)
     backend = backend or "unknown"
-    cost = max(0.0, float(cost_usd))
     tokens = max(0, int(tokens))
-    is_metered = bool(tokens > 0 or cost > 0.0) if metered is None else bool(metered)
+    limits = load_budget_limits(config)
+    has_usd_cap = bool(
+        (limits.get("daily_usd") is not None and float(limits["daily_usd"]) > 0)
+        or (limits.get("session_usd") is not None and float(limits["session_usd"]) > 0)
+    )
+    if cost_usd is None:
+        is_metered = False
+        cfg_b = (config or {}).get("budget") if isinstance(config, dict) else {}
+        raw_res = cfg_b.get("unpriced_reserve_usd") if isinstance(cfg_b, dict) else None
+        try:
+            reserve_usd = max(0.0, float(raw_res)) if raw_res is not None else DEFAULT_RESERVE_USD
+        except (TypeError, ValueError):
+            reserve_usd = DEFAULT_RESERVE_USD
+        cost = reserve_usd if has_usd_cap else 0.0
+    else:
+        cost = max(0.0, float(cost_usd))
+        is_metered = bool(tokens > 0 or cost > 0.0) if metered is None else bool(metered)
     day = _day_key(ts)
     with BUDGET_THREAD_LOCK, _budget_lock(path):
         ledger = load_ledger(path)
@@ -383,6 +404,7 @@ def reserve_budget(
     now: float | None = None,
     estimated_usd: float | None = None,
     estimated_tokens: int | None = None,
+    unmetered: bool = False,
     ttl_sec: float = 300.0,
 ) -> dict[str, Any]:
     """Atomically check caps (including active in-flight reservations) and reserve headroom (#27).
@@ -419,6 +441,30 @@ def reserve_budget(
         )
         warnings = daily_warn + session_warn
         block = daily_block or session_block
+        has_usd_cap = bool(
+            (limits.get("daily_usd") is not None and float(limits["daily_usd"]) > 0)
+            or (limits.get("session_usd") is not None and float(limits["session_usd"]) > 0)
+        )
+        cfg_b = (config or {}).get("budget") if isinstance(config, dict) else {}
+        raw_max_unm = cfg_b.get("max_unmetered_runs") if isinstance(cfg_b, dict) else None
+        try:
+            max_unm = int(raw_max_unm) if raw_max_unm is not None else None
+        except (TypeError, ValueError):
+            max_unm = None
+        if not block and has_usd_cap and max_unm is not None and max_unm >= 0:
+            active_res = ledger.get("reservations") or {}
+            d_inflight = sum(
+                1 for r in active_res.values() if isinstance(r, dict) and r.get("unmetered") is True and r.get("day") == day
+            )
+            s_inflight = sum(
+                1 for r in active_res.values() if isinstance(r, dict) and r.get("unmetered") is True and r.get("session_key") == key
+            )
+            if int(daily_view.get("unmetered_runs") or 0) + d_inflight >= max_unm:
+                block = f"daily max_unmetered_runs ({int(daily_view['unmetered_runs']) + d_inflight}/{max_unm}) reached under active USD cap"
+                daily_ok = False
+            elif int(session_view.get("unmetered_runs") or 0) + s_inflight >= max_unm:
+                block = f"session max_unmetered_runs ({int(session_view['unmetered_runs']) + s_inflight}/{max_unm}) reached under active USD cap"
+                session_ok = False
         if not (daily_ok and session_ok):
             return {
                 "allowed": False,
@@ -434,13 +480,18 @@ def reserve_budget(
 
         res_id: str | None = None
         if hard_cap:
+            raw_unp_res = cfg_b.get("unpriced_reserve_usd") if isinstance(cfg_b, dict) else None
+            try:
+                unp_res_usd = max(0.0, float(raw_unp_res)) if raw_unp_res is not None else DEFAULT_RESERVE_USD
+            except (TypeError, ValueError):
+                unp_res_usd = DEFAULT_RESERVE_USD
             rem_usd_vals: list[float] = []
             if limits.get("daily_usd") and float(limits["daily_usd"]) > 0:
                 rem_usd_vals.append(max(0.0, float(limits["daily_usd"]) - (daily_view["usd"] + d_res_usd)))
             if limits.get("session_usd") and float(limits["session_usd"]) > 0:
                 rem_usd_vals.append(max(0.0, float(limits["session_usd"]) - (session_view["usd"] + s_res_usd)))
             if rem_usd_vals:
-                est_u = DEFAULT_RESERVE_USD if estimated_usd is None else max(0.0, float(estimated_usd))
+                est_u = max(DEFAULT_RESERVE_USD, unp_res_usd) if estimated_usd is None else max(0.0, float(estimated_usd))
                 hold_usd = round(min(min(rem_usd_vals), est_u), 6)
             else:
                 hold_usd = 0.0
@@ -462,6 +513,7 @@ def reserve_budget(
                 "session_key": key,
                 "usd": hold_usd,
                 "tokens": hold_tok,
+                "unmetered": bool(unmetered),
                 "pid": os.getpid(),
                 "created_at": ts,
                 "expires_at": ts + max(30.0, float(ttl_sec)),

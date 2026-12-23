@@ -184,7 +184,8 @@ class HarnessObservabilityTests(unittest.TestCase):
         self.assertEqual(evt["group_id"], "magpie-worker")
         self.assertIs(evt["resolved_model_observable"], False)
         self.assertIs(evt["cost_from_provider"], False)
-        self.assertEqual(evt["worker_cost_usd"], 0.0)
+        self.assertIsNone(evt["worker_cost_usd"])
+        self.assertEqual(evt["cost_status"], "unpriced")
 
         with tempfile.TemporaryDirectory() as td:
             routing_scores.record_run_outcome(

@@ -28,6 +28,7 @@ from catalog import (  # noqa: E402
     get_worker_billing,
     lookup_model,
     normalize_billing_mode,
+    resolve_model_pricing,
 )
 
 AUDIT_SCHEMA_VERSION = 1
@@ -159,6 +160,7 @@ def build_run_event(
     cost_from_provider: bool | None = None,
     reasoning_tokens: int = 0,
     is_gray: bool = False,
+    state_dir: Any = None,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -201,38 +203,42 @@ def build_run_event(
     worker_total = in_tok + cr_tok + cw_tok + out_tok
     brief_tokens_est = estimate_tokens(returned_text)
 
-    ref_brain = get_reference_brain(user_config)
+    ref_brain = get_reference_brain(user_config, state_dir=state_dir)
     brain_billing = get_brain_billing(user_config)
     worker_billing = get_worker_billing(backend, model, user_config, group_id=group_id)
-    worker_info = lookup_model(model, user_config=user_config)
 
     raw_worker_cost = 0.0 if cost_from_provider is False else max(0.0, float(worker_cost_usd or 0.0))
+    effective_worker_cost: float | None
     if raw_worker_cost > 0.0:
         effective_worker_cost = raw_worker_cost
         worker_cost_estimated = False
         cost_status = "provider"
-    elif worker_billing == "free":
-        effective_worker_cost = 0.0
-        worker_cost_estimated = False
-        cost_status = "free"
-    elif worker_total > 0 and worker_info.get("cost_per_1m") is not None:
-        effective_worker_cost = estimate_cost_usd(
-            worker_info["cost_per_1m"],
-            input_tokens=in_tok,
-            output_tokens=out_tok,
-            cache_read_tokens=cr_tok,
-            cache_write_tokens=cw_tok,
-        )
-        worker_cost_estimated = True
-        cost_status = "user_override" if worker_info.get("pricing_overridden") else "builtin_catalog"
-    elif worker_total > 0:
-        effective_worker_cost = 0.0
-        worker_cost_estimated = False
-        cost_status = "unpriced"
     else:
-        effective_worker_cost = 0.0
-        worker_cost_estimated = False
-        cost_status = "unpriced" if worker_info.get("cost_per_1m") is None else "builtin_catalog"
+        cost_status, resolved_pricing = resolve_model_pricing(
+            model,
+            user_config=user_config,
+            worker_billing=worker_billing,
+            state_dir=state_dir,
+        )
+        if cost_status == "free":
+            effective_worker_cost = 0.0
+            worker_cost_estimated = False
+        elif resolved_pricing is not None:
+            effective_worker_cost = (
+                estimate_cost_usd(
+                    resolved_pricing,
+                    input_tokens=in_tok,
+                    output_tokens=out_tok,
+                    cache_read_tokens=cr_tok,
+                    cache_write_tokens=cw_tok,
+                )
+                if worker_total > 0
+                else 0.0
+            )
+            worker_cost_estimated = worker_total > 0
+        else:
+            effective_worker_cost = None
+            worker_cost_estimated = False
 
     credit_savings = bool(
         ok
@@ -245,8 +251,11 @@ def build_run_event(
     )
     if outcome in _PRE_EXEC_BLOCK_OUTCOMES and worker_total == 0 and raw_worker_cost == 0.0:
         metered: bool | None = None
+    elif cost_status == "unpriced":
+        metered = False
     else:
         metered = bool(worker_total > 0 or raw_worker_cost > 0.0)
+    est_saved: float | None
     if worker_total > 0 and credit_savings:
         shielded_tokens: int | None = max(0, worker_total - brief_tokens_est)
         raw_brain_cost = estimate_cost_usd(
@@ -262,13 +271,16 @@ def build_run_event(
             output_tokens=0,
         )
         est_brain_cost = round(max(0.0, raw_brain_cost - brief_ingest_cost), 6)
-        est_saved = round(max(0.0, est_brain_cost - effective_worker_cost), 6)
+        if effective_worker_cost is None:
+            est_saved = None
+        else:
+            est_saved = round(max(0.0, est_brain_cost - effective_worker_cost), 6)
         wasted_usd = 0.0
     else:
         shielded_tokens = 0 if worker_total > 0 else None
         est_brain_cost = 0.0
         est_saved = 0.0
-        wasted_usd = round(effective_worker_cost, 6) if not credit_savings else 0.0
+        wasted_usd = round(effective_worker_cost, 6) if (not credit_savings and effective_worker_cost is not None) else 0.0
 
     low_roi = is_low_roi_run(
         scene=scene,
@@ -303,7 +315,7 @@ def build_run_event(
         },
         "brief_tokens_est": brief_tokens_est,
         "shielded_tokens": shielded_tokens,
-        "worker_cost_usd": round(effective_worker_cost, 6),
+        "worker_cost_usd": round(effective_worker_cost, 6) if effective_worker_cost is not None else None,
         "worker_cost_estimated": worker_cost_estimated,
         "cost_status": cost_status,
         "ref_brain_model": ref_brain["canonical"],

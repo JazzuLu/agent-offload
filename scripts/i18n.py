@@ -622,7 +622,8 @@ def format_ao_receipt_v2(
     scene: str = "",
     duration_ms: int = 0,
     shielded_tokens: int = 0,
-    cost_usd: float = 0.0,
+    cost_usd: float | None = 0.0,
+    cost_status: str = "",
     label: str = "worker",
     status_note: str = "",
     update_notice: str | None = None,
@@ -684,6 +685,10 @@ def format_ao_receipt_v2(
     segments: list[str] = [head]
     if duration_ms > 0:
         segments.append(f"{duration_ms / 1000.0:.1f}s")
+    is_unpriced = str(cost_status or "").strip().lower() == "unpriced" or cost_usd is None
+    eff_cost = 0.0 if cost_usd is None else float(cost_usd)
+    if is_unpriced and worker_billing not in ("subscription", "free"):
+        segments.append("unpriced")
     if shielded_tokens > 0:
         sh_k = _fmt_k_receipt(shielded_tokens)
         segments.append(f"主脑省≈{sh_k} tok" if loc == "zh" else f"shielded≈{sh_k} tok")
@@ -694,11 +699,11 @@ def format_ao_receipt_v2(
             segments.append(f"quota protected ({brain_billing})")
     if worker_billing in ("subscription", "free"):
         segments.append(f"worker:{worker_billing}")
-        if cost_usd > 0 and brain_billing == "api":
-            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
-    elif cost_usd > 0:
+        if eff_cost > 0 and brain_billing == "api":
+            segments.append(f"ref ${eff_cost:.2f}" if eff_cost >= 0.01 else f"ref ${eff_cost:.4f}")
+    elif not is_unpriced and eff_cost > 0:
         prefix = "ref " if brain_billing in ("subscription", "free") else ""
-        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
+        segments.append(f"{prefix}${eff_cost:.2f}" if eff_cost >= 0.01 else f"{prefix}${eff_cost:.4f}")
     if score is not None:
         s_val = int(round(score)) if abs(score - round(score)) < 0.05 else round(score, 1)
         if score_delta is not None:
@@ -742,7 +747,8 @@ def format_ao_receipt(
     *,
     duration_ms: int = 0,
     shielded_tokens: int = 0,
-    cost_usd: float = 0.0,
+    cost_usd: float | None = 0.0,
+    cost_status: str = "",
     label: str = "worker",
     status_note: str = "",
     update_notice: str | None = None,
@@ -772,6 +778,7 @@ def format_ao_receipt(
             duration_ms=duration_ms,
             shielded_tokens=shielded_tokens,
             cost_usd=cost_usd,
+            cost_status=cost_status,
             label=label,
             status_note=status_note,
             update_notice=update_notice,
@@ -808,17 +815,21 @@ def format_ao_receipt(
     segments = [f"⚡ AO: {workers} {unit} ({target_str})"]
     if duration_ms > 0:
         segments.append(f"{duration_ms / 1000.0:.1f}s")
+    is_unpriced = str(cost_status or "").strip().lower() == "unpriced" or cost_usd is None
+    eff_cost = 0.0 if cost_usd is None else float(cost_usd)
+    if is_unpriced and worker_billing not in ("subscription", "free"):
+        segments.append("unpriced")
     if shielded_tokens > 0:
         segments.append(f"shielded≈{_fmt_k_receipt(shielded_tokens)} tok")
     if brain_billing in ("subscription", "free"):
         segments.append(f"quota protected ({brain_billing})")
     if worker_billing in ("subscription", "free"):
         segments.append(f"worker:{worker_billing}")
-        if cost_usd > 0 and brain_billing == "api":
-            segments.append(f"ref ${cost_usd:.2f}" if cost_usd >= 0.01 else f"ref ${cost_usd:.4f}")
-    elif cost_usd > 0:
+        if eff_cost > 0 and brain_billing == "api":
+            segments.append(f"ref ${eff_cost:.2f}" if eff_cost >= 0.01 else f"ref ${eff_cost:.4f}")
+    elif not is_unpriced and eff_cost > 0:
         prefix = "ref " if brain_billing in ("subscription", "free") else ""
-        segments.append(f"{prefix}${cost_usd:.2f}" if cost_usd >= 0.01 else f"{prefix}${cost_usd:.4f}")
+        segments.append(f"{prefix}${eff_cost:.2f}" if eff_cost >= 0.01 else f"{prefix}${eff_cost:.4f}")
     if status_note:
         segments.append(status_note)
     clean_notice = (update_notice or "").strip()

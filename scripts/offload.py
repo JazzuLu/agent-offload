@@ -404,6 +404,12 @@ def _cli() -> int:
     ptun_grp.add_argument("--rollback", action="store_true", help="Restore config.json from latest timestamped backup")
     ptun.add_argument("--json", action="store_true")
 
+    pcat = sub.add_parser("catalog", help="Opt-in cold-path public model pricing sync & cache status (#176)")
+    pcat.add_argument("action", nargs="?", choices=["sync", "status"], default="status")
+    pcat.add_argument("--source", choices=["openrouter", "models.dev", "all"], default="openrouter")
+    pcat.add_argument("--timeout", type=float, default=15.0)
+    pcat.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -522,6 +528,37 @@ def _cli() -> int:
 
             inv = _rt.build_inventory(cwd=args.cwd, smoke=bool(args.smoke), state_dir=job_store.STATE_DIR)
             print(json.dumps(inv, ensure_ascii=False, indent=2))
+            return 0
+        if args.cmd == "catalog":
+            import catalog_sync as _cs
+
+            if args.action == "sync":
+                res_cat = _cs.sync_price_catalog(
+                    source=args.source, timeout=args.timeout, state_dir=job_store.STATE_DIR
+                )
+                if args.json:
+                    print(json.dumps(res_cat, ensure_ascii=False, indent=2))
+                elif res_cat.get("ok"):
+                    print(
+                        f"Synced {res_cat.get('model_count', 0)} model prices from "
+                        f"{', '.join(res_cat.get('sources') or [])} -> {res_cat.get('path')}"
+                    )
+                else:
+                    print(
+                        f"Catalog sync skipped/failed ({res_cat.get('reason')}): "
+                        f"{res_cat.get('message') or '; '.join(res_cat.get('errors') or [])}",
+                        file=sys.stderr,
+                    )
+                return 0 if res_cat.get("ok") else 1
+            st_cat = _cs.get_price_cache_status(state_dir=job_store.STATE_DIR)
+            if args.json:
+                print(json.dumps(st_cat, ensure_ascii=False, indent=2))
+            else:
+                age_s = f"{st_cat['age_days']}d" if st_cat.get("age_days") is not None else "n/a"
+                print(
+                    f"Model price cache: status={st_cat['status']} models={st_cat['model_count']} "
+                    f"age={age_s} sources={','.join(st_cat.get('sources') or []) or 'none'} path={st_cat['path']}"
+                )
             return 0
         if args.cmd == "tune":
             import routing_tune as _rt

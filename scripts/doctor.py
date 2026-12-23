@@ -739,6 +739,37 @@ def check_fallback_readiness(
     )
 
 
+def check_price_cache_status(state_dir: pathlib.Path | None = None) -> dict[str, Any]:
+    """Emit a soft staleness warning when local synced price cache is missing or > 30d old (#176)."""
+    import catalog_sync
+
+    sdir = state_dir if state_dir is not None else _live_state_dir()
+    st = catalog_sync.get_price_cache_status(state_dir=sdir)
+    status = st.get("status")
+    if status == "fresh":
+        return _check(
+            "price_cache",
+            "Model price cache",
+            "PASS",
+            f"Synced price cache fresh ({st.get('model_count', 0)} models, age={st.get('age_days')}d, sources={','.join(st.get('sources') or [])}).",
+        )
+    if status == "stale":
+        return _check(
+            "price_cache",
+            "Model price cache",
+            "WARN",
+            f"Synced price cache is stale (age={st.get('age_days')}d > 30d).",
+            "Run `offload.py catalog sync` to refresh public model prices locally.",
+        )
+    return _check(
+        "price_cache",
+        "Model price cache",
+        "WARN",
+        "Local synced price cache not found (uncatalogued models without provider cost will report `unpriced`).",
+        "Run `offload.py catalog sync` (opt-in cold-path) to cache public model pricing locally.",
+    )
+
+
 def run_doctor(
     *,
     cwd: str | None = None,
@@ -750,6 +781,7 @@ def run_doctor(
         check_path_and_nvm(),
         check_backends_and_role_pool(),
         check_fallback_readiness(),
+        check_price_cache_status(),
         check_config_and_state_perms(),
         (
             check_mcp_boot_self_test(timeout=timeout)

@@ -197,8 +197,9 @@ class OffloadResult:
     reasoning_tokens: int = 0
     cost_usd: float = 0.0
     cost_from_provider: bool | None = None
+    cost_status: str = ""
     shielded_tokens: int | None = None
-    est_saved_usd: float = 0.0
+    est_saved_usd: float | None = 0.0
     brain_billing: str = "api"
     worker_billing: str = "api"
     low_roi: bool = False
@@ -392,6 +393,7 @@ class OffloadResult:
                     duration_ms=self.duration_ms,
                     shielded_tokens=self.shielded_tokens or 0,
                     cost_usd=self.cost_usd,
+                    cost_status=self.cost_status,
                     label="worker",
                     status_note=status_note,
                     update_notice=update_notice,
@@ -801,12 +803,12 @@ def _record_budget_safe(
                 _budget.release_budget_reservation(reservation_id, budget_path=bpath)
             return
         tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
-        cost_usd = float(event.get("worker_cost_usd") or 0.0)
+        raw_wc = event.get("worker_cost_usd")
+        cost_usd = None if raw_wc is None else float(raw_wc)
         outcome = str(event.get("outcome") or "")
-        # Pre-execution blocks never spawned a billable worker; release reservation without inflating unmetered counts.
         if (
             tokens == 0
-            and cost_usd == 0.0
+            and (cost_usd is None or cost_usd == 0.0)
             and outcome in ("circuit_breaker_tripped", "config_error", "max_rounds_exceeded")
         ):
             if reservation_id:
@@ -814,7 +816,7 @@ def _record_budget_safe(
             return
         backend_name = str(event.get("backend") or "unknown")
         raw_metered = event.get("metered")
-        metered = bool(tokens > 0 or cost_usd > 0.0) if raw_metered is None else bool(raw_metered)
+        metered = bool(tokens > 0 or (cost_usd is not None and cost_usd > 0.0)) if raw_metered is None else bool(raw_metered)
         _budget.record_spend(
             backend=backend_name,
             cost_usd=cost_usd,
@@ -824,6 +826,7 @@ def _record_budget_safe(
             cwd=os.path.abspath(cwd or os.getcwd()),
             budget_path=bpath,
             reservation_id=reservation_id,
+            config=load_user_config(),
         )
     except Exception:
         pass
@@ -839,10 +842,8 @@ _API_NEVER_INLINE_SCENES: frozenset[str] = frozenset({
 
 
 def verify_cited_paths(text: str, cwd: str) -> list[str]:
-    """Delegate `[VERIFIED]` path:line verification to leaf module `snapshot.py`."""
-    from snapshot import verify_cited_paths as _verify_cited_paths
-
-    return _verify_cited_paths(text, cwd)
+    from snapshot import verify_cited_paths as _v
+    return _v(text, cwd)
 
 
 def _collect_local_source_samples(
@@ -857,21 +858,12 @@ def detect_proxy_masking_artifacts(text: str, cwd: str, files: list[str] | None 
     return _impl(text, cwd, files=files)
 
 
-def _check_api_tool_requirement(
-    scene_spec: SceneSpec,
-    files: list[str] | None,
-    work_dir: str,
-) -> None:
-    """Reject tool-less `backend='api'` on tool-dependent scenes without complete inline context."""
+def _check_api_tool_requirement(scene_spec: SceneSpec, files: list[str] | None, work_dir: str) -> None:
     from api_client import validate_api_tool_requirement
 
     err = validate_api_tool_requirement(
-        scene_spec.name,
-        bool(scene_spec.requires_tools),
-        files,
-        work_dir,
-        never_inline_scenes=_API_NEVER_INLINE_SCENES,
-        is_sensitive_fn=is_sensitive_path,
+        scene_spec.name, bool(scene_spec.requires_tools), files, work_dir,
+        never_inline_scenes=_API_NEVER_INLINE_SCENES, is_sensitive_fn=is_sensitive_path,
     )
     if err:
         raise OffloadPolicyError(err)
@@ -1241,9 +1233,11 @@ def run_offload(
         cost_from_provider=res.cost_from_provider,
         reasoning_tokens=res.reasoning_tokens,
         is_gray=res.is_gray,
+        state_dir=job_store.STATE_DIR,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
+    res.cost_status = str(evt.get("cost_status") or "")
     res.brain_billing = evt["brain_billing"]
     res.worker_billing = evt["worker_billing"]
     res.low_roi = evt["low_roi"]

@@ -478,14 +478,110 @@ def get_worker_billing(
     return "api"
 
 
-def get_reference_brain(user_config: dict[str, Any] | None = None) -> dict[str, Any]:
-    """Resolve the reference Brain flagship model and pricing used to estimate savings."""
+def _lookup_synced_price(
+    raw: str,
+    leaf_exact: str,
+    leaf_clean: str,
+    *,
+    has_free_tag: bool,
+    state_dir: Any = None,
+) -> tuple[dict[str, Any] | None, bool]:
+    """Look up local synced price cache without network I/O; returns `(record, is_explicit_free)`."""
+    import catalog_sync
+
+    synced = catalog_sync.load_synced_prices(state_dir=state_dir)
+    if not synced:
+        return None, False
+    # Exact `:free` verification first (only counts as free if cache explicitly marks explicit_free=True).
+    if has_free_tag:
+        for fcand in (raw, f"{leaf_exact}:free", f"{leaf_clean}:free"):
+            rec = synced.get(fcand)
+            if isinstance(rec, dict) and rec.get("explicit_free") is True:
+                return rec, True
+    # Positive-rate lookup (exact-first leaf, then date-stripped canonical_base).
+    for cand in (raw, leaf_exact, leaf_clean):
+        rec = synced.get(cand)
+        if not isinstance(rec, dict):
+            continue
+        p_in = rec.get("input")
+        p_out = rec.get("output")
+        if isinstance(p_in, (int, float)) and isinstance(p_out, (int, float)):
+            if float(p_in) > 0.0 or float(p_out) > 0.0:
+                return rec, False
+            if rec.get("explicit_free") is True and has_free_tag:
+                return rec, True
+    return None, False
+
+
+def resolve_model_pricing(
+    model: str | None,
+    *,
+    user_config: dict[str, Any] | None = None,
+    worker_billing: str = "api",
+    state_dir: Any = None,
+) -> tuple[str, dict[str, float] | None]:
+    """Resolve authoritative local pricing source and per-1M rates (Spec §6.2).
+
+    Returns ``(cost_status, cost_per_1m)`` where ``cost_status`` is one of:
+    ``"free" | "user_override" | "synced_cache" | "builtin_catalog" | "unpriced"``.
+    A `:free` tag alone NEVER zeros a known paid model unless verified `explicit_free: true`
+    in the synced cache or explicitly configured as `billing="free"`.
+    """
+    ref = guard_policy.parse_model_ref(model)
+    raw = ref.raw.lower()
+    leaf_exact = ref.leaf
+    leaf_clean = ref.canonical_base
+
+    # 1. Explicit free billing (config / model_overrides)
+    ov = get_model_override(model, user_config)
+    if normalize_billing_mode(worker_billing) == "free" or normalize_billing_mode(ov.get("billing"), default="api") == "free":
+        return "free", {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
+
+    # 2. Exact `:free` verified `explicit_free: true` in local synced cache
+    synced_rec, synced_is_free = _lookup_synced_price(
+        raw, leaf_exact, leaf_clean, has_free_tag=ref.has_free_tag, state_dir=state_dir
+    )
+    if synced_is_free and synced_rec is not None:
+        return "free", {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
+
+    # 3. User `config.json` `pricing.<model>` override
+    info = lookup_model(model, user_config=user_config)
+    if info.get("pricing_overridden") and info.get("cost_per_1m") is not None:
+        return "user_override", dict(info["cost_per_1m"])
+
+    # 4. Local synced cache (positive rates)
+    if synced_rec is not None:
+        p = _sanitize_pricing_dict(synced_rec)
+        if p and (float(p.get("input", 0.0)) > 0.0 or float(p.get("output", 0.0)) > 0.0):
+            return "synced_cache", p
+
+    # 5. Built-in minimal MODEL_CATALOG fallback
+    if info.get("known") and info.get("cost_per_1m") is not None:
+        if info.get("tier") == "local":
+            return "free", {"input": 0.0, "output": 0.0, "cache_read": 0.0, "cache_write": 0.0}
+        return "builtin_catalog", dict(info["cost_per_1m"])
+
+    # 6. Honestly unpriced
+    return "unpriced", None
+
+
+def get_reference_brain(
+    user_config: dict[str, Any] | None = None,
+    *,
+    state_dir: Any = None,
+) -> dict[str, Any]:
+    """Resolve the reference Brain flagship model and pricing (user override -> synced cache -> built-in)."""
     ref_name = DEFAULT_REFERENCE_BRAIN
     if isinstance(user_config, dict):
         custom_ref = user_config.get("reference_brain_model")
         if isinstance(custom_ref, str) and custom_ref.strip():
             ref_name = custom_ref.strip()
     info = lookup_model(ref_name, user_config=user_config)
+    status, resolved_p = resolve_model_pricing(ref_name, user_config=user_config, state_dir=state_dir)
+    if resolved_p is not None and status in ("user_override", "synced_cache", "builtin_catalog"):
+        info["cost_per_1m"] = resolved_p
+        info["pricing_source"] = status
+        return info
     if info.get("cost_per_1m") is None:
         fallback = MODEL_CATALOG[DEFAULT_REFERENCE_BRAIN]
         info["cost_per_1m"] = dict(fallback["cost_per_1m"])
