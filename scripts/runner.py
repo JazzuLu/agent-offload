@@ -192,7 +192,9 @@ class OffloadResult:
     output_tokens: int = 0
     cache_read_tokens: int = 0
     cache_write_tokens: int = 0
+    reasoning_tokens: int = 0
     cost_usd: float = 0.0
+    cost_from_provider: bool | None = None
     shielded_tokens: int | None = None
     est_saved_usd: float = 0.0
     brain_billing: str = "api"
@@ -233,6 +235,7 @@ class OffloadResult:
     resolved_model: str | None = None
     resolved_model_observable: bool | None = None
     flagship_leak_detected: bool = False
+    headless_mcp_blocked: bool = False
     group_id: str | None = None
     capability_band: str | None = None
     is_gray: bool = False
@@ -263,6 +266,8 @@ class OffloadResult:
                 parts.append(STALL_MARKER)
         elif self.read_only_violation:
             parts.append("[READ_ONLY_VIOLATION]")
+        elif self.headless_mcp_blocked:
+            parts.append(f"[HEADLESS_MCP_BLOCKED] {self.error or 'headless_mcp_permission_blocked'}")
         elif self.config_error:
             parts.append(f"[CONFIG_ERROR: {self.error or 'config_error'}]")
         elif self.needs_brain_decision:
@@ -477,60 +482,23 @@ def resolve_model_and_thinking(
     allow_brain: bool = False,
     allow_default_model: bool = False,
 ) -> tuple[str | None, str]:
-    default_model = (
-        (backend.default_fast_model or backend.default_worker_model)
-        if scene.tier == "fast"
-        else backend.default_worker_model
-    )
-    model = (model_override or default_model or "").strip() or None
-    explicit_thinking = (thinking_override or "").strip()
-    thinking = (explicit_thinking or scene.default_thinking or ("low" if scene.tier == "fast" else "high")).strip().lower()
+    from backends import resolve_model_and_thinking as _resolve_mt
 
-    if not model and backend.name != "custom" and not allow_default_model:
-        offload_script = OFFLOAD_CLI_SCRIPT
-        tier_key = "fast_model" if scene.tier == "fast" else "worker_model"
-        hint = NON_LISTABLE_HINTS.get(backend.name)
-        cfg_exists = user_config_path().exists()
-        if hint or cfg_exists:
-            bind_ex = hint["bind_example"] if hint else f"{backend.name}=<cheap-model>"
-            fix_line = (
-                f"Fix: bind a cheap model via `python3 {offload_script} setup --bind {bind_ex} --write`, "
-                f"set `backends.{backend.name}.{tier_key}` in `{user_config_path()}`, "
-                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
-            )
-        else:
-            fix_line = (
-                f"Fix: run `python3 {offload_script} setup --write`, "
-                f"bind `backends.{backend.name}.{tier_key}` in `{user_config_path()}`, "
-                "or pass `--model <cheap-model>` / `--allow-default-model` explicitly."
-            )
-        raise OffloadPolicyError(
-            f"Blocked unbound default model on backend '{backend.name}' (tier={scene.tier}): "
-            "omitting `--model` risks silently burning the CLI's flagship default model.\n"
-            + fix_line
+    try:
+        return _resolve_mt(
+            scene.tier,
+            scene.default_thinking,
+            backend,
+            model_override=model_override,
+            thinking_override=thinking_override,
+            allow_brain=allow_brain,
+            allow_default_model=allow_default_model,
+            offload_cli_script=str(OFFLOAD_CLI_SCRIPT),
+            is_forbidden_fn=is_forbidden_model,
+            user_config_path_fn=user_config_path,
         )
-
-    if model and not allow_brain:
-        hit, bad = is_forbidden_model(model)
-        if hit:
-            raise OffloadPolicyError(
-                f"Blocked model {model!r}: offloading from Brain to frontier tier {bad!r} burns quota twice. "
-                "Use a cheap worker/fast model (or pass allow_brain=True explicitly)."
-            )
-
-    if thinking not in ("off", "minimal", "low", "medium", "high", "xhigh", "max"):
-        raise OffloadPolicyError(f"Unsupported thinking level: {thinking!r}")
-
-    # Thinking-cliff protection: never allow disabling reasoning (off/minimal) on worker scenes,
-    # and guard low default_thinking when not explicitly overridden — clamp to "medium" (never silently
-    # escalate explicit thinking="low" back up to "high").
-    if scene.tier == "worker":
-        if thinking in ("off", "minimal"):
-            thinking = "medium"
-        elif thinking == "low" and not explicit_thinking:
-            thinking = "medium"
-
-    return model, thinking
+    except ValueError as exc:
+        raise OffloadPolicyError(str(exc)) from exc
 
 
 def _task_fingerprint(scene: str, backend: str, cwd: str, prompt: str, session_id: str | None) -> str:
@@ -910,56 +878,18 @@ def _check_api_tool_requirement(
     work_dir: str,
 ) -> None:
     """Reject tool-less `backend='api'` on tool-dependent scenes without complete inline context."""
-    if not scene_spec.requires_tools:
-        return
-    if scene_spec.name in _API_NEVER_INLINE_SCENES:
-        raise OffloadPolicyError(
-            f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' requires agent tools (git/search/web/repo inspection) "
-            "that tool-less backend='api' cannot execute. Use a CLI worker backend (pi, claude, codex, opencode, gemini) "
-            "or scene='fast'."
-        )
-    if not files:
-        raise OffloadPolicyError(
-            f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' requires tools and no explicit files were supplied "
-            "for complete inline context. Pass a tool-capable CLI backend, use scene='fast', or supply explicit small files."
-        )
-    root = pathlib.Path(work_dir).resolve()
-    total_bytes = 0
-    for f in files:
-        raw_p = pathlib.Path(f)
-        cand = raw_p if raw_p.is_absolute() else (root / raw_p)
-        try:
-            resolved = cand.resolve()
-            resolved.relative_to(root)
-        except (OSError, ValueError) as exc:
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Target file {f!r} escapes workspace {work_dir!r}."
-            ) from exc
-        if resolved.is_dir():
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Scene '{scene_spec.name}' cannot inline directory {f!r} on tool-less backend='api'. "
-                "Use a tool-capable CLI backend."
-            )
-        if not resolved.is_file():
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Target file {f!r} does not exist for inline context on backend='api'."
-            )
-        if is_sensitive_path(resolved):
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Target file {f!r} is blocked as a sensitive path on backend='api'."
-            )
-        try:
-            size = resolved.stat().st_size
-        except OSError as exc:
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Cannot stat target file {f!r} for backend='api'."
-            ) from exc
-        total_bytes += size
-        if total_bytes > API_INLINE_MAX_BYTES:
-            raise OffloadPolicyError(
-                f"[API_REQUIRES_TOOLS] Declared files exceed backend='api' {API_INLINE_MAX_BYTES // 1024} KiB inline cap "
-                f"for tool-dependent scene '{scene_spec.name}'. Use a tool-capable CLI backend."
-            )
+    from api_client import validate_api_tool_requirement
+
+    err = validate_api_tool_requirement(
+        scene_spec.name,
+        bool(scene_spec.requires_tools),
+        files,
+        work_dir,
+        never_inline_scenes=_API_NEVER_INLINE_SCENES,
+        is_sensitive_fn=is_sensitive_path,
+    )
+    if err:
+        raise OffloadPolicyError(err)
 
 
 def run_offload(
@@ -1315,6 +1245,11 @@ def run_offload(
         fallback_reason=res.fallback_reason,
         handoff_from=res.handoff_from,
         session_key=session_id or res.session_id,
+        group_id=res.group_id,
+        resolved_model=res.resolved_model,
+        resolved_model_observable=res.resolved_model_observable,
+        cost_from_provider=res.cost_from_provider,
+        reasoning_tokens=res.reasoning_tokens,
     )
     res.shielded_tokens = evt["shielded_tokens"]
     res.est_saved_usd = evt["est_saved_usd"]
@@ -1326,10 +1261,11 @@ def run_offload(
     evt["structured_review"] = bool(res.structured_review)
     evt["unverified_paths"] = list(res.unverified_paths or [])
     evt["proxy_masking_notes"] = list(res.proxy_masking_notes or [])
+    if res.headless_mcp_blocked:
+        evt["headless_mcp_blocked"] = True
+        evt["guardrail_reason"] = "headless_mcp_permission_blocked"
     if res.base_url:
         evt["base_url"] = res.base_url
-    if res.resolved_model:
-        evt["resolved_model"] = res.resolved_model
     if res.resolved_model and is_forbidden_model(res.resolved_model)[0]:
         res.ok = False
         res.flagship_leak_detected = True
@@ -1714,6 +1650,13 @@ def _run_offload_impl_body(
         api_err, stop_truncated = _apply_stop_reason_status(
             stop_reason_api, api_res.get("error"), warnings
         )
+        from stream_parser import resolve_observed_model as _resolve_obs
+
+        obs_api_model, obs_api_flag = _resolve_obs(
+            parsed_api.get("resolved_model"),
+            requested_model=resolved_model,
+            is_route_group=bool(_route_group_def),
+        )
         if api_res.get("config_error"):
             if round_key:
                 decrement_round(round_key)
@@ -1731,6 +1674,8 @@ def _run_offload_impl_body(
                 config_error=True,
                 error="config_error",
                 warnings=warnings,
+                resolved_model=obs_api_model,
+                resolved_model_observable=obs_api_flag,
             )
         if api_res.get("timed_out"):
             err_msg = str(api_res.get("error") or f"API request timed out after {effective_timeout}s")
@@ -1751,6 +1696,8 @@ def _run_offload_impl_body(
                 timed_out=True,
                 error=err_msg,
                 warnings=warnings,
+                resolved_model=obs_api_model,
+                resolved_model_observable=obs_api_flag,
             )
         if not api_res.get("ok") or is_refusal_stop_reason(stop_reason_api):
             err_msg = str(api_err or "api_error")
@@ -1775,12 +1722,16 @@ def _run_offload_impl_body(
                 output_tokens=parsed_api.get("output_tokens", 0),
                 cache_read_tokens=parsed_api.get("cache_read_tokens", 0),
                 cache_write_tokens=parsed_api.get("cache_write_tokens", 0),
+                reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0),
                 cost_usd=parsed_api.get("cost_usd", 0.0),
+                cost_from_provider=parsed_api.get("cost_from_provider"),
                 stop_reason=stop_reason_api,
                 session_id=clean_session,
                 truncated=char_truncated or stop_truncated,
                 error=err_msg,
                 warnings=warnings,
+                resolved_model=obs_api_model,
+                resolved_model_observable=obs_api_flag,
             )
         text = parsed_api["text"]
         unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
@@ -1804,7 +1755,9 @@ def _run_offload_impl_body(
             output_tokens=parsed_api["output_tokens"],
             cache_read_tokens=parsed_api["cache_read_tokens"],
             cache_write_tokens=parsed_api["cache_write_tokens"],
+            reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0),
             cost_usd=parsed_api["cost_usd"],
+            cost_from_provider=parsed_api.get("cost_from_provider"),
             stop_reason=stop_reason_api,
             session_id=clean_session,
             truncated=char_truncated or stop_truncated,
@@ -1815,6 +1768,8 @@ def _run_offload_impl_body(
             unverified_paths=unverified_paths,
             proxy_masking_notes=proxy_masking_notes,
             round_num=active_round if scene_spec.max_rounds > 0 else 0,
+            resolved_model=obs_api_model,
+            resolved_model_observable=obs_api_flag,
         )
 
     wt_info: dict[str, Any] | None = (
@@ -2243,6 +2198,14 @@ def _run_offload_impl_body(
                                 + "\n\n"
                                 + esc_text
                             )
+                        from stream_parser import resolve_observed_model as _resolve_obs_s
+
+                        parsed_s = _parse(partial_s)
+                        obs_s_model, obs_s_flag = _resolve_obs_s(
+                            parsed_s.get("resolved_model"),
+                            requested_model=resolved_model,
+                            is_route_group=bool(_route_group_def),
+                        )
                         return OffloadResult(
                             ok=False,
                             scene=scene_spec.name,
@@ -2252,6 +2215,9 @@ def _run_offload_impl_body(
                             thinking=resolved_thinking,
                             text=esc_text,
                             duration_ms=elapsed_ms,
+                            cost_usd=parsed_s["cost_usd"],
+                            cost_from_provider=parsed_s.get("cost_from_provider"),
+                            reasoning_tokens=int(parsed_s.get("reasoning_tokens") or 0),
                             session_id=clean_session,
                             dirty_tree=dirty_s,
                             read_only_violation=ro_violated_s,
@@ -2259,6 +2225,8 @@ def _run_offload_impl_body(
                             error="read_only_violation" if ro_violated_s else "stall_detected",
                             warnings=warnings,
                             worktree_path=wt_out_s,
+                            resolved_model=obs_s_model,
+                            resolved_model_observable=obs_s_flag,
                         )
                     raise
         finally:
@@ -2272,6 +2240,13 @@ def _run_offload_impl_body(
         partial = _decode_stream(exc.stdout)
         stderr_partial = _decode_stream(exc.stderr)
         parsed = _parse(partial)
+        from stream_parser import resolve_observed_model as _resolve_obs_t
+
+        obs_to_model, obs_to_flag = _resolve_obs_t(
+            parsed.get("resolved_model"),
+            requested_model=resolved_model,
+            is_route_group=bool(_route_group_def),
+        )
         ro_violated, ro_files, ro_note = _check_read_only_mutation()
         if ro_note:
             warnings.append(ro_note)
@@ -2335,7 +2310,9 @@ def _run_offload_impl_body(
                 output_tokens=parsed["output_tokens"],
                 cache_read_tokens=parsed["cache_read_tokens"],
                 cache_write_tokens=parsed["cache_write_tokens"],
+                reasoning_tokens=int(parsed.get("reasoning_tokens") or 0),
                 cost_usd=parsed["cost_usd"],
+                cost_from_provider=parsed.get("cost_from_provider"),
                 stop_reason=parsed["stop_reason"],
                 turn_durations_ms=parsed["turn_durations_ms"],
                 session_id=clean_session,
@@ -2350,6 +2327,8 @@ def _run_offload_impl_body(
                 error=f"TIMEOUT @{effective_timeout}s",
                 warnings=warnings,
                 worktree_path=timeout_wt_path,
+                resolved_model=obs_to_model,
+                resolved_model_observable=obs_to_flag,
             )
 
         if round_key and not ro_violated:
@@ -2384,7 +2363,9 @@ def _run_offload_impl_body(
             output_tokens=parsed["output_tokens"],
             cache_read_tokens=parsed["cache_read_tokens"],
             cache_write_tokens=parsed["cache_write_tokens"],
+            reasoning_tokens=int(parsed.get("reasoning_tokens") or 0),
             cost_usd=parsed["cost_usd"],
+            cost_from_provider=parsed.get("cost_from_provider"),
             stop_reason=parsed["stop_reason"],
             turn_durations_ms=parsed["turn_durations_ms"],
             session_id=clean_session,
@@ -2398,6 +2379,8 @@ def _run_offload_impl_body(
             error="read_only_violation" if ro_violated else err_msg,
             warnings=warnings,
             worktree_path=timeout_wt_path,
+            resolved_model=obs_to_model,
+            resolved_model_observable=obs_to_flag,
         )
     except FileNotFoundError:
         if round_key:
@@ -2418,6 +2401,14 @@ def _run_offload_impl_body(
 
     wall_ms = int((time.monotonic() - t0) * 1000)
     parsed = _parse(proc.stdout)
+    from stream_parser import detect_headless_mcp_block as _detect_mcp_block
+    from stream_parser import resolve_observed_model as _resolve_obs
+
+    obs_cli_model, obs_cli_flag = _resolve_obs(
+        parsed.get("resolved_model"),
+        requested_model=resolved_model,
+        is_route_group=bool(_route_group_def),
+    )
     text = parsed["text"]
     err = parsed["error"]
     stop_reason = parsed.get("stop_reason")
@@ -2439,11 +2430,51 @@ def _run_offload_impl_body(
         warnings.append(ro_note)
 
     if not ok:
+        mcp_tool = (
+            _detect_mcp_block(err, proc.stderr, turns=parsed["turns"], output_tokens=parsed["output_tokens"])
+            if backend_info.name == "grok"
+            else None
+        )
         cfg_reason = classify_config_error(proc.stderr or "", proc.returncode, err or "")
         log_path = _save_log(
             f"{scene_spec.name}-err",
             f"BACKEND: {backend_info.name}\nCMD: {cmd}\nEXIT: {proc.returncode}\nERROR: {err}\n\nTEXT:\n{text}\n\nSTDERR:\n{proc.stderr}\n\nRAW_STDOUT:\n{proc.stdout}",
         )
+        if mcp_tool:
+            if round_key:
+                decrement_round(round_key)
+            return OffloadResult(
+                ok=False,
+                scene=scene_spec.name,
+                access=scene_spec.access,
+                backend=backend_info.name,
+                model=resolved_model or "default",
+                thinking=resolved_thinking,
+                text=(
+                    f"[HEADLESS_MCP_BLOCKED] Host MCP tool `{mcp_tool}` aborted headless execution "
+                    f"(permission required: {mcp_tool}). Disable or restrict host MCP tools in headless mode."
+                ),
+                duration_ms=parsed["duration_ms"] or wall_ms,
+                turns=parsed["turns"],
+                tool_calls=parsed["tool_calls"],
+                input_tokens=parsed["input_tokens"],
+                output_tokens=parsed["output_tokens"],
+                cache_read_tokens=parsed["cache_read_tokens"],
+                cache_write_tokens=parsed["cache_write_tokens"],
+                reasoning_tokens=int(parsed.get("reasoning_tokens") or 0),
+                cost_usd=parsed["cost_usd"],
+                cost_from_provider=parsed.get("cost_from_provider"),
+                session_id=clean_session,
+                resume_id=resolved_resume,
+                log_path=log_path,
+                config_error=True,
+                headless_mcp_blocked=True,
+                read_only_violation=ro_violated,
+                error=f"headless_mcp_permission_blocked: permission required: {mcp_tool}",
+                warnings=warnings,
+                resolved_model=obs_cli_model,
+                resolved_model_observable=obs_cli_flag,
+            )
         if cfg_reason:
             if round_key:
                 decrement_round(round_key)
@@ -2474,6 +2505,9 @@ def _run_offload_impl_body(
                 read_only_violation=ro_violated,
                 error="config_error",
                 warnings=warnings,
+                resolved_model=obs_cli_model,
+                resolved_model_observable=obs_cli_flag,
+                cost_from_provider=parsed.get("cost_from_provider"),
             )
 
         if round_key and not (text or "").strip():
@@ -2525,7 +2559,9 @@ def _run_offload_impl_body(
             output_tokens=parsed["output_tokens"],
             cache_read_tokens=parsed["cache_read_tokens"],
             cache_write_tokens=parsed["cache_write_tokens"],
+            reasoning_tokens=int(parsed.get("reasoning_tokens") or 0),
             cost_usd=parsed["cost_usd"],
+            cost_from_provider=parsed.get("cost_from_provider"),
             stop_reason=stop_reason,
             turn_durations_ms=parsed["turn_durations_ms"],
             session_id=clean_session,
@@ -2538,6 +2574,8 @@ def _run_offload_impl_body(
             warnings=warnings,
             worktree_path=err_wt_path,
             exit_code=proc.returncode,
+            resolved_model=obs_cli_model,
+            resolved_model_observable=obs_cli_flag,
         )
 
     if stall_monitor is not None:
@@ -2642,7 +2680,9 @@ def _run_offload_impl_body(
         output_tokens=parsed["output_tokens"],
         cache_read_tokens=parsed["cache_read_tokens"],
         cache_write_tokens=parsed["cache_write_tokens"],
+        reasoning_tokens=int(parsed.get("reasoning_tokens") or 0),
         cost_usd=parsed["cost_usd"],
+        cost_from_provider=parsed.get("cost_from_provider"),
         stop_reason=stop_reason,
         turn_durations_ms=parsed["turn_durations_ms"],
         session_id=clean_session,
@@ -2672,70 +2712,23 @@ def _run_offload_impl_body(
         structured_review=struct_rev,
         touched_files=touched_out,
         repo_root=repo_root_out,
+        resolved_model=obs_cli_model,
+        resolved_model_observable=obs_cli_flag,
     )
 
 
 def _paths_overlap(a: pathlib.Path, b: pathlib.Path) -> bool:
-    return a == b or a in b.parents or b in a.parents
+    from snapshot import paths_overlap
+
+    return paths_overlap(a, b)
 
 
 def _check_parallel_write_overlap(tasks: list[dict[str, Any]], default_cwd: str | None) -> None:
-    write_entries: list[tuple[str, str, list[pathlib.Path]]] = []
-    for idx, spec in enumerate(tasks):
-        base_cwd = os.path.realpath(os.path.abspath(spec.get("cwd") or default_cwd or os.getcwd()))
-        scene_name = str(spec.get("scene") or spec.get("mode") or "research")
-        try:
-            sc = get_scene(scene_name, cwd=base_cwd)
-        except ValueError:
-            continue
-        if sc.access != "write":
-            continue
-        label = str(spec.get("label") or f"task-{idx + 1}")
-        norm_paths: list[pathlib.Path] = []
-        seen: set[pathlib.Path] = set()
-        for f in spec.get("files") or []:
-            p = pathlib.Path(str(f))
-            if not p.is_absolute():
-                p = pathlib.Path(base_cwd) / p
-            rp = pathlib.Path(os.path.realpath(str(p)))
-            if rp not in seen:
-                seen.add(rp)
-                norm_paths.append(rp)
-        write_entries.append((label, base_cwd, norm_paths))
+    from snapshot import check_parallel_write_overlap
 
-    if len(write_entries) < 2:
-        return
-
-    by_cwd: dict[str, list[tuple[str, list[pathlib.Path]]]] = {}
-    for label, base_cwd, paths in write_entries:
-        by_cwd.setdefault(base_cwd, []).append((label, paths))
-    for base_cwd, group in by_cwd.items():
-        if len(group) > 1:
-            missing = [lbl for lbl, paths in group if not paths]
-            if missing:
-                raise OffloadPolicyError(
-                    f"Parallel write tasks in the same cwd ({base_cwd}) must declare disjoint `files` "
-                    f"(missing `files` on: {', '.join(missing)})."
-                )
-
-    conflicts: list[str] = []
-    for i in range(len(write_entries)):
-        lbl_a, cwd_a, paths_a = write_entries[i]
-        eff_a = paths_a or [pathlib.Path(cwd_a)]
-        for j in range(i + 1, len(write_entries)):
-            lbl_b, cwd_b, paths_b = write_entries[j]
-            eff_b = paths_b or [pathlib.Path(cwd_b)]
-            for pa in eff_a:
-                for pb in eff_b:
-                    if _paths_overlap(pa, pb):
-                        desc = str(pa) if pa == pb else f"{pa} <-> {pb}"
-                        conflicts.append(f"{desc} ({lbl_a}, {lbl_b})")
-
-    if conflicts:
-        raise OffloadPolicyError(
-            f"Overlapping files/directories assigned to parallel write tasks: {'; '.join(conflicts)}. "
-            "Split disjoint file ownership or run sequentially."
-        )
+    err = check_parallel_write_overlap(tasks, default_cwd, get_scene_fn=get_scene)
+    if err:
+        raise OffloadPolicyError(err)
 
 
 def run_batch(

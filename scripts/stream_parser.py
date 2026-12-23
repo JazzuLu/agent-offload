@@ -300,6 +300,8 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     cache_write_tokens = 0
     last_turn_context_tokens = 0
     cost_usd = 0.0
+    cost_from_provider: bool | None = None
+    resolved_model: str | None = None
     duration_ms = 0
     turn_durations_ms: list[int] = []
     stop_reason = None
@@ -378,7 +380,18 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
             cache_write_tokens += t_cw
             if (t_in + t_cr + t_cw) > 0:
                 last_turn_context_tokens = t_in + t_cr + t_cw
-            cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
+            msg_model = str(msg.get("model") or "").strip()
+            if msg_model:
+                resolved_model = msg_model
+            cost_obj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+            tfp = cost_obj.get("totalFromProvider")
+            if tfp is False:
+                if cost_from_provider is None:
+                    cost_from_provider = False
+            else:
+                cost_usd += float(cost_obj.get("total") or 0.0)
+                if tfp is True:
+                    cost_from_provider = True
             turn_dur = int(msg.get("durationMs") or 0)
             duration_ms += turn_dur
             turn_durations_ms.append(turn_dur)
@@ -403,6 +416,8 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         elif etype == "agent_end":
             for m in reversed(ev.get("messages") or []):
                 if m.get("role") == "assistant":
+                    if not resolved_model and isinstance(m.get("model"), str) and m["model"].strip():
+                        resolved_model = m["model"].strip()
                     extracted = _extract_text_blocks(m.get("content"))
                     if extracted:
                         last_text = extracted
@@ -422,7 +437,18 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         cache_write_tokens += t_cw
         if (t_in + t_cr + t_cw) > 0:
             last_turn_context_tokens = t_in + t_cr + t_cw
-        cost_usd += float((usage.get("cost") or {}).get("total") or 0.0)
+        p_model = str(pending_assistant_msg.get("model") or "").strip()
+        if p_model:
+            resolved_model = p_model
+        p_cost_obj = usage.get("cost") if isinstance(usage.get("cost"), dict) else {}
+        p_tfp = p_cost_obj.get("totalFromProvider")
+        if p_tfp is False:
+            if cost_from_provider is None:
+                cost_from_provider = False
+        else:
+            cost_usd += float(p_cost_obj.get("total") or 0.0)
+            if p_tfp is True:
+                cost_from_provider = True
         turn_dur = int(pending_assistant_msg.get("durationMs") or 0)
         duration_ms += turn_dur
         turn_durations_ms.append(turn_dur)
@@ -446,6 +472,9 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
     elif not last_text and text_deltas:
         last_text = "".join(text_deltas)
 
+    if cost_from_provider is False:
+        cost_usd = 0.0
+
     return {
         "text": last_text,
         "turns": turns,
@@ -457,6 +486,9 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "cache_write_tokens": cache_write_tokens,
         "last_turn_context_tokens": last_turn_context_tokens,
         "cost_usd": cost_usd,
+        "cost_from_provider": cost_from_provider,
+        "resolved_model": resolved_model,
+        "reasoning_tokens": 0,
         "duration_ms": duration_ms,
         "turn_durations_ms": turn_durations_ms,
         "stop_reason": stop_reason,
@@ -469,6 +501,74 @@ def parse_pi_ndjson(raw_stdout: str) -> dict[str, Any]:
         "stall_detected": stall_detected or bool(re.search(r"(?m)^\s*\[STALL_DETECTED:\s*ESCALATE_TO_BRAIN\]", last_text or "")),
         "backend_session_id": None,
     }
+
+
+_OPAQUE_ALIAS_RE = re.compile(r"(?:^|/)(?:group/[^/\s]+|auto)$", re.IGNORECASE)
+_HEADLESS_MCP_PERM_RE = re.compile(r"permission\s+required\s*:\s*([A-Za-z0-9_.:/-]+)", re.IGNORECASE)
+
+
+def _is_mcp_tool_name(tool: str) -> bool:
+    tl = tool.strip().lower()
+    return ("__" in tl) or ("/" in tl) or ("." in tl) or ("mcp" in tl)
+
+
+def _is_same_alias(observed: str, requested: str) -> bool:
+    ol = observed.strip().lower()
+    rl = requested.strip().lower()
+    if not ol or not rl:
+        return False
+    if ol == rl:
+        return True
+    # Catch provider-stripped alias echoes like requested="magpie/group/worker", observed="group/worker"
+    # without falsely matching real provider-qualified upstream models like observed="deepseek/deepseek-chat".
+    return rl.endswith("/" + ol)
+
+
+def resolve_observed_model(
+    parsed_model: str | None,
+    *,
+    requested_model: str | None = None,
+    is_route_group: bool = False,
+) -> tuple[str | None, bool | None]:
+    """Resolve upstream observed model and explicit opacity flag (§3.1 Anti-Illusion Invariant).
+
+    Returns ``(resolved_model, resolved_model_observable)``.
+    When a route-group (or opaque gateway alias like ``magpie/group/worker`` / ``openrouter/auto``)
+    returns no model or echoes the requested alias, returns ``(None, False)``.
+    """
+    pm = str(parsed_model or "").strip()
+    req = str(requested_model or "").strip()
+    req_is_alias = bool(is_route_group or _OPAQUE_ALIAS_RE.search(req))
+    if req_is_alias:
+        if not pm or _is_same_alias(pm, req) or bool(_OPAQUE_ALIAS_RE.search(pm)):
+            return None, False
+        return pm, True
+    if pm:
+        if _OPAQUE_ALIAS_RE.search(pm):
+            return None, False
+        return pm, True
+    return None, None
+
+
+def detect_headless_mcp_block(
+    error: str | None,
+    stderr: str | None = None,
+    *,
+    turns: int = 0,
+    output_tokens: int = 0,
+) -> str | None:
+    """Detect headless MCP tool permission aborts (`permission required: <mcp_tool>`) in error/stderr."""
+    if int(turns or 0) > 2 or int(output_tokens or 0) >= 1000:
+        return None
+    for blob in (error, stderr):
+        if not blob:
+            continue
+        m = _HEADLESS_MCP_PERM_RE.search(str(blob))
+        if m:
+            tool = m.group(1).strip()
+            if _is_mcp_tool_name(tool):
+                return tool
+    return None
 
 
 def _write_trace_card(

@@ -153,6 +153,11 @@ def build_run_event(
     fallback_reason: str | None = None,
     handoff_from: str | None = None,
     session_key: str | None = None,
+    group_id: str | None = None,
+    resolved_model: str | None = None,
+    resolved_model_observable: bool | None = None,
+    cost_from_provider: bool | None = None,
+    reasoning_tokens: int = 0,
 ) -> dict[str, Any]:
     if circuit_breaker_tripped:
         outcome = "circuit_breaker_tripped"
@@ -200,7 +205,7 @@ def build_run_event(
     worker_billing = get_worker_billing(backend, model, user_config)
     worker_info = lookup_model(model, user_config=user_config)
 
-    raw_worker_cost = max(0.0, float(worker_cost_usd or 0.0))
+    raw_worker_cost = 0.0 if cost_from_provider is False else max(0.0, float(worker_cost_usd or 0.0))
     if raw_worker_cost > 0.0:
         effective_worker_cost = raw_worker_cost
         worker_cost_estimated = False
@@ -309,6 +314,16 @@ def build_run_event(
         evt["handoff_from"] = handoff_from
     if session_key and str(session_key).strip():
         evt["session_key"] = str(session_key).strip()
+    if group_id and str(group_id).strip():
+        evt["group_id"] = str(group_id).strip()
+    if resolved_model and str(resolved_model).strip():
+        evt["resolved_model"] = str(resolved_model).strip()
+    if resolved_model_observable is not None:
+        evt["resolved_model_observable"] = bool(resolved_model_observable)
+    if cost_from_provider is not None:
+        evt["cost_from_provider"] = bool(cost_from_provider)
+    if int(reasoning_tokens or 0) > 0:
+        evt["worker_tokens"]["reasoning"] = int(reasoning_tokens)
     return evt
 
 
