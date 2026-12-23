@@ -105,7 +105,8 @@ Map every step on two axes:
 - `full` profile (Antigravity / Claude Code / Cursor / Codex): enforces `read_burst`, `edit_burst`, `shell_explore_burst`, `l0_drift`, and hook-observed direct ratio in `stats`, plus the immutable security floor.
 - `--hook-profile subagent-only` (Cursor / Claude Code / Codex): enforces the immutable security floor (anti-`inherit`, `[UNTRUSTED_NATIVE_AGENT]`, native `max_rounds=2`) only; burst/drift guards are inactive and `stats` reports `n/a` for hook-observed direct ratio.
 
-## Cold-Path Routing Tuning (`inventory` / `tune`)
-- Collect sanitized offline snapshot: `python3 <ao>/scripts/offload.py inventory --json` (optional `--smoke`).
-- Synthesize a 2–3 tier heterogeneous fallback ladder against `docs/routing-baseline.md` (local `routing_scores` override public benchmarks; NEVER query web search with private `route_group` aliases).
-- Validate & apply fail-closed: `python3 <ao>/scripts/offload.py tune --validate <plan.json>` → `tune --apply <plan.json>` (rollback via `tune --rollback`). Security-sensitive keys require interactive TTY confirmation.
+## Cold-Path Pricing Sync & Routing Tuning (`catalog sync` / `inventory` / `tune`)
+- Refresh opt-in local public price cache (never runs on hot path; respects `OFFLOAD_OFFLINE=1`): `python3 <ao>/scripts/offload.py catalog sync` (`catalog status` to check freshness).
+- Collect sanitized offline snapshot (includes `price_cache_status`, EWMA latency/cost/cache-hit, `unmigrated_group_bindings`, `high_price_warnings`): `python3 <ao>/scripts/offload.py inventory --json` (optional `--smoke`).
+- Synthesize a 2–3 tier heterogeneous fallback ladder against `docs/routing-baseline.md` (local `routing_scores` + EWMA override public benchmarks; NEVER query web search with private `route_group` aliases).
+- Validate & apply fail-closed: `python3 <ao>/scripts/offload.py tune --validate <plan.json>` → `tune --apply <plan.json>` (rollback via `tune --rollback`). Security-sensitive keys and `[HIGH_PRICE_MODEL_WARNING]` models require interactive TTY confirmation.

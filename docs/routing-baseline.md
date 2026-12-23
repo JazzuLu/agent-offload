@@ -27,8 +27,15 @@
 
 ---
 
-## 3. Cold-Path Workflow (`inventory` → Brain → `tune --apply`)
+## 3. Cold-Path Workflow (`catalog sync` → `inventory` → Brain → `tune --apply`)
 
+0. **Optional Local Price Cache Refresh (Opt-In Cold Path Only)**:
+   ```bash
+   python3 scripts/offload.py catalog sync [--source openrouter|models.dev|all]
+   python3 scripts/offload.py catalog status
+   ```
+   - Zero-dep stdlib JSON fetch into `~/.local/state/agent-offload/model_prices.json` (mode `0600`); respects `OFFLOAD_OFFLINE=1` and NEVER runs on hot-path `run` or `pre_tool_guard`.
+   - Unpriced models without provider billing report honestly as `unpriced` (never `$0.00` or fabricated 100% savings) and fail closed under active USD budget caps.
 1. **Collect Deterministic Local Inventory (Offline by Default)**:
    ```bash
    python3 scripts/offload.py inventory --json
@@ -37,7 +44,7 @@
    ```
    - All untrusted external names (local model IDs, unpinned repo scenes, group aliases) are sanitized (`^[\w.:/@+-]{1,128}$`) and isolated inside `"untrusted_data"`.
    - URL credentials and API keys are redacted automatically.
-   - Includes `base_config_sha256`, local empirical `routing_scores`, and `fallback_readiness_warnings` (SPOFs, correlated gateways, non-sticky route groups).
+   - Includes `base_config_sha256`, `price_cache_status`, local empirical `routing_scores` (with EWMA latency/cost/cache-hit/near-timeout diagnostics), `unmigrated_group_bindings`, `high_price_warnings`, and `fallback_readiness_warnings` (SPOFs, empty pools, shared `quota_pool`, correlated gateways, non-sticky/opaque route groups, active flagship-leak breakers).
 2. **Brain Synthesis**:
    - Your flagship Brain reviews the inventory + this Baseline Rubric, asks 1–2 concise multiple-choice questions for opaque `route_group`s or subscription quotas, and proposes a **2–3 tier heterogeneous fallback ladder** (`Primary cheap → Cross-provider/cross-backend backup → Optional local/free last resort`) as a structured `tune_plan.json` patch plan carrying `base_config_sha256`.
 3. **Fail-Closed Validation, Apply & Rollback**:
@@ -48,4 +55,4 @@
    python3 scripts/offload.py tune --rollback
    ```
    - Fails closed on corrupt `config.json`, `base_config_sha256` drift, flagship leaks, or `source: "user"` pin overwrites.
-   - Changes to security-sensitive keys (`forbidden_models`, `allow_flagship_route_group`, `allow_frontier_subagent`, `guard_policy`, `telemetry.community_opt_in`, `family_hint`) require **interactive TTY confirmation** and are hard-rejected whenever `AGENT_OFFLOAD_DEPTH >= 1`.
+   - Changes to security-sensitive keys (`forbidden_models`, `allow_flagship_route_group`, `allow_frontier_subagent`, `guard_policy`, `telemetry.community_opt_in`, `family_hint`) and models triggering `[HIGH_PRICE_MODEL_WARNING]` (`>= $2.50/1M in` or `>= $12.00/1M out` in local price cache) require **interactive TTY confirmation** and are hard-rejected whenever `AGENT_OFFLOAD_DEPTH >= 1`.

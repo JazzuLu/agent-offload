@@ -31,6 +31,7 @@ LEAF_MODULES = frozenset({
     "build_mcpb.py",
     "sync_docs_ssot.py",
     "catalog.py",
+    "catalog_sync.py",
     "guard_policy.py",
     "handoff.py",
     "host_compiler.py",
@@ -120,6 +121,19 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
             if mod == "update_check":
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_catalog_sync_leaf_allowlist_and_pre_tool_guard_exclusion(self) -> None:
+        """Issue #176: catalog_sync.py is a strict leaf (`platform_io` only) and NEVER imported by pre_tool_guard."""
+        allowed_local = {"platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "catalog_sync.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/catalog_sync.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod == "catalog_sync":
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'catalog_sync'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_guard_policy_strict_leaf_import_allowlist(self) -> None:

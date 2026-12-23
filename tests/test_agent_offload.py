@@ -1588,7 +1588,7 @@ class TestV13GeminiAndApiBackends(unittest.TestCase):
         self.assertEqual(parsed["input_tokens"], 2500)
         self.assertEqual(parsed["cache_read_tokens"], 1500)
         self.assertEqual(parsed["output_tokens"], 320)
-        self.assertEqual(backends.NON_LISTABLE_HINTS["gemini"]["bind_example"], "gemini=gemini-2.5-flash")
+        self.assertEqual(backends.NON_LISTABLE_HINTS["gemini"]["bind_example"], "gemini=<cheap-flash-model>")
 
     def test_stop_reason_refusal_fails_explicitly(self) -> None:
         p_ref = api_client.parse_api_response("anthropic", {
