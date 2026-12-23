@@ -3000,6 +3000,8 @@ def run_setup(
     worker_pool: list[str] | None = None,
     fast_pool: list[str] | None = None,
     review_pool: list[str] | None = None,
+    brain_billing: str | None = None,
+    worker_billing: str | None = None,
     probe: bool = False,
     probe_timeout: float = 2.0,
 ) -> dict[str, Any]:
@@ -3014,6 +3016,8 @@ def run_setup(
         worker_pool=worker_pool,
         fast_pool=fast_pool,
         review_pool=review_pool,
+        brain_billing=brain_billing,
+        worker_billing=worker_billing,
         probe=probe,
         probe_timeout=probe_timeout,
         scan_all_backends_fn=scan_all_backends,
