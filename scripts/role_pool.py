@@ -390,6 +390,24 @@ def select_fallback_candidates(
                             f"{bak['target_key']}({int(round(b_sc['score']))})]"
                         )
                         break
+    elif fb_cfg["quality_demotion"] == "warn" and eligible:
+        prim = eligible[0]
+        p_sc = routing_scores.get_score(
+            prim["target_key"],
+            scene,
+            capability_band=prim["capability_band"],
+            state_dir=state_dir,
+            user_config=user_config,
+            now=now_ts,
+        )
+        if p_sc["band"] == "degraded":
+            warn_msg = (
+                f"[QUALITY_WARN: {prim['target_key']} scene={scene} "
+                f"score={int(round(p_sc['score']))} n_eff={float(p_sc.get('n_eff') or 0.0):.1f}; "
+                "offload.py tune | fallback.quality_demotion=auto_same_tier]"
+            )
+            demoted_tag = warn_msg
+            skipped_notes.append(warn_msg)
 
     return eligible[: fb_cfg["max_attempts"]], skipped_notes, demoted_tag
 
@@ -439,6 +457,79 @@ def detect_unmigrated_group_aliases(user_config: dict[str, Any] | None = None) -
                 slug = re.sub(r"[^a-zA-Z0-9._-]+", "-", f"{bk}-{mval.rsplit('/', 1)[-1]}").strip("-")[:48]
                 found.append({"backend": bk, "model": mval, "source": f"role_pool.{role}", "suggested_group_id": slug})
     return found
+
+
+def build_route_group_migration(user_config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Build a non-destructive migration adding `route_groups` for unmigrated gateway aliases."""
+    import copy
+
+    cfg = copy.deepcopy(user_config) if isinstance(user_config, dict) else {}
+    unmigrated = detect_unmigrated_group_aliases(cfg)
+    if not unmigrated:
+        return {"config": cfg, "added": [], "rewrites": []}
+
+    rg_map = dict(cfg.get("route_groups")) if isinstance(cfg.get("route_groups"), dict) else {}
+    pair_to_gid: dict[tuple[str, str], str] = {}
+    for gid, gdef in get_route_groups(cfg).items():
+        pair_to_gid[(gdef["backend"], gdef["model"].lower())] = gid
+
+    added: list[dict[str, Any]] = []
+    for item in unmigrated:
+        bk = str(item.get("backend") or "").strip().lower()
+        model = str(item.get("model") or "").strip()
+        pair = (bk, model.lower())
+        if pair in pair_to_gid:
+            continue
+        base_gid = str(item.get("suggested_group_id") or f"{bk}-group").strip()
+        if not _GROUP_ID_RE.match(base_gid):
+            base_gid = re.sub(r"[^a-zA-Z0-9._-]+", "-", base_gid).strip("-")[:64] or "group-1"
+        gid = base_gid
+        suffix = 2
+        while gid in rg_map:
+            gid = f"{base_gid[:58]}-{suffix}"
+            suffix += 1
+        band = catalog.infer_capability_band(model, user_config=cfg)
+        if band not in _VALID_CAPABILITY_BANDS:
+            band = "read"
+        rg_map[gid] = {
+            "backend": bk,
+            "model": model,
+            "capability_band": band,
+        }
+        pair_to_gid[pair] = gid
+        added.append({"group_id": gid, "backend": bk, "model": model, "capability_band": band})
+
+    cfg["route_groups"] = rg_map
+
+    rewrites: list[dict[str, str]] = []
+    raw_pools = cfg.get("role_pool")
+    if isinstance(raw_pools, dict):
+        new_pools = dict(raw_pools)
+        for role in ROLE_NAMES:
+            entries = raw_pools.get(role)
+            if not isinstance(entries, list):
+                continue
+            updated: list[Any] = []
+            for ent in entries:
+                b_ent, m_ent = "", ""
+                if isinstance(ent, str) and not ent.strip().startswith("group:"):
+                    sep = ":" if ":" in ent else ("=" if "=" in ent else "")
+                    if sep:
+                        b_ent, _, m_ent = ent.strip().partition(sep)
+                elif isinstance(ent, dict) and str(ent.get("kind") or "").lower() != "route_group":
+                    b_ent = str(ent.get("backend") or "")
+                    m_ent = str(ent.get("model") or "")
+                gid = pair_to_gid.get((b_ent.strip().lower(), m_ent.strip().lower()))
+                if gid:
+                    ref = f"group:{gid}"
+                    updated.append(ref)
+                    rewrites.append({"role": role, "from": f"{b_ent.strip().lower()}:{m_ent.strip()}", "to": ref})
+                else:
+                    updated.append(ent)
+            new_pools[role] = updated
+        cfg["role_pool"] = new_pools
+
+    return {"config": cfg, "added": added, "rewrites": rewrites}
 
 
 def audit_fallback_readiness(

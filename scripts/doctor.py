@@ -728,7 +728,11 @@ def check_fallback_readiness(
     fix_hint = (
         "Fix upstream routing and run `offload.py scores unblock <target_key>`."
         if has_breaker
-        else "Run `offload.py setup -i --write` or `offload.py inventory --json` to add cross-provider fallback & register route_groups."
+        else (
+            "Run `offload.py setup --migrate-groups --write` to register route_groups, or `offload.py setup -i --write` to add cross-provider fallback."
+            if unmigrated
+            else "Run `offload.py setup -i --write` or `offload.py inventory --json` to add cross-provider fallback & register route_groups."
+        )
     )
     return _check(
         "fallback_readiness",
@@ -736,6 +740,39 @@ def check_fallback_readiness(
         "WARN",
         " | ".join(parts),
         fix_hint,
+    )
+
+
+def check_degraded_routing_scores(
+    config: dict[str, Any] | None = None,
+    state_dir: pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Surface empirically degraded (target, scene) buckets with remediation hints (#183)."""
+    import routing_scores
+
+    cfg = config if isinstance(config, dict) else backends.load_user_config()
+    sdir = state_dir if state_dir is not None else _live_state_dir()
+    rows = routing_scores.list_scores(state_dir=sdir, user_config=cfg)
+    degraded = [r for r in rows if str(r.get("band") or "").lower() == "degraded"]
+    if not degraded:
+        return _check(
+            "degraded_scores",
+            "Empirical routing health",
+            "PASS",
+            "No empirically degraded (target, scene) buckets detected.",
+        )
+    summary = ", ".join(
+        f"{r.get('target_key')} @ {r.get('bucket')} (score={r.get('score')}, n_eff={r.get('n_eff')})"
+        for r in degraded[:4]
+    )
+    if len(degraded) > 4:
+        summary += f" (+{len(degraded) - 4} more)"
+    return _check(
+        "degraded_scores",
+        "Empirical routing health",
+        "WARN",
+        f"Degraded routing bucket(s): {summary}.",
+        "Run `offload.py scores list`, reorder `role_pool`, or set `fallback.quality_demotion='auto_same_tier'` via `offload.py tune`.",
     )
 
 
@@ -781,6 +818,7 @@ def run_doctor(
         check_path_and_nvm(),
         check_backends_and_role_pool(),
         check_fallback_readiness(),
+        check_degraded_routing_scores(),
         check_price_cache_status(),
         check_config_and_state_perms(),
         (
