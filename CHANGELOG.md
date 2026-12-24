@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.14.1] — 2026-12-24
+
+**Patch Release — Scene-to-`role_pool` SSOT (`review_pool` Wiring), Warn-Mode Degraded Surfacing & One-Step `route_groups` Migration**
+
+### Fixed
+- **Canonical Scene-to-`role_pool` SSOT & `review_pool` Wiring (`scripts/role_pool.py`, `scripts/runner.py`, `scripts/council.py`, #182, #184)**: added leaf `role_for_scene()` (`fast` -> `fast`, `review-diff`/`check-plan`/`independent-plan` -> `review_pool` with automatic `worker` fallback when empty, others -> `worker`), wired `runner.py` (with explicit `--backend` `review_pool->worker` fallback and `_route_group_def` metadata propagation onto `OffloadResult`), audited `review_pool` in `audit_fallback_readiness()`, and preserved full `route_group` metadata in `council.py`.
+- **Actionable `quality_demotion="warn"` & Degraded-Bucket Observability (`scripts/role_pool.py`, `scripts/doctor.py`, `scripts/setup_wizard.py`, #183, #185)**: `select_fallback_candidates()` now surfaces `[QUALITY_WARN: ...]` on `demoted_tag` and `skipped_notes` when the primary is `degraded` (without swapping), and `doctor` (`check_degraded_routing_scores`) + `offload.py show` surface degraded `(target, scene)` buckets with remediation hints.
+- **One-Step `route_groups` Migration (`scripts/offload.py`, `scripts/setup_wizard.py`, `scripts/role_pool.py`, #183, #185)**: added `offload.py setup --migrate-groups [--write]` via pure `build_route_group_migration()` to register unmigrated gateway group aliases and rewrite matching `role_pool` entries to `group:<id>` idempotently and collision-safely.
+
 ## [1.14.0] — 2026-12-23
 
 **Minor Release — Routing v2 Hardening: Unified Safety Gate, Multi-Harness Observability, `route_groups` UX & Cold-Path Dynamic Price Sync**
