@@ -116,6 +116,7 @@ def _cli() -> int:
     ps.add_argument("--fast-pool", action="append", default=None, help="Fast pool entries, comma-separated or repeatable")
     ps.add_argument("--review-pool", action="append", default=None, help="Review pool entries, comma-separated or repeatable")
     ps.add_argument("--probe", action="store_true", help="Probe candidate models while building role pool choices (slower)")
+    ps.add_argument("--migrate-groups", action="store_true", help="Register unmigrated gateway group aliases into route_groups and rewrite role_pool refs")
     ps.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     ps.add_argument("--json", action="store_true")
 
@@ -876,11 +877,17 @@ def _cli() -> int:
                 brain_billing=args.brain_billing,
                 worker_billing=args.worker_billing,
                 probe=args.probe,
+                migrate_groups=args.migrate_groups,
             )
             print(json.dumps(rep, ensure_ascii=False, indent=2) if args.json else format_setup_report(rep, lang=lang))
             if args.interactive:
                 run_interactive_setup_wizard(rep, write=True, lang=lang)
-            if args.write and not rep.get("ready"):
+                if args.migrate_groups:
+                    import role_pool as _rp
+                    mig_after = _rp.build_route_group_migration(load_user_config())
+                    if mig_after["added"] or mig_after["rewrites"]:
+                        save_user_config(mig_after["config"])
+            if args.write and not rep.get("ready") and not rep.get("written"):
                 return 2
             if args.smoke and rep.get("smoke") and not rep["smoke"].get("ok"):
                 return 1

@@ -244,6 +244,86 @@ class TestRouteGroupsAndFallback(unittest.TestCase):
         self.assertIn("route_group_flagship_unknown", codes)
         self.assertIn("fallback_spof", codes)
 
+    def test_warn_mode_surfaces_degraded_primary_without_swapping(self) -> None:
+        import time
+
+        cfg = {
+            "role_pool": {"worker": ["pi:m1", "grok:grok-4.7-build-fast"]},
+            "fallback": {"quality_demotion": "warn"},
+        }
+        pool = role_pool.get_role_pool("worker", cfg)
+        tk = role_pool.candidate_target_key(pool[0])
+        t0 = time.time() - 1000.0
+        for i in range(6):
+            routing_scores.record_run_outcome(
+                {"ok": False, "outcome": "stall_detected", "stall_detected": True, "turns": 3},
+                target_key=tk,
+                scene="review-diff",
+                state_dir=self.state_dir,
+                now=t0 + i * 10,
+            )
+        selected, notes, tag = role_pool.select_fallback_candidates(
+            pool,
+            scene="review-diff",
+            state_dir=self.state_dir,
+            user_config=cfg,
+            respect_cooldown=False,
+            now=t0 + 500,
+        )
+        self.assertEqual(selected[0]["backend"], "pi")
+        self.assertIn("QUALITY_WARN", tag)
+        self.assertTrue(any("QUALITY_WARN" in n for n in notes))
+
+        # Standard / low-confidence primary should NOT warn.
+        selected_ok, notes_ok, tag_ok = role_pool.select_fallback_candidates(
+            pool, scene="research", state_dir=self.state_dir, user_config=cfg, respect_cooldown=False, now=t0 + 500
+        )
+        self.assertEqual(tag_ok, "")
+        self.assertFalse(any("QUALITY_WARN" in n for n in notes_ok))
+
+    def test_doctor_and_show_surface_degraded_buckets(self) -> None:
+        import time
+        import doctor
+        import setup_wizard
+
+        tk = "ext:pi/worker"
+        t0 = time.time() - 100.0
+        for i in range(6):
+            routing_scores.record_run_outcome(
+                {"ok": False, "outcome": "stall_detected", "stall_detected": True, "turns": 3},
+                target_key=tk,
+                scene="review-diff",
+                state_dir=self.state_dir,
+                now=t0 + i * 10,
+            )
+        chk = doctor.check_degraded_routing_scores(config={}, state_dir=self.state_dir)
+        self.assertEqual(chk["status"], "WARN")
+        self.assertIn("ext:pi/worker", chk["detail"])
+
+        payload = setup_wizard.build_show_payload(
+            ".",
+            load_user_config_fn=lambda: {},
+            discover_backends_fn=lambda: [],
+            state_dir=self.state_dir,
+        )
+        self.assertTrue(any(d["target_key"] == tk and d["bucket"] == "review-diff" for d in payload["degraded_scores"]))
+
+    def test_build_route_group_migration_idempotent_and_collision_safe(self) -> None:
+        cfg = {
+            "backends": {"pi": {"worker_model": "magpie/group/worker"}},
+            "role_pool": {"worker": ["pi:magpie/group/worker", "grok:grok-4.7-build-fast"]},
+            "route_groups": {"pi-worker": {"backend": "pi", "model": "other/group", "capability_band": "read"}},
+        }
+        mig = role_pool.build_route_group_migration(cfg)
+        self.assertEqual(len(mig["added"]), 1)
+        gid = mig["added"][0]["group_id"]
+        self.assertEqual(gid, "pi-worker-2")
+        self.assertIn(f"group:{gid}", mig["config"]["role_pool"]["worker"])
+        self.assertEqual(role_pool.detect_unmigrated_group_aliases(mig["config"]), [])
+        # Second run is a no-op
+        mig2 = role_pool.build_route_group_migration(mig["config"])
+        self.assertEqual(mig2["added"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -273,6 +273,7 @@ def run_setup(
     worker_billing: str | None = None,
     probe: bool = False,
     probe_timeout: float = 2.0,
+    migrate_groups: bool = False,
     scan_all_backends_fn: Any = None,
     smoke_probe_fn: Any = None,
     load_user_config_fn: Any = None,
@@ -375,6 +376,14 @@ def run_setup(
         proposed["backends"] = bmap
 
     import role_pool as _rp
+    migration_summary: dict[str, Any] | None = None
+    if migrate_groups:
+        mig = _rp.build_route_group_migration(proposed)
+        proposed = mig["config"]
+        migration_summary = {
+            "added": mig["added"],
+            "rewrites": mig["rewrites"],
+        }
     unmigrated_groups = _rp.detect_unmigrated_group_aliases(proposed)
     for ug in unmigrated_groups:
         setup_warnings.append(
@@ -384,8 +393,11 @@ def run_setup(
 
     written_path: str | None = None
     write_skipped_reason: str | None = None
+    has_migration_changes = bool(
+        migration_summary and (migration_summary.get("added") or migration_summary.get("rewrites"))
+    )
     if write:
-        if ready:
+        if ready or (migrate_groups and has_migration_changes):
             written_path = str(save_user_config(proposed))
         else:
             write_skipped_reason = (
@@ -425,6 +437,7 @@ def run_setup(
         "proposed_config": proposed,
         "smoke": smoke_result,
         "mcp_snippets": snippets,
+        **({"migration": migration_summary} if migration_summary is not None else {}),
     }
 
 
@@ -447,6 +460,13 @@ def format_setup_report(report: dict[str, Any], *, lang: str = "en") -> str:
     )
     for w in report.get("warnings") or []:
         lines.append(t("setup.warning", lang, warning=w))
+    mig = report.get("migration")
+    if isinstance(mig, dict):
+        added = mig.get("added") or []
+        rewrites = mig.get("rewrites") or []
+        lines.append(
+            f"- route_groups migration: added {len(added)} group(s), rewrote {len(rewrites)} pool entry(s)."
+        )
     lines.append("")
     lines.append(t("setup.backends_header", lang))
 
@@ -667,6 +687,7 @@ def build_show_payload(
     *,
     load_user_config_fn: Any = None,
     discover_backends_fn: Any = None,
+    state_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Build structured self-describing runtime summary for `offload.py show --json`."""
     work_dir = os.path.abspath(cwd or os.getcwd())
@@ -715,7 +736,18 @@ def build_show_payload(
         w_bill = _catalog.get_worker_billing(bname, b.get("worker_model") or b.get("fast_model"), cfg)
         b["billing"] = w_bill
         worker_bill_map[bname] = w_bill
-    score_rows = _rs.list_scores(state_dir=job_store.STATE_DIR, user_config=cfg)
+    score_rows = _rs.list_scores(state_dir=state_dir if state_dir is not None else job_store.STATE_DIR, user_config=cfg)
+    degraded_scores = [
+        {
+            "target_key": str(r.get("target_key") or ""),
+            "bucket": str(r.get("bucket") or ""),
+            "score": r.get("score"),
+            "n_eff": r.get("n_eff"),
+            "remediation": "Run `offload.py scores list`, reorder `role_pool`, or set `fallback.quality_demotion='auto_same_tier'`.",
+        }
+        for r in score_rows
+        if str(r.get("band") or "").lower() == "degraded"
+    ]
     obs_by_tk: dict[str, bool | None] = {}
     for srow in score_rows:
         tk_s = str(srow.get("target_key") or "")
@@ -743,6 +775,7 @@ def build_show_payload(
         "ready_backends": ready,
         "pools": pools,
         "route_groups": route_groups_out,
+        "degraded_scores": degraded_scores,
         "billing": {
             "brain": brain_bill,
             "workers": worker_bill_map,
@@ -849,6 +882,14 @@ def format_show_report(
         lines.append(t("show.billing_line", loc, brain=bill_brain, workers=w_str))
     if not data["ready_backends"]:
         lines.append(t("show.unbound_hint", loc, script=script))
+    degraded_list = data.get("degraded_scores") or []
+    for ds in degraded_list[:4]:
+        lines.append(
+            f"- ⚠ degraded `{ds['target_key']}` @ `{ds['bucket']}` "
+            f"(score={ds['score']}, n_eff={ds['n_eff']}) — {ds['remediation']}"
+        )
+    if len(degraded_list) > 4:
+        lines.append(f"  (+{len(degraded_list) - 4} more degraded bucket(s); run `offload.py scores list`)")
 
     lines.append("")
     lines.append(t("show.scenes_header", loc))
