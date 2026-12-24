@@ -91,6 +91,7 @@ from role_pool import (  # noqa: E402
     build_setup_choices,
     classify_outage_error,
     get_role_pool,
+    role_for_scene,
     run_interactive_setup_wizard,
 )
 from snapshot import (  # noqa: E402
@@ -904,13 +905,14 @@ def run_offload(
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
+    _route_group_def: dict[str, Any] | None = None,
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
     platform_io.touch_last_offload_marker(cwd=cwd)
 
-    role = "fast" if scene == "fast" else "worker"
     user_cfg = load_user_config()
+    role = role_for_scene(scene, user_cfg)
     try:
         resolved_scene_access = get_scene(scene, cwd=cwd).access
     except Exception:
@@ -929,6 +931,13 @@ def run_offload(
                     if str(e.get("backend") or "").strip().lower() == explicit_backend
                 ]
                 min_needed = 2
+                if len(filtered) < min_needed and role == "review_pool":
+                    worker_pool = get_role_pool("worker", user_cfg)
+                    filtered = [
+                        e
+                        for e in worker_pool
+                        if str(e.get("backend") or "").strip().lower() == explicit_backend
+                    ]
             else:
                 filtered = list(pool)
                 min_needed = 1
@@ -1136,7 +1145,27 @@ def run_offload(
             if res is None:  # pragma: no cover - defensive
                 raise RuntimeError("No offload candidate produced a result")
         else:
+            matched_rg = (
+                dict(_route_group_def)
+                if (
+                    isinstance(_route_group_def, dict)
+                    and _route_group_def.get("kind") == "route_group"
+                    and str(_route_group_def.get("backend") or "").strip().lower()
+                    == str(backend or "").strip().lower()
+                    and str(_route_group_def.get("model") or "").strip() == str(model or "").strip()
+                )
+                else None
+            )
+            if matched_rg is not None:
+                call_kwargs["_route_group_def"] = matched_rg
             res = _run_offload_impl(effective_prompt, backend=backend, model=model, **call_kwargs)
+            if matched_rg is not None:
+                if matched_rg.get("group_id"):
+                    res.group_id = str(matched_rg.get("group_id") or "") or None
+                if matched_rg.get("capability_band"):
+                    res.capability_band = str(matched_rg.get("capability_band"))
+                if matched_rg.get("base_url"):
+                    res.base_url = str(matched_rg.get("base_url"))
         completed_try = True
     except OffloadPolicyError as exc:
         _record_audit_safe(
