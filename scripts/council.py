@@ -171,15 +171,17 @@ def _gather_candidates(
         if key in seen:
             continue
         seen.add(key)
-        entry_rec: dict[str, Any] = {
-            "backend": b,
-            "model": m,
-            "family": infer_model_family(m, b, user_config=cfg, family_hint=item.get("family_hint")),
-        }
         if item.get("kind") == "route_group":
-            entry_rec["kind"] = "route_group"
-            entry_rec["group_id"] = item.get("group_id")
-            entry_rec["family_hint"] = item.get("family_hint", "unknown")
+            entry_rec = dict(item)
+            entry_rec["backend"] = b
+            entry_rec["model"] = m
+            entry_rec["family"] = infer_model_family(m, b, user_config=cfg, family_hint=item.get("family_hint"))
+        else:
+            entry_rec = {
+                "backend": b,
+                "model": m,
+                "family": infer_model_family(m, b, user_config=cfg, family_hint=item.get("family_hint")),
+            }
         dedup.append(entry_rec)
     return dedup
 
@@ -506,6 +508,7 @@ def run_council_review(
                 on_progress=on_progress,
                 _skip_round_check=True,
                 _round_num=cur_round,
+                _route_group_def=dict(cand) if cand.get("kind") == "route_group" else None,
             )
             signals = parse_review_signals(res.text)
             return {

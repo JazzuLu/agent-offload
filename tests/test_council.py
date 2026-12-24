@@ -207,6 +207,58 @@ class HeterogeneousCouncilTests(unittest.TestCase):
         self.assertIn("trace=/tmp/trace-a.md", out)
         self.assertIn("NO_ISSUES_FOUND", out)
 
+    def test_council_preserves_route_group_metadata(self) -> None:
+        cfg = {
+            "route_groups": {
+                "g1": {
+                    "backend": "pi",
+                    "model": "deepseek-v3",
+                    "capability_band": "exec",
+                    "family_hint": ["deepseek"],
+                    "cache_sticky": False,
+                    "handles_failover": True,
+                    "quota_pool": "magpie",
+                }
+            }
+        }
+        cands = council._gather_candidates(cfg, council_models=["group:g1", "opencode:qwen3-coder"])
+        g1 = next(c for c in cands if c.get("group_id") == "g1")
+        self.assertEqual(g1.get("kind"), "route_group")
+        self.assertEqual(g1.get("capability_band"), "exec")
+        self.assertIs(g1.get("cache_sticky"), False)
+        self.assertTrue(g1.get("handles_failover"))
+        self.assertEqual(g1.get("quota_pool"), "magpie")
+
+        seen_rg: list[object] = []
+
+        def fake_run_offload(**kwargs: object) -> object:
+            seen_rg.append(kwargs.get("_route_group_def"))
+            return mock.MagicMock(
+                ok=True,
+                text="PASS",
+                error=None,
+                trace_path="",
+                cost_usd=0.0,
+                input_tokens=10,
+                output_tokens=5,
+                cache_read_tokens=0,
+                cache_write_tokens=0,
+                session_id=None,
+            )
+
+        with (
+            mock.patch.object(council.backends, "load_user_config", return_value=cfg),
+            mock.patch.object(runner, "run_offload", side_effect=fake_run_offload),
+        ):
+            cres = council.run_council_review(
+                "review",
+                cwd=".",
+                council_models=["group:g1", "opencode:qwen3-coder"],
+            )
+        self.assertTrue(cres.ok)
+        self.assertTrue(any(isinstance(x, dict) and x.get("group_id") == "g1" for x in seen_rg))
+        self.assertTrue(any(x is None for x in seen_rg))
+
 
 if __name__ == "__main__":
     unittest.main()

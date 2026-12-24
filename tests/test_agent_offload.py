@@ -858,7 +858,8 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 job_store.STATE_DIR = pathlib.Path(td) / "state"
                 job_store.LOG_DIR = pathlib.Path(td) / "logs"
                 job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                with mock.patch.object(runner, "load_user_config", return_value={}), \
+                     mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
                      mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc):
                     res = offload.run_offload("review changes", scene="review-diff", cwd=td)
                 self.assertTrue(res.partial)
@@ -882,7 +883,8 @@ class TestV13TimeoutHarvestAndProgress(unittest.TestCase):
                 job_store.STATE_DIR = pathlib.Path(td) / "state"
                 job_store.LOG_DIR = pathlib.Path(td) / "logs"
                 job_store.SESSION_DIR = pathlib.Path(td) / "sessions"
-                with mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
+                with mock.patch.object(runner, "load_user_config", return_value={}), \
+                     mock.patch.object(runner, "resolve_backend", return_value=self._fake_pi()), \
                      mock.patch.object(runner, "_run_subprocess_pgkill", side_effect=exc):
                     res = offload.run_offload("review changes", scene="review-diff", cwd=td)
                 self.assertFalse(res.partial)

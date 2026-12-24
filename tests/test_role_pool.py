@@ -470,6 +470,91 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
         self.assertFalse(backends.is_forbidden_model("openai/gpt-5-nano")[0])
         self.assertFalse(backends.is_forbidden_model("gemini-2.5-flash")[0])
 
+    def test_role_for_scene_ssot_and_review_pool_routing(self) -> None:
+        cfg_with_review = {
+            "role_pool": {
+                "worker": ["gemini:gemini-2.5-flash"],
+                "fast": ["gemini:gemini-2.5-flash-lite"],
+                "review_pool": ["grok:grok-4.7-build-fast"],
+            }
+        }
+        self.assertEqual(role_pool.role_for_scene("fast", cfg_with_review), "fast")
+        self.assertEqual(role_pool.role_for_scene("  FAST ", cfg_with_review), "fast")
+        for rscene in ("review-diff", "check-plan", "independent-plan"):
+            self.assertEqual(role_pool.role_for_scene(rscene, cfg_with_review), "review_pool")
+            self.assertEqual(role_pool.role_for_scene(rscene, {"role_pool": {"worker": ["gemini:gemini-2.5-flash"]}}), "worker")
+            self.assertEqual(role_pool.role_for_scene(rscene, {"role_pool": {"review_pool": []}}), "worker")
+        self.assertEqual(role_pool.role_for_scene("research", cfg_with_review), "worker")
+        self.assertEqual(role_pool.role_for_scene(None, cfg_with_review), "worker")
+
+        # End-to-end runner.run_offload picks review_pool for review-diff when configured.
+        runner.save_user_config(cfg_with_review)
+        seen_models: list[tuple[str | None, str | None]] = []
+
+        def fake_impl(prompt: str, *, backend: str | None = None, model: str | None = None, **kwargs: object) -> offload.OffloadResult:
+            seen_models.append((backend, model))
+            return offload.OffloadResult(ok=True, scene="review-diff", access="read", backend=str(backend), model=str(model), thinking="medium", text="PASS")
+
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
+            res = offload.run_offload("review", scene="review-diff", cwd=str(self.tmp_path))
+        self.assertTrue(res.ok)
+        self.assertEqual(seen_models, [("grok", "grok-4.7-build-fast")])
+
+        # Explicit --backend absent from review_pool falls back to worker pool.
+        cfg_split = {
+            "role_pool": {
+                "worker": ["pi:m1", "pi:m2"],
+                "review_pool": ["grok:grok-4.7-build-fast"],
+            }
+        }
+        runner.save_user_config(cfg_split)
+        seen_models.clear()
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
+            res_pi = offload.run_offload("review", scene="review-diff", backend="pi", cwd=str(self.tmp_path))
+        self.assertTrue(res_pi.ok)
+        self.assertEqual(seen_models, [("pi", "m1")])
+
+        # Explicit _route_group_def copies group_id/capability_band/base_url onto OffloadResult.
+        rg_def = {
+            "kind": "route_group",
+            "group_id": "g1",
+            "backend": "pi",
+            "model": "magpie/group/worker",
+            "capability_band": "exec",
+            "base_url": "https://proxy.example/v1",
+        }
+        with mock.patch.object(runner, "_run_offload_impl", side_effect=fake_impl):
+            res_rg = offload.run_offload(
+                "review",
+                scene="review-diff",
+                backend="pi",
+                model="magpie/group/worker",
+                cwd=str(self.tmp_path),
+                _route_group_def=rg_def,
+            )
+        self.assertEqual(res_rg.group_id, "g1")
+        self.assertEqual(res_rg.capability_band, "exec")
+        self.assertEqual(res_rg.base_url, "https://proxy.example/v1")
+
+    def test_audit_fallback_readiness_audits_present_review_pool(self) -> None:
+        base = {
+            "role_pool": {
+                "worker": ["gemini:gemini-2.5-flash", "grok:grok-4.7-build-fast"],
+                "fast": ["gemini:gemini-2.5-flash-lite", "grok:grok-4.7-build-fast"],
+            }
+        }
+        warns_absent = role_pool.audit_fallback_readiness(base)
+        self.assertFalse(any(w["target"] == "role_pool.review_pool" for w in warns_absent))
+
+        with_spof_review = {
+            "role_pool": {
+                **base["role_pool"],
+                "review_pool": ["grok:grok-4.7-build-fast"],
+            }
+        }
+        warns_spof = role_pool.audit_fallback_readiness(with_spof_review)
+        self.assertTrue(any(w["target"] == "role_pool.review_pool" and w["code"] == "fallback_spof" for w in warns_spof))
+
 
 if __name__ == "__main__":
     unittest.main()

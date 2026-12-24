@@ -23,9 +23,24 @@ import routing_scores  # noqa: E402
 from i18n import t  # noqa: E402
 
 ROLE_NAMES = ("worker", "fast", "review_pool")
+_REVIEW_SCENES: frozenset[str] = frozenset({"review-diff", "check-plan", "independent-plan"})
 _GROUP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
 _VALID_CAPABILITY_BANDS = ("fast", "read", "exec", "strong_review")
 _VALID_DEMOTION_MODES = ("warn", "auto_same_tier")
+
+
+def role_for_scene(scene: str | None, user_config: dict[str, Any] | None = None) -> str:
+    """Canonical SSOT mapping a scene name to its target ``role_pool`` key.
+
+    ``fast`` -> ``"fast"``; review/plan scenes -> ``"review_pool"`` when
+    non-empty (otherwise falls back to ``"worker"``); all other scenes -> ``"worker"``.
+    """
+    key = (scene or "").strip().lower()
+    if key == "fast":
+        return "fast"
+    if key in _REVIEW_SCENES and get_role_pool("review_pool", user_config):
+        return "review_pool"
+    return "worker"
 
 # Single shared outage needle table with routing_scores.classify_signal (#173).
 _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = routing_scores._OUTAGE_NEEDLES
@@ -460,7 +475,10 @@ def audit_fallback_readiness(
                     "message": f"route_group `{gid}` has allow_flagship_route_group=true; monitor quota carefully.",
                 }
             )
-    for role in ("worker", "fast"):
+    raw_pools = cfg.get("role_pool") if isinstance(cfg.get("role_pool"), dict) else {}
+    for role in ROLE_NAMES:
+        if role == "review_pool" and "review_pool" not in raw_pools:
+            continue
         pool = get_role_pool(role, cfg)
         if len(pool) == 0:
             warnings.append(
