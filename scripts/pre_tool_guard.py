@@ -88,7 +88,7 @@ _STRICT_FLAG_NAME_RE = re.compile(r"^strict_[A-Za-z0-9_-]+\.flag$")
 STRICT_FORBIDDEN_CMD_RE = re.compile(r"[\n\r|&;><`]|\$\(")
 STRICT_FORBIDDEN_FIND_RE = re.compile(r"\bfind\b.*\s(?:-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls))\b")
 STRICT_FORBIDDEN_GIT_BRANCH_RE = re.compile(
-    r"\bgit\b(?:\s+[^\s]+)*\s+branch\b.*\s(?:-[dDmMcCf]\b|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)\b)",
+    r"\bgit\b(?:\s+[^\s]+)*\s+branch\b[^\n;&|]*\s(?:-[a-zA-Z]*[dDmMcCfu][a-zA-Z]*\b|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)\b)",
     re.IGNORECASE,
 )
 STRICT_FORBIDDEN_ARG_RE = re.compile(
@@ -753,12 +753,15 @@ def _classify_single_segment(seg: str, raw_argv: list[str] | None = None) -> str
             rest = [r.lower() for r in toks[idx + 1 :]]
             break
         if sub == "branch":
-            mutating_branch_flags = {
-                "-d", "-m", "-c", "-f", "--delete", "--move", "--copy", "--force",
+            mutating_long_flags = {
+                "--delete", "--move", "--copy", "--force",
                 "--set-upstream-to", "--unset-upstream", "--edit-description",
             }
-            if any(r in mutating_branch_flags or r.startswith("--set-upstream-to=") for r in rest):
-                return "mutating"
+            for r in rest:
+                if r in mutating_long_flags or r.startswith("--set-upstream-to="):
+                    return "mutating"
+                if r.startswith("-") and not r.startswith("--") and any(ch in r[1:] for ch in "dmcfu"):
+                    return "mutating"
             return "status"
         if sub in ("status", "rev-parse"):
             return "status"

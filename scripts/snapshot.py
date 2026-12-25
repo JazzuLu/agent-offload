@@ -126,7 +126,7 @@ def snapshot_git_state(
                 rel = raw_dst
             rel = rel.strip().strip('"')
             if src_rel and src_rel != rel:
-                entries[src_rel] = f"{xy[0]}D" if xy[0] != " " else " D"
+                entries[src_rel] = "D " if xy[0] != " " else " D"
                 if hashed_count < max_files:
                     hashes[src_rel] = hash_small_file(repo_root / src_rel, max_bytes=max_bytes)
                     hashed_count += 1

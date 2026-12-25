@@ -156,6 +156,10 @@ const blockedCmds = [
   "tee out.txt",
   "git -C . apply x.patch",
   "git branch -D main",
+  "git branch -Df main",
+  "git branch -a -D main",
+  "git branch -u origin/main",
+  "git branch --edit-description main",
   "env rm -rf tmp",
   "xargs rm",
   "python3 <<EOF\\nprint(1)\\nEOF",
@@ -190,7 +194,16 @@ console.log(JSON.stringify(out));
     # 3. P0: acp_client read-only execute regex hardening
     def test_acp_client_blocks_fd_redirects_and_git_flag_prefix_mutations(self) -> None:
         cwd = str(self.tmp)
-        for bad_cmd in ("echo hi 1>out.txt", "echo hi &>out.txt", "git -C . apply x.patch", "git branch -D main"):
+        for bad_cmd in (
+            "echo hi 1>out.txt",
+            "echo hi &>out.txt",
+            "git -C . apply x.patch",
+            "git branch -D main",
+            "git branch -Df main",
+            "git branch -u origin/main",
+            "git branch --set-upstream-to=origin/main",
+            "git branch --edit-description main",
+        ):
             ok, _ = acp_client.evaluate_permission_request(
                 {"toolCall": {"kind": "execute", "title": "bash", "rawInput": {"command": bad_cmd}}},
                 trust="read",
@@ -261,6 +274,7 @@ console.log(JSON.stringify(out));
         ):
             st = snapshot.snapshot_git_state(str(self.tmp))
         self.assertIn("old.py", st["entries"])
+        self.assertEqual(st["entries"]["old.py"], "D ")
         self.assertIn("new.py", st["entries"])
 
     # 6. P0: routing_scores canary probation counters preserved on availability outage
@@ -317,7 +331,18 @@ console.log(JSON.stringify(out));
 
     # 7. P1: pre_tool_guard strict mode rejects mutating git branch flags
     def test_pre_tool_guard_blocks_mutating_git_branch(self) -> None:
-        for bad in ("git branch -D main", "git branch -d feat", "git branch -m old new", "git branch -f main HEAD"):
+        for bad in (
+            "git branch -D main",
+            "git branch -Df main",
+            "git branch -mf old new",
+            "git branch -a -D main",
+            "git branch -d feat",
+            "git branch -m old new",
+            "git branch -f main HEAD",
+            "git branch -u origin/main",
+            "git branch --set-upstream-to=origin/main",
+            "git branch --edit-description main",
+        ):
             self.assertFalse(pre_tool_guard._is_strict_safe_command(bad), f"Must deny in strict mode: {bad}")
             self.assertEqual(pre_tool_guard.classify_shell(bad), "mutating", f"Must classify mutating: {bad}")
         for ok_cmd in ("git branch", "git branch -a", "git branch --list"):
@@ -431,6 +456,14 @@ console.log(JSON.stringify(out));
         agents_text = (REPO_ROOT / "rules" / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIn("<=120", agents_text)
         self.assertLessEqual(len(agents_text), 2200)
+
+        # install.ps1 regression invariants (-DryRun honored on install & AGENT_OFFLOAD_REPO_URL precedence)
+        ps1_text = (REPO_ROOT / "scripts" / "install.ps1").read_text(encoding="utf-8")
+        self.assertIn("$env:AGENT_OFFLOAD_REPO_URL", ps1_text)
+        self.assertLess(ps1_text.index("$env:AGENT_OFFLOAD_REPO_URL"), ps1_text.index("$env:AGENT_OFFLOAD_REPO)"))
+        self.assertIn("[dry-run] Would clone", ps1_text)
+        self.assertIn("[dry-run] Would run cheap-worker setup", ps1_text)
+        self.assertIn("[dry-run] Would run doctor", ps1_text)
 
 
 if __name__ == "__main__":
