@@ -78,19 +78,25 @@ def _strip_ao_from_hooks_json(
     path: pathlib.Path,
     *,
     dry_run: bool,
+    errors: list[str] | None = None,
 ) -> tuple[bool, list[str], str | None]:
     """Surgically strip AO-owned entries from a host hooks/settings JSON file.
 
-    Returns ``(changed, removed_descriptions, backup_path)``.
+    Returns ``(changed, removed_descriptions, backup_path)``. Read/parse failures are
+    recorded into ``errors`` (when provided) instead of being silently swallowed.
     """
     if not path.is_file():
         return False, [], None
     try:
         raw = path.read_text(encoding="utf-8")
         data = json.loads(raw)
-    except Exception:
+    except (OSError, ValueError) as exc:
+        if errors is not None:
+            errors.append(f"failed to read/parse {path}: {type(exc).__name__}: {exc}")
         return False, [], None
     if not isinstance(data, dict):
+        if errors is not None:
+            errors.append(f"failed to read/parse {path}: expected a JSON object at top level")
         return False, [], None
 
     changed = False
@@ -354,6 +360,7 @@ def run_uninstall(
     preserved_paths: list[str] = []
     skipped_dev_checkouts: list[dict[str, str]] = []
     manual_steps: list[str] = []
+    errors: list[str] = []
 
     manifest = host_compiler.load_native_manifest(mf_path) if mf_path.is_file() else {"hosts": {}, "agents": {}}
     cursor_meta = (manifest.get("hosts") or {}).get("cursor")
@@ -383,7 +390,7 @@ def run_uninstall(
     # 2) Surgical removal of AO hook & MCP entries from host JSON files
     for h in selected_hosts:
         for jp in _host_json_targets(h, home):
-            changed, removed_desc, bak = _strip_ao_from_hooks_json(jp, dry_run=dry_run)
+            changed, removed_desc, bak = _strip_ao_from_hooks_json(jp, dry_run=dry_run, errors=errors)
             if changed:
                 actions.append({
                     "kind": "strip_host_json",
@@ -456,7 +463,7 @@ def run_uninstall(
                             )
 
     return {
-        "ok": True,
+        "ok": len(errors) == 0,
         "dry_run": dry_run,
         "purge": purge,
         "hosts": selected_hosts,
@@ -465,6 +472,7 @@ def run_uninstall(
         "preserved_paths": preserved_paths,
         "skipped_dev_checkouts": skipped_dev_checkouts,
         "manual_steps": manual_steps,
+        "errors": errors,
     }
 
 

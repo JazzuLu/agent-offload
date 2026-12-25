@@ -574,8 +574,9 @@ def record_run_outcome(
             cd_sec = min(MAX_OUTAGE_COOLDOWN_SEC, max(exp_cd, retry_after)) if retry_after is not None else exp_cd
             arec["cooldown_until"] = max(float(arec.get("cooldown_until") or 0.0), now_ts + max(0.0, cd_sec))
             avail[target_key] = arec
-            if is_canary_run:
-                _update_canary_bookkeeping()
+            # Do NOT reset canary probation counters on an external outage (429/5xx):
+            # the canary never ran a capability evaluation, so skipping reset avoids
+            # pushing it back into a full 10-skip / 7-day demotion window.
             _save_store(path, store, now_ts)
             return {
                 "category": "availability",

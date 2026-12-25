@@ -238,7 +238,7 @@ def _budget_lock(path: pathlib.Path):
     except OSError:
         pass
     lock_path = path.with_name(f"{path.name}.lock")
-    with platform_io.file_lock(lock_path, fail_open=True):
+    with platform_io.file_lock(lock_path, fail_open=False):
         yield
 
 
@@ -491,7 +491,11 @@ def reserve_budget(
             if limits.get("session_usd") and float(limits["session_usd"]) > 0:
                 rem_usd_vals.append(max(0.0, float(limits["session_usd"]) - (session_view["usd"] + s_res_usd)))
             if rem_usd_vals:
-                est_u = max(DEFAULT_RESERVE_USD, unp_res_usd) if estimated_usd is None else max(0.0, float(estimated_usd))
+                floor_usd = max(DEFAULT_RESERVE_USD, unp_res_usd)
+                if estimated_usd is None or float(estimated_usd) <= 0.0:
+                    est_u = floor_usd
+                else:
+                    est_u = float(estimated_usd)
                 hold_usd = round(min(min(rem_usd_vals), est_u), 6)
             else:
                 hold_usd = 0.0

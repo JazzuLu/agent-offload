@@ -40,7 +40,7 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = "Stop"
 
-$RepoUrl = if ($env:AGENT_OFFLOAD_REPO) { $env:AGENT_OFFLOAD_REPO } else { "https://github.com/JazzuLu/agent-offload.git" }
+$RepoUrl = if ($env:AGENT_OFFLOAD_REPO_URL) { $env:AGENT_OFFLOAD_REPO_URL } elseif ($env:AGENT_OFFLOAD_REPO) { $env:AGENT_OFFLOAD_REPO } else { "https://github.com/JazzuLu/agent-offload.git" }
 $UserHome = if ($HOME) { $HOME } else { $env:USERPROFILE }
 $InstallDir = if ($Dir) {
     $Dir
@@ -129,10 +129,17 @@ if (-not $gitCmd) {
     exit 1
 }
 
-Write-Info "Using Python $($py.Version) ($($py.Display)) - Mode: $Mode - Dir: $InstallDir"
+$drySuffix = if ($DryRun) { " [dry-run]" } else { "" }
+Write-Info "Using Python $($py.Version) ($($py.Display)) - Mode: $Mode - Dir: $InstallDir$drySuffix"
 
 $gitDir = Join-Path $InstallDir ".git"
-if (Test-Path $gitDir) {
+if ($DryRun) {
+    if (Test-Path $gitDir) {
+        Write-Info "[dry-run] Would fast-forward git pull in $InstallDir (skipped)."
+    } else {
+        Write-Info "[dry-run] Would clone $RepoUrl into $InstallDir (skipped)."
+    }
+} elseif (Test-Path $gitDir) {
     $dirty = & $gitCmd.Source -C $InstallDir status --porcelain 2>$null
     $branchRef = & $gitCmd.Source -C $InstallDir symbolic-ref -q HEAD 2>$null
     if ($dirty) {
@@ -144,7 +151,7 @@ if (Test-Path $gitDir) {
         & $gitCmd.Source -C $InstallDir pull --ff-only
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
-} else {
+} elseif (-not $DryRun) {
     $parent = Split-Path -Parent $InstallDir
     if ($parent -and -not (Test-Path $parent)) {
         New-Item -ItemType Directory -Force -Path $parent | Out-Null
@@ -156,6 +163,10 @@ if (Test-Path $gitDir) {
 
 $offloadScript = Join-Path $InstallDir "scripts\offload.py"
 if (-not (Test-Path $offloadScript)) {
+    if ($DryRun) {
+        Write-Info "[dry-run] Expected $offloadScript not found after checkout (skipped); dry-run ends here."
+        exit 0
+    }
     Write-Err "Expected $offloadScript not found after checkout."
     exit 1
 }
@@ -166,12 +177,23 @@ function Invoke-Offload([string[]]$OffloadArgs) {
 }
 
 if (-not $NoSetup) {
-    Write-Info "Running cheap-worker setup scanner..."
-    if ([Environment]::UserInteractive) {
-        Invoke-Offload @("setup", "-i", "--write", "--smoke")
+    if ($DryRun) {
+        Write-Info "[dry-run] Would run cheap-worker setup wizard (skipped)."
     } else {
-        Invoke-Offload @("setup", "--write")
+        Write-Info "Running cheap-worker setup scanner..."
+        if ([Environment]::UserInteractive) {
+            Invoke-Offload @("setup", "-i", "--write", "--smoke")
+        } else {
+            Invoke-Offload @("setup", "--write")
+        }
     }
+}
+
+if ($DryRun) {
+    Write-Info "[dry-run] Would run doctor health check (skipped)."
+    Write-Host ""
+    Write-Info "Dry-run complete ($Mode mode). No changes were made."
+    exit 0
 }
 
 Write-Info "Running doctor health check..."

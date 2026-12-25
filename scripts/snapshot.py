@@ -119,9 +119,19 @@ def snapshot_git_state(
                 continue
             xy = ln[:2]
             rel = ln[3:]
+            src_rel: str | None = None
             if " -> " in rel:
-                rel = rel.split(" -> ", 1)[1]
+                raw_src, raw_dst = rel.split(" -> ", 1)
+                src_rel = raw_src.strip().strip('"')
+                rel = raw_dst
             rel = rel.strip().strip('"')
+            if src_rel and src_rel != rel:
+                entries[src_rel] = f"{xy[0]}D" if xy[0] != " " else " D"
+                if hashed_count < max_files:
+                    hashes[src_rel] = hash_small_file(repo_root / src_rel, max_bytes=max_bytes)
+                    hashed_count += 1
+                else:
+                    hash_capped = True
             entries[rel] = xy
             if hashed_count < max_files:
                 hashes[rel] = hash_small_file(repo_root / rel, max_bytes=max_bytes)

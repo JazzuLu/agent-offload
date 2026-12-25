@@ -446,6 +446,7 @@ def run_council_review(
     handoff_from: str | None = None,
     allow_cross_repo: bool = False,
     on_progress: Callable[[dict[str, Any]], None] | None = None,
+    cancel_event: Any = None,
 ) -> CouncilResult:
     """Run heterogeneous 2-family `review-diff` in parallel under one shared round cap."""
     import runner
@@ -506,6 +507,7 @@ def run_council_review(
                 handoff_from=handoff_from,
                 allow_cross_repo=allow_cross_repo,
                 on_progress=on_progress,
+                cancel_event=cancel_event,
                 _skip_round_check=True,
                 _round_num=cur_round,
                 _route_group_def=dict(cand) if cand.get("kind") == "route_group" else None,

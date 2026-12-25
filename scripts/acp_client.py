@@ -54,14 +54,16 @@ _SENSITIVE_PATH_RE = re.compile(
     re.IGNORECASE,
 )
 
+_BENIGN_STDERR_REDIR_RE = re.compile(r"\b(?:2\s*>\s*(?:&1|/dev/null)|1\s*>\s*&2)\b")
 _MUTATING_CMD_RE = re.compile(
     r"(?:^|[;&|]\s*|\s)(?:"
     r"rm|rmdir|mv|cp|chmod|chown|touch|mkdir|truncate|dd|tee|patch|install|"
     r"del|erase|ren|rename|move|copy|xcopy|robocopy|rd|md|"
-    r"sed\s+-i|perl\s+-i|python3?\s+-c|node\s+-e|ruby\s+-e|"
-    r"git\s+(?:add|commit|push|pull|merge|rebase|checkout|switch|reset|clean|apply|cherry-pick|revert|stash|rm|mv)|"
+    r"sed\s+-i|perl\s+-i|python3?\s+[^\n]*(?:-c\b|<<)|node\s+[^\n]*(?:-e|--eval|<<)|ruby\s+[^\n]*(?:-e\b|<<)|"
+    r"git(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-optional-locks))*\s+"
+    r"(?:add|commit|push|pull|merge|rebase|checkout|switch|reset|clean|apply|cherry-pick|revert|stash|rm|mv|branch\s+(?:-[dDmMcCf]|--(?:delete|move|copy|force)))|"
     r"npm\s+(?:install|i|ci|uninstall|publish)|pip3?\s+(?:install|uninstall)"
-    r")\b|(?:^|[^0-9])>{1,2}",
+    r")\b|(?:^|[^<])>{1,2}",
     re.IGNORECASE,
 )
 
@@ -501,7 +503,8 @@ def evaluate_permission_request(
         if is_write:
             return False, f"read-only scene denies write tool ({kind or title})"
         if is_exec:
-            if not cmd_text or _MUTATING_CMD_RE.search(cmd_text):
+            cleaned_cmd = _BENIGN_STDERR_REDIR_RE.sub("", cmd_text or "")
+            if not cmd_text or _MUTATING_CMD_RE.search(cleaned_cmd):
                 return False, f"read-only scene denies mutating/opaque execute ({cmd_text[:80] or title})"
             return True, "read-only execute allowed"
         if kind in _READ_TOOL_KINDS:

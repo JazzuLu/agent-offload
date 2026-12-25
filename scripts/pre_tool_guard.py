@@ -87,6 +87,10 @@ STRICT_SAFE_CMD_RE = re.compile(
 _STRICT_FLAG_NAME_RE = re.compile(r"^strict_[A-Za-z0-9_-]+\.flag$")
 STRICT_FORBIDDEN_CMD_RE = re.compile(r"[\n\r|&;><`]|\$\(")
 STRICT_FORBIDDEN_FIND_RE = re.compile(r"\bfind\b.*\s(?:-(?:delete|exec|execdir|ok|okdir|fprint0?|fprintf|fls))\b")
+STRICT_FORBIDDEN_GIT_BRANCH_RE = re.compile(
+    r"\bgit\b(?:\s+[^\s]+)*\s+branch\b.*\s(?:-[dDmMcCf]\b|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)\b)",
+    re.IGNORECASE,
+)
 STRICT_FORBIDDEN_ARG_RE = re.compile(
     r"(?:^|\s)(?:--pre(?:-glob)?(?:=|\s|$)|--output(?:=|\s|$)|--ext-diff\b|-o(?:\s|$))"
 )
@@ -748,7 +752,15 @@ def _classify_single_segment(seg: str, raw_argv: list[str] | None = None) -> str
             sub = t_cur.lower()
             rest = [r.lower() for r in toks[idx + 1 :]]
             break
-        if sub in ("status", "branch", "rev-parse"):
+        if sub == "branch":
+            mutating_branch_flags = {
+                "-d", "-m", "-c", "-f", "--delete", "--move", "--copy", "--force",
+                "--set-upstream-to", "--unset-upstream", "--edit-description",
+            }
+            if any(r in mutating_branch_flags or r.startswith("--set-upstream-to=") for r in rest):
+                return "mutating"
+            return "status"
+        if sub in ("status", "rev-parse"):
             return "status"
         if sub == "diff":
             if "--stat" in rest or "--name-only" in rest or "--name-status" in rest:
@@ -1158,7 +1170,12 @@ def _is_safe_strict_flag_cmd(cmd: str) -> bool:
 
 
 def _is_strict_safe_command(cmd: str) -> bool:
-    if not cmd or STRICT_FORBIDDEN_CMD_RE.search(cmd) or STRICT_FORBIDDEN_FIND_RE.search(cmd):
+    if (
+        not cmd
+        or STRICT_FORBIDDEN_CMD_RE.search(cmd)
+        or STRICT_FORBIDDEN_FIND_RE.search(cmd)
+        or STRICT_FORBIDDEN_GIT_BRANCH_RE.search(cmd)
+    ):
         return False
     if _is_safe_offload_invocation(cmd):
         return True

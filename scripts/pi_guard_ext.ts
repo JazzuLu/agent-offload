@@ -63,7 +63,26 @@ function safeRealpath(p: string): string {
   try {
     return normalizeSlashPath(fs.realpathSync(p));
   } catch {
-    return normalizeSlashPath(path.resolve(p));
+    // Target may not exist yet (e.g. new file inside a symlinked parent dir).
+    // Walk up to the nearest existing ancestor and realpath it so symlink escapes fail closed.
+    const absTarget = path.resolve(p);
+    let cur = absTarget;
+    const tail: string[] = [];
+    for (let i = 0; i < 64; i++) {
+      const parent = path.dirname(cur);
+      if (parent === cur) {
+        break;
+      }
+      tail.unshift(path.basename(cur));
+      cur = parent;
+      try {
+        const realAncestor = fs.realpathSync(cur);
+        return normalizeSlashPath(path.join(realAncestor, ...tail));
+      } catch {
+        // Keep walking up until an existing ancestor is found.
+      }
+    }
+    return normalizeSlashPath(absTarget);
   }
 }
 
@@ -211,22 +230,24 @@ export function checkWriteScopeAllowed(
 }
 
 export function isMutatingBash(cmd: string): string | null {
-  // Normalize backslashes for path-prefixed commands and strip benign stderr redirections
+  // Normalize backslashes for path-prefixed commands and strip ONLY benign stderr/stdout fd dups
   const norm = String(cmd || "").replace(/\\/g, "/");
-  const cleaned = norm.replace(/\b2\s*>\s*(&1|\/dev\/null)\b/g, "");
-  if (/(?:^|[^0-9&])>>?/.test(cleaned) || /\|\s*tee\b/.test(cleaned)) {
+  const cleaned = norm
+    .replace(/\b2\s*>\s*(?:&1|\/dev\/null)\b/g, "")
+    .replace(/\b1\s*>\s*&2\b/g, "");
+  if (/(?:^|[^<])>>?/.test(cleaned) || /(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?tee\b/i.test(cleaned)) {
     return "output redirection / tee";
   }
   const patterns: Array<[RegExp, string]> = [
-    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:rm|rmdir|mv|cp|chmod|chown|mkdir|touch|truncate|dd|ln|install|del|erase|xcopy|robocopy)\b/i, "filesystem mutation"],
-    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?patch\b/i, "patch file mutation"],
+    [/(?:^|[;&|(\n])\s*(?:(?:env|command|exec|busybox|nohup|timeout|xargs)\s+(?:[^\n;&|]*\s+)?)?(?:[^\s;&|]*\/)?(?:rm|rmdir|mv|cp|chmod|chown|mkdir|touch|truncate|dd|ln|install|del|erase|xcopy|robocopy)\b/i, "filesystem mutation"],
+    [/(?:^|[;&|(\n])\s*(?:(?:env|command|exec|busybox|xargs)\s+(?:[^\n;&|]*\s+)?)?(?:[^\s;&|]*\/)?patch\b/i, "patch file mutation"],
     [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:sh|bash|zsh|dash|ksh|fish)\s+[^\n]*-c\b/i, "nested shell wrapper"],
     [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:cmd(?:\.exe)?\s+\/c|powershell(?:\.exe)?|pwsh(?:\.exe)?)\b/i, "Windows shell execution"],
-    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:python3?|py)\s+[^\n]*-c\b/i, "inline python execution"],
-    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:node|deno|bun)\s+[^\n]*(?:-e|--eval|-p|--print)\b/i, "inline js/ts execution"],
-    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:perl|ruby)\s+[^\n]*-e\b/i, "inline script execution"],
+    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:python3?|py)\s+[^\n]*(?:-c\b|<<)/i, "inline python execution"],
+    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:node|deno|bun)\s+[^\n]*(?:-e|--eval|-p|--print|<<)/i, "inline js/ts execution"],
+    [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:perl|ruby)\s+[^\n]*(?:-e\b|<<)/i, "inline script execution"],
     [/\bsed\s+[^\n]*-i\b|\bperl\s+[^\n]*-i\b/i, "in-place file edit"],
-    [/\bgit\s+(?:apply|add|commit|push|pull|fetch|reset|checkout|switch|clean|merge|rebase|cherry-pick|stash|tag|rm|mv|branch\s+-[dDmM])\b/i, "mutating git command"],
+    [/\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-optional-locks))*\s+(?:apply|add|commit|push|pull|fetch|reset|checkout|switch|clean|merge|rebase|cherry-pick|stash|tag|rm|mv|branch\s+(?:-[dDmMcCf]|--(?:delete|move|copy|force|set-upstream-to|unset-upstream)))\b/i, "mutating git command"],
     [/\b(?:npm|pnpm|yarn|pip|pip3|brew)\s+(?:install|uninstall|remove|upgrade|update|publish)\b/i, "package mutation"],
     [/\bfind\b[^\n]*(?:-delete|-exec|-execdir|-ok)\b/i, "mutating find action"],
     [/\bcurl\b[^\n]*(?:\s-[oO]\b|\s--output\b|\s-X\s*(?:POST|PUT|DELETE|PATCH)\b)/i, "mutating/download curl"],
