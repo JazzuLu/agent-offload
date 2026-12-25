@@ -1,6 +1,6 @@
 {
   "name": "agent-offload",
-  "version": "1.14.1",
+  "version": "1.14.2",
   "description": "Multi-backend Brain-Hands task offloading plugin (CLI-First, Host-Native Subagent & 3-tool MCP): keep your flagship model pinned with an unbroken KV cache while delegating scans, reviews, and scoped edits to cheap workers under code-enforced guardrails.",
   "author": {
     "name": "JazzuLu",
