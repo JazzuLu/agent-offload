@@ -247,7 +247,7 @@ export function isMutatingBash(cmd: string): string | null {
     [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:node|deno|bun)\s+[^\n]*(?:-e|--eval|-p|--print|<<)/i, "inline js/ts execution"],
     [/(?:^|[;&|(\n])\s*(?:[^\s;&|]*\/)?(?:perl|ruby)\s+[^\n]*(?:-e\b|<<)/i, "inline script execution"],
     [/\bsed\s+[^\n]*-i\b|\bperl\s+[^\n]*-i\b/i, "in-place file edit"],
-    [/\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-optional-locks))*\s+(?:apply|add|commit|push|pull|fetch|reset|checkout|switch|clean|merge|rebase|cherry-pick|stash|tag|rm|mv|branch(?:\s+[^\n;&|]*?)?\s+(?:-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)))\b/i, "mutating git command"],
+    [/\bgit\b(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-optional-locks))*\s+(?:apply|add|commit|push|pull|fetch|reset|checkout|switch|clean|merge|rebase|cherry-pick|stash|tag|rm|mv|branch(?:\s+[^\n;&|]*?)?\s+(?:-[a-zA-Z]*[dDmMcCfu][a-zA-Z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)))\b/i, "mutating git command"],
     [/\b(?:npm|pnpm|yarn|pip|pip3|brew)\s+(?:install|uninstall|remove|upgrade|update|publish)\b/i, "package mutation"],
     [/\bfind\b[^\n]*(?:-delete|-exec|-execdir|-ok)\b/i, "mutating find action"],
     [/\bcurl\b[^\n]*(?:\s-[oO]\b|\s--output\b|\s-X\s*(?:POST|PUT|DELETE|PATCH)\b)/i, "mutating/download curl"],

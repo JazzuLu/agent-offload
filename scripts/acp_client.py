@@ -62,7 +62,7 @@ _MUTATING_CMD_RE = re.compile(
     r"sed\s+-i|perl\s+-i|python3?\s+[^\n]*(?:-c\b|<<)|node\s+[^\n]*(?:-e|--eval|<<)|ruby\s+[^\n]*(?:-e\b|<<)|"
     r"git(?:\s+(?:-[Cc]\s+\S+|--git-dir(?:=\S+|\s+\S+)|--work-tree(?:=\S+|\s+\S+)|--no-optional-locks))*\s+"
     r"(?:add|commit|push|pull|merge|rebase|checkout|switch|reset|clean|apply|cherry-pick|revert|stash|rm|mv|"
-    r"branch(?:\s+[^\n;&|]*?)?\s+(?:-[a-zA-Z]*[dDmMcCf][a-zA-Z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)))|"
+    r"branch(?:\s+[^\n;&|]*?)?\s+(?:-[a-zA-Z]*[dDmMcCfu][a-zA-Z]*|--(?:delete|move|copy|force|set-upstream-to|unset-upstream|edit-description)))|"
     r"npm\s+(?:install|i|ci|uninstall|publish)|pip3?\s+(?:install|uninstall)"
     r")\b|(?:^|[^<])>{1,2}",
     re.IGNORECASE,

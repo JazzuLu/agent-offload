@@ -158,6 +158,7 @@ const blockedCmds = [
   "git branch -D main",
   "git branch -Df main",
   "git branch -a -D main",
+  "git branch -u origin/main",
   "git branch --edit-description main",
   "env rm -rf tmp",
   "xargs rm",
@@ -199,6 +200,7 @@ console.log(JSON.stringify(out));
             "git -C . apply x.patch",
             "git branch -D main",
             "git branch -Df main",
+            "git branch -u origin/main",
             "git branch --set-upstream-to=origin/main",
             "git branch --edit-description main",
         ):
@@ -337,6 +339,7 @@ console.log(JSON.stringify(out));
             "git branch -d feat",
             "git branch -m old new",
             "git branch -f main HEAD",
+            "git branch -u origin/main",
             "git branch --set-upstream-to=origin/main",
             "git branch --edit-description main",
         ):
