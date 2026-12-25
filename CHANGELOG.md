@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.14.2] — 2026-12-25
+
+**Patch Release — Full-Codebase Security, Budget, KV-Cache, Canary, MCP & Cross-Platform Hardening**
+
+### Fixed
+- **Tune Allowlist & Recursive Nested Security Key Enforcement (`scripts/routing_tune.py`, #187, #188)**: enforce `ALLOWED_TUNE_ROOTS` unconditionally (closing allowlist bypass via security-sensitive fragments) and recursively scan nested dicts/lists (fail-closed above depth 12) for `_SECURITY_SENSITIVE_FRAGMENTS`.
+- **Symlink Escape & Read-Only Shell Guard Hardening (`scripts/pi_guard_ext.ts`, `scripts/acp_client.py`, `scripts/pre_tool_guard.py`, #187, #188, #189)**: walk up existing ancestors in `safeRealpath` so non-existent files inside symlinked directories cannot escape `cwd` / `writeScope` / sensitive-path guards; harden read-only bash/ACP/Strict-Lead checks against fd redirections (`1>`, `&>`), bare `tee`, `git -C ... <mutating>`, wrapper prefixes (`env`/`xargs`), heredocs, and `git branch` write flags (`-d/-D/-m/-M/-c/-C/-f/-u`, bundled short flags like `-Df`/`-mf`, `--set-upstream-to`, `--unset-upstream`, `--edit-description`) consistently across all three guards while keeping benign `2>&1` / `2>/dev/null` / `1>&2` and read-only `git branch` listing intact.
+- **Strict Budget Locking & Zero-Estimate Floor (`scripts/budget.py`, #187, #188)**: switch `_budget_lock` to strict exclusive locking (`fail_open=False`) and enforce the reservation floor (`>= DEFAULT_RESERVE_USD`) under hard USD caps even when callers pass `estimated_usd=0.0`.
+- **KV-Cache Dirty-Tree Fingerprinting, Rename Source Tracking & Canary Probation (`scripts/prompt_cache.py`, `scripts/snapshot.py`, `scripts/routing_scores.py`, #187, #188, #189)**: include `snapshot["entries"]` status codes in `dirty_fp`, preserve rename source paths with standard porcelain `"D "`/`" D"` codes, and stop resetting canary probation counters (`demoted_skips` / `demoted_since_ts`) on external availability outages (`429`/5xx).
+- **MCP Cancellation, Dashboard Update Wiring, Install/Uninstall & Prompt Alignment (`scripts/mcp_server.py`, `scripts/council.py`, `scripts/ui.py`, `scripts/update_check.py`, `scripts/install.ps1`, `scripts/uninstaller.py`, `scripts/check_release.py`, `scenes/fact-check.md`, `rules/AGENTS.md`, #187, #188)**: forward `cancel_event` into `council.run_council_review` and prune completed stdio `futures`; pass startup `RUNNING_VERSION`/`LAUNCH_ROOT` + `trigger_async="thread"` in Dashboard; resolve relative `Location` redirects and fall through `HEAD` -> `GET` on `invalid_redirect_tag`; honor `-DryRun` and `AGENT_OFFLOAD_REPO_URL` in `install.ps1`; surface corrupt host JSON errors (`ok: False`) in `uninstaller.py`; guard `check_release.py --install-hook` against clobbering unrelated `pre-push` hooks without `--force`; add untrusted-web-data boundary to `scenes/fact-check.md`; align `rules/AGENTS.md` to `<=120` lines.
+
 ## [1.14.1] — 2026-12-24
 
 **Patch Release — Scene-to-`role_pool` SSOT (`review_pool` Wiring), Warn-Mode Degraded Surfacing & One-Step `route_groups` Migration**
