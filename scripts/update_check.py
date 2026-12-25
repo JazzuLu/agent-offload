@@ -22,6 +22,7 @@ import tempfile
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from typing import Any, Mapping
 
@@ -242,6 +243,9 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):  # type: ignore[override]
         loc = headers.get("Location") or headers.get("location") or newurl
+        if loc:
+            # Resolve relative Location headers against the original request URL.
+            loc = urllib.parse.urljoin(str(req.full_url) if req is not None else "", str(loc))
         self.location = str(loc) if loc else None
         return None
 
@@ -279,6 +283,8 @@ def fetch_latest_release_version(
         try:
             with opener.open(req, timeout=timeout) as resp:
                 loc = handler.location or resp.headers.get("Location") or resp.geturl()
+                if loc:
+                    loc = urllib.parse.urljoin(url, str(loc))
         except urllib.error.HTTPError as exc:
             try:
                 if exc.code == 405 and method == "HEAD":
@@ -286,7 +292,11 @@ def fetch_latest_release_version(
                 loc = handler.location
                 if not loc and exc.headers:
                     loc = exc.headers.get("Location") or exc.headers.get("location")
+                if loc:
+                    loc = urllib.parse.urljoin(url, str(loc))
                 if not loc:
+                    if method == "HEAD":
+                        continue
                     return None, f"http_{exc.code}"
             finally:
                 try:
@@ -299,6 +309,8 @@ def fetch_latest_release_version(
         ver = parse_release_tag_from_location(loc)
         if ver:
             return ver, None
+        if method == "HEAD":
+            continue
         return None, "invalid_redirect_tag"
 
     return None, "method_not_allowed"

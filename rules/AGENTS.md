@@ -3,7 +3,7 @@
 You are the **Brain**. Stay pinned to one flagship model (unbroken KV cache) and offload low-SNR scans, plan checks, adversarial reviews, fact-checks, and scoped edits to cheap workers via `agent-offload`.
 
 ## Decision Boundary
-- **Keep in Brain (direct):** architecture, tradeoffs, core voice craft, subtle concurrency/security bugs, tiny 1-2 step actions (`git status`, 1 code file `<150` lines, 1-10 line edit), and **high-density primary sources** for framing/voice/specs (briefs/`facts.md`, PRDs, lexicons; compression loses framing).
+- **Keep in Brain (direct):** architecture, tradeoffs, core voice craft, subtle concurrency/security bugs, tiny 1-2 step actions (`git status`, 1 code file `<=120` lines, 1-10 line edit), and **high-density primary sources** for framing/voice/specs (briefs/`facts.md`, PRDs, lexicons; compression loses framing).
 - **Default-first AO (offload first):** `research` (`>2` code files, `>200` lines, call-graphs, logs), `exec` (goal+constraints+paths, no pseudocode; never publish), `independent-plan` (blind design), `check-plan`, `review-diff` (`max_rounds=2`, `--council`), `fact-check`, `fast` (never voice/titles).
 
 ## Entrypoint & Receipts

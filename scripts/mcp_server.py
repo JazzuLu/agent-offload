@@ -424,6 +424,7 @@ def _handle_tool_call(
                         handoff_from=args.get("handoff_from"),
                         allow_cross_repo=bool(args.get("allow_cross_repo", False)),
                         on_progress=emitter.update if progress_token is not None else None,
+                        cancel_event=cancel_event,
                     )
                     return {
                         "content": [{"type": "text", "text": cres.format_for_brain(update_notice=upd_seg)}],
@@ -643,6 +644,7 @@ def main() -> int:
                     cancel_ev = threading.Event()
                     with _ACTIVE_LOCK:
                         _ACTIVE_REQUESTS[req_id] = cancel_ev
+                    futures = [f for f in futures if not f.done()]
                     fut = pool.submit(_dispatch_tool_in_worker, req_id, name, args, token, cancel_ev)
                     futures.append(fut)
             else:

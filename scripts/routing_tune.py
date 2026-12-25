@@ -335,11 +335,11 @@ def validate_tune_plan(
             errors.append(f"ops[{idx}]: missing path.")
             continue
         root = path_str.split(".", 1)[0]
-        if _is_security_sensitive_path(path_str):
-            security_ops.append(f"{op_name} {path_str}")
-        if root not in ALLOWED_TUNE_ROOTS and not _is_security_sensitive_path(path_str):
+        if root not in ALLOWED_TUNE_ROOTS:
             errors.append(f"ops[{idx}]: path root {root!r} is not in allowlist {sorted(ALLOWED_TUNE_ROOTS)}.")
             continue
+        if _is_security_sensitive_path(path_str):
+            security_ops.append(f"{op_name} {path_str}")
 
         # Protect user-authored pins from automated tune overwrites (L2).
         if root == "routing_pins":
@@ -356,12 +356,23 @@ def validate_tune_plan(
                 val["source"] = "tune"
                 op = dict(op, value=val)
 
-        # Reject nested security-sensitive keys inside a broader object value.
-        val_check = op.get("value")
-        if op_name == "set" and isinstance(val_check, dict):
-            for k in val_check.keys():
-                if _is_security_sensitive_path(f"{path_str}.{k}"):
-                    security_ops.append(f"{op_name} {path_str}.{k}")
+        # Reject nested security-sensitive keys anywhere inside dicts/lists of a broader object value.
+        def _collect_nested_security(prefix: str, val: Any, depth_lvl: int = 0) -> None:
+            if depth_lvl > 12:
+                errors.append(f"ops[{idx}]: value nesting at {prefix!r} exceeds maximum depth (12).")
+                return
+            if isinstance(val, dict):
+                for k, v in val.items():
+                    sub_path = f"{prefix}.{k}"
+                    if _is_security_sensitive_path(sub_path):
+                        security_ops.append(f"{op_name} {sub_path}")
+                    _collect_nested_security(sub_path, v, depth_lvl + 1)
+            elif isinstance(val, list):
+                for i, item in enumerate(val):
+                    _collect_nested_security(f"{prefix}[{i}]", item, depth_lvl + 1)
+
+        if op_name == "set":
+            _collect_nested_security(path_str, op.get("value"))
 
         try:
             _apply_patch_op(candidate_cfg, op_name, path_str, op.get("value"))

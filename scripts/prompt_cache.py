@@ -157,10 +157,15 @@ def compute_git_fingerprints(work_dir: str) -> tuple[str, str, list[str]]:
     if not snap.get("is_git"):
         return head_sha, "", []
     hashes = snap.get("hashes") if isinstance(snap.get("hashes"), dict) else {}
+    entries = snap.get("entries") if isinstance(snap.get("entries"), dict) else {}
     porcelain = str(snap.get("porcelain") or "")
-    dirty_paths = sorted(str(k) for k in hashes.keys())
+    dirty_paths = sorted(set(str(k) for k in hashes.keys()) | set(str(k) for k in entries.keys()))
     payload = json.dumps(
-        {"porcelain": porcelain, "hashes": sorted(hashes.items())},
+        {
+            "porcelain": porcelain,
+            "entries": sorted((str(k), str(v)) for k, v in entries.items()),
+            "hashes": sorted(hashes.items()),
+        },
         ensure_ascii=False,
         separators=(",", ":"),
     )

@@ -47,6 +47,11 @@ def _load_ui_version() -> str:
 
 
 _UI_VERSION = _load_ui_version()
+LAUNCH_ROOT = pathlib.Path(__file__).resolve().parent.parent
+try:
+    RUNNING_VERSION = update_check.read_disk_plugin_version(LAUNCH_ROOT) or _UI_VERSION
+except Exception:
+    RUNNING_VERSION = _UI_VERSION
 SESSION_COOKIE_NAME = "offload_session"
 _TURN_LINE_RE = re.compile(r"T(\d+)[^\d]*?([\d.]+)\s*(ms|s)", re.IGNORECASE)
 
@@ -295,9 +300,11 @@ def collect_dashboard_snapshot(
         },
         "snippets": _mcp_snippets(),
         "update": update_check.check_update_status(
+            running_version=RUNNING_VERSION,
+            launch_root=LAUNCH_ROOT,
             state_dir=sdir,
             config=cfg,
-            trigger_async=None,
+            trigger_async="thread",
         ),
     }
 

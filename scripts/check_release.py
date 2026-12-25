@@ -306,8 +306,12 @@ def verify_manifests_sync(
     return checked
 
 
-def install_pre_push_hook(root: pathlib.Path = REPO_ROOT) -> pathlib.Path:
-    """Install a local `.git/hooks/pre-push` hook that runs `check_release.py` on release pushes/tags."""
+def install_pre_push_hook(root: pathlib.Path = REPO_ROOT, *, force: bool = False) -> pathlib.Path:
+    """Install a local `.git/hooks/pre-push` hook that runs `check_release.py` on release pushes/tags.
+
+    Refuses to overwrite an existing pre-push hook that was not installed by this
+    script unless ``force=True`` (or the ``--force`` CLI flag) is given.
+    """
     git_dir_marker = root / ".git"
     if git_dir_marker.is_file():
         raw = git_dir_marker.read_text(encoding="utf-8").strip()
@@ -330,6 +334,16 @@ def install_pre_push_hook(root: pathlib.Path = REPO_ROOT) -> pathlib.Path:
     hooks_dir = git_dir / "hooks"
     hooks_dir.mkdir(parents=True, exist_ok=True)
     hook_path = hooks_dir / "pre-push"
+    if hook_path.exists():
+        try:
+            existing = hook_path.read_text(encoding="utf-8")
+        except OSError:
+            existing = ""
+        if "check_release.py" not in existing and not force:
+            raise FileExistsError(
+                f"{hook_path} already exists and is not an agent-offload release-gate hook; "
+                "re-run with --force to overwrite it"
+            )
     hook_path.write_text(PRE_PUSH_HOOK_SCRIPT, encoding="utf-8")
     hook_path.chmod(hook_path.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
     return hook_path
@@ -384,11 +398,16 @@ def main() -> int:
         action="store_true",
         help="Install local .git/hooks/pre-push release-gate hook",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="With --install-hook: overwrite an existing non-agent-offload pre-push hook",
+    )
     args = parser.parse_args()
 
     try:
         if args.install_hook:
-            hp = install_pre_push_hook()
+            hp = install_pre_push_hook(force=args.force)
             print(f"RELEASE_HOOK_INSTALLED path={hp}")
             return 0
         if args.extract_notes:
