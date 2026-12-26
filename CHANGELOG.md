@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.14.3] — 2026-12-26
+
+**Patch Release — Antigravity Subagent Guard Detection, Timeout/Cooldown Defaults, `check-plan` Positive Scoring, State-Dir Lazy GC & Active-Target Degraded Filtering**
+
+### Fixed
+- **Antigravity Subagent Context Detection (`scripts/pre_tool_guard.py`, #191, #200)**: detect Antigravity subagent payloads using camelCase keys (`subagentId`/`parentConversationId`/`agentName`) and scoped subagent environment markers so host-native subagent calls are recognized consistently without false-blocking.
+- **`SceneSpec.default_timeout` AttributeError & Default Outage Cooldown (`scripts/scenes.py`, `scripts/runner.py`, `scripts/role_pool.py`, `scripts/routing_scores.py`, #192, #196)**: resolve `SceneSpec.default_timeout` cleanly without raising `AttributeError` and enable availability outage cooldown by default so repeated transient failures cool down automatically.
+- **`check-plan` Structure Recognition & Verified-Citation Positive Scoring (`scripts/routing_scores.py`, `scripts/runner.py`, `scripts/snapshot.py`, #193, #197)**: recognize valid `check-plan` output structure and verified repository citations so passing `check-plan` runs earn positive routing score updates instead of stagnating.
+- **State-Dir Forwarding & Lazy GC for Stale State Files (`scripts/platform_io.py`, `scripts/runner.py`, #194, #198)**: forward `state_dir` into `touch_last_offload_marker()` and perform bounded lazy garbage collection of stale marker/guard state files so state directories do not grow unboundedly.
+- **Active-Target Filtering for Degraded Routing Warnings (`scripts/doctor.py`, `scripts/role_pool.py`, `scripts/setup_wizard.py`, #195, #199)**: filter degraded routing score warnings in `offload.py doctor` and `offload.py show` to targets currently configured in active `role_pool` / `route_groups`, eliminating noisy warnings from retired buckets.
+
 ## [1.14.2] — 2026-12-25
 
 **Patch Release — Full-Codebase Security, Budget, KV-Cache, Canary, MCP & Cross-Platform Hardening**
