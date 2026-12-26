@@ -1,0 +1,351 @@
+---
+import ssot from '../data/ssot.json';
+import '../styles/landing-blueprint.css';
+import '../styles/marketplace-blueprint.css';
+
+interface Props {
+  lang: 'en' | 'zh';
+  plugin: any;
+}
+
+const { lang, plugin } = Astro.props;
+const isZh = lang === 'zh';
+const base = '';
+const homeHref = isZh ? `${base}/zh/` : `${base}/`;
+const docsHref = isZh ? `${base}/zh/docs/` : `${base}/docs/`;
+const marketHref = isZh ? `${base}/zh/plugins/` : `${base}/plugins/`;
+const submitHref = isZh ? `${base}/zh/plugins/submit/` : `${base}/plugins/submit/`;
+const altLangHref = isZh
+  ? `${base}/plugins/${plugin.url_slug}/`
+  : `${base}/zh/plugins/${plugin.url_slug}/`;
+const canonicalUrl = isZh
+  ? `https://agentoffload.dev/zh/plugins/${plugin.url_slug}/`
+  : `https://agentoffload.dev/plugins/${plugin.url_slug}/`;
+
+// Strict Spec 01 §1.1 & Spec 04 §1.3 plugin_id validation before interpolating into AI Install Prompt
+const CANONICAL_ID_RE = /^(?:(?:builtin|official|local)\/[a-z0-9][a-z0-9-]{0,39}|community\/[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,39})$/;
+const SAFE_ALIAS_RE = /^[a-z0-9][a-z0-9-]{0,39}$/;
+if (!CANONICAL_ID_RE.test(String(plugin.id || ''))) {
+  throw new Error(`Refusing to render invalid plugin id: ${plugin.id}`);
+}
+const safePluginId: string = plugin.id;
+const safeRoleTarget: string =
+  typeof plugin.legacy_alias === 'string' && SAFE_ALIAS_RE.test(plugin.legacy_alias)
+    ? plugin.legacy_alias
+    : safePluginId;
+
+function safeHttpsUrl(raw: unknown, fallback: string): string {
+  const s = String(raw || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : fallback;
+}
+const safeIssueUrl = safeHttpsUrl(plugin.links?.issue, `${ssot.repo_url}/issues`);
+const safeHomepageUrl = safeHttpsUrl(plugin.links?.homepage, ssot.repo_url);
+
+function loc(obj: any): { text: string; fallback: boolean } {
+  if (!obj) return { text: '', fallback: false };
+  if (typeof obj === 'string') return { text: obj, fallback: false };
+  if (isZh) {
+    if (typeof obj.zh === 'string' && obj.zh.trim()) return { text: obj.zh.trim(), fallback: false };
+    return { text: String(obj.en || '').trim(), fallback: true };
+  }
+  return { text: String(obj.en || '').trim(), fallback: false };
+}
+
+const pName = loc(plugin.name);
+const pSum = loc(plugin.summary);
+const isPlanned = plugin.status === 'planned';
+const isBuiltin = plugin.origin === 'builtin';
+const cliCmd = isBuiltin ? `offload.py plugin on ${safePluginId}` : `offload.py plugin add ${safePluginId}`;
+
+// Hardened static AI Install Prompt: interpolates ONLY regex-validated safePluginId, NEVER author copy, NEVER --yes!
+const aiPrompt = isZh
+  ? `请帮我检查并配置 agent-offload 插件 \`${safePluginId}\`：\n1. 先运行 \`offload.py plugin info ${safePluginId} --json\` 检查前置运行环境与权限声明；\n2. 向我展示它的 trust_tier 与权限清单，待我明确同意后再执行 \`${cliCmd}\`（绝不自动加 --yes）；\n3. 完成后运行 \`offload.py plugin dump\` 确认状态与 SHA-256 正常。`
+  : `Please inspect and set up the agent-offload plugin \`${safePluginId}\`:\n1. First run \`offload.py plugin info ${safePluginId} --json\` to inspect runtime requirements and declared permissions;\n2. Show me its trust_tier and permissions for explicit confirmation before running \`${cliCmd}\` (never pass --yes automatically);\n3. Verify final status and SHA-256 integrity with \`offload.py plugin dump\`.`;
+
+const allPlugins: any[] = Array.isArray((ssot as any).plugins) ? (ssot as any).plugins : [];
+const byId = new Map(allPlugins.map((p) => [p.id, p]));
+const packMembers = (plugin.transport?.members || [])
+  .map((mid: string) => byId.get(mid))
+  .filter(Boolean);
+
+const perms = plugin.trust?.permissions || { network: [], env: [], filesystem: [] };
+const runtimes = plugin.compatibility?.runtimes || [];
+const hasLiveRating = plugin.ratings && plugin.ratings.provider && plugin.ratings.provider !== 'none' && plugin.ratings.average != null;
+
+const exampleDispatch =
+  plugin.subtype === 'personal-agent'
+    ? `# Dispatch async research on your ${safePluginId} quota:\noffload.py start -s research --backend plugin:${safePluginId} -p "Research current benchmarks and summarize citations"\n# If paused for login/confirmation:\noffload.py resume <job_id> --confirmed`
+    : plugin.kind === 'role'
+      ? `# Run specialist role ${safePluginId}:\noffload.py run -s ${safeRoleTarget} --cwd . -p "<scoped brief>"`
+      : plugin.kind === 'pack'
+        ? `# Inspect pack members & apply:\noffload.py plugin info ${safePluginId}`
+        : `# Inspect and verify connector ${safePluginId}:\noffload.py plugin dump --json`;
+
+const copy = isZh
+  ? {
+      back: '插件市场',
+      installTitle: isPlanned ? '路线图计划中' : '安装与启用',
+      tabCli: 'CLI 命令',
+      tabAi: '让 AI 帮我装',
+      copyBtn: '复制',
+      copiedBtn: '已复制 ✓',
+      plannedMsg: `该官方插件计划于里程碑 ${plugin.target_milestone || 'M3'} 发布。为避免误导，暂不提供无效的安装命令，可直接订阅对应 GitHub Issue 追踪进度。`,
+      trackCta: '前往 GitHub Issue 追踪进度 ↗',
+      usageTitle: '典型调用示例',
+      secTitle: '安全、信任与权限披露',
+      reqTitle: '运行环境与兼容信息',
+      membersTitle: '包含成员插件',
+      ratingsTitle: '评分与实测遥测',
+      ratingsNone: '社区星级评分接口已预留（计划 M4 激活）。本机实测可靠性与省 Token 表现可通过 offload.py scores list 查看。',
+      privacyNote: '本地运行红线：agent-offload 不托管任何中转代理，也不会收集或上传你的账号凭证与 Cookie。',
+      navHome: '首页',
+      navDocs: '文档',
+      navPlugins: '插件市场',
+      navSubmit: '提交插件',
+      langSwitch: 'EN',
+    }
+  : {
+      back: 'Plugins',
+      installTitle: isPlanned ? 'Planned on Roadmap' : 'Install & Enable',
+      tabCli: 'CLI Command',
+      tabAi: 'Let My AI Install It',
+      copyBtn: 'Copy',
+      copiedBtn: 'Copied ✓',
+      plannedMsg: `This official plugin is scheduled for Milestone ${plugin.target_milestone || 'M3'}. To avoid broken copy-paste commands, CLI installation unlocks once the milestone ships.`,
+      trackCta: 'Track Milestone Issue on GitHub ↗',
+      usageTitle: 'Example Dispatch Flow',
+      secTitle: 'Security, Trust & Permissions Disclosure',
+      reqTitle: 'Requirements & Compatibility',
+      membersTitle: 'Included Member Plugins',
+      ratingsTitle: 'Ratings & Local Telemetry',
+      ratingsNone: 'Community ratings schema is reserved (activating in M4). Local empirical reliability & token-shielding scores are available via offload.py scores list.',
+      privacyNote: 'Local-only privacy boundary: agent-offload never hosts proxies or collects your personal account credentials/cookies.',
+      navHome: 'Home',
+      navDocs: 'Docs',
+      navPlugins: 'Plugins',
+      navSubmit: 'Submit',
+      langSwitch: '中文',
+    };
+
+const safeJson = (obj: unknown) => JSON.stringify(obj).replace(/</g, '\\u003c');
+const ld = {
+  '@context': 'https://schema.org',
+  '@type': 'SoftwareApplication',
+  name: pName.text,
+  description: pSum.text,
+  softwareVersion: plugin.version,
+  license: plugin.license,
+  url: canonicalUrl,
+};
+---
+
+<!doctype html>
+<html lang={isZh ? 'zh-CN' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{pName.text} — agent-offload Plugins</title>
+    <meta name="description" content={pSum.text} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href={`https://agentoffload.dev/plugins/${plugin.url_slug}/`} />
+    <link rel="alternate" hreflang="zh-CN" href={`https://agentoffload.dev/zh/plugins/${plugin.url_slug}/`} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json" set:html={safeJson(ld)} />
+  </head>
+  <body>
+    <div class="bp-bg" aria-hidden="true"></div>
+    <div class="bp-ruler left" aria-hidden="true"></div>
+    <div class="bp-ruler right" aria-hidden="true"></div>
+
+    <header class="site-nav">
+      <div class="nav-inner">
+        <a class="brand" href={homeHref}>
+          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="30" height="30" fill="none" role="img" aria-label="ao logo">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="1.8" />
+            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.4" />
+            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.4" stroke-linecap="round" />
+            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4" />
+            <circle cx="44.5" cy="34" r="2.4" fill="var(--blue)" />
+          </svg>
+          <span>agent-offload</span>
+          <span class="ver-pill">{ssot.tag}</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href={homeHref}>{copy.navHome}</a>
+          <a href={marketHref} style="color:var(--fg)">{copy.navPlugins}</a>
+          <a href={docsHref}>{copy.navDocs}</a>
+          <a href={submitHref}>{copy.navSubmit}</a>
+          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mp-main">
+      <div class="mp-wrap">
+        <div class="mp-crumb">
+          <a href={marketHref}>{copy.back}</a> / <span>{safePluginId}</span>
+        </div>
+
+        <section class="mp-detail-grid">
+          <div>
+            <div class="mp-eyebrow">{plugin.origin} · {plugin.kind} / {plugin.subtype}</div>
+            <h1 class="mp-title" style="max-width:none">{pName.text}</h1>
+            <p class="mp-lead">
+              {pSum.text}
+              {pSum.fallback && <span class="mp-en-fallback">EN</span>}
+            </p>
+            <div class="mp-pills">
+              <span class="mp-pill">v{plugin.version}</span>
+              <span class="mp-pill">{plugin.license}</span>
+              <span class="mp-pill">trust: {plugin.trust_tier}</span>
+              <span class="mp-pill">{plugin.billing_hint}</span>
+              <span class="mp-pill">AO &gt;= {plugin.compatibility?.min_ao_version || '2.0.0'}</span>
+            </div>
+          </div>
+
+          <div class="mp-box">
+            <h2>{copy.installTitle}</h2>
+            {isPlanned ? (
+              <div>
+                <p style="font-size:0.88rem;color:var(--fg-muted);margin-bottom:1rem">{copy.plannedMsg}</p>
+                <a
+                  class="mp-btn primary"
+                  href={safeIssueUrl}
+                  target="_blank"
+                  rel="noopener"
+                >
+                  {copy.trackCta}
+                </a>
+              </div>
+            ) : (
+              <div>
+                <div class="mp-install-tabs" role="tablist">
+                  <button type="button" class="mp-tab active" data-install-tab="cli">{copy.tabCli}</button>
+                  <button type="button" class="mp-tab" data-install-tab="ai">{copy.tabAi}</button>
+                </div>
+                <pre class="mp-codeblock" id="installCodeBlock">{cliCmd}</pre>
+                <div class="mp-copy-bar">
+                  <button type="button" class="mp-btn primary" id="installCopyBtn">{copy.copyBtn}</button>
+                </div>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section class="mp-box" style="margin-bottom:1.4rem">
+          <h2>{copy.usageTitle}</h2>
+          <pre class="mp-codeblock">{exampleDispatch}</pre>
+        </section>
+
+        {packMembers.length > 0 && (
+          <section class="mp-box" style="margin-bottom:1.4rem">
+            <h2>{copy.membersTitle} ({packMembers.length})</h2>
+            <div class="mp-members">
+              {packMembers.map((m: any) => (
+                <a class="mp-member-link" href={`${marketHref}${m.url_slug}/`}>
+                  {m.id} · {loc(m.name).text}
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        <section class="mp-info-grid">
+          <div class="mp-box">
+            <h2>{copy.secTitle}</h2>
+            <table class="mp-table">
+              <tr><th>trust_tier</th><td><code>{plugin.trust_tier}</code></td></tr>
+              <tr><th>integration_mode</th><td><code>{plugin.trust?.integration_mode || 'builtin'}</code></td></tr>
+              <tr><th>quota_isolation</th><td><code>{plugin.trust?.quota_isolation || 'local'}</code></td></tr>
+              <tr><th>writes_workspace</th><td><code>{String(Boolean(plugin.trust?.writes_workspace))}</code></td></tr>
+              <tr><th>network</th><td>{(perms.network || []).length ? perms.network.join(', ') : 'none'}</td></tr>
+              <tr><th>env</th><td>{(perms.env || []).length ? perms.env.join(', ') : 'none'}</td></tr>
+              <tr><th>filesystem</th><td>{(perms.filesystem || []).length ? perms.filesystem.join(', ') : 'none'}</td></tr>
+            </table>
+            <div class="mp-note">{copy.privacyNote}</div>
+          </div>
+
+          <div class="mp-box">
+            <h2>{copy.reqTitle}</h2>
+            <table class="mp-table">
+              <tr><th>transport</th><td><code>{plugin.transport?.type}</code></td></tr>
+              <tr><th>provides</th><td>{(plugin.provides || []).map((x: string) => <code>{x}</code>)}</td></tr>
+              <tr><th>OS</th><td>{(plugin.compatibility?.os || []).join(', ')}</td></tr>
+              <tr>
+                <th>runtimes</th>
+                <td>
+                  {runtimes.length
+                    ? runtimes.map((r: any) => `${r.name}${r.min_version ? ` >= ${r.min_version}` : ''}`).join(', ')
+                    : 'Python 3.10+ stdlib only'}
+                </td>
+              </tr>
+              <tr><th>verification</th><td><code>{plugin.verification}</code></td></tr>
+              <tr><th>status</th><td><code>{plugin.status}</code></td></tr>
+            </table>
+            <div class="mp-note">
+              <strong>{copy.ratingsTitle}:</strong>{' '}
+              {hasLiveRating
+                ? `★ ${Number(plugin.ratings.average).toFixed(1)} (${plugin.ratings.count})`
+                : copy.ratingsNone}
+            </div>
+          </div>
+        </section>
+
+        <footer class="mp-footer">
+          <span>{safePluginId} · v{plugin.version} · {plugin.license}</span>
+          <span>
+            <a href={safeHomepageUrl} target="_blank" rel="noopener">Source ↗</a> ·{' '}
+            <a href={`${ssot.repo_url}/security/advisories`} target="_blank" rel="noopener">Report Security Issue ↗</a>
+          </span>
+        </footer>
+      </div>
+    </main>
+
+    <script define:vars={{ cliCmd, aiPrompt, copyBtnText: copy.copyBtn, copiedBtnText: copy.copiedBtn }}>
+      (() => {
+        const html = document.documentElement;
+        const saved = localStorage.getItem('ao-theme');
+        if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+        document.getElementById('themeToggle')?.addEventListener('click', () => {
+          const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+          html.setAttribute('data-theme', next);
+          localStorage.setItem('ao-theme', next);
+        });
+
+        let activeMode = 'cli';
+        const codeEl = document.getElementById('installCodeBlock');
+        const copyBtn = document.getElementById('installCopyBtn');
+        const tabs = Array.from(document.querySelectorAll('[data-install-tab]'));
+
+        tabs.forEach((btn) => {
+          btn.addEventListener('click', () => {
+            activeMode = btn.getAttribute('data-install-tab') || 'cli';
+            tabs.forEach((t) => t.classList.toggle('active', t === btn));
+            if (codeEl) codeEl.textContent = activeMode === 'ai' ? aiPrompt : cliCmd;
+          });
+        });
+
+        copyBtn?.addEventListener('click', async () => {
+          const txt = activeMode === 'ai' ? aiPrompt : cliCmd;
+          try {
+            await navigator.clipboard.writeText(txt);
+            copyBtn.textContent = copiedBtnText;
+            setTimeout(() => { copyBtn.textContent = copyBtnText; }, 1600);
+          } catch {
+            copyBtn.textContent = copyBtnText;
+          }
+        });
+      })();
+    </script>
+  </body>
+</html>

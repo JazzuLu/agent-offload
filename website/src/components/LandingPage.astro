@@ -503,6 +503,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
         </a>
 
         <nav class="nav-links" aria-label="Primary">
+          <a href={isZh ? `${base}/zh/plugins/` : `${base}/plugins/`}>{isZh ? '插件市场' : 'Plugins'}</a>
           <a href={docsHref}>{copy.navDocs}</a>
           <a href="#archScrubTrigger">{copy.navArch}</a>
           <a href="#hscrollSection">{copy.navGuardrails}</a>

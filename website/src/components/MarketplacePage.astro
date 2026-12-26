@@ -1,0 +1,605 @@
+---
+import ssot from '../data/ssot.json';
+import '../styles/landing-blueprint.css';
+import '../styles/marketplace-blueprint.css';
+
+interface Props {
+  lang: 'en' | 'zh';
+}
+
+const { lang } = Astro.props;
+const isZh = lang === 'zh';
+const base = '';
+const homeHref = isZh ? `${base}/zh/` : `${base}/`;
+const docsHref = isZh ? `${base}/zh/docs/` : `${base}/docs/`;
+const pluginDocsHref = isZh ? `${base}/zh/docs/plugins/` : `${base}/docs/plugins/`;
+const marketHref = isZh ? `${base}/zh/plugins/` : `${base}/plugins/`;
+const submitHref = isZh ? `${base}/zh/plugins/submit/` : `${base}/plugins/submit/`;
+const altLangHref = isZh ? `${base}/plugins/` : `${base}/zh/plugins/`;
+const canonicalUrl = isZh ? 'https://agentoffload.dev/zh/plugins/' : 'https://agentoffload.dev/plugins/';
+const ogImage = 'https://agentoffload.dev/og-card.png';
+
+const plugins: any[] = Array.isArray((ssot as any).plugins) ? (ssot as any).plugins : [];
+const counts: any = (ssot as any).plugin_counts || { total: plugins.length, by_origin: {}, featured_series: 0 };
+const byId = new Map(plugins.map((p) => [p.id, p]));
+const seriesList = ((ssot as any).featured_series || [])
+  .map((id: string) => byId.get(id))
+  .filter(Boolean);
+
+function loc(obj: any): { text: string; fallback: boolean } {
+  if (!obj) return { text: '', fallback: false };
+  if (typeof obj === 'string') return { text: obj, fallback: false };
+  if (isZh) {
+    if (typeof obj.zh === 'string' && obj.zh.trim()) return { text: obj.zh.trim(), fallback: false };
+    return { text: String(obj.en || '').trim(), fallback: true };
+  }
+  return { text: String(obj.en || '').trim(), fallback: false };
+}
+
+function glyphFor(p: any): string {
+  if (p.subtype === 'personal-agent') return 'PA';
+  if (p.subtype === 'gateway-bridge') return 'BR';
+  if (p.kind === 'connector') return 'CLI';
+  if (p.kind === 'role') return 'RL';
+  if (p.kind === 'host') return 'HS';
+  return 'PK';
+}
+
+function categoryBucket(p: any): string {
+  if (p.subtype === 'personal-agent' || p.subtype === 'gateway-bridge') return 'personal-agents';
+  if (p.kind === 'connector') return 'coding-connectors';
+  if (p.kind === 'role') return 'specialist-roles';
+  return 'packs-hosts';
+}
+
+function billingLabel(val: string): string {
+  const en: Record<string, string> = {
+    'free-quota': 'Free Quota',
+    subscription: 'Subscription',
+    api: 'API Metered',
+    'local-free': 'Local Free',
+  };
+  const zh: Record<string, string> = {
+    'free-quota': '免费额度',
+    subscription: '订阅额度',
+    api: '按量 API',
+    'local-free': '本地免费',
+  };
+  return (isZh ? zh : en)[val] || val;
+}
+
+function subtypeLabel(val: string): string {
+  const en: Record<string, string> = {
+    'personal-agent': 'Personal Agent',
+    'coding-cli': 'Coding CLI',
+    'gateway-bridge': 'Gateway Bridge',
+    worker: 'Worker Role',
+    reviewer: 'Reviewer Role',
+    planner: 'Planner Role',
+    bundle: 'Pack / Bridge',
+  };
+  const zh: Record<string, string> = {
+    'personal-agent': 'Personal Agent',
+    'coding-cli': '编码 CLI',
+    'gateway-bridge': '本地桥接',
+    worker: '执行角色',
+    reviewer: '审查角色',
+    planner: '架构规划',
+    bundle: '组合包 / 宿主',
+  };
+  return (isZh ? zh : en)[val] || val;
+}
+
+function trustStatusBadge(p: any): { label: string; cls: string } {
+  if (p.status === 'planned') {
+    const ms = p.target_milestone || 'M3';
+    return {
+      label: isZh ? `官方 · 计划 ${ms}` : `Official · Planned ${ms}`,
+      cls: 'planned',
+    };
+  }
+  if (p.origin === 'builtin') {
+    return { label: isZh ? '官方内置' : 'Built-in', cls: 'builtin' };
+  }
+  if (p.origin === 'official') {
+    return { label: isZh ? '官方认证' : 'Official', cls: 'official' };
+  }
+  return { label: isZh ? '社区审计' : 'Community', cls: '' };
+}
+
+const CANONICAL_ID_RE = /^(?:(?:builtin|official|local)\/[a-z0-9][a-z0-9-]{0,39}|community\/[a-z0-9][a-z0-9-]{0,39}\/[a-z0-9][a-z0-9-]{0,39})$/;
+
+function safeHttpsUrl(raw: unknown, fallback: string): string {
+  const s = String(raw || '').trim();
+  return /^https:\/\/[^\s"'<>]+$/i.test(s) ? s : fallback;
+}
+
+function cliInstallCmd(p: any): string {
+  const pid = String(p.id || '');
+  if (!CANONICAL_ID_RE.test(pid)) {
+    throw new Error(`Invalid plugin ID in marketplace card: ${pid}`);
+  }
+  if (p.origin === 'builtin') return `offload.py plugin on ${pid}`;
+  return `offload.py plugin add ${pid}`;
+}
+
+const copy = isZh
+  ? {
+      metaTitle: '插件市场 — agent-offload',
+      metaDesc: '浏览 agent-offload 官方内置与社区插件：Personal Agent 免费额度连接器、专家角色包与宿主桥接。',
+      eyebrow: 'PLUGIN MARKETPLACE · 零依赖微内核生态',
+      h1: '把你的 Personal Agent 与专家角色装进任意主脑 CLI',
+      lead: '统一发现内置连接器、专家角色（含 UX/UI 审查官）与即将上线的 Personal Agent 免费/订阅额度桥接。所有条目均由静态注册表与 SHA-256 校验驱动。',
+      statTotal: '总插件数',
+      statBuiltin: '内置可开关',
+      statPlanned: '官方路线图',
+      statSeries: '策划系列',
+      ctaFree: '筛选免费/订阅额度',
+      ctaSubmit: '提交插件 →',
+      ctaDocs: '插件文档',
+      seriesLabel: '精选策划系列 · FEATURED SERIES',
+      membersUnit: '个成员',
+      searchPlaceholder: '搜索插件名称、ID 或标签…',
+      tabs: [
+        ['all', '全部'],
+        ['personal-agents', 'Personal Agents'],
+        ['coding-connectors', '编码连接器'],
+        ['specialist-roles', '专家角色'],
+        ['packs-hosts', '组合包与宿主'],
+      ],
+      facets: [
+        ['quota', '免费 / 订阅额度'],
+        ['verified', '官方验证'],
+        ['read', '只读安全'],
+        ['external', '外部能力'],
+      ],
+      copyCli: '复制 CLI',
+      copied: '已复制 ✓',
+      details: '详情 →',
+      comingPrefix: '预计',
+      trackIssue: '追踪 Issue ↗',
+      emptyTitle: '没有匹配的插件',
+      emptyDesc: '试试清空筛选条件，或直接提交你的社区插件 PR。',
+      resetBtn: '重置筛选',
+      buildBtn: '提交或共建插件 →',
+      navHome: '首页',
+      navDocs: '文档',
+      navPlugins: '插件市场',
+      navSubmit: '提交插件',
+      langSwitch: 'EN',
+      showingFmt: '显示',
+    }
+  : {
+      metaTitle: 'Plugin Marketplace — agent-offload',
+      metaDesc: 'Browse agent-offload built-in and official plugins: Personal Agent quota connectors, specialist roles, host bridges, and curated series.',
+      eyebrow: 'PLUGIN MARKETPLACE · ZERO-DEP MICRO-KERNEL',
+      h1: 'Plug Personal Agents & Specialist Roles into any Brain CLI',
+      lead: 'Discover toggleable built-in connectors, specialist roles (including UX/UI Reviewer), and upcoming Personal Agent free/subscription quota connectors — all backed by a deterministic registry and SHA-256 pinning.',
+      statTotal: 'Total Plugins',
+      statBuiltin: 'Built-in Toggleable',
+      statPlanned: 'Official Planned',
+      statSeries: 'Curated Series',
+      ctaFree: 'Explore Free / Sub Quota',
+      ctaSubmit: 'Submit a Plugin →',
+      ctaDocs: 'Plugin Docs',
+      seriesLabel: 'FEATURED CURATED SERIES',
+      membersUnit: 'members',
+      searchPlaceholder: 'Search plugins by name, ID, or tag…',
+      tabs: [
+        ['all', 'All'],
+        ['personal-agents', 'Personal Agents'],
+        ['coding-connectors', 'Coding Connectors'],
+        ['specialist-roles', 'Specialist Roles'],
+        ['packs-hosts', 'Packs & Hosts'],
+      ],
+      facets: [
+        ['quota', 'Free / Sub Quota'],
+        ['verified', 'Verified'],
+        ['read', 'Read-Only'],
+        ['external', 'External'],
+      ],
+      copyCli: 'Copy CLI',
+      copied: 'Copied ✓',
+      details: 'Details →',
+      comingPrefix: 'Coming in',
+      trackIssue: 'Track Issue ↗',
+      emptyTitle: 'No plugins match your filters',
+      emptyDesc: 'Reset filters or request/contribute a new plugin via a registry PR.',
+      resetBtn: 'Reset Filters',
+      buildBtn: 'Request or Build a Plugin →',
+      navHome: 'Home',
+      navDocs: 'Docs',
+      navPlugins: 'Plugins',
+      navSubmit: 'Submit',
+      langSwitch: '中文',
+      showingFmt: 'Showing',
+    };
+
+const safeJson = (obj: unknown) => JSON.stringify(obj).replace(/</g, '\\u003c');
+const catalogLd = {
+  '@context': 'https://schema.org',
+  '@type': 'CollectionPage',
+  name: copy.metaTitle,
+  description: copy.metaDesc,
+  url: canonicalUrl,
+  numberOfItems: plugins.length,
+};
+---
+
+<!doctype html>
+<html lang={isZh ? 'zh-CN' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{copy.metaTitle}</title>
+    <meta name="description" content={copy.metaDesc} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="alternate" hreflang="en" href="https://agentoffload.dev/plugins/" />
+    <link rel="alternate" hreflang="zh-CN" href="https://agentoffload.dev/zh/plugins/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content={copy.metaTitle} />
+    <meta property="og:description" content={copy.metaDesc} />
+    <meta property="og:url" content={canonicalUrl} />
+    <meta property="og:image" content={ogImage} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <script type="application/ld+json" set:html={safeJson(catalogLd)} />
+  </head>
+  <body>
+    <div class="bp-bg" aria-hidden="true"></div>
+    <div class="bp-ruler left" aria-hidden="true"></div>
+    <div class="bp-ruler right" aria-hidden="true"></div>
+
+    <header class="site-nav">
+      <div class="nav-inner">
+        <a class="brand" href={homeHref}>
+          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="30" height="30" fill="none" role="img" aria-label="ao logo">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="1.8" />
+            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.4" />
+            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.4" stroke-linecap="round" />
+            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4" />
+            <circle cx="44.5" cy="34" r="2.4" fill="var(--blue)" />
+          </svg>
+          <span>agent-offload</span>
+          <span class="ver-pill">{ssot.tag}</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href={homeHref}>{copy.navHome}</a>
+          <a href={marketHref} style="color:var(--fg)">{copy.navPlugins}</a>
+          <a href={docsHref}>{copy.navDocs}</a>
+          <a href={submitHref}>{copy.navSubmit}</a>
+          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mp-main">
+      <div class="mp-wrap">
+        <section class="mp-hero">
+          <div class="mp-eyebrow">{copy.eyebrow}</div>
+          <h1 class="mp-title">{copy.h1}</h1>
+          <p class="mp-lead">{copy.lead}</p>
+          <div class="mp-hero-row">
+            <div class="mp-stats">
+              <span><strong>{counts.total ?? plugins.length}</strong> {copy.statTotal}</span>
+              <span><strong>{counts.by_origin?.builtin ?? 0}</strong> {copy.statBuiltin}</span>
+              <span><strong>{counts.by_status?.planned ?? 0}</strong> {copy.statPlanned}</span>
+              <span><strong>{counts.featured_series ?? seriesList.length}</strong> {copy.statSeries}</span>
+            </div>
+            <div class="mp-cta-row">
+              <button class="mp-btn primary" type="button" id="ctaQuotaBtn">{copy.ctaFree}</button>
+              <a class="mp-btn" href={submitHref}>{copy.ctaSubmit}</a>
+              <a class="mp-btn ghost" href={pluginDocsHref}>{copy.ctaDocs}</a>
+            </div>
+          </div>
+        </section>
+
+        {seriesList.length > 0 && (
+          <section class="mp-series-sec" aria-label="Featured Series">
+            <div class="mp-sec-label">{copy.seriesLabel}</div>
+            <div class="mp-series-grid">
+              {seriesList.map((s: any) => {
+                const sName = loc(s.name);
+                const sSum = loc(s.summary);
+                const members = s.transport?.members || [];
+                const badge = trustStatusBadge(s);
+                return (
+                  <a class="mp-series-card" href={`${marketHref}${s.url_slug}/`}>
+                    <div class="mp-series-top">
+                      <span class="mp-series-title">{sName.text}</span>
+                      <span class={`mp-badge ${badge.cls}`}>{badge.label}</span>
+                    </div>
+                    <p class="mp-series-desc">{sSum.text}</p>
+                    <div class="mp-series-meta">{members.length} {copy.membersUnit} · {s.id}</div>
+                  </a>
+                );
+              })}
+            </div>
+          </section>
+        )}
+
+        <section class="mp-toolbar" aria-label="Filter Plugins">
+          <div class="mp-toolbar-top">
+            <div class="mp-tabs" role="tablist">
+              {copy.tabs.map(([val, label], idx) => (
+                <button
+                  type="button"
+                  role="tab"
+                  class={`mp-tab${idx === 0 ? ' active' : ''}`}
+                  data-cat={val}
+                  aria-selected={idx === 0 ? 'true' : 'false'}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div class="mp-search-wrap">
+              <input
+                id="mpSearch"
+                class="mp-search"
+                type="search"
+                placeholder={copy.searchPlaceholder}
+                autocomplete="off"
+              />
+              <span class="mp-kbd">/</span>
+            </div>
+          </div>
+          <div class="mp-facets">
+            <div class="mp-facet-group">
+              {copy.facets.map(([val, label]) => (
+                <button type="button" class="mp-facet" data-facet={val} aria-pressed="false">
+                  {label}
+                </button>
+              ))}
+            </div>
+            <div class="mp-count-note" id="mpCountNote">
+              {copy.showingFmt} {plugins.length} / {plugins.length}
+            </div>
+          </div>
+        </section>
+
+        <section class="mp-grid" id="mpGrid">
+          {plugins.map((p: any) => {
+            const pName = loc(p.name);
+            const pSum = loc(p.summary);
+            const badge = trustStatusBadge(p);
+            const detailUrl = `${marketHref}${p.url_slug}/`;
+            const isPlanned = p.status === 'planned';
+            const isQuota = p.billing_hint === 'free-quota' || p.billing_hint === 'subscription';
+            const isVerified = p.verification === 'builtin' || p.verification === 'official';
+            const hasLiveRating = p.ratings && p.ratings.provider && p.ratings.provider !== 'none' && p.ratings.average != null;
+            const searchBlob = [
+              p.id,
+              p.name?.en || '',
+              p.name?.zh || '',
+              p.summary?.en || '',
+              p.summary?.zh || '',
+              ...(p.tags || []),
+            ]
+              .join(' ')
+              .toLowerCase();
+
+            return (
+              <article
+                class="mp-card"
+                data-cat={categoryBucket(p)}
+                data-quota={isQuota ? '1' : '0'}
+                data-verified={isVerified ? '1' : '0'}
+                data-trust={p.trust_tier}
+                data-search={searchBlob}
+              >
+                {/* 1. Header */}
+                <div class="mp-card-head">
+                  <div class="mp-card-idwrap">
+                    <span class="mp-glyph" aria-hidden="true">{glyphFor(p)}</span>
+                    <div style="min-width:0">
+                      <a class="mp-card-title" href={detailUrl}>{pName.text}</a>
+                      <span class="mp-card-slug">{p.id}</span>
+                    </div>
+                  </div>
+                  <span class={`mp-badge ${badge.cls}`}>{badge.label}</span>
+                </div>
+
+                {/* 2. Summary */}
+                <p class="mp-summary">
+                  {pSum.text}
+                  {pSum.fallback && <span class="mp-en-fallback">EN</span>}
+                </p>
+
+                {/* 3. Max 2 clean pills (subtype + billing_hint) */}
+                <div class="mp-pills">
+                  <span class="mp-pill">{subtypeLabel(p.subtype)}</span>
+                  <span class="mp-pill">{billingLabel(p.billing_hint)}</span>
+                </div>
+
+                {/* 4. Compatibility / Rating slot (zero fake 0-stars when provider=='none') */}
+                <div class="mp-compat">
+                  {hasLiveRating
+                    ? `★ ${Number(p.ratings.average).toFixed(1)} (${p.ratings.count})`
+                    : `AO >= ${p.compatibility?.min_ao_version || '2.0.0'} · ${(p.compatibility?.os || []).join('/')}`}
+                </div>
+
+                {/* 5. Primary Action (NEVER Copy CLI on planned cards!) */}
+                <div class="mp-card-foot">
+                  {isPlanned ? (
+                    <a
+                      class="mp-track-link"
+                      href={safeHttpsUrl(p.links?.issue, `${ssot.repo_url}/issues`)}
+                      target="_blank"
+                      rel="noopener"
+                    >
+                      {copy.comingPrefix} {p.target_milestone || 'M3'} · {copy.trackIssue}
+                    </a>
+                  ) : (
+                    <button
+                      type="button"
+                      class="mp-copy-btn"
+                      data-copy-cli={cliInstallCmd(p)}
+                    >
+                      {copy.copyCli}
+                    </button>
+                  )}
+                  <a class="mp-detail-link" href={detailUrl}>{copy.details}</a>
+                </div>
+              </article>
+            );
+          })}
+        </section>
+
+        <div class="mp-empty" id="mpEmpty" hidden>
+          <h3>{copy.emptyTitle}</h3>
+          <p>{copy.emptyDesc}</p>
+          <div class="mp-empty-actions">
+            <button type="button" class="mp-btn" id="mpResetBtn">{copy.resetBtn}</button>
+            <a class="mp-btn primary" href={submitHref}>{copy.buildBtn}</a>
+          </div>
+        </div>
+
+        <footer class="mp-footer">
+          <span>agent-offload {ssot.tag} · Static Registry SSOT</span>
+          <span>
+            <a href="/registry/index.json">registry/index.json</a> ·{' '}
+            <a href={pluginDocsHref}>{copy.ctaDocs}</a> ·{' '}
+            <a href={submitHref}>{copy.navSubmit}</a>
+          </span>
+        </footer>
+      </div>
+    </main>
+
+    <script define:vars={{ copyCliText: copy.copyCli, copiedText: copy.copied, showingFmt: copy.showingFmt, totalCount: plugins.length }}>
+      (() => {
+        const html = document.documentElement;
+        const saved = localStorage.getItem('ao-theme');
+        if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+        document.getElementById('themeToggle')?.addEventListener('click', () => {
+          const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+          html.setAttribute('data-theme', next);
+          localStorage.setItem('ao-theme', next);
+        });
+
+        const params = new URLSearchParams(window.location.search);
+        let activeCat = params.get('cat') || 'all';
+        const activeFacets = new Set((params.get('facet') || '').split(',').filter(Boolean));
+        const searchEl = document.getElementById('mpSearch');
+        if (searchEl && params.get('q')) searchEl.value = params.get('q');
+
+        const tabs = Array.from(document.querySelectorAll('.mp-tab'));
+        const facets = Array.from(document.querySelectorAll('.mp-facet'));
+        const cards = Array.from(document.querySelectorAll('.mp-card'));
+        const emptyEl = document.getElementById('mpEmpty');
+        const countEl = document.getElementById('mpCountNote');
+
+        function syncControls() {
+          tabs.forEach((b) => {
+            const on = b.getAttribute('data-cat') === activeCat;
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+          });
+          facets.forEach((b) => {
+            const on = activeFacets.has(b.getAttribute('data-facet') || '');
+            b.classList.toggle('active', on);
+            b.setAttribute('aria-pressed', on ? 'true' : 'false');
+          });
+        }
+
+        function applyFilters() {
+          const q = (searchEl?.value || '').trim().toLowerCase();
+          let shown = 0;
+          cards.forEach((card) => {
+            let ok = true;
+            if (activeCat !== 'all' && card.getAttribute('data-cat') !== activeCat) ok = false;
+            if (ok && activeFacets.has('quota') && card.getAttribute('data-quota') !== '1') ok = false;
+            if (ok && activeFacets.has('verified') && card.getAttribute('data-verified') !== '1') ok = false;
+            if (ok && activeFacets.has('read') && card.getAttribute('data-trust') !== 'read') ok = false;
+            if (ok && activeFacets.has('external') && card.getAttribute('data-trust') !== 'external') ok = false;
+            if (ok && q && !(card.getAttribute('data-search') || '').includes(q)) ok = false;
+            card.hidden = !ok;
+            if (ok) shown += 1;
+          });
+          if (emptyEl) emptyEl.hidden = shown > 0;
+          if (countEl) countEl.textContent = `${showingFmt} ${shown} / ${totalCount}`;
+
+          const nextUrl = new URL(window.location.href);
+          if (activeCat !== 'all') nextUrl.searchParams.set('cat', activeCat);
+          else nextUrl.searchParams.delete('cat');
+          if (activeFacets.size > 0) nextUrl.searchParams.set('facet', Array.from(activeFacets).join(','));
+          else nextUrl.searchParams.delete('facet');
+          if (q) nextUrl.searchParams.set('q', q);
+          else nextUrl.searchParams.delete('q');
+          window.history.replaceState({}, '', nextUrl.toString());
+        }
+
+        tabs.forEach((b) => {
+          b.addEventListener('click', () => {
+            activeCat = b.getAttribute('data-cat') || 'all';
+            syncControls();
+            applyFilters();
+          });
+        });
+
+        facets.forEach((b) => {
+          b.addEventListener('click', () => {
+            const f = b.getAttribute('data-facet') || '';
+            if (activeFacets.has(f)) activeFacets.delete(f);
+            else activeFacets.add(f);
+            syncControls();
+            applyFilters();
+          });
+        });
+
+        searchEl?.addEventListener('input', applyFilters);
+
+        document.getElementById('ctaQuotaBtn')?.addEventListener('click', () => {
+          activeCat = 'all';
+          activeFacets.clear();
+          activeFacets.add('quota');
+          syncControls();
+          applyFilters();
+          document.querySelector('.mp-toolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        });
+
+        document.getElementById('mpResetBtn')?.addEventListener('click', () => {
+          activeCat = 'all';
+          activeFacets.clear();
+          if (searchEl) searchEl.value = '';
+          syncControls();
+          applyFilters();
+        });
+
+        document.addEventListener('keydown', (ev) => {
+          if (ev.key === '/' && document.activeElement !== searchEl && !ev.metaKey && !ev.ctrlKey) {
+            ev.preventDefault();
+            searchEl?.focus();
+          } else if (ev.key === 'Escape' && document.activeElement === searchEl) {
+            searchEl.blur();
+          }
+        });
+
+        document.querySelectorAll('[data-copy-cli]').forEach((btn) => {
+          btn.addEventListener('click', async () => {
+            const cmd = btn.getAttribute('data-copy-cli') || '';
+            try {
+              await navigator.clipboard.writeText(cmd);
+              btn.textContent = copiedText;
+              setTimeout(() => { btn.textContent = copyCliText; }, 1600);
+            } catch {
+              btn.textContent = cmd;
+            }
+          });
+        });
+
+        syncControls();
+        applyFilters();
+      })();
+    </script>
+  </body>
+</html>

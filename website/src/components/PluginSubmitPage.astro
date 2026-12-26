@@ -1,0 +1,224 @@
+---
+import ssot from '../data/ssot.json';
+import '../styles/landing-blueprint.css';
+import '../styles/marketplace-blueprint.css';
+
+interface Props {
+  lang: 'en' | 'zh';
+}
+
+const { lang } = Astro.props;
+const isZh = lang === 'zh';
+const homeHref = isZh ? '/zh/' : '/';
+const docsHref = isZh ? '/zh/docs/' : '/docs/';
+const authoringHref = isZh ? '/zh/docs/plugins/authoring/' : '/docs/plugins/authoring/';
+const rulesHref = isZh ? '/zh/docs/plugins/marketplace-rules/' : '/docs/plugins/marketplace-rules/';
+const marketHref = isZh ? '/zh/plugins/' : '/plugins/';
+const altLangHref = isZh ? '/plugins/submit/' : '/zh/plugins/submit/';
+const canonicalUrl = isZh ? 'https://agentoffload.dev/zh/plugins/submit/' : 'https://agentoffload.dev/plugins/submit/';
+
+const starterManifest = `{
+  "schema_version": 1,
+  "api_version": "2.0",
+  "id": "community/<github-owner>/<slug>",
+  "version": "1.0.0",
+  "license": "MIT",
+  "kind": "role",
+  "subtype": "reviewer",
+  "name": { "en": "My Specialist Role", "zh": "我的专家角色" },
+  "summary": { "en": "Concise outcome-focused summary.", "zh": "一句话说明解决什么问题。" },
+  "provides": ["role.declarative"],
+  "trust_tier": "read",
+  "billing_hint": "local-free",
+  "compatibility": { "min_ao_version": "2.0.0", "os": ["macos", "linux", "windows"] },
+  "transport": { "type": "declarative-role", "entry": "role.md" }
+}`;
+
+const copy = isZh
+  ? {
+      title: '提交插件 — agent-offload 插件市场',
+      desc: '6 档第三方开发者贡献路径、最小 ao-plugin.json 模板与注册表 PR 准入检查清单。',
+      eyebrow: 'THIRD-PARTY CONTRIBUTOR HUB · 第三方开发者中心',
+      h1: '发布你的插件到 agent-offload 市场',
+      lead: '无论是 10 分钟写完的 Markdown 专家角色，还是用 TypeScript / Go / Python 编写的 Personal Agent 子进程桥接，均可通过透明的静态注册表 PR 上架。',
+      funnelTitle: '六档贡献路径（由浅入深）',
+      rows: [
+        ['1 · 专家角色', '约 10 分钟', '纯 Markdown + YAML Frontmatter（kind: role）', 'offload.py plugin validate'],
+        ['2 · 策划系列 / Pack', '约 15 分钟', '组合已有插件 ID（kind: pack）', 'build_registry.py --check'],
+        ['3 · 声明式 ACP / HTTP', '约 30 分钟', '新兴支持 ACP 或 OpenAI API 的 Agent', 'declarative-acp / http'],
+        ['4 · Personal Agent 桥接', '2–4 小时', '任意语言 Tier-2 stdio-rpc 瞬时子进程（M3+）', '5 个 JSON-RPC 2.0 方法'],
+        ['5 · 宿主桥接', '主仓 PR', '新 IDE / 宿主的 Hook 归一化与模板', 'CONTRIBUTING.md 规范'],
+        ['6 · 企业内部私有插件', '内网托管', '私有 Git + config.json plugin_registries', '零外网、独立命名空间'],
+      ],
+      starterTitle: '最小 ao-plugin.json 模板',
+      checkTitle: '上架 PR 强制门禁检查',
+      checks: [
+        '合法命名空间 community/<github-owner>/<slug>（严禁冒用 builtin/* 或 official/*）',
+        '必须锁定 40 位不可变 commit_sha 与 64 位全树 tree_sha256（拒绝 main/latest 浮动引用、符号链接与硬链接）',
+        '有效 SPDX 许可证 + 如实声明 trust_tier 与 permissions',
+        '本地运行 python3 scripts/offload.py plugin validate ./my-plugin 与 python3 scripts/build_registry.py --check 全绿',
+        '所有外部社区 PR 经维护者人工审核后合入',
+      ],
+      ctaPr: '前往 GitHub 提交 Registry PR ↗',
+      ctaDocs: '阅读完整开发指南',
+      ctaRules: '查看治理规则',
+      navHome: '首页',
+      navPlugins: '插件市场',
+      navDocs: '文档',
+      navSubmit: '提交插件',
+      langSwitch: 'EN',
+    }
+  : {
+      title: 'Submit a Plugin — agent-offload Marketplace',
+      desc: 'Six third-party contributor paths, starter ao-plugin.json manifest, and registry PR admission checklist.',
+      eyebrow: 'THIRD-PARTY CONTRIBUTOR HUB',
+      h1: 'Publish your plugin to agent-offload',
+      lead: 'From a 10-minute Markdown Specialist Role to a language-agnostic Tier-2 Personal Agent connector in TypeScript, Go, or Python — publish cleanly via a deterministic registry PR.',
+      funnelTitle: 'Six Contributor Paths',
+      rows: [
+        ['1 · Specialist Role', '~10 min', 'Pure Markdown + YAML frontmatter (kind: role)', 'offload.py plugin validate'],
+        ['2 · Curated Series / Pack', '~15 min', 'Compose existing plugin IDs (kind: pack)', 'build_registry.py --check'],
+        ['3 · Declarative ACP / HTTP', '~30 min', 'Emerging ACP or OpenAI-compatible agents', 'declarative-acp / http'],
+        ['4 · Personal Agent Bridge', '2–4 hrs', 'Language-agnostic Tier-2 stdio-rpc child (M3+)', '5 JSON-RPC 2.0 methods'],
+        ['5 · Host Bridge', 'Core PR', 'New IDE / harness hooks & install templates', 'CONTRIBUTING.md'],
+        ['6 · Private Enterprise', 'Internal', 'Private Git + config.json plugin_registries', 'Air-gapped & isolated'],
+      ],
+      starterTitle: 'Starter ao-plugin.json',
+      checkTitle: 'Mandatory Registry PR Gate Checklist',
+      checks: [
+        'Owner-matched namespace community/<github-owner>/<slug> (never builtin/* or official/*)',
+        'Pinned 40-char immutable commit_sha & 64-char tree_sha256 (floating main/latest refs, symlinks, and hardlinks rejected)',
+        'Valid SPDX license + honest trust_tier & permissions declarations',
+        'Local pass on python3 scripts/offload.py plugin validate ./my-plugin and python3 scripts/build_registry.py --check',
+        'Human maintainer review before merging into registry/plugins/community/',
+      ],
+      ctaPr: 'Open a Registry PR on GitHub ↗',
+      ctaDocs: 'Read Authoring Guide',
+      ctaRules: 'Read Governance Rules',
+      navHome: 'Home',
+      navPlugins: 'Plugins',
+      navDocs: 'Docs',
+      navSubmit: 'Submit',
+      langSwitch: '中文',
+    };
+---
+
+<!doctype html>
+<html lang={isZh ? 'zh-CN' : 'en'}>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{copy.title}</title>
+    <meta name="description" content={copy.desc} />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="canonical" href={canonicalUrl} />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body>
+    <div class="bp-bg" aria-hidden="true"></div>
+    <div class="bp-ruler left" aria-hidden="true"></div>
+    <div class="bp-ruler right" aria-hidden="true"></div>
+
+    <header class="site-nav">
+      <div class="nav-inner">
+        <a class="brand" href={homeHref}>
+          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="30" height="30" fill="none" role="img" aria-label="ao logo">
+            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="1.8" />
+            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.4" />
+            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.4" stroke-linecap="round" />
+            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4" />
+            <circle cx="44.5" cy="34" r="2.4" fill="var(--blue)" />
+          </svg>
+          <span>agent-offload</span>
+          <span class="ver-pill">{ssot.tag}</span>
+        </a>
+        <nav class="nav-links" aria-label="Primary">
+          <a href={homeHref}>{copy.navHome}</a>
+          <a href={marketHref}>{copy.navPlugins}</a>
+          <a href={docsHref}>{copy.navDocs}</a>
+          <a href={isZh ? '/zh/plugins/submit/' : '/plugins/submit/'} style="color:var(--fg)">{copy.navSubmit}</a>
+          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
+        </nav>
+        <div class="nav-actions">
+          <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
+          <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="mp-main">
+      <div class="mp-wrap">
+        <section class="mp-hero">
+          <div class="mp-eyebrow">{copy.eyebrow}</div>
+          <h1 class="mp-title" style="max-width:none">{copy.h1}</h1>
+          <p class="mp-lead">{copy.lead}</p>
+          <div class="mp-cta-row">
+            <a class="mp-btn primary" href={`${ssot.repo_url}/tree/main/registry/plugins/community`} target="_blank" rel="noopener">
+              {copy.ctaPr}
+            </a>
+            <a class="mp-btn" href={authoringHref}>{copy.ctaDocs}</a>
+            <a class="mp-btn ghost" href={rulesHref}>{copy.ctaRules}</a>
+          </div>
+        </section>
+
+        <section class="mp-box" style="margin-top:1.6rem">
+          <h2>{copy.funnelTitle}</h2>
+          <table class="mp-table">
+            <thead>
+              <tr>
+                <th>Tier</th>
+                <th>Effort</th>
+                <th>Contribution</th>
+                <th>Tooling</th>
+              </tr>
+            </thead>
+            <tbody>
+              {copy.rows.map(([t, e, c, g]) => (
+                <tr>
+                  <td><strong>{t}</strong></td>
+                  <td><code>{e}</code></td>
+                  <td>{c}</td>
+                  <td><code>{g}</code></td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+
+        <section class="mp-info-grid">
+          <div class="mp-box">
+            <h2>{copy.starterTitle}</h2>
+            <pre class="mp-codeblock">{starterManifest}</pre>
+          </div>
+          <div class="mp-box">
+            <h2>{copy.checkTitle}</h2>
+            <ul style="padding-left:1.2rem;display:flex;flex-direction:column;gap:0.65rem;font-size:0.88rem;color:var(--fg-muted)">
+              {copy.checks.map((item) => (
+                <li>{item}</li>
+              ))}
+            </ul>
+            <pre class="mp-codeblock" style="margin-top:1rem">{`python3 scripts/offload.py plugin validate ./my-plugin\npython3 scripts/build_registry.py --check`}</pre>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <script>
+      (() => {
+        const html = document.documentElement;
+        const saved = localStorage.getItem('ao-theme');
+        if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+        document.getElementById('themeToggle')?.addEventListener('click', () => {
+          const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
+          html.setAttribute('data-theme', next);
+          localStorage.setItem('ao-theme', next);
+        });
+      })();
+    </script>
+  </body>
+</html>

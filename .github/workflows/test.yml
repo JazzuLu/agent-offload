@@ -87,7 +87,16 @@ jobs:
         run: |
           test -f website/dist/index.html
           test -f website/dist/zh/index.html
+          test -f website/dist/plugins/index.html
+          test -f website/dist/zh/plugins/index.html
+          test -f website/dist/plugins/official-grok-bot/index.html
+          test -f website/dist/zh/plugins/official-grok-bot/index.html
+          test -f website/dist/plugins/submit/index.html
+          test -f website/dist/zh/plugins/submit/index.html
+          test -f website/dist/registry/index.json
           test -f website/dist/docs/index.html
+          test -f website/dist/docs/plugins/index.html
+          test -f website/dist/zh/docs/plugins/index.html
           test -f website/dist/zh/docs/index.html
           test -f website/dist/docs/workflows/index.html
           test -f website/dist/docs/cli-reference/index.html

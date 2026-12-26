@@ -13,6 +13,7 @@ website/src/content/docs/
 website/src/data/ssot.json
 website/public/assets/
 website/public/raw/
+website/public/registry/
 website/public/llms.txt
 website/public/llms-full.txt
 website/public/robots.txt
