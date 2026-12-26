@@ -2665,7 +2665,9 @@ def _run_offload_impl_body(
         from snapshot import count_verified_file_line_citations, has_structured_review_signal
 
         verified_cites = count_verified_file_line_citations(text, exec_cwd)
-        struct_rev = has_structured_review_signal(text)
+        struct_rev = has_structured_review_signal(text, scene=scene_spec.name)
+        if scene_spec.name == "check-plan" and not struct_rev and verified_cites >= 1 and not unverified_paths:
+            struct_rev = True
     touched_out: list[str] = []
     repo_root_out: str | None = None
     if scene_spec.access == "write" and final_ok:

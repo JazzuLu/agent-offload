@@ -588,11 +588,19 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
 _REVIEW_STRUCTURED_RE = re.compile(
     r"(?im)^\s*(?:[-*+]|\d+[.)]|#+)?\s*\*{0,2}(?:\[(?:HIGH|MEDIUM|LOW)\]|VERDICT\s*:|NO_ISSUES_FOUND)\*{0,2}"
 )
+_CHECK_PLAN_STRUCTURED_RE = re.compile(
+    r"(?im)^\s*(?:[-*+]|\d+[.)]|#+)?\s*\*{0,2}(?:Fact\s+Mismatches|Risks|Alternative\s+Approach|Unverifiable|\[VERIFIED\]|\[INFERRED\]|NO_ISSUES_FOUND)\b"
+)
 
 
-def has_structured_review_signal(text: str) -> bool:
-    """Return True if review output contains structured severity/verdict markers."""
-    return bool(_REVIEW_STRUCTURED_RE.search(text or ""))
+def has_structured_review_signal(text: str, *, scene: str | None = None) -> bool:
+    """Return True if review output contains structured severity/verdict or check-plan markers."""
+    raw = text or ""
+    if _REVIEW_STRUCTURED_RE.search(raw):
+        return True
+    if (scene or "").strip().lower() == "check-plan":
+        return bool(_CHECK_PLAN_STRUCTURED_RE.search(raw))
+    return False
 
 
 def count_verified_file_line_citations(text: str, cwd: str) -> int:

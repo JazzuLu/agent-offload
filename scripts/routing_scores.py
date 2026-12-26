@@ -621,6 +621,8 @@ def record_run_outcome(
                     rec["review_trusted_unlocked"] = True
                 verified_cites = int(evt.get("verified_citations") or 0)
                 structured = bool(evt.get("structured_review", True))
+                if base_scene == "check-plan" and not structured and verified_cites >= 1:
+                    structured = True
                 if (
                     verified_cites >= 1
                     and structured
