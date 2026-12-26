@@ -1448,11 +1448,47 @@ def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str =
             return True
     except (ValueError, TypeError):
         pass
-    # Tier-1: explicit host-injected markers.
-    if payload.get("is_subagent") is True:
+    # Tier-0b: Antigravity subagent env (`ANTIGRAVITY_CONVERSATION_ID != ANTIGRAVITY_ROOT_CONVERSATION_ID`).
+    # Scoped to Antigravity and matching conv_id (when present) so ambient env never leaks across hosts/tests.
+    if host == "antigravity":
+        env_conv = str(os.environ.get("ANTIGRAVITY_CONVERSATION_ID") or "").strip()
+        env_root = str(os.environ.get("ANTIGRAVITY_ROOT_CONVERSATION_ID") or "").strip()
+        if (
+            env_conv
+            and env_root
+            and env_conv != env_root
+            and (not conv_id or conv_id == "default" or env_conv == conv_id)
+        ):
+            return True
+    # Tier-1: explicit host-injected markers (snake_case and Antigravity protojson camelCase).
+    if payload.get("is_subagent") is True or payload.get("isSubagent") is True:
         return True
-    if payload.get("parent_session_id") or payload.get("parent_conversation_id"):
-        return True
+    for parent_key in (
+        "parent_session_id",
+        "parentSessionId",
+        "parent_conversation_id",
+        "parentConversationId",
+    ):
+        raw_parent = payload.get(parent_key)
+        if isinstance(raw_parent, str) and raw_parent.strip():
+            return True
+    # Antigravity HookArgsCommon populates rootConversationId; a child/subagent has rootConversationId != conversationId.
+    effective_conv = str(
+        payload.get("conversationId")
+        or payload.get("conversation_id")
+        or conv_id
+        or ""
+    ).strip()
+    for root_key in ("rootConversationId", "root_conversation_id"):
+        raw_root = payload.get(root_key)
+        if (
+            isinstance(raw_root, str)
+            and raw_root.strip()
+            and effective_conv
+            and effective_conv != "default"
+            and raw_root.strip() != effective_conv
+        ):
+            return True
     if bool(payload.get("agent_id")) and bool(payload.get("agent_type")):
         return True
     if bool(payload.get("subagent_id")):
