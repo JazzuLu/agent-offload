@@ -38,6 +38,7 @@ LEAF_MODULES = frozenset({
     "i18n.py",
     "job_store.py",
     "platform_io.py",
+    "plugin_registry.py",
     "prompt_cache.py",
     "role_pool.py",
     "routing_scores.py",
@@ -164,6 +165,22 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "prompt_cache.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/prompt_cache.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_plugin_registry_strict_leaf_and_pre_tool_guard_ast_ban(self) -> None:
+        """Issue #207: plugin_registry.py imports ONLY platform_io; pre_tool_guard.py MUST NEVER import plugin_registry or plugin_rpc (top-level or function-level AST)."""
+        allowed_local = {"platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "plugin_registry.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/plugin_registry.py:{lineno} imports disallowed sibling '{mod}'")
+        # True full-AST walk over pre_tool_guard.py (catches both top-level and function-local imports)
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod in ("plugin_registry", "plugin_rpc"):
+                violations.append(
+                    f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}' on hook hot path"
+                )
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:
