@@ -909,7 +909,7 @@ def run_offload(
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
-    platform_io.touch_last_offload_marker(cwd=cwd)
+    platform_io.touch_last_offload_marker(cwd=cwd, state_dir=job_store.STATE_DIR)
 
     user_cfg = load_user_config()
     role = role_for_scene(scene, user_cfg)
@@ -1293,7 +1293,7 @@ def run_offload(
         evt["guardrail_reason"] = "flagship_leak_detected"
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
-    platform_io.touch_last_offload_marker(cwd=cwd)
+    platform_io.touch_last_offload_marker(cwd=cwd, state_dir=job_store.STATE_DIR)
     try:
         import routing_scores as _rs
         _rs.fold_and_record_result(res, evt, state_dir=job_store.STATE_DIR, user_config=user_cfg)
