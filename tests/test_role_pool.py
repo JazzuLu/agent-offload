@@ -159,6 +159,8 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                     {"backend": "gemini", "model": "cheap-b"},
                 ]
             },
+            # Isolate outage fallback assertions across sequential subTests from default cooldown skipping.
+            "fallback": {"outage_cooldown_sec": 0},
         }
         backends.save_user_config(cfg)
 
@@ -374,6 +376,8 @@ class TestV13SetupWizardAndRolePool(unittest.TestCase):
                     {"backend": "gemini", "model": "cheap-b"},
                 ]
             },
+            # Isolate multi-step fallback assertions from default outage cooldown skipping.
+            "fallback": {"outage_cooldown_sec": 0},
         }
         backends.save_user_config(cfg)
 

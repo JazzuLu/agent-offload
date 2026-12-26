@@ -177,6 +177,16 @@ BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
 
 
+def _resolve_scene_default_timeout(scene_spec: Any) -> int:
+    from scenes import resolve_scene_default_timeout as _r
+    return _r(scene_spec, DEFAULT_TIMEOUTS)
+
+
+def _should_respect_cooldown(user_cfg: dict[str, Any] | None) -> bool:
+    import role_pool as _rp
+    return _rp.should_respect_cooldown(user_cfg)
+
+
 
 
 @dataclass
@@ -955,7 +965,7 @@ def run_offload(
                     requires_tools=req_tools,
                     state_dir=job_store.STATE_DIR,
                     user_config=user_cfg,
-                    respect_cooldown=isinstance(user_cfg.get("fallback"), dict),
+                    respect_cooldown=_should_respect_cooldown(user_cfg),
                 )
                 # Keep primary-only on write scenes unless pre-mutation check confirms clean workspace.
                 if resolved_scene_access == "write" and candidates:
@@ -1276,9 +1286,9 @@ def run_offload(
     evt["unverified_paths"] = list(res.unverified_paths or [])
     evt["proxy_masking_notes"] = list(res.proxy_masking_notes or [])
     try:
-        evt["scene_timeout_sec"] = int(timeout or get_scene(res.scene, cwd=cwd).default_timeout)
+        evt["scene_timeout_sec"] = int(timeout or _resolve_scene_default_timeout(get_scene(res.scene, cwd=cwd)))
     except Exception:
-        evt["scene_timeout_sec"] = int(timeout or 180)
+        evt["scene_timeout_sec"] = int(timeout or DEFAULT_TIMEOUTS.get("fast" if (res.scene or "").strip().lower() == "fast" else res.access, DEFAULT_TIMEOUTS["read"]))
     if res.headless_mcp_blocked:
         evt["headless_mcp_blocked"] = True
         evt["guardrail_reason"] = "headless_mcp_permission_blocked"
@@ -1556,7 +1566,7 @@ def _run_offload_impl_body(
                 f"Pass --backend {owner['backend']} or omit session_id for a fresh session."
             )
 
-    default_to = DEFAULT_TIMEOUTS["fast"] if scene_spec.tier == "fast" else DEFAULT_TIMEOUTS[scene_spec.access]
+    default_to = _resolve_scene_default_timeout(scene_spec)
     effective_timeout = int(timeout or default_to)
     effective_max_chars = int(max_chars or scene_spec.max_chars)
 

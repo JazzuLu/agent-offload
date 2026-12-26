@@ -257,6 +257,22 @@ def get_fallback_config(user_config: dict[str, Any] | None = None) -> dict[str, 
     }
 
 
+def should_respect_cooldown(user_config: dict[str, Any] | None = None) -> bool:
+    """Return True unless outage cooldown is explicitly disabled in fallback config."""
+    fb = user_config.get("fallback") if isinstance(user_config, dict) else None
+    if not isinstance(fb, dict):
+        return True
+    if fb.get("respect_cooldown") is False:
+        return False
+    if "outage_cooldown_sec" in fb:
+        try:
+            if float(fb["outage_cooldown_sec"]) <= 0.0:
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
+
+
 def candidate_target_key(cand: dict[str, Any]) -> str:
     return routing_scores.make_target_key(
         str(cand.get("backend") or ""),
