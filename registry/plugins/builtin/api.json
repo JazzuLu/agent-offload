@@ -1,0 +1,80 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "api",
+  "capabilities": [
+    "code_read"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/api",
+  "kind": "connector",
+  "legacy_alias": "api",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-api/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Zero-Cold-Start HTTP API",
+    "zh": "零冷启动 HTTP API"
+  },
+  "origin": "builtin",
+  "provides": [
+    "connector.http"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "coding-cli",
+  "summary": {
+    "en": "Sub-second stdlib HTTP adapter for OpenAI/Anthropic/Gemini/Ollama.",
+    "zh": "亚秒级零依赖 HTTP 适配器（支持 OpenAI/Anthropic/Gemini/Ollama）。"
+  },
+  "tags": [
+    "api",
+    "builtin",
+    "coding-cli",
+    "connector"
+  ],
+  "transport": {
+    "provider": "openai",
+    "type": "declarative-http"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_read_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "builtin",
+  "version": "2.0.0"
+}

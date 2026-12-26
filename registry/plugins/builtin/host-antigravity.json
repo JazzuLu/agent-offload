@@ -1,0 +1,80 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "host_hooks",
+    "native_subagents"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/host-antigravity",
+  "kind": "host",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-host-antigravity/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Antigravity Host",
+    "zh": "Antigravity 宿主"
+  },
+  "origin": "builtin",
+  "provides": [
+    "host.declarative"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "bundle",
+  "summary": {
+    "en": "Native hook, rule, and CLI-first bridge for Antigravity.",
+    "zh": "Antigravity 宿主 Hook、规则与 CLI-First 桥接。"
+  },
+  "tags": [
+    "builtin",
+    "bundle",
+    "host",
+    "local-free"
+  ],
+  "transport": {
+    "host_id": "antigravity",
+    "type": "declarative-host"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "host_config_dir"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "builtin",
+  "version": "2.0.0"
+}

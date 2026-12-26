@@ -1,0 +1,82 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "free-quota",
+  "capabilities": [
+    "code_read",
+    "acp"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/gemini-cli",
+  "kind": "connector",
+  "legacy_alias": "gemini",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-gemini-cli/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Gemini CLI",
+    "zh": "Gemini CLI"
+  },
+  "origin": "builtin",
+  "provides": [
+    "connector.cli",
+    "connector.acp"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "coding-cli",
+  "summary": {
+    "en": "Google Gemini CLI read-only & ACP worker.",
+    "zh": "Google Gemini CLI 只读与 ACP 连接器。"
+  },
+  "tags": [
+    "builtin",
+    "coding-cli",
+    "connector",
+    "free-quota"
+  ],
+  "transport": {
+    "adapter": "builtin:gemini-cli",
+    "type": "declarative-cli"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_read_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "builtin",
+  "version": "2.0.0"
+}

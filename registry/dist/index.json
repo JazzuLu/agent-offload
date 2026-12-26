@@ -1,0 +1,2422 @@
+{
+  "api_version": "2.0",
+  "counts": {
+    "by_kind": {
+      "connector": 13,
+      "host": 4,
+      "pack": 3,
+      "role": 8
+    },
+    "by_origin": {
+      "builtin": 23,
+      "official": 5
+    },
+    "by_status": {
+      "planned": 5,
+      "stable": 23
+    },
+    "featured_series": 3,
+    "total": 28
+  },
+  "featured_series": [
+    "builtin/pack-research-writing",
+    "builtin/pack-spec-review",
+    "official/pack-free-quota-personal-agents"
+  ],
+  "plugins": [
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read",
+        "code_write",
+        "acp"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~acp",
+      "id": "builtin/acp",
+      "kind": "connector",
+      "legacy_alias": "acp",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-acp/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Generic ACP Runner",
+        "zh": "通用 ACP 执行器"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.acp"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Stdlib JSON-RPC ACP adapter configured via agents.json.",
+        "zh": "通过 agents.json 驱动的零依赖 ACP 连接器。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "command": [
+          "acp"
+        ],
+        "model_control": "acp_set_model",
+        "type": "declarative-acp"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-acp",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~api",
+      "id": "builtin/api",
+      "kind": "connector",
+      "legacy_alias": "api",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-api/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Zero-Cold-Start HTTP API",
+        "zh": "零冷启动 HTTP API"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.http"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Sub-second stdlib HTTP adapter for OpenAI/Anthropic/Gemini/Ollama.",
+        "zh": "亚秒级零依赖 HTTP 适配器（支持 OpenAI/Anthropic/Gemini/Ollama）。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "provider": "openai",
+        "type": "declarative-http"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-api",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "task_role"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~architect",
+      "id": "builtin/architect",
+      "kind": "role",
+      "legacy_alias": "independent-plan",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-architect/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Architect",
+        "zh": "系统架构师"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "planner",
+      "summary": {
+        "en": "Independent blind architecture design and systems-level spec review.",
+        "zh": "独立盲方案设计与系统级架构评审。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "planner",
+        "role"
+      ],
+      "transport": {
+        "entry": "scenes/independent-plan.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-architect",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "task_role"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~builder",
+      "id": "builtin/builder",
+      "kind": "role",
+      "legacy_alias": "exec",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-builder/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Builder",
+        "zh": "代码执行工人"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "worker",
+      "summary": {
+        "en": "Scoped multi-file edits with targeted verification tests.",
+        "zh": "严格范围受控的多文件编辑与定向单测。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "role",
+        "worker"
+      ],
+      "transport": {
+        "entry": "scenes/exec.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-builder",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "subscription",
+      "capabilities": [
+        "code_read",
+        "code_write"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~claude-cli",
+      "id": "builtin/claude-cli",
+      "kind": "connector",
+      "legacy_alias": "claude",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-claude-cli/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Claude Code CLI",
+        "zh": "Claude Code CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Claude CLI worker with plan-mode read guard.",
+        "zh": "支持 plan 只读模式的 Claude CLI 执行器。"
+      },
+      "tags": [
+        "builtin",
+        "coding-cli",
+        "connector",
+        "subscription"
+      ],
+      "transport": {
+        "adapter": "builtin:claude-cli",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-claude-cli",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "review"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~code-reviewer",
+      "id": "builtin/code-reviewer",
+      "kind": "role",
+      "legacy_alias": "review-diff",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-code-reviewer/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Code Reviewer",
+        "zh": "代码审查官"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "De-empowered adversarial diff review (max 2 rounds, --council).",
+        "zh": "去权化对抗式 Diff 审查（最多 2 轮，支持异构评审）。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "reviewer",
+        "role"
+      ],
+      "transport": {
+        "entry": "scenes/review-diff.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-code-reviewer",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "subscription",
+      "capabilities": [
+        "code_read",
+        "code_write"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~codex",
+      "id": "builtin/codex",
+      "kind": "connector",
+      "legacy_alias": "codex",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-codex/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Codex CLI",
+        "zh": "Codex CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "OpenAI Codex CLI with OS sandbox execution.",
+        "zh": "带 OS 沙箱的 Codex CLI 连接器。"
+      },
+      "tags": [
+        "builtin",
+        "coding-cli",
+        "connector",
+        "subscription"
+      ],
+      "transport": {
+        "adapter": "builtin:codex",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-codex",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "task_role"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~fact-checker",
+      "id": "builtin/fact-checker",
+      "kind": "role",
+      "legacy_alias": "fact-check",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-fact-checker/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Fact Checker",
+        "zh": "事实核查官"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "worker",
+      "summary": {
+        "en": "External web source verification table (requires --allow-external).",
+        "zh": "外部网络来源事实核查表（需显式外部授权）。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "role",
+        "worker"
+      ],
+      "transport": {
+        "entry": "scenes/fact-check.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": [
+            "web_search"
+          ]
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "builtin-fact-checker",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "task_role"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~fast-worker",
+      "id": "builtin/fast-worker",
+      "kind": "role",
+      "legacy_alias": "fast",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-fast-worker/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Fast Extractor",
+        "zh": "极速提取器"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "worker",
+      "summary": {
+        "en": "Tool-less sub-second extraction, summaries, and formatting.",
+        "zh": "无工具亚秒级文本提取、摘要与格式整理。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "role",
+        "worker"
+      ],
+      "transport": {
+        "entry": "scenes/fast.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-fast-worker",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "free-quota",
+      "capabilities": [
+        "code_read",
+        "acp"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~gemini-cli",
+      "id": "builtin/gemini-cli",
+      "kind": "connector",
+      "legacy_alias": "gemini",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-gemini-cli/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Gemini CLI",
+        "zh": "Gemini CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli",
+        "connector.acp"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Google Gemini CLI read-only & ACP worker.",
+        "zh": "Google Gemini CLI 只读与 ACP 连接器。"
+      },
+      "tags": [
+        "builtin",
+        "coding-cli",
+        "connector",
+        "free-quota"
+      ],
+      "transport": {
+        "adapter": "builtin:gemini-cli",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-gemini-cli",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read",
+        "code_write"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~grok-cli",
+      "id": "builtin/grok-cli",
+      "kind": "connector",
+      "legacy_alias": "grok",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-grok-cli/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Grok Build CLI",
+        "zh": "Grok Build CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Local Grok CLI with plan-mode read guard and sandboxed write.",
+        "zh": "支持 plan 只读护栏与沙箱写入的本地 Grok CLI。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "adapter": "builtin:grok-cli",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-grok-cli",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "host_hooks",
+        "native_subagents"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~host-antigravity",
+      "id": "builtin/host-antigravity",
+      "kind": "host",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-host-antigravity/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Antigravity Host",
+        "zh": "Antigravity 宿主"
+      },
+      "origin": "builtin",
+      "provides": [
+        "host.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Native hook, rule, and CLI-first bridge for Antigravity.",
+        "zh": "Antigravity 宿主 Hook、规则与 CLI-First 桥接。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "host",
+        "local-free"
+      ],
+      "transport": {
+        "host_id": "antigravity",
+        "type": "declarative-host"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "host_config_dir"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-host-antigravity",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "host_hooks",
+        "native_subagents"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~host-claude-code",
+      "id": "builtin/host-claude-code",
+      "kind": "host",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-host-claude-code/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Claude Code Host",
+        "zh": "Claude Code 宿主"
+      },
+      "origin": "builtin",
+      "provides": [
+        "host.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Hooks, native cheap subagent compiler and skill bridge for Claude Code.",
+        "zh": "Claude Code 宿主 Hook 与原生便宜子代理桥接。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "host",
+        "local-free"
+      ],
+      "transport": {
+        "host_id": "claude-code",
+        "type": "declarative-host"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "host_config_dir"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-host-claude-code",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "host_hooks",
+        "native_subagents"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~host-codex",
+      "id": "builtin/host-codex",
+      "kind": "host",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-host-codex/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Codex Host",
+        "zh": "Codex 宿主"
+      },
+      "origin": "builtin",
+      "provides": [
+        "host.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Hooks and multi-agent native subagent bridge for Codex.",
+        "zh": "Codex 宿主 Hook 与原生多代理桥接。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "host",
+        "local-free"
+      ],
+      "transport": {
+        "host_id": "codex",
+        "type": "declarative-host"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "host_config_dir"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-host-codex",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "host_hooks",
+        "native_subagents"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~host-cursor",
+      "id": "builtin/host-cursor",
+      "kind": "host",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-host-cursor/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Cursor Host",
+        "zh": "Cursor 宿主"
+      },
+      "origin": "builtin",
+      "provides": [
+        "host.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "PreToolUse/SubagentStart hooks and native agents for Cursor.",
+        "zh": "Cursor 宿主 Hook 与原生子代理编译。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "host",
+        "local-free"
+      ],
+      "transport": {
+        "host_id": "cursor",
+        "type": "declarative-host"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "host_config_dir"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-host-cursor",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read",
+        "code_write",
+        "acp"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~kimi",
+      "id": "builtin/kimi",
+      "kind": "connector",
+      "legacy_alias": "kimi",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-kimi/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Kimi Code CLI",
+        "zh": "Kimi Code CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli",
+        "connector.acp"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Kimi Code local CLI and ACP connector.",
+        "zh": "Kimi Code 本地 CLI 与 ACP 连接器。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "adapter": "builtin:kimi",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-kimi",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read",
+        "code_write",
+        "acp"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~opencode",
+      "id": "builtin/opencode",
+      "kind": "connector",
+      "legacy_alias": "opencode",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-opencode/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "OpenCode CLI",
+        "zh": "OpenCode CLI"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli",
+        "connector.acp"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "OpenCode local CLI and ACP connector.",
+        "zh": "OpenCode 本地 CLI 与 ACP 连接器。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "adapter": "builtin:opencode",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-opencode",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "curated_series"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~pack-research-writing",
+      "id": "builtin/pack-research-writing",
+      "kind": "pack",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-pack-research-writing/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Research -> Writing Pack",
+        "zh": "深度调研到写作套装"
+      },
+      "origin": "builtin",
+      "provides": [
+        "pack.bundle"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Curated research and fact-checking workflow ready for Personal Agent connectors.",
+        "zh": "面向 Personal Agent 的调研与事实核查组合包。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "local-free",
+        "pack"
+      ],
+      "transport": {
+        "featured_series": true,
+        "members": [
+          "builtin/researcher",
+          "builtin/fact-checker"
+        ],
+        "type": "declarative-pack"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-pack-research-writing",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "curated_series"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~pack-spec-review",
+      "id": "builtin/pack-spec-review",
+      "kind": "pack",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-pack-spec-review/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Spec Review Committee",
+        "zh": "Spec 多视角评审委员会"
+      },
+      "origin": "builtin",
+      "provides": [
+        "pack.bundle"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Curated 4-angle built-in review committee (Architect, Plan Checker, Code & UX/UI Reviewer).",
+        "zh": "内置 4 视角评审委员会组合包（架构师、方案核查、代码与 UX/UI 审查官）。"
+      },
+      "tags": [
+        "builtin",
+        "bundle",
+        "local-free",
+        "pack"
+      ],
+      "transport": {
+        "featured_series": true,
+        "members": [
+          "builtin/architect",
+          "builtin/plan-checker",
+          "builtin/code-reviewer",
+          "builtin/ux-ui-reviewer"
+        ],
+        "type": "declarative-pack"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-pack-spec-review",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "api",
+      "capabilities": [
+        "code_read",
+        "code_write"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~pi",
+      "id": "builtin/pi",
+      "kind": "connector",
+      "legacy_alias": "pi",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-pi/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Pi Coding Agent",
+        "zh": "Pi 编码代理"
+      },
+      "origin": "builtin",
+      "provides": [
+        "connector.cli"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "coding-cli",
+      "summary": {
+        "en": "Local Pi CLI with Layer-1 runtime hook guard.",
+        "zh": "带运行时护栏的本地 Pi CLI。"
+      },
+      "tags": [
+        "api",
+        "builtin",
+        "coding-cli",
+        "connector"
+      ],
+      "transport": {
+        "adapter": "builtin:pi",
+        "type": "declarative-cli"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_scoped"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": true
+      },
+      "trust_tier": "scoped-write",
+      "url_slug": "builtin-pi",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "review"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~plan-checker",
+      "id": "builtin/plan-checker",
+      "kind": "role",
+      "legacy_alias": "check-plan",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-plan-checker/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Plan Checker",
+        "zh": "方案核查官"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "Fact-check Brain's finished plan against real repo files before coding.",
+        "zh": "编码前对照仓库源码核验方案真伪。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "reviewer",
+        "role"
+      ],
+      "transport": {
+        "entry": "scenes/check-plan.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-plan-checker",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "task_role"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~researcher",
+      "id": "builtin/researcher",
+      "kind": "role",
+      "legacy_alias": "research",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-researcher/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "Researcher",
+        "zh": "调研人员"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "worker",
+      "summary": {
+        "en": "Read-only multi-file codebase exploration and external research.",
+        "zh": "只读代码库探索与外部深度调研。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "role",
+        "worker"
+      ],
+      "transport": {
+        "entry": "scenes/research.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-researcher",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "review"
+      ],
+      "compatibility": {
+        "min_ao_version": "2.0.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "encoded_id": "builtin~ux-ui-reviewer",
+      "id": "builtin/ux-ui-reviewer",
+      "kind": "role",
+      "legacy_alias": "ux-ui-review",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/builtin-ux-ui-reviewer/",
+        "homepage": "https://github.com/JazzuLu/agent-offload"
+      },
+      "name": {
+        "en": "UX/UI Reviewer",
+        "zh": "UX/UI 体验审查官"
+      },
+      "origin": "builtin",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "stable",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "Audits user journeys, visual hierarchy, density, EN/ZH parity, and error states.",
+        "zh": "审查用户旅程、视觉层级、信息密度、双语一致性与空/错态。"
+      },
+      "tags": [
+        "builtin",
+        "local-free",
+        "reviewer",
+        "role"
+      ],
+      "transport": {
+        "entry": "scenes/ux-ui-review.md",
+        "type": "declarative-role"
+      },
+      "trust": {
+        "integration_mode": "builtin",
+        "permissions": {
+          "env": [],
+          "filesystem": [],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "builtin-ux-ui-reviewer",
+      "verification": "builtin",
+      "version": "2.0.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "free-quota",
+      "capabilities": [
+        "web_research",
+        "async_jobs",
+        "needs_input_resume",
+        "attachments",
+        "quota_hint"
+      ],
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.2.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": []
+      },
+      "encoded_id": "official~gemini-app",
+      "id": "official/gemini-app",
+      "kind": "connector",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-gemini-app/",
+        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
+      },
+      "name": {
+        "en": "Gemini App Deep Research",
+        "zh": "Gemini App 深度研究"
+      },
+      "origin": "official",
+      "provides": [
+        "connector.personal_agent"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "planned",
+      "subtype": "personal-agent",
+      "summary": {
+        "en": "Invoke your personal Gemini App research quota asynchronously and receive structured markdown capsules in your terminal.",
+        "zh": "调用个人 Gemini App 免费/订阅研究额度，将结构化报告胶囊异步回流到终端。"
+      },
+      "tags": [
+        "deep-research",
+        "free-quota",
+        "gemini-app",
+        "personal-agent"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "command": [
+          "node",
+          "dist/server.mjs"
+        ],
+        "protocol_version": "2.0",
+        "type": "stdio-rpc"
+      },
+      "trust": {
+        "integration_mode": "local-authorized-bridge",
+        "permissions": {
+          "env": [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
+          ],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": [
+            "remote_agent"
+          ]
+        },
+        "quota_isolation": "independent_consumer",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-gemini-app",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "subscription",
+      "capabilities": [
+        "web_research",
+        "async_jobs",
+        "needs_input_resume",
+        "multi_turn_session",
+        "attachments",
+        "quota_hint"
+      ],
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": [
+          {
+            "min_version": "20.0.0",
+            "name": "node"
+          }
+        ]
+      },
+      "encoded_id": "official~grok-bot",
+      "id": "official/grok-bot",
+      "kind": "connector",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-grok-bot/",
+        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
+      },
+      "name": {
+        "en": "Grok Bot Deep Research",
+        "zh": "Grok Bot 深度调研"
+      },
+      "origin": "official",
+      "provides": [
+        "connector.personal_agent"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "planned",
+      "subtype": "personal-agent",
+      "summary": {
+        "en": "Dispatch async web/X deep research on your Grok Bot quota and return an injection-safe handoff capsule straight to your Brain.",
+        "zh": "调用你的 Grok Bot 额度执行异步网页/X 深度调研，将隔离胶囊直接回流给 Brain 写稿。"
+      },
+      "tags": [
+        "grok-bot",
+        "personal-agent",
+        "research",
+        "subscription",
+        "writing"
+      ],
+      "target_milestone": "M3",
+      "transport": {
+        "command": [
+          "node",
+          "dist/server.mjs"
+        ],
+        "protocol_version": "2.0",
+        "type": "stdio-rpc"
+      },
+      "trust": {
+        "integration_mode": "official-cli",
+        "permissions": {
+          "env": [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
+          ],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": [
+            "remote_agent"
+          ]
+        },
+        "quota_isolation": "independent_consumer",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-grok-bot",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "free-quota",
+      "capabilities": [
+        "web_research",
+        "gateway_pools",
+        "async_jobs"
+      ],
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": [
+          {
+            "min_version": "0.1.0",
+            "name": "magpie"
+          }
+        ]
+      },
+      "encoded_id": "official~magpie-bridge",
+      "id": "official/magpie-bridge",
+      "kind": "connector",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-magpie-bridge/",
+        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
+      },
+      "name": {
+        "en": "Magpie Bridge",
+        "zh": "Magpie 本地桥接"
+      },
+      "origin": "official",
+      "provides": [
+        "connector.gateway_bridge"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "planned",
+      "subtype": "gateway-bridge",
+      "summary": {
+        "en": "Reuse your locally signed-in Magpie pools, multi-engine websearch, and capability tools under shared-gateway guardrails.",
+        "zh": "零重复登录复用本机已配好的 Magpie 免费/订阅号池、多引擎搜索与能力工具。"
+      },
+      "tags": [
+        "free-quota",
+        "gateway-bridge",
+        "magpie",
+        "websearch"
+      ],
+      "target_milestone": "M3",
+      "transport": {
+        "command": [
+          "python3",
+          "bridge.py"
+        ],
+        "protocol_version": "2.0",
+        "type": "stdio-rpc"
+      },
+      "trust": {
+        "integration_mode": "local-authorized-bridge",
+        "permissions": {
+          "env": [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
+          ],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": [
+            "remote_agent"
+          ]
+        },
+        "quota_isolation": "shared_gateway",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-magpie-bridge",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "free-quota",
+      "capabilities": [
+        "web_research",
+        "async_jobs",
+        "needs_input_resume",
+        "quota_hint"
+      ],
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.2.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": []
+      },
+      "encoded_id": "official~muse",
+      "id": "official/muse",
+      "kind": "connector",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-muse/",
+        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
+      },
+      "name": {
+        "en": "Muse Personal Agent",
+        "zh": "Muse 个人助手"
+      },
+      "origin": "official",
+      "provides": [
+        "connector.personal_agent"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "planned",
+      "subtype": "personal-agent",
+      "summary": {
+        "en": "Unlock your monthly free Muse Personal Agent quota for consumer research and everyday web workflows from any Brain CLI.",
+        "zh": "盘活每月免费的 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
+      },
+      "tags": [
+        "free-quota",
+        "muse",
+        "personal-agent",
+        "research"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "command": [
+          "node",
+          "dist/server.mjs"
+        ],
+        "protocol_version": "2.0",
+        "type": "stdio-rpc"
+      },
+      "trust": {
+        "integration_mode": "local-authorized-bridge",
+        "permissions": {
+          "env": [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
+          ],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": [
+            "remote_agent"
+          ]
+        },
+        "quota_isolation": "independent_consumer",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-muse",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "billing_hint": "free-quota",
+      "capabilities": [
+        "curated_series",
+        "web_research"
+      ],
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": []
+      },
+      "encoded_id": "official~pack-free-quota-personal-agents",
+      "id": "official/pack-free-quota-personal-agents",
+      "kind": "pack",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-pack-free-quota-personal-agents/",
+        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
+      },
+      "name": {
+        "en": "Free-Quota Personal Agents Series",
+        "zh": "免费额度 Personal Agent 系列"
+      },
+      "origin": "official",
+      "provides": [
+        "pack.bundle"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "status": "planned",
+      "subtype": "bundle",
+      "summary": {
+        "en": "Curated Personal Agent & bridge lineup designed to turn idle consumer quotas into async Brain workers.",
+        "zh": "精选 Personal Agent 与本地桥接系列，把闲置免费/订阅额度变成主脑的异步调研外脑。"
+      },
+      "tags": [
+        "free-quota",
+        "personal-agent",
+        "series"
+      ],
+      "target_milestone": "M3",
+      "transport": {
+        "featured_series": true,
+        "members": [
+          "official/grok-bot",
+          "official/magpie-bridge",
+          "official/muse",
+          "official/gemini-app"
+        ],
+        "type": "declarative-pack"
+      },
+      "trust": {
+        "integration_mode": "local-authorized-bridge",
+        "permissions": {
+          "env": [
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
+          ],
+          "filesystem": [],
+          "network": [
+            "remote_agent"
+          ]
+        },
+        "quota_isolation": "independent_consumer",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-pack-free-quota-personal-agents",
+      "verification": "official",
+      "version": "0.1.0"
+    }
+  ],
+  "schema_version": 1
+}

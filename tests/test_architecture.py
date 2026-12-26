@@ -29,6 +29,7 @@ LEAF_MODULES = frozenset({
     "backends.py",
     "budget.py",
     "build_mcpb.py",
+    "build_registry.py",
     "sync_docs_ssot.py",
     "catalog.py",
     "catalog_sync.py",
@@ -177,10 +178,13 @@ class ArchitectureGateTests(unittest.TestCase):
                 violations.append(f"scripts/plugin_registry.py:{lineno} imports disallowed sibling '{mod}'")
         # True full-AST walk over pre_tool_guard.py (catches both top-level and function-local imports)
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
-            if mod in ("plugin_registry", "plugin_rpc"):
+            if mod in ("plugin_registry", "plugin_rpc", "build_registry"):
                 violations.append(
                     f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}' on hook hot path"
                 )
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "build_registry.py"):
+            if mod in sibling_mods and mod not in {"platform_io", "plugin_registry"}:
+                violations.append(f"scripts/build_registry.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:
