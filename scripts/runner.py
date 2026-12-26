@@ -177,6 +177,38 @@ BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
 
 
+def _resolve_scene_default_timeout(scene_spec: Any) -> int:
+    """Resolve the enforced default timeout (seconds) for a SceneSpec."""
+    explicit = getattr(scene_spec, "default_timeout", None)
+    if explicit is not None:
+        try:
+            val = int(explicit)
+            if val > 0:
+                return val
+        except (TypeError, ValueError):
+            pass
+    if getattr(scene_spec, "tier", None) == "fast":
+        return DEFAULT_TIMEOUTS["fast"]
+    access = getattr(scene_spec, "access", "read")
+    return DEFAULT_TIMEOUTS.get(access, DEFAULT_TIMEOUTS["read"])
+
+
+def _should_respect_cooldown(user_cfg: dict[str, Any] | None) -> bool:
+    """Return True unless outage cooldown is explicitly disabled in fallback config."""
+    fb = user_cfg.get("fallback") if isinstance(user_cfg, dict) else None
+    if not isinstance(fb, dict):
+        return True
+    if fb.get("respect_cooldown") is False:
+        return False
+    if "outage_cooldown_sec" in fb:
+        try:
+            if float(fb["outage_cooldown_sec"]) <= 0.0:
+                return False
+        except (TypeError, ValueError):
+            pass
+    return True
+
+
 
 
 @dataclass
@@ -955,7 +987,7 @@ def run_offload(
                     requires_tools=req_tools,
                     state_dir=job_store.STATE_DIR,
                     user_config=user_cfg,
-                    respect_cooldown=isinstance(user_cfg.get("fallback"), dict),
+                    respect_cooldown=_should_respect_cooldown(user_cfg),
                 )
                 # Keep primary-only on write scenes unless pre-mutation check confirms clean workspace.
                 if resolved_scene_access == "write" and candidates:
@@ -1276,9 +1308,14 @@ def run_offload(
     evt["unverified_paths"] = list(res.unverified_paths or [])
     evt["proxy_masking_notes"] = list(res.proxy_masking_notes or [])
     try:
-        evt["scene_timeout_sec"] = int(timeout or get_scene(res.scene, cwd=cwd).default_timeout)
+        evt["scene_timeout_sec"] = int(timeout or _resolve_scene_default_timeout(get_scene(res.scene, cwd=cwd)))
     except Exception:
-        evt["scene_timeout_sec"] = int(timeout or 180)
+        fallback_to = (
+            DEFAULT_TIMEOUTS["fast"]
+            if (res.scene or "").strip().lower() == "fast"
+            else DEFAULT_TIMEOUTS.get(res.access, DEFAULT_TIMEOUTS["read"])
+        )
+        evt["scene_timeout_sec"] = int(timeout or fallback_to)
     if res.headless_mcp_blocked:
         evt["headless_mcp_blocked"] = True
         evt["guardrail_reason"] = "headless_mcp_permission_blocked"
@@ -1556,7 +1593,7 @@ def _run_offload_impl_body(
                 f"Pass --backend {owner['backend']} or omit session_id for a fresh session."
             )
 
-    default_to = DEFAULT_TIMEOUTS["fast"] if scene_spec.tier == "fast" else DEFAULT_TIMEOUTS[scene_spec.access]
+    default_to = _resolve_scene_default_timeout(scene_spec)
     effective_timeout = int(timeout or default_to)
     effective_max_chars = int(max_chars or scene_spec.max_chars)
 

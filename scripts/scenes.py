@@ -49,6 +49,7 @@ class SceneSpec:
     trusted: bool = True
     round2_prompt: str = ""
     requires_tools: bool = False
+    default_timeout: int | None = None
 
     def prompt_for_round(self, round_num: int = 1) -> str:
         """Return the Round-2 lightweight prompt when round_num >= 2 and defined."""
@@ -337,6 +338,15 @@ def _load_scene_file(
     after = (meta.get("after") or "").strip() if trusted else ""
     trust_tier = normalize_trust(meta.get("trust"), access=access)
     requires_tools = _parse_bool(meta.get("requires_tools"), default=(tier != "fast"))
+    default_timeout: int | None = None
+    raw_to = (meta.get("default_timeout") or meta.get("timeout") or "").strip()
+    if raw_to:
+        try:
+            parsed_to = int(raw_to)
+            if parsed_to > 0:
+                default_timeout = parsed_to
+        except ValueError:
+            default_timeout = None
     return SceneSpec(
         name=name,
         access=access,
@@ -354,6 +364,7 @@ def _load_scene_file(
         trusted=trusted,
         round2_prompt=round2_prompt,
         requires_tools=requires_tools,
+        default_timeout=default_timeout,
     )
 
 
