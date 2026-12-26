@@ -411,6 +411,67 @@ def _cli() -> int:
     pcat.add_argument("--timeout", type=float, default=15.0)
     pcat.add_argument("--json", action="store_true")
 
+    pplg = sub.add_parser("plugin", help="Manage built-in and Marketplace plugins (#207)")
+    pplg_sub = pplg.add_subparsers(dest="plugin_action", required=True)
+
+    pl_list = pplg_sub.add_parser("list", help="List built-in and installed plugins")
+    pl_list.add_argument("--installed", action="store_true")
+    pl_list.add_argument("--builtin", action="store_true")
+    pl_list.add_argument("--kind", choices=["connector", "role", "host", "pack"], default=None)
+    pl_list.add_argument("--json", action="store_true")
+
+    pl_search = pplg_sub.add_parser("search", help="Search local/cached plugin catalog")
+    pl_search.add_argument("query", nargs="?", default="")
+    pl_search.add_argument("--kind", choices=["connector", "role", "host", "pack"], default=None)
+    pl_search.add_argument("--billing", choices=["free-quota", "subscription", "api", "local-free"], default=None)
+    pl_search.add_argument("--trust", choices=["read", "scoped-write", "external"], default=None)
+    pl_search.add_argument("--json", action="store_true")
+
+    pl_info = pplg_sub.add_parser("info", help="Show detailed metadata for a plugin")
+    pl_info.add_argument("plugin_id")
+    pl_info.add_argument("--json", action="store_true")
+
+    pl_on = pplg_sub.add_parser("on", help="Enable a built-in or installed plugin")
+    pl_on.add_argument("plugin_id")
+    pl_on.add_argument("--json", action="store_true")
+
+    pl_off = pplg_sub.add_parser("off", help="Disable a built-in or installed plugin")
+    pl_off.add_argument("plugin_id")
+    pl_off.add_argument("--json", action="store_true")
+
+    pl_add = pplg_sub.add_parser("add", help="Install or update a plugin transactionally")
+    pl_add.add_argument("source", help="Registry ID, local directory, or github:owner/repo@<40-sha>")
+    pl_add.add_argument("--dev", action="store_true")
+    pl_add.add_argument("--yes", "-y", action="store_true", help="Approve privilege escalation on upgrade")
+    pl_add.add_argument("--sha256", default=None, help="Expected tree SHA-256 digest")
+    pl_add.add_argument("--json", action="store_true")
+
+    pl_rm = pplg_sub.add_parser("rm", help="Uninstall an external plugin")
+    pl_rm.add_argument("plugin_id")
+    pl_rm.add_argument("--purge-data", action="store_true", help="Also delete plugin-data credentials/state")
+    pl_rm.add_argument("--json", action="store_true")
+
+    pl_upd = pplg_sub.add_parser("update", help="Update one or all installed plugins")
+    pl_upd.add_argument("plugin_id", nargs="?", default=None)
+    pl_upd.add_argument("--yes", "-y", action="store_true")
+    pl_upd.add_argument("--json", action="store_true")
+
+    pl_pre = pplg_sub.add_parser("preset", help="Apply a built-in role preset (essentials|minimal|all)")
+    pl_pre.add_argument("preset_name", choices=["essentials", "minimal", "all"])
+    pl_pre.add_argument("--json", action="store_true")
+
+    pl_dump = pplg_sub.add_parser("dump", help="Dump layered plugin origins, SHA-256, cache age & permissions")
+    pl_dump.add_argument("--json", action="store_true")
+
+    pl_ref = pplg_sub.add_parser("refresh", help="Refresh local registry_cache.json")
+    pl_ref.add_argument("--url", default=None)
+    pl_ref.add_argument("--timeout", type=float, default=15.0)
+    pl_ref.add_argument("--json", action="store_true")
+
+    pl_val = pplg_sub.add_parser("validate", help="Validate a plugin directory offline")
+    pl_val.add_argument("path")
+    pl_val.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -426,6 +487,139 @@ def _cli() -> int:
         )
 
     try:
+        if args.cmd == "plugin":
+            import plugin_registry as _pr
+
+            act = args.plugin_action
+            try:
+                if act == "list":
+                    rows = _pr.list_plugins(
+                        installed_only=bool(args.installed),
+                        builtin_only=bool(args.builtin),
+                        kind=args.kind,
+                    )
+                    if args.json:
+                        print(json.dumps({"plugins": rows}, ensure_ascii=False, indent=2))
+                    else:
+                        for r in rows:
+                            mark = "on " if r.get("enabled") else "off"
+                            title, fb = _pr.resolve_localized(r.get("name"), lang)
+                            fb_s = " [EN]" if fb else ""
+                            print(f"{mark}  {r['id']}  ({r.get('kind')}/{r.get('subtype')}, {r.get('trust_tier')})  {title}{fb_s}")
+                    return 0
+                if act == "search":
+                    rows = _pr.search_plugins(
+                        args.query,
+                        kind=args.kind,
+                        billing=args.billing,
+                        trust=args.trust,
+                    )
+                    if args.json:
+                        print(json.dumps({"plugins": rows}, ensure_ascii=False, indent=2))
+                    else:
+                        if not rows:
+                            print("No matching plugins found.")
+                        for r in rows:
+                            title, fb = _pr.resolve_localized(r.get("name"), lang)
+                            fb_s = " [EN]" if fb else ""
+                            inst = "installed" if r.get("installed") else r.get("status", "available")
+                            print(f"{r['id']}  [{inst}]  {title}{fb_s}")
+                    return 0
+                if act == "info":
+                    info = _pr.get_plugin_info(args.plugin_id)
+                    if args.json:
+                        print(json.dumps(info, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"{info['id']} (origin={info.get('origin')}, installed={info.get('installed')}, enabled={info.get('enabled')})")
+                    return 0
+                if act in ("on", "off"):
+                    res = _pr.set_plugin_enabled(args.plugin_id, enabled=(act == "on"))
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"{res['id']}: {'enabled' if res['enabled'] else 'disabled'}")
+                    return 0
+                if act == "add":
+                    res = _pr.install_plugin(
+                        args.source,
+                        dev=bool(args.dev),
+                        approve_escalation=bool(args.yes),
+                        expected_sha256=args.sha256,
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        p = res["plugin"]
+                        print(f"{res['action']} {p['id']}@{p['version']} (sha256={p['tree_sha256'][:12]}...)")
+                    return 0
+                if act == "rm":
+                    res = _pr.remove_plugin(
+                        args.plugin_id,
+                        purge_data=bool(args.purge_data),
+                        user_config=load_user_config(),
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"removed {res['id']}")
+                        for w in res.get("warnings", []):
+                            print(f"WARNING: {w}", file=sys.stderr)
+                    return 0
+                if act == "update":
+                    res = _pr.update_plugin(args.plugin_id, approve_escalation=bool(args.yes))
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"updated {len(res['updated'])} plugin(s), {len(res['errors'])} error(s)")
+                    return 0 if res["ok"] else 1
+                if act == "preset":
+                    res = _pr.apply_preset(args.preset_name)
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"preset applied: {res['preset']} (disabled={len(res['disabled'])})")
+                    return 0
+                if act == "dump":
+                    res = _pr.dump_plugins()
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"preset={res['preset']} lockfile={res['lockfile']} plugins={len(res['plugins'])}")
+                        for p in res["plugins"]:
+                            sha = (p.get("tree_sha256") or "-")[:12]
+                            print(f"  {p['id']}  origin={p['origin']}  health={p['health']}  sha256={sha}")
+                    return 0
+                if act == "refresh":
+                    ucfg = load_user_config()
+                    custom_regs = ucfg.get("plugin_registries") if isinstance(ucfg, dict) else None
+                    res = _pr.refresh_registry_cache(
+                        url=args.url,
+                        timeout=args.timeout,
+                        custom_registries=custom_regs if isinstance(custom_regs, list) else None,
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"refreshed registry cache ({res['count']} entries) -> {res['path']}")
+                    return 0
+                if act == "validate":
+                    res = _pr.validate_plugin_dir(args.path)
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        if res["ok"]:
+                            print(f"OK: {res['manifest']['id']}@{res['manifest']['version']} (sha256={res['tree_sha256'][:12]}...)")
+                        else:
+                            for err in res["errors"]:
+                                print(f"ERROR: {err}", file=sys.stderr)
+                    return 0 if res["ok"] else 1
+            except _pr.PluginError as exc:
+                if getattr(args, "json", False):
+                    print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Error: {exc}", file=sys.stderr)
+                return 1
+
         if args.cmd == "scores":
             import routing_scores as _rs
 
