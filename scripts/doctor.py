@@ -747,19 +747,32 @@ def check_degraded_routing_scores(
     config: dict[str, Any] | None = None,
     state_dir: pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Surface empirically degraded (target, scene) buckets with remediation hints (#183)."""
+    """Surface empirically degraded active (target, scene) buckets with remediation hints (#183, #195)."""
+    import role_pool
     import routing_scores
 
     cfg = config if isinstance(config, dict) else backends.load_user_config()
     sdir = state_dir if state_dir is not None else _live_state_dir()
     rows = routing_scores.list_scores(state_dir=sdir, user_config=cfg)
-    degraded = [r for r in rows if str(r.get("band") or "").lower() == "degraded"]
+    all_degraded = [r for r in rows if str(r.get("band") or "").lower() == "degraded"]
+    active_keys = role_pool.get_active_target_keys(cfg)
+    if active_keys:
+        degraded = [r for r in all_degraded if str(r.get("target_key") or "") in active_keys]
+        retired_count = len(all_degraded) - len(degraded)
+    else:
+        degraded = all_degraded
+        retired_count = 0
     if not degraded:
+        detail = (
+            f"No active degraded (target, scene) buckets ({retired_count} retired historical bucket(s) ignored; run `offload.py scores list`)."
+            if retired_count > 0
+            else "No empirically degraded (target, scene) buckets detected."
+        )
         return _check(
             "degraded_scores",
             "Empirical routing health",
             "PASS",
-            "No empirically degraded (target, scene) buckets detected.",
+            detail,
         )
     summary = ", ".join(
         f"{r.get('target_key')} @ {r.get('bucket')} (score={r.get('score')}, n_eff={r.get('n_eff')})"
@@ -767,6 +780,8 @@ def check_degraded_routing_scores(
     )
     if len(degraded) > 4:
         summary += f" (+{len(degraded) - 4} more)"
+    if retired_count > 0:
+        summary += f" ({retired_count} retired bucket(s) omitted)"
     return _check(
         "degraded_scores",
         "Empirical routing health",

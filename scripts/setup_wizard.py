@@ -737,6 +737,14 @@ def build_show_payload(
         b["billing"] = w_bill
         worker_bill_map[bname] = w_bill
     score_rows = _rs.list_scores(state_dir=state_dir if state_dir is not None else job_store.STATE_DIR, user_config=cfg)
+    active_target_keys = _rp.get_active_target_keys(cfg)
+    all_degraded_rows = [r for r in score_rows if str(r.get("band") or "").lower() == "degraded"]
+    if active_target_keys:
+        active_degraded_rows = [r for r in all_degraded_rows if str(r.get("target_key") or "") in active_target_keys]
+        retired_degraded_count = len(all_degraded_rows) - len(active_degraded_rows)
+    else:
+        active_degraded_rows = all_degraded_rows
+        retired_degraded_count = 0
     degraded_scores = [
         {
             "target_key": str(r.get("target_key") or ""),
@@ -745,8 +753,7 @@ def build_show_payload(
             "n_eff": r.get("n_eff"),
             "remediation": "Run `offload.py scores list`, reorder `role_pool`, or set `fallback.quality_demotion='auto_same_tier'`.",
         }
-        for r in score_rows
-        if str(r.get("band") or "").lower() == "degraded"
+        for r in active_degraded_rows
     ]
     obs_by_tk: dict[str, bool | None] = {}
     for srow in score_rows:
@@ -776,6 +783,7 @@ def build_show_payload(
         "pools": pools,
         "route_groups": route_groups_out,
         "degraded_scores": degraded_scores,
+        "retired_degraded_scores_count": retired_degraded_count,
         "billing": {
             "brain": brain_bill,
             "workers": worker_bill_map,

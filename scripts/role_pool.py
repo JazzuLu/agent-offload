@@ -265,6 +265,38 @@ def candidate_target_key(cand: dict[str, Any]) -> str:
     )
 
 
+def get_active_target_keys(user_config: dict[str, Any] | None = None) -> set[str]:
+    """Return the set of routing_scores target_keys configured in active role_pool/route_groups."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    active: set[str] = set()
+    for gdef in get_route_groups(cfg).values():
+        tk = candidate_target_key(gdef)
+        if tk:
+            active.add(tk)
+    has_role_pool = False
+    for role in ROLE_NAMES:
+        entries = get_role_pool(role, cfg)
+        if entries:
+            has_role_pool = True
+            for cand in entries:
+                tk = candidate_target_key(cand)
+                if tk:
+                    active.add(tk)
+    if not has_role_pool and not active:
+        bmap = cfg.get("backends")
+        if isinstance(bmap, dict):
+            for bname, bcfg in bmap.items():
+                if not isinstance(bcfg, dict):
+                    continue
+                for mk in ("worker_model", "fast_model"):
+                    mval = str(bcfg.get(mk) or "").strip()
+                    if mval:
+                        tk = routing_scores.make_target_key(str(bname), mval)
+                        if tk:
+                            active.add(tk)
+    return active
+
+
 def should_skip_same_gateway(
     failed_cand: dict[str, Any],
     next_cand: dict[str, Any],
