@@ -939,6 +939,65 @@ def last_offload_marker_path(
     return resolve_state_dir(state_dir) / f"last_offload_{digest}.ts"
 
 
+STATE_FILE_GC_TTL_SECONDS = 14 * 86400  # 14 days
+STATE_FILE_GC_MIN_INTERVAL_SECONDS = 3600  # throttle lazy GC per state_dir to at most once/hour
+_GC_LAST_RUN_GUARD = threading.Lock()
+_GC_LAST_RUN_BY_DIR: dict[str, float] = {}
+
+
+def prune_stale_state_files(
+    state_dir: str | pathlib.Path | None = None,
+    *,
+    max_age_sec: float = STATE_FILE_GC_TTL_SECONDS,
+    now: float | None = None,
+    min_interval_sec: float = STATE_FILE_GC_MIN_INTERVAL_SECONDS,
+) -> int:
+    """Best-effort lazy GC for stale `last_offload_*.ts` and `guard_*.json` files (> max_age_sec).
+
+    Throttled per state directory (default 1h) unless `min_interval_sec <= 0`.
+    Safe under concurrent access: skips symlinks, ignores missing/locked files,
+    and never removes files modified within `max_age_sec`.
+    """
+    target_dir = resolve_state_dir(state_dir)
+    if not target_dir.is_dir():
+        return 0
+    now_ts = time.time() if now is None else float(now)
+    if min_interval_sec > 0:
+        try:
+            dir_key = str(target_dir.resolve())
+        except OSError:
+            dir_key = str(target_dir)
+        with _GC_LAST_RUN_GUARD:
+            last_ts = _GC_LAST_RUN_BY_DIR.get(dir_key, 0.0)
+            if now_ts - last_ts < min_interval_sec:
+                return 0
+            _GC_LAST_RUN_BY_DIR[dir_key] = now_ts
+
+    cutoff = now_ts - max(0.0, float(max_age_sec))
+    removed = 0
+    try:
+        entries = list(os.scandir(target_dir))
+    except OSError:
+        return 0
+    for entry in entries:
+        name = entry.name
+        if not (
+            (name.startswith("last_offload_") and name.endswith(".ts"))
+            or (name.startswith("guard_") and name.endswith(".json"))
+        ):
+            continue
+        try:
+            if not entry.is_file(follow_symlinks=False):
+                continue
+            st = entry.stat(follow_symlinks=False)
+            if st.st_mtime < cutoff:
+                os.unlink(entry.path)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
 def touch_last_offload_marker(
     cwd: str | pathlib.Path | None = None,
     *,
@@ -960,6 +1019,7 @@ def touch_last_offload_marker(
                 os.chmod(marker, 0o600)
             except OSError:
                 pass
+        prune_stale_state_files(marker.parent)
         return marker
     except OSError:
         return None
