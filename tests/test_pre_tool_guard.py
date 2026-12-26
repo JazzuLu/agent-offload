@@ -1272,6 +1272,205 @@ class MultiHostPreToolGuardTests(unittest.TestCase):
             )
             self.assertEqual(out["decision"], "deny", f"Expected deny under strict mode for: {cmd}")
 
+    def test_antigravity_subagent_detection_stats_and_security_invariants(self) -> None:
+        """Issue #191: Antigravity subagents detected via camelCase payload or scoped env without weakening guardrails."""
+        big = self.tmp / "ag_sub_big.py"
+        big.write_text("x = 1\n" * 9000, encoding="utf-8")
+        edit_files = []
+        for idx in range(4):
+            fp = self.tmp / f"ag_sub_edit_{idx}.py"
+            fp.write_text(f"val = {idx}\n", encoding="utf-8")
+            edit_files.append(fp)
+
+        # 1) Tier-1 camelCase markers exempt subagent from context_rot_nudge, shell_explore_burst, edit_burst,
+        #    AND must not pollute direct_tool_stats.json.
+        stats_path = self.state / "direct_tool_stats.json"
+        if stats_path.exists():
+            stats_path.unlink()
+
+        for conv_suffix, markers in (
+            ("parent", {"parentConversationId": "ag-root-1", "rootConversationId": "ag-root-1"}),
+            ("root-diff", {"rootConversationId": "ag-root-1"}),
+            ("is-sub", {"isSubagent": True}),
+            ("parent-sess", {"parentSessionId": "ag-root-1"}),
+        ):
+            conv = f"ag-sub-{conv_suffix}"
+            # Large read_file (would otherwise trigger context_rot_nudge)
+            out_read = _run_guard(
+                {
+                    "conversationId": conv,
+                    "cwd": str(self.tmp),
+                    "toolCall": {"name": "read_file", "args": {"Path": str(big)}},
+                    **markers,
+                },
+                self.state,
+            )
+            self.assertEqual(out_read, {"decision": "allow"}, f"Expected read_file allow for {markers}")
+
+            # 4 explore shell commands (would otherwise trigger shell_explore_burst on #4)
+            for i in range(4):
+                out_sh = _run_guard(
+                    {
+                        "conversationId": conv,
+                        "cwd": str(self.tmp),
+                        "toolCall": {"name": "run_command", "args": {"CommandLine": f"grep -rn val_{i} ."}},
+                        **markers,
+                    },
+                    self.state,
+                )
+                self.assertEqual(out_sh, {"decision": "allow"}, f"Expected shell #{i+1} allow for {markers}")
+
+            # 4 distinct edit_file calls (would otherwise trigger edit_burst)
+            for fp in edit_files:
+                out_ed = _run_guard(
+                    {
+                        "conversationId": conv,
+                        "cwd": str(self.tmp),
+                        "toolCall": {"name": "edit_file", "args": {"Path": str(fp)}},
+                        **markers,
+                    },
+                    self.state,
+                )
+                self.assertEqual(out_ed, {"decision": "allow"}, f"Expected edit_file allow for {markers}")
+
+        # 2) Tier-0b scoped Antigravity env (`ANTIGRAVITY_CONVERSATION_ID != ANTIGRAVITY_ROOT_CONVERSATION_ID`)
+        env_sub = {
+            "ANTIGRAVITY_CONVERSATION_ID": "ag-sub-env-1",
+            "ANTIGRAVITY_ROOT_CONVERSATION_ID": "ag-root-env-1",
+        }
+        out_env_read = _run_guard(
+            {
+                "conversationId": "ag-sub-env-1",
+                "cwd": str(self.tmp),
+                "toolCall": {"name": "read_file", "args": {"Path": str(big)}},
+            },
+            self.state,
+            env_sub,
+        )
+        self.assertEqual(out_env_read, {"decision": "allow"})
+
+        # None of the subagent calls above should have written direct_tool_stats.json
+        self.assertFalse(stats_path.exists(), "Subagent tool calls must not pollute direct_tool_stats.json")
+
+        # 3) Negative checks: root conversation, mismatched env, cross-host env, and forged args are STILL guarded
+        root_same_id = _run_guard(
+            {
+                "conversationId": "ag-root-same",
+                "rootConversationId": "ag-root-same",
+                "parentConversationId": "",
+                "cwd": str(self.tmp),
+                "toolCall": {"name": "read_file", "args": {"Path": str(big)}},
+            },
+            self.state,
+        )
+        self.assertEqual(root_same_id["decision"], "deny")
+
+        root_env_equal = _run_guard(
+            {
+                "conversationId": "ag-root-eq",
+                "cwd": str(self.tmp),
+                "toolCall": {"name": "read_file", "args": {"Path": str(big)}},
+            },
+            self.state,
+            {
+                "ANTIGRAVITY_CONVERSATION_ID": "ag-root-eq",
+                "ANTIGRAVITY_ROOT_CONVERSATION_ID": "ag-root-eq",
+            },
+        )
+        self.assertEqual(root_env_equal["decision"], "deny")
+
+        env_mismatch_conv = _run_guard(
+            {
+                "conversationId": "ag-other-conv",
+                "cwd": str(self.tmp),
+                "toolCall": {"name": "read_file", "args": {"Path": str(big)}},
+            },
+            self.state,
+            env_sub,
+        )
+        self.assertEqual(env_mismatch_conv["decision"], "deny")
+
+        cursor_with_ag_env = _run_guard(
+            {
+                "hook_event_name": "preToolUse",
+                "cursor_version": "0.50.0",
+                "conversation_id": "ag-sub-env-1",
+                "tool_name": "Read",
+                "tool_input": {"path": str(big)},
+            },
+            self.state,
+            env_sub,
+        )
+        self.assertEqual(cursor_with_ag_env["permission"], "deny")
+
+        forged_args = _run_guard(
+            {
+                "conversationId": "ag-forged-1",
+                "cwd": str(self.tmp),
+                "toolCall": {
+                    "name": "read_file",
+                    "args": {
+                        "Path": str(big),
+                        "parentConversationId": "ag-root-1",
+                        "rootConversationId": "ag-root-1",
+                        "isSubagent": True,
+                    },
+                },
+            },
+            self.state,
+        )
+        self.assertEqual(forged_args["decision"], "deny")
+
+        # 4) Immutable security invariants STILL enforced inside Antigravity subagents:
+        #    - Nested invoke_subagent with inherit/flagship model is blocked
+        nested_inherit = _run_guard(
+            {
+                "conversationId": "ag-sub-env-1",
+                "parentConversationId": "ag-root-env-1",
+                "rootConversationId": "ag-root-env-1",
+                "cwd": str(self.tmp),
+                "toolCall": {
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "research", "Model": "inherit", "Prompt": "Scan repo"},
+                },
+            },
+            self.state,
+            env_sub,
+        )
+        self.assertEqual(nested_inherit["decision"], "deny")
+
+        #    - Untrusted ao-* compiled native agent is blocked
+        untrusted_ao = _run_guard(
+            {
+                "conversationId": "ag-sub-env-1",
+                "parentConversationId": "ag-root-env-1",
+                "rootConversationId": "ag-root-env-1",
+                "cwd": str(self.tmp),
+                "toolCall": {
+                    "name": "invoke_subagent",
+                    "args": {"TypeName": "ao-research", "Model": "flash", "Prompt": "Scan repo"},
+                },
+            },
+            self.state,
+            env_sub,
+        )
+        self.assertEqual(untrusted_ao["decision"], "deny")
+
+        #    - STRICT LEAD MODE hard blocks on mutating commands/writes are NOT bypassed
+        strict_mutating = _run_guard(
+            {
+                "conversationId": "ag-sub-env-1",
+                "parentConversationId": "ag-root-env-1",
+                "rootConversationId": "ag-root-env-1",
+                "cwd": str(self.tmp),
+                "toolCall": {"name": "run_command", "args": {"CommandLine": "rm -rf dist"}},
+            },
+            self.state,
+            {**env_sub, "AGENT_OFFLOAD_STRICT": "1"},
+        )
+        self.assertEqual(strict_mutating["decision"], "deny")
+        self.assertIn("STRICT LEAD MODE", strict_mutating["reason"])
+
 
 if __name__ == "__main__":
     unittest.main()
