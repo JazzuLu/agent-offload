@@ -457,12 +457,15 @@ class PluginRegistryUnitTests(unittest.TestCase):
             env = dict(os.environ)
             env["AGENT_OFFLOAD_CONFIG_DIR"] = str(cfg)
             env["AGENT_OFFLOAD_STATE_ROOT"] = str(st)
+            env["PYTHONIOENCODING"] = "utf-8"
 
             def _run(*cli_args: str) -> subprocess.CompletedProcess:
                 return subprocess.run(
                     [sys.executable, str(SCRIPTS_DIR / "offload.py"), *cli_args],
                     capture_output=True,
                     text=True,
+                    encoding="utf-8",
+                    errors="replace",
                     env=env,
                     timeout=20,
                 )
