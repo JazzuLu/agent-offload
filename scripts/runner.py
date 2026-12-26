@@ -178,35 +178,13 @@ BREAKER_FAILURE_THRESHOLD = 2
 
 
 def _resolve_scene_default_timeout(scene_spec: Any) -> int:
-    """Resolve the enforced default timeout (seconds) for a SceneSpec."""
-    explicit = getattr(scene_spec, "default_timeout", None)
-    if explicit is not None:
-        try:
-            val = int(explicit)
-            if val > 0:
-                return val
-        except (TypeError, ValueError):
-            pass
-    if getattr(scene_spec, "tier", None) == "fast":
-        return DEFAULT_TIMEOUTS["fast"]
-    access = getattr(scene_spec, "access", "read")
-    return DEFAULT_TIMEOUTS.get(access, DEFAULT_TIMEOUTS["read"])
+    from scenes import resolve_scene_default_timeout as _r
+    return _r(scene_spec, DEFAULT_TIMEOUTS)
 
 
 def _should_respect_cooldown(user_cfg: dict[str, Any] | None) -> bool:
-    """Return True unless outage cooldown is explicitly disabled in fallback config."""
-    fb = user_cfg.get("fallback") if isinstance(user_cfg, dict) else None
-    if not isinstance(fb, dict):
-        return True
-    if fb.get("respect_cooldown") is False:
-        return False
-    if "outage_cooldown_sec" in fb:
-        try:
-            if float(fb["outage_cooldown_sec"]) <= 0.0:
-                return False
-        except (TypeError, ValueError):
-            pass
-    return True
+    import role_pool as _rp
+    return _rp.should_respect_cooldown(user_cfg)
 
 
 
@@ -1310,12 +1288,7 @@ def run_offload(
     try:
         evt["scene_timeout_sec"] = int(timeout or _resolve_scene_default_timeout(get_scene(res.scene, cwd=cwd)))
     except Exception:
-        fallback_to = (
-            DEFAULT_TIMEOUTS["fast"]
-            if (res.scene or "").strip().lower() == "fast"
-            else DEFAULT_TIMEOUTS.get(res.access, DEFAULT_TIMEOUTS["read"])
-        )
-        evt["scene_timeout_sec"] = int(timeout or fallback_to)
+        evt["scene_timeout_sec"] = int(timeout or DEFAULT_TIMEOUTS.get("fast" if (res.scene or "").strip().lower() == "fast" else res.access, DEFAULT_TIMEOUTS["read"]))
     if res.headless_mcp_blocked:
         evt["headless_mcp_blocked"] = True
         evt["guardrail_reason"] = "headless_mcp_permission_blocked"
