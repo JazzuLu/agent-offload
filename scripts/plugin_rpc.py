@@ -465,7 +465,7 @@ def check_plugin_circuit_breaker(
         return {"open": False, "consecutive_crashes": 0, "cooldown_remaining_sec": 0.0}
     path = _breaker_file(state_dir)
     now_ts = time.time() if now is None else float(now)
-    with platform_io.file_lock(path):
+    with platform_io.file_lock(path.with_suffix(".lock")):
         data = _load_breaker_map(path)
         rec = data["plugins"].get(plugin_id)
         if not isinstance(rec, dict):
@@ -495,7 +495,7 @@ def record_plugin_breaker_result(
         return {"open": False, "consecutive_crashes": 1 if crashed else 0, "cooldown_remaining_sec": 0.0}
     path = _breaker_file(state_dir)
     now_ts = time.time() if now is None else float(now)
-    with platform_io.file_lock(path):
+    with platform_io.file_lock(path.with_suffix(".lock")):
         data = _load_breaker_map(path)
         plugins = data["plugins"]
         if not crashed:
