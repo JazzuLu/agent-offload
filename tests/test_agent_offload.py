@@ -1222,7 +1222,10 @@ class TestV13AuditLedgerAndCatalog(unittest.TestCase):
             self.assertEqual(empty["runs_total"], 0)
             self.assertIn("No audit events recorded", audit.format_stats_report(empty))
 
-            now_ts = time.time()
+            # Anchor to local noon so `now_ts - 60` never crosses local/UTC midnight
+            # while remaining within ±12h of wall clock for the CLI `--7d` smoke test.
+            lt = time.localtime()
+            now_ts = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday, 12, 0, 0, lt.tm_wday, lt.tm_yday, -1))
             ev_today = {
                 "v": 1, "ts": now_ts - 60, "event": "run", "outcome": "ok",
                 "scene": "research", "backend": "pi", "duration_ms": 5000,
