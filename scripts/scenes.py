@@ -19,9 +19,10 @@ from __future__ import annotations
 import hashlib
 import pathlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
+import plugin_registry
 from trust import normalize_trust
 
 BUILTIN_SCENES_DIR = pathlib.Path(__file__).resolve().parent.parent / "scenes"
@@ -50,6 +51,11 @@ class SceneSpec:
     round2_prompt: str = ""
     requires_tools: bool = False
     default_timeout: int | None = None
+    role_id: str = ""
+    role_family: str = ""
+    review_compatible: bool = False
+    preferred_role_pool: str = ""
+    output_contract: str = ""
 
     def prompt_for_round(self, round_num: int = 1) -> str:
         """Return the Round-2 lightweight prompt when round_num >= 2 and defined."""
@@ -352,7 +358,8 @@ def _load_scene_file(
         max_rounds = 0
     pref = (meta.get("prefer") or meta.get("preferred_backend") or "").strip().lower() or None
     after = (meta.get("after") or "").strip() if trusted else ""
-    trust_tier = normalize_trust(meta.get("trust"), access=access)
+    raw_trust = meta.get("trust") if meta.get("trust") is not None else meta.get("trust_tier")
+    trust_tier = normalize_trust(raw_trust, access=access)
     requires_tools = _parse_bool(meta.get("requires_tools"), default=(tier != "fast"))
     default_timeout: int | None = None
     raw_to = (meta.get("default_timeout") or meta.get("timeout") or "").strip()
@@ -363,6 +370,14 @@ def _load_scene_file(
                 default_timeout = parsed_to
         except ValueError:
             default_timeout = None
+    role_id = (meta.get("id") or meta.get("role_id") or "").strip()
+    role_family = (meta.get("role_family") or "").strip().lower()
+    review_compatible = _parse_bool(
+        meta.get("review_compatible"),
+        default=(role_family == "reviewer" or name in ("review-diff", "check-plan", "ux-ui-review")),
+    )
+    preferred_role_pool = (meta.get("preferred_role_pool") or "").strip().lower()
+    output_contract = (meta.get("output_contract") or "").strip()
     return SceneSpec(
         name=name,
         access=access,
@@ -381,6 +396,11 @@ def _load_scene_file(
         round2_prompt=round2_prompt,
         requires_tools=requires_tools,
         default_timeout=default_timeout,
+        role_id=role_id,
+        role_family=role_family,
+        review_compatible=review_compatible,
+        preferred_role_pool=preferred_role_pool,
+        output_contract=output_contract,
     )
 
 
@@ -426,13 +446,32 @@ def load_all_scenes(cwd: str | None = None) -> dict[str, SceneSpec]:
     return registry
 
 
-def get_scene(name: str, cwd: str | None = None) -> SceneSpec:
+def get_scene(
+    name: str,
+    cwd: str | None = None,
+    *,
+    config_dir: str | pathlib.Path | None = None,
+) -> SceneSpec:
     scenes = load_all_scenes(cwd)
     key = (name or "research").strip().lower()
-    if key not in scenes:
+    role_info = plugin_registry.resolve_role_slug(key, config_dir=config_dir)
+    if key in scenes:
+        spec = scenes[key]
+    elif role_info["slug"] in scenes:
+        spec = scenes[role_info["slug"]]
+    else:
         avail = ", ".join(sorted(scenes.keys()))
         raise ValueError(f"Unknown scene {name!r}. Available scenes: {avail}")
-    return scenes[key]
+
+    plugin_id = role_info.get("plugin_id")
+    if spec.source == "builtin" and plugin_id and not role_info.get("enabled", True):
+        raise ValueError(
+            f"[CONFIG_ERROR] Built-in role '{plugin_id}' is disabled. "
+            f"Re-enable with `offload.py plugin on {plugin_id}`."
+        )
+    if not spec.role_id and plugin_id:
+        spec = replace(spec, role_id=str(plugin_id))
+    return spec
 
 
 def list_scenes_summary(cwd: str | None = None) -> list[dict[str, Any]]:

@@ -120,8 +120,11 @@ def _cli() -> int:
     ps.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     ps.add_argument("--json", action="store_true")
 
-    pr = sub.add_parser("run", help="Run a single offloaded task using any scene & backend")
-    pr.add_argument("--scene", "-s", default="research", help="Scene name (research|exec|fast|independent-plan|review-diff|fact-check|custom)")
+    pr = sub.add_parser("run", help="Run a single offloaded task using any scene/role & backend")
+    pr.add_argument("--scene", "-s", default=None, help="Scene/role name (research|exec|fast|independent-plan|check-plan|review-diff|ux-ui-review|fact-check|builtin/<role>)")
+    pr.add_argument("--role", default=None, help="Alias for --scene (accepts legacy scene slugs or builtin/<role> IDs)")
+    pr.add_argument("--roles", action="append", default=None, help="Comma-separated or repeatable read-only roles for shared-round multi-role review committee")
+    pr.add_argument("--pack", default=None, help="Committee role pack ID (e.g. builtin/pack-spec-review) for shared-round multi-role review")
     pr.add_argument("--prompt", "-p", required=True)
     pr.add_argument("--cwd", default=None)
     pr.add_argument("--backend", "-b", default=None, help="Backend override: auto|pi|opencode|kimi|claude|grok|codex|gemini|api|acp|custom")
@@ -157,7 +160,8 @@ def _cli() -> int:
     pb.add_argument("--json", action="store_true")
 
     pstart = sub.add_parser("start", help="Dispatch one offloaded task in the background and return a job_id immediately (<50ms)")
-    pstart.add_argument("--scene", "-s", default="research")
+    pstart.add_argument("--scene", "-s", default=None)
+    pstart.add_argument("--role", default=None, help="Alias for --scene (accepts legacy scene slugs or builtin/<role> IDs)")
     pstart.add_argument("--prompt", "-p", required=True)
     pstart.add_argument("--cwd", default=None)
     pstart.add_argument("--backend", "-b", default=None)
@@ -1087,10 +1091,22 @@ def _cli() -> int:
                 return 1
             return 0
         if args.cmd == "run":
-            if args.council:
-                if (args.scene or "research").strip().lower() != "review-diff":
-                    raise OffloadPolicyError("`--council` is only supported with `--scene review-diff`.")
+            if args.scene and args.role and args.scene.strip().lower() != args.role.strip().lower():
+                raise OffloadPolicyError(
+                    f"[CONFIG_ERROR] Conflicting --scene ({args.scene!r}) and --role ({args.role!r}); pass only one."
+                )
+            effective_scene = args.role or args.scene or "research"
+            roles_list: list[str] = []
+            for item in args.roles or []:
+                roles_list.extend(p.strip() for p in str(item).split(",") if p.strip())
+            if args.council or roles_list or args.pack:
                 import council as _council
+                if not roles_list and not args.pack:
+                    norm_scene = effective_scene.strip().lower()
+                    if norm_scene not in ("review-diff", "code-reviewer", "builtin/code-reviewer"):
+                        raise OffloadPolicyError(
+                            "`--council` is only supported with `--scene review-diff` (or pass `--roles` / `--pack`)."
+                        )
                 cm_list: list[str] = []
                 for item in args.council_models or []:
                     cm_list.extend(p.strip() for p in str(item).split(",") if p.strip())
@@ -1099,6 +1115,8 @@ def _cli() -> int:
                     cwd=args.cwd,
                     files=args.files,
                     council_models=cm_list or None,
+                    roles=roles_list or None,
+                    pack=args.pack,
                     thinking=args.thinking,
                     session_id=args.session_id,
                     allow_brain=args.allow_brain,
@@ -1117,7 +1135,7 @@ def _cli() -> int:
                 return 0 if cres.ok else 1
             res = run_offload(
                 prompt=args.prompt,
-                scene=args.scene,
+                scene=effective_scene,
                 cwd=args.cwd,
                 backend=args.backend,
                 files=args.files,
@@ -1230,8 +1248,13 @@ def _cli() -> int:
             )
         if args.cmd in ("start", "status", "result", "cancel", "_job-worker"):
             if args.cmd == "start":
+                if args.scene and args.role and args.scene.strip().lower() != args.role.strip().lower():
+                    raise OffloadPolicyError(
+                        f"[CONFIG_ERROR] Conflicting --scene ({args.scene!r}) and --role ({args.role!r}); pass only one."
+                    )
+                start_scene = args.role or args.scene or "research"
                 info = jobs.start_job(
-                    prompt=args.prompt, scene=args.scene, cwd=args.cwd, backend=args.backend,
+                    prompt=args.prompt, scene=start_scene, cwd=args.cwd, backend=args.backend,
                     files=args.files, web=args.web, fff=args.fff, allow_read=args.allow_read,
                     context_files=args.context_files, session_id=args.session_id, model=args.model,
                     thinking=args.thinking, allow_brain=args.allow_brain,

@@ -756,6 +756,19 @@ _CONNECTOR_ALIAS_INDEX: dict[str, int] = {alias: i for i, alias in enumerate(_CO
 _HOST_ID_ORDER: tuple[str, ...] = ("cursor", "claude-code", "codex", "antigravity")
 _HOST_ID_INDEX: dict[str, int] = {host_id: i for i, host_id in enumerate(_HOST_ID_ORDER)}
 
+# Canonical built-in role order (Spec 02 §3). Unknown roles sort by plugin id.
+_CANONICAL_ROLE_ORDER: tuple[str, ...] = (
+    "researcher",
+    "builder",
+    "fast-worker",
+    "architect",
+    "code-reviewer",
+    "plan-checker",
+    "ux-ui-reviewer",
+    "fact-checker",
+)
+_ROLE_ORDER_INDEX: dict[str, int] = {slug: i for i, slug in enumerate(_CANONICAL_ROLE_ORDER)}
+
 
 def _transport_dict(manifest: dict[str, Any] | None) -> dict[str, Any]:
     if not isinstance(manifest, dict):
@@ -825,6 +838,170 @@ def connector_alias_map(repo_root: str | pathlib.Path | None = None) -> dict[str
         if key and key not in mapping:
             mapping[key] = pid
     return mapping
+
+
+def _role_scene_slug(manifest: dict[str, Any]) -> str:
+    alias = manifest.get("legacy_alias")
+    if isinstance(alias, str) and alias.strip():
+        return alias.strip().lower()
+    entry = _transport_dict(manifest).get("entry")
+    if isinstance(entry, str) and entry.strip():
+        return pathlib.Path(entry.strip()).stem.lower()
+    pid = str(manifest.get("id") or "")
+    return pid.split("/", 1)[1].lower() if "/" in pid else pid.lower()
+
+
+def list_builtin_roles(repo_root: str | pathlib.Path | None = None) -> list[dict[str, Any]]:
+    """Built-in ``kind=role`` manifests in canonical Spec 02 order."""
+    plugins = load_builtin_plugins(repo_root)
+    roles = [item for item in plugins.values() if item.get("kind") == "role"]
+
+    def _sort_key(manifest: dict[str, Any]) -> tuple[Any, ...]:
+        pid = str(manifest.get("id") or "")
+        short = pid.split("/", 1)[1] if "/" in pid else pid
+        if short in _ROLE_ORDER_INDEX:
+            return (0, _ROLE_ORDER_INDEX[short], pid)
+        return (1, pid, "")
+
+    roles.sort(key=_sort_key)
+    return roles
+
+
+def role_alias_map(repo_root: str | pathlib.Path | None = None) -> dict[str, str]:
+    """Map legacy scene slugs, short role names, and full ``builtin/<role>`` IDs to scene slugs."""
+    mapping: dict[str, str] = {}
+    for manifest in list_builtin_roles(repo_root):
+        pid = str(manifest.get("id") or "").strip().lower()
+        slug = _role_scene_slug(manifest)
+        if not pid or not slug:
+            continue
+        short = pid.split("/", 1)[1] if "/" in pid else pid
+        for key in (slug, short, pid):
+            if key and key not in mapping:
+                mapping[key] = slug
+    return mapping
+
+
+def role_id_for_slug(raw: str, repo_root: str | pathlib.Path | None = None) -> str | None:
+    """Resolve a legacy scene slug, short role name, or ``builtin/<role>`` ID to its plugin ID."""
+    key = (raw or "").strip().lower()
+    if not key:
+        return None
+    for manifest in list_builtin_roles(repo_root):
+        pid = str(manifest.get("id") or "").strip().lower()
+        slug = _role_scene_slug(manifest)
+        short = pid.split("/", 1)[1] if "/" in pid else pid
+        if key in (slug, short, pid):
+            return str(manifest.get("id"))
+    return None
+
+
+def resolve_role_slug(
+    raw: str,
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    repo_root: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Resolve a role/scene identifier to canonical scene slug, plugin ID, and toggle state."""
+    key = (raw or "").strip().lower()
+    if key.startswith("plugin:"):
+        key = key[len("plugin:"):].strip()
+    aliases = role_alias_map(repo_root)
+    slug = aliases.get(key, key)
+    pid = role_id_for_slug(key, repo_root) or role_id_for_slug(slug, repo_root)
+    manifest = load_builtin_plugins(repo_root).get(pid) if pid else None
+    enabled = True
+    if pid:
+        state = load_plugins_state(config_dir)
+        disabled = set(state.get("disabled") or [])
+        enabled = pid not in disabled
+    return {
+        "slug": slug,
+        "plugin_id": pid,
+        "enabled": enabled,
+        "manifest": manifest,
+    }
+
+
+def resolve_pack_roles(
+    pack_id: str,
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    repo_root: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Resolve a committee pack (e.g. ``builtin/pack-spec-review``) to its member role IDs & slugs."""
+    raw = (pack_id or "").strip().lower()
+    if raw.startswith("plugin:"):
+        raw = raw[len("plugin:"):].strip()
+    if not raw:
+        raise ValueError("[CONFIG_ERROR] Empty pack id.")
+
+    builtins = load_builtin_plugins(repo_root)
+    candidate_ids = [raw]
+    if "/" not in raw:
+        candidate_ids.append(f"builtin/{raw}")
+
+    resolved_pid: str | None = None
+    manifest: dict[str, Any] | None = None
+    for cand in candidate_ids:
+        if cand in builtins:
+            resolved_pid = cand
+            manifest = builtins[cand]
+            break
+
+    cfg_dir = default_config_dir(config_dir)
+    if manifest is None:
+        if not validate_plugin_id(raw):
+            raise ValueError(f"[CONFIG_ERROR] Invalid pack id {pack_id!r}.")
+        lock = load_lockfile(cfg_dir)
+        plugins = lock.get("plugins") if isinstance(lock.get("plugins"), dict) else {}
+        entry = plugins.get(raw) if isinstance(plugins, dict) else None
+        if isinstance(entry, dict):
+            loaded, integrity_err = _verified_manifest_from_lock_entry(cfg_dir, raw, entry)
+            if integrity_err is not None or loaded is None:
+                raise ValueError(integrity_err or f"[UNTRUSTED_PLUGIN_MODIFIED] Pack {raw!r} failed verification.")
+            resolved_pid = raw
+            manifest = loaded
+
+    if manifest is None or not resolved_pid:
+        raise ValueError(f"[CONFIG_ERROR] Unknown pack {pack_id!r}.")
+    if manifest.get("kind") != "pack":
+        raise ValueError(
+            f"[CONFIG_ERROR] Plugin {resolved_pid!r} is kind={manifest.get('kind')!r}, expected 'pack'."
+        )
+    state = load_plugins_state(cfg_dir)
+    if resolved_pid in set(state.get("disabled") or []):
+        raise ValueError(
+            f"[CONFIG_ERROR] Pack '{resolved_pid}' is disabled. Re-enable with `offload.py plugin on {resolved_pid}`."
+        )
+
+    raw_members = _transport_dict(manifest).get("members")
+    if not isinstance(raw_members, list) or not raw_members:
+        raise ValueError(f"[CONFIG_ERROR] Pack '{resolved_pid}' declares no member roles.")
+
+    member_ids: list[str] = []
+    member_slugs: list[str] = []
+    seen_slugs: set[str] = set()
+    for item in raw_members:
+        if not isinstance(item, str) or not item.strip():
+            continue
+        info = resolve_role_slug(item, config_dir=cfg_dir, repo_root=repo_root)
+        slug = str(info.get("slug") or "").strip()
+        if not slug or slug in seen_slugs:
+            continue
+        seen_slugs.add(slug)
+        member_ids.append(str(info.get("plugin_id") or item.strip()))
+        member_slugs.append(slug)
+
+    if not member_slugs:
+        raise ValueError(f"[CONFIG_ERROR] Pack '{resolved_pid}' resolved zero valid role members.")
+
+    return {
+        "pack_id": resolved_pid,
+        "members": member_ids,
+        "slugs": member_slugs,
+        "manifest": manifest,
+    }
 
 
 def _verified_manifest_from_lock_entry(
