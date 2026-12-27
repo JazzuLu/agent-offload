@@ -458,6 +458,21 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.cancel": "Cancel",
         "jobs.partial": "partial harvested",
         "jobs.detail": "Job detail",
+        "jobs.pause.title": "Paused — Action Required",
+        "jobs.pause.clarification": "Clarification",
+        "jobs.pause.authLogin": "Auth Login",
+        "jobs.pause.captcha": "CAPTCHA",
+        "jobs.pause.approval": "Human Approval",
+        "jobs.pause.choicesHint": "Pick a choice to fill the resume command:",
+        "jobs.pause.brainHint": "Brain can also resume clarification programmatically via offload(resume_from_job=\"...\").",
+        "jobs.pause.ttyHint": "Human TTY confirmation required — MCP programmatic approval is blocked.",
+        "jobs.pause.externalUrlWarn": "External HTTPS action URL (verify domain before opening manually):",
+        "jobs.pause.blockedUrlWarn": "Blocked unsafe/local action_url (only external https:// URLs are shown).",
+        "jobs.pause.expiresIn": "Expires in",
+        "jobs.pause.expired": "Expired — start a fresh job",
+        "jobs.pause.resumedBy": "Resumed by",
+        "jobs.pause.copyCmd": "Copy CLI Command",
+        "jobs.pause.copyUrl": "Copy URL",
         "audit.title": "3. Audit Timeline & Trace Inspector",
         "audit.viewEvents": "Events",
         "audit.viewChains": "Task Chains",
@@ -636,6 +651,21 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.cancel": "取消",
         "jobs.partial": "已收集部分结果",
         "jobs.detail": "任务详情",
+        "jobs.pause.title": "已暂停 — 等待处理",
+        "jobs.pause.clarification": "补充澄清",
+        "jobs.pause.authLogin": "登录认证",
+        "jobs.pause.captcha": "人机验证",
+        "jobs.pause.approval": "人工审批",
+        "jobs.pause.choicesHint": "点击选项预填恢复命令：",
+        "jobs.pause.brainHint": "Brain 也可通过 offload(resume_from_job=\"...\") 自动恢复澄清类暂停。",
+        "jobs.pause.ttyHint": "必须在交互式 TTY 中由人工确认 — MCP 自动审批已硬拦截。",
+        "jobs.pause.externalUrlWarn": "外部 HTTPS 链接（手动打开前请核对域名）：",
+        "jobs.pause.blockedUrlWarn": "已拦截不安全或本机 action_url（仅展示外部 https:// 链接）。",
+        "jobs.pause.expiresIn": "剩余有效期",
+        "jobs.pause.expired": "已过期 — 请重新发起任务",
+        "jobs.pause.resumedBy": "已恢复至子任务",
+        "jobs.pause.copyCmd": "复制 CLI 命令",
+        "jobs.pause.copyUrl": "复制链接",
         "audit.title": "3. 审计时间线与 Trace 检查器",
         "audit.viewEvents": "单次事件",
         "audit.viewChains": "任务链",
@@ -870,6 +900,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .guard-block { border: 1px solid var(--err); border-radius: 6px; padding: 10px 12px; margin: 4px 0 14px; }
   .guard-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--err); margin-bottom: 4px; }
   .guard-msg { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
+  .pause-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
+  .pause-card { border: 1px solid var(--warn); background: rgba(245, 158, 11, 0.08); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pause-card.expired { border-color: var(--err); background: rgba(239, 68, 68, 0.08); opacity: .88; }
+  .pause-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .pause-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
+  .pause-expiry { font-family: var(--mono); font-size: 11px; color: var(--warn); }
+  .pause-expiry.expired { color: var(--err); font-weight: 600; }
+  .pause-prompt { font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .pause-choices { display: flex; flex-wrap: wrap; gap: 6px; }
+  .choice-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
+  .choice-chip.active { border-color: var(--accent); color: var(--accent); }
+  .pause-cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .pause-cmd { font-family: var(--mono); font-size: 11.5px; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; word-break: break-all; flex: 1 1 260px; }
+  .pause-warn { font-size: 11.5px; color: var(--warn); }
+  .pause-note { font-size: 11.5px; color: var(--muted); }
 </style>
 </head>
 <body>
@@ -910,6 +955,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <h2 data-i18n="jobs.title">2. Live Async Job Board (6-State)</h2>
       <span class="muted mono num" id="jobCount"></span>
     </div>
+    <div id="jobsPauseList" class="pause-list"></div>
     <div id="jobsBody"></div>
   </section>
 
@@ -1149,9 +1195,141 @@ function renderKPIs() {
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
 }
 
+function _isSafeExternalHttpsUrl(raw) {
+  if (!raw || typeof raw !== 'string') return false;
+  if (/[\r\n\t\s]/.test(raw.trim())) return false;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:' || u.username || u.password) return false;
+    const host = (u.hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!host) return false;
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+    if (host === '::1' || host === '0.0.0.0' || host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') || host.startsWith('169.254.')) return false;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(host) || /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host)) return false;
+    if (/^(fc|fd|fe80|::ffff:)/i.test(host)) return false;
+    if (!host.includes('.') && !host.includes(':')) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function _formatPauseExpiry(expiresAt) {
+  if (!expiresAt || typeof expiresAt !== 'string') return { expired: false, label: '' };
+  const ts = Date.parse(expiresAt);
+  if (!isFinite(ts)) return { expired: false, label: '' };
+  const diffSec = Math.floor((ts - Date.now()) / 1000);
+  if (diffSec <= 0) return { expired: true, label: t('jobs.pause.expired') };
+  const hrs = Math.floor(diffSec / 3600);
+  const mins = Math.floor((diffSec % 3600) / 60);
+  const secs = diffSec % 60;
+  const dur = hrs > 0 ? (hrs + 'h ' + mins + 'm') : (mins + 'm ' + secs + 's');
+  return { expired: false, label: t('jobs.pause.expiresIn') + ' ' + dur };
+}
+
+function _shellQuoteArg(s) {
+  const clean = String(s || '').replace(/[\r\n]+/g, ' ');
+  return "'" + clean.replace(/'/g, "'\\''") + "'";
+}
+
+function _buildNeedsInputPauseCard(job) {
+  const ir = (job && job.input_request) || {};
+  const kind = String(ir.kind || 'clarification');
+  const jobId = String((job && job.job_id) || '');
+  const exp = _formatPauseExpiry(ir.expires_at);
+  const resumedBy = job && job.resumed_by ? String(job.resumed_by) : '';
+
+  const card = _el('div', 'pause-card' + (exp.expired ? ' expired' : ''));
+  card.dataset.jobId = jobId;
+
+  const head = _el('div', 'pause-head');
+  const left = _el('div', 'controls');
+  const kindMap = {
+    clarification: t('jobs.pause.clarification'),
+    auth_login: t('jobs.pause.authLogin'),
+    captcha: t('jobs.pause.captcha'),
+    approval: t('jobs.pause.approval'),
+  };
+  left.appendChild(_el('span', 'pause-kind', kindMap[kind] || kind));
+  left.appendChild(_el('span', 'mono', jobId));
+  if (resumedBy) {
+    left.appendChild(_el('span', 'pill', t('jobs.pause.resumedBy') + ': ' + resumedBy));
+  }
+  head.appendChild(left);
+  if (exp.label) {
+    head.appendChild(_el('span', 'pause-expiry' + (exp.expired ? ' expired' : ''), exp.label));
+  }
+  card.appendChild(head);
+
+  if (ir.prompt) {
+    card.appendChild(_el('div', 'pause-prompt', String(ir.prompt)));
+  }
+
+  if (kind === 'clarification') {
+    const choices = Array.isArray(ir.choices) ? ir.choices : [];
+    const defaultChoice = choices.length ? String(choices[0]) : '<your reply>';
+    const defaultCmd = 'python3 scripts/offload.py resume ' + jobId + ' --input ' + _shellQuoteArg(defaultChoice);
+    if (choices.length && !exp.expired && !resumedBy) {
+      card.appendChild(_el('div', 'pause-note', t('jobs.pause.choicesHint')));
+      const row = _el('div', 'pause-choices');
+      choices.forEach(function (ch, idx) {
+        const btn = _el('button', 'choice-chip' + (idx === 0 ? ' active' : ''), String(ch));
+        btn.dataset.act = 'pick-pause-choice';
+        btn.dataset.jobId = jobId;
+        btn.dataset.choice = String(ch);
+        row.appendChild(btn);
+      });
+      card.appendChild(row);
+    }
+    if (!exp.expired && !resumedBy) {
+      const cmdRow = _el('div', 'pause-cmd-row');
+      const codeEl = _el('code', 'pause-cmd', defaultCmd);
+      const copyBtn = _el('button', '', t('jobs.pause.copyCmd'));
+      copyBtn.dataset.act = 'copy-text';
+      copyBtn.dataset.copyText = defaultCmd;
+      cmdRow.appendChild(codeEl);
+      cmdRow.appendChild(copyBtn);
+      card.appendChild(cmdRow);
+      card.appendChild(_el('div', 'pause-note', t('jobs.pause.brainHint')));
+    }
+  } else {
+    if (ir.action_url && _isSafeExternalHttpsUrl(ir.action_url)) {
+      card.appendChild(_el('div', 'pause-warn', t('jobs.pause.externalUrlWarn')));
+      const urlRow = _el('div', 'pause-cmd-row');
+      urlRow.appendChild(_el('code', 'pause-cmd', String(ir.action_url)));
+      const copyUrlBtn = _el('button', '', t('jobs.pause.copyUrl'));
+      copyUrlBtn.dataset.act = 'copy-text';
+      copyUrlBtn.dataset.copyText = String(ir.action_url);
+      urlRow.appendChild(copyUrlBtn);
+      card.appendChild(urlRow);
+    } else if (ir.action_url_blocked) {
+      card.appendChild(_el('div', 'pause-warn', t('jobs.pause.blockedUrlWarn')));
+    }
+    if (!exp.expired && !resumedBy) {
+      const ttyCmd = 'python3 scripts/offload.py resume ' + jobId + ' --confirmed';
+      const cmdRow = _el('div', 'pause-cmd-row');
+      cmdRow.appendChild(_el('code', 'pause-cmd', ttyCmd));
+      const copyBtn = _el('button', '', t('jobs.pause.copyCmd'));
+      copyBtn.dataset.act = 'copy-text';
+      copyBtn.dataset.copyText = ttyCmd;
+      cmdRow.appendChild(copyBtn);
+      card.appendChild(cmdRow);
+      card.appendChild(_el('div', 'pause-note', t('jobs.pause.ttyHint')));
+    }
+  }
+  return card;
+}
+
 function renderJobs() {
   const list = (snap && snap.jobs) || [];
   document.getElementById('jobCount').textContent = list.length + ' ' + t('jobs.count');
+  const pauseHost = document.getElementById('jobsPauseList');
+  if (pauseHost) {
+    pauseHost.textContent = '';
+    list.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
+      pauseHost.appendChild(_buildNeedsInputPauseCard(j));
+    });
+  }
   if (!list.length) {
     document.getElementById('jobsBody').innerHTML = '<div class="empty">' + esc(t('jobs.empty')) + '</div>';
     return;
@@ -1695,7 +1873,13 @@ function renderDrawer() {
   if (drawerState.kind === 'plugin') { renderPluginDrawer(box, drawerState.data || {}); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(drawerState.data || {});
-  else if (drawerState.kind === 'job') box.innerHTML = jobDetailHtml(drawerState.data || {});
+  else if (drawerState.kind === 'job') {
+    const jd = drawerState.data || {};
+    box.innerHTML = jobDetailHtml(jd);
+    if (jd.status === 'needs_input' && jd.input_request) {
+      box.prepend(_buildNeedsInputPauseCard(jd));
+    }
+  }
   else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(drawerState.data || {});
   else box.innerHTML = traceDetailHtml(drawerState.data || {});
 }
@@ -1814,6 +1998,23 @@ document.addEventListener('click', function (ev) {
   if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1'); return; }
   if (act === 'open-plugin') { openPluginDetail(tEl.dataset.pluginId); return; }
   if (act === 'open-cli-guide') { openCliGuide(); return; }
+  if (act === 'pick-pause-choice') {
+    let card = tEl;
+    while (card && !(card.classList && card.classList.contains('pause-card'))) {
+      card = card.parentElement;
+    }
+    if (card) {
+      const jid = tEl.dataset.jobId || card.dataset.jobId || '';
+      const choice = tEl.dataset.choice || '';
+      const cmd = 'python3 scripts/offload.py resume ' + jid + ' --input ' + _shellQuoteArg(choice);
+      card.querySelectorAll('.choice-chip').forEach(function (c) { c.classList.toggle('active', c === tEl); });
+      const codeEl = card.querySelector('.pause-cmd');
+      if (codeEl) codeEl.textContent = cmd;
+      const copyBtn = card.querySelector('[data-act="copy-text"]');
+      if (copyBtn) copyBtn.dataset.copyText = cmd;
+    }
+    return;
+  }
   if (act === 'copy-text') {
     const txt = tEl.dataset.copyText || '';
     if (navigator.clipboard && navigator.clipboard.writeText) {

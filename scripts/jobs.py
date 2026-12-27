@@ -35,6 +35,7 @@ import contextlib
 import json
 import os
 import pathlib
+import secrets
 import signal
 import subprocess
 import sys
@@ -47,6 +48,8 @@ import platform_io  # noqa: E402
 import job_store  # noqa: E402
 from job_store import (  # noqa: E402
     ACTIVE_STATES,
+    HUMAN_APPROVAL_KINDS,
+    INPUT_REQUEST_KINDS,
     JOB_STATES,
     MAX_PARTIAL_CHARS,
     NEEDS_BRAIN_MARKER,
@@ -186,11 +189,17 @@ def start_job(
     allow_external: bool = False,
     worktree: bool = False,
     verify_cmd: str | None = None,
+    parent_job_id: str | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
+    _job_id: str | None = None,
 ) -> dict[str, Any]:
     """Persist a ``working`` job record and spawn the detached worker.
 
     Returns ``{job_id, status: "working", job_file, pid}`` without waiting
-    for the worker (well under 50ms).
+    for the worker (well under 50ms). Linked-resume kwargs (#213):
+    ``parent_job_id``/``remote_session_id`` are stored top-level and
+    ``resume_payload`` rides inside ``request`` for the worker.
     """
     if not prompt or not str(prompt).strip():
         raise OffloadPolicyError("Prompt must be non-empty.")
@@ -208,7 +217,7 @@ def start_job(
         except _handoff.HandoffError as exc:
             raise OffloadPolicyError(f"Invalid handoff_from: {exc}") from exc
 
-    job_id = _new_job_id()
+    job_id = _new_job_id() if not _job_id else _validate_job_id(_job_id)
     now_str = _now()
     record: dict[str, Any] = {
         "job_id": job_id,
@@ -231,8 +240,12 @@ def start_job(
         "log_path": None,
         "trace_path": None,
         "handoff_from": normalized_handoff,
+        "parent_job_id": parent_job_id,
+        "remote_session_id": remote_session_id,
+        "resumed_by": None,
         "request": {
             "prompt": prompt,
+            "resume_payload": resume_payload,
             "scene": scene,
             "cwd": cwd,
             "backend": backend,
@@ -293,6 +306,150 @@ def start_job(
         "job_file": str(path),
         "pid": view.get("pid") or worker_pid,
     }
+
+
+# ---------------------------------------------------------------------------
+# Linked resume (needs_input checkpoint -> child job), #213
+# ---------------------------------------------------------------------------
+
+def resume_job(
+    parent_job_id: str,
+    *,
+    user_input: str | None = None,
+    confirmed: bool = False,
+    caller: str = "cli",
+    is_tty: bool | None = None,
+) -> dict[str, Any]:
+    """Resume a ``needs_input`` parent job by dispatching a linked child job.
+
+    Consumes the parent's single-use checkpoint token atomically under the
+    parent's file lock; a human TTY confirmation gate hard-blocks MCP and
+    non-interactive resumes of ``approval``/``auth_login``/``captcha`` kinds.
+    Returns the child job's public info dict.
+    """
+    parent_job_id = job_store.validate_job_id(parent_job_id)
+    path = job_store.job_path(parent_job_id)
+    with job_store.job_lock(path):
+        parent = job_store.read_job(path)
+        status = parent.get("status")
+        if status != "needs_input":
+            raise OffloadPolicyError(
+                f"[CONFIG_ERROR] Job {parent_job_id} is status={status!r}, not 'needs_input'."
+            )
+        if parent.get("checkpoint_consumed") or parent.get("resumed_by") or not parent.get("checkpoint_token"):
+            raise OffloadPolicyError(
+                f"[CHECKPOINT_CONSUMED] Job {parent_job_id} checkpoint has already been consumed "
+                f"(resumed_by={parent.get('resumed_by')})."
+            )
+        input_request = job_store.normalize_input_request(parent.get("input_request"))
+        if input_request is None:
+            raise OffloadPolicyError("[CONFIG_ERROR] Parent job is missing valid input_request.")
+        if job_store.is_input_request_expired(input_request):
+            raise OffloadPolicyError(
+                f"[SESSION_EXPIRED] Input request for job {parent_job_id} expired at "
+                f"{input_request.get('expires_at')}.")
+        kind = input_request["kind"]
+        if kind in job_store.HUMAN_APPROVAL_KINDS:
+            if caller != "cli":
+                raise OffloadPolicyError(
+                    f"[HUMAN_APPROVAL_REQUIRED] Job {parent_job_id} requires human TTY confirmation "
+                    f"for kind={kind!r}; MCP/programmatic resume is forbidden."
+                )
+            if is_tty is not None:
+                tty_ok = bool(is_tty)
+            else:
+                tty_ok = bool(getattr(sys.stdin, "isatty", lambda: False)()) and bool(
+                    getattr(sys.stdout, "isatty", lambda: False)()
+                )
+            if not tty_ok:
+                raise OffloadPolicyError(
+                    f"[HUMAN_APPROVAL_REQUIRED] Job {parent_job_id} (kind={kind!r}) must be resumed "
+                    "by a human in an interactive TTY."
+                )
+            if not confirmed:
+                raise OffloadPolicyError(
+                    f"[HUMAN_APPROVAL_REQUIRED] Pass --confirmed to confirm job {parent_job_id} "
+                    f"(kind={kind!r})."
+                )
+        else:
+            if not (user_input or "").strip() and not confirmed:
+                raise OffloadPolicyError(
+                    f"[CONFIG_ERROR] Clarification resume for job {parent_job_id} requires "
+                    "non-empty --input text."
+                )
+        child_id = _new_job_id()
+        orig_token = parent.get("checkpoint_token")
+        parent_req = dict(parent.get("request") or {})
+        remote_sid = parent.get("remote_session_id")
+
+        parent["checkpoint_consumed"] = True
+        parent["checkpoint_token"] = None
+        parent["resumed_by"] = child_id
+        parent["resumed_at"] = job_store.now_iso()
+        job_store.write_job(path, parent)
+
+    prompt = str(parent_req.get("prompt") or "").strip()
+    if kind == "clarification":
+        note = (user_input or "").strip()
+        prompt = f"{prompt}\n\n[RESUME] The user clarified: {note}" if note else f"{prompt}\n\n[RESUME] Confirmed by the user; continue."
+    else:
+        prompt = f"{prompt}\n\n[RESUME] The user approved continuing this task in an interactive TTY."
+
+    try:
+        info = start_job(
+            prompt,
+            scene=str(parent_req.get("scene") or "research"),
+            cwd=parent_req.get("cwd"),
+            backend=parent_req.get("backend"),
+            files=parent_req.get("files"),
+            web=bool(parent_req.get("web", False)),
+            fff=parent_req.get("fff"),
+            allow_read=bool(parent_req.get("allow_read", False)),
+            context_files=bool(parent_req.get("context_files", False)),
+            session_id=parent_req.get("session_id"),
+            model=parent_req.get("model"),
+            thinking=parent_req.get("thinking"),
+            allow_brain=bool(parent_req.get("allow_brain", False)),
+            allow_default_model=bool(parent_req.get("allow_default_model", False)),
+            max_chars=parent_req.get("max_chars"),
+            timeout=parent_req.get("timeout"),
+            force=bool(parent_req.get("force", False)),
+            handoff_from=parent_req.get("handoff_from"),
+            allow_cross_repo=bool(parent_req.get("allow_cross_repo", False)),
+            allow_external=bool(parent_req.get("allow_external", False)),
+            worktree=bool(parent_req.get("worktree", False)),
+            verify_cmd=parent_req.get("verify_cmd"),
+            parent_job_id=parent_job_id,
+            remote_session_id=remote_sid,
+            resume_payload={
+                "parent_job_id": parent_job_id,
+                "remote_session_id": remote_sid,
+                "checkpoint_token": orig_token,
+                "input_request": input_request,
+                "user_input": (user_input or "").strip(),
+                "confirmed": bool(confirmed),
+                "caller": caller,
+                "kind": kind,
+            },
+            _job_id=child_id,
+        )
+    except BaseException:
+        # Roll the parent's checkpoint back so the single-use token stays usable.
+        try:
+            with job_store.job_lock(path):
+                cur = job_store.read_job(path)
+                if cur.get("resumed_by") == child_id:
+                    cur["checkpoint_consumed"] = False
+                    cur["checkpoint_token"] = orig_token
+                    cur["resumed_by"] = None
+                    cur.pop("resumed_at", None)
+                    job_store.write_job(path, cur)
+        except Exception:
+            pass
+        raise
+    info.setdefault("parent_job_id", parent_job_id)
+    info.setdefault("remote_session_id", remote_sid)
+    return info
 
 
 # ---------------------------------------------------------------------------

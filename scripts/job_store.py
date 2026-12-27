@@ -11,12 +11,16 @@ exclusive locking, atomic replace, PID liveness/identity.
 from __future__ import annotations
 
 import contextlib
+import ipaddress
 import json
 import os
 import pathlib
+import secrets
 import threading
 import time
+from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import urlparse
 
 import platform_io  # noqa: E402
 from backends import default_state_root  # noqa: E402
@@ -34,6 +38,125 @@ TERMINAL_STATES = ("needs_input", "completed", "failed", "interrupted", "stopped
 NEEDS_BRAIN_MARKER = "[NEEDS_BRAIN_DECISION]"
 STARTUP_GRACE_SEC = 10.0
 MAX_PARTIAL_CHARS = 8000
+
+# Linked-resume flow (#213): kinds a needs_input checkpoint may carry, and the
+# subset that MUST be confirmed by a human in an interactive TTY (never MCP).
+INPUT_REQUEST_KINDS = ("clarification", "auth_login", "captcha", "approval")
+HUMAN_APPROVAL_KINDS = frozenset({"approval", "auth_login", "captcha"})
+
+
+def validate_action_url(raw_url: Any) -> str | None:
+    """Return a safe public ``https://`` URL string, or ``None`` when invalid/unsafe.
+
+    Blocks credentials-in-URL, localhost/*.local/*.internal hosts, and any
+    loopback/private/link-local/unspecified/reserved/multicast IP literal
+    (SSRF guard for ``input_request.action_url``).
+    """
+    if not isinstance(raw_url, str):
+        return None
+    url = raw_url.strip()
+    if not url or any(ch in url for ch in ("\r", "\n", "\t", " ")):
+        return None
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return None
+    if (parsed.scheme or "").lower() != "https":
+        return None
+    hostname = parsed.hostname or ""
+    if not hostname:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    host_lower = hostname.lower().rstrip(".")
+    if host_lower == "localhost" or host_lower.endswith(".localhost"):
+        return None
+    if host_lower.endswith(".local") or host_lower.endswith(".internal"):
+        return None
+    ip_candidate = host_lower[1:-1] if host_lower.startswith("[") and host_lower.endswith("]") else host_lower
+    try:
+        ip = ipaddress.ip_address(ip_candidate)
+    except ValueError:
+        # Block single-label hosts and obfuscated decimal/hex/octal IPv4 literals (e.g. 2130706433, 0x7f000001, 127.1)
+        labels = host_lower.split(".")
+        if len(labels) < 2:
+            return None
+        if all(
+            lbl.isdigit() or (lbl.startswith("0x") and len(lbl) > 2 and all(c in "0123456789abcdef" for c in lbl[2:]))
+            for lbl in labels
+        ):
+            return None
+        return url
+    mapped = getattr(ip, "ipv4_mapped", None)
+    check_ips = (ip, mapped) if mapped is not None else (ip,)
+    for cand in check_ips:
+        if (
+            not cand.is_global
+            or cand.is_loopback
+            or cand.is_private
+            or cand.is_link_local
+            or cand.is_unspecified
+            or cand.is_reserved
+            or cand.is_multicast
+        ):
+            return None
+    return url
+
+
+def normalize_input_request(raw: Any) -> dict[str, Any] | None:
+    """Validate + normalize a needs_input ``input_request`` payload; ``None`` when invalid."""
+    if not isinstance(raw, dict):
+        return None
+    kind = raw.get("kind")
+    prompt = raw.get("prompt")
+    if kind not in INPUT_REQUEST_KINDS:
+        return None
+    if not isinstance(prompt, str) or not prompt.strip():
+        return None
+    norm: dict[str, Any] = {"kind": kind, "prompt": prompt.strip()}
+    choices = raw.get("choices")
+    if isinstance(choices, list):
+        cleaned = [c.strip() for c in choices if isinstance(c, str) and c.strip()]
+        if len(cleaned) > 12:
+            cleaned = cleaned[:12]
+        if cleaned:
+            norm["choices"] = cleaned
+    expires_at = raw.get("expires_at")
+    if isinstance(expires_at, str) and expires_at.strip():
+        norm["expires_at"] = expires_at.strip()
+    raw_action_url = raw.get("action_url")
+    action_url = validate_action_url(raw_action_url)
+    if raw_action_url and isinstance(raw_action_url, str) and raw_action_url.strip():
+        norm["action_url"] = action_url
+        norm["action_url_blocked"] = action_url is None
+    else:
+        norm["action_url"] = action_url
+        norm["action_url_blocked"] = False
+    return norm
+
+
+def is_input_request_expired(input_request: dict[str, Any] | None, *, now: float | None = None) -> bool:
+    """True when ``input_request.expires_at`` is present, parseable, and past.
+
+    Missing or unparseable ``expires_at`` never counts as expired.
+    """
+    if not isinstance(input_request, dict):
+        return False
+    raw = input_request.get("expires_at")
+    if not isinstance(raw, str) or not raw.strip():
+        return False
+    try:
+        expiry = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return False
+    if expiry.tzinfo is None:
+        expiry = expiry.replace(tzinfo=timezone.utc)
+    expiry_ts: float | None
+    try:
+        expiry_ts = expiry.timestamp()
+    except (OSError, OverflowError, ValueError):
+        return False
+    return (time.time() if now is None else float(now)) >= expiry_ts
 
 
 class JobError(ValueError):
@@ -162,11 +285,16 @@ def process_matches_job(pid: int | None, job_id: str, record: dict[str, Any] | N
 
 
 def public_view(record: dict[str, Any]) -> dict[str, Any]:
-    """Caller-facing view: full record minus the bulky internal request payload."""
-    view = {k: v for k, v in record.items() if k != "request"}
+    """Caller-facing view: full record minus the internal request payload AND
+    the single-use ``checkpoint_token`` (never leak the bearer token to
+    status/board/UI), plus checkpoint linkage flags for ``needs_input``."""
+    view = {k: v for k, v in record.items() if k not in ("request", "checkpoint_token")}
     view["job_file"] = str(job_path(record["job_id"]))
     request = record.get("request") if isinstance(record.get("request"), dict) else {}
     view["scene"] = (request or {}).get("scene") or view.get("scene") or ""
+    if record.get("status") == "needs_input" or "checkpoint_consumed" in record:
+        view["has_checkpoint_token"] = bool(record.get("checkpoint_token"))
+        view["checkpoint_consumed"] = bool(record.get("checkpoint_consumed"))
     return view
 
 
@@ -249,6 +377,9 @@ def job_result(job_id: str) -> dict[str, Any]:
     receipt = str(result.get("receipt") or "").strip() if isinstance(result, dict) else ""
     if receipt:
         out["receipt"] = receipt
+    for _link_key in ("input_request", "remote_session_id", "parent_job_id", "resumed_by", "checkpoint_consumed"):
+        if _link_key in view:
+            out[_link_key] = view[_link_key]
     return out
 
 
@@ -268,6 +399,15 @@ def format_status(view: dict[str, Any] | list[dict[str, Any]]) -> str:
         if r.get("partial_text"):
             preview = str(r["partial_text"]).strip().splitlines()
             lines.append(f"    partial: {preview[0][:160] if preview else ''}")
+        if r.get("status") == "needs_input":
+            iq = r.get("input_request") if isinstance(r.get("input_request"), dict) else {}
+            lines.append(
+                f"    needs_input: kind={iq.get('kind') or '?'} | prompt: {str(iq.get('prompt') or '')[:120]}"
+                + (f" | expires_at={iq.get('expires_at')}" if iq.get("expires_at") else "")
+            )
+            if r.get("resumed_by"):
+                lines.append(f"    resumed_by={r['resumed_by']}")
+            lines.append(f"    resume: offload.py resume {r['job_id']} --confirmed  (or --input '...')")
     return "\n".join(lines)
 
 
@@ -275,6 +415,18 @@ def format_result(payload: dict[str, Any]) -> str:
     if not payload.get("ready"):
         return f"[job {payload['job_id']}] still working — poll `offload.py status {payload['job_id']}`"
     res = payload.get("result") or {}
+    if payload.get("status") == "needs_input":
+        iq = payload.get("input_request") if isinstance(payload.get("input_request"), dict) else {}
+        lines = [f"[job {payload['job_id']}] status=needs_input kind={iq.get('kind') or '?'}"]
+        prompt = str(iq.get("prompt") or "").strip()
+        if prompt:
+            lines.append(f"prompt: {prompt[:160]}")
+        if payload.get("resumed_by"):
+            lines.append(f"resumed_by={payload['resumed_by']}")
+        if iq.get("expires_at"):
+            lines.append(f"expires_at={iq['expires_at']}")
+        lines.append(f"resume: offload.py resume {payload['job_id']} --confirmed  (or --input '...')")
+        return "\n".join(lines)
     text = str(res.get("brain_text") or res.get("text") or payload.get("error") or "").strip()
     header = f"[job {payload['job_id']}] status={payload['status']}"
     if not text:
@@ -301,6 +453,47 @@ _pid_alive = pid_alive
 _process_matches_job = process_matches_job
 _public_view = public_view
 _self_heal = self_heal
+
+
+def record_needs_input(
+    job_id: str,
+    *,
+    input_request: dict[str, Any],
+    remote_session_id: str | None = None,
+    checkpoint_token: str | None = None,
+    partial_text: str | None = None,
+    result: dict[str, Any] | None = None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    """Atomically move ``job_id`` into ``needs_input`` with a fresh checkpoint token.
+
+    Validates + normalizes ``input_request``, generates a single-use
+    ``secrets.token_urlsafe(24)`` checkpoint token, and links the awaited
+    remote session id so a later ``jobs.resume_job`` can reattach.
+    """
+    safe_id = validate_job_id(job_id)
+    norm = normalize_input_request(input_request)
+    if norm is None:
+        raise JobError(f"Invalid input_request for job {safe_id}: {input_request!r}")
+    token = checkpoint_token if isinstance(checkpoint_token, str) and checkpoint_token.strip() else secrets.token_urlsafe(24)
+    now_str = now_iso()
+
+    def _mutator(current: dict[str, Any]) -> None:
+        current["status"] = "needs_input"
+        current["finished_at"] = current.get("finished_at") or now_str
+        current["input_request"] = norm
+        current["remote_session_id"] = remote_session_id
+        current["checkpoint_token"] = token
+        current["checkpoint_consumed"] = False
+        current["resumed_by"] = None
+        if partial_text is not None:
+            current["partial_text"] = partial_text
+        if result is not None:
+            current["result"] = result
+        if error is not None:
+            current["error"] = error
+
+    return update_job(job_path(safe_id), _mutator)
 
 
 class OffloadPolicyError(ValueError):

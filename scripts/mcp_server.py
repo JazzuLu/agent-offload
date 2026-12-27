@@ -103,6 +103,7 @@ TOOLS: list[dict[str, Any]] = [
                 "allow_default_model": {"type": "boolean"},
                 "allow_external": {"type": "boolean"},
                 "handoff_from": {"type": "string"},
+                "resume_from_job": {"type": "string"},
                 "allow_cross_repo": {"type": "boolean"},
                 "force": {"type": "boolean"},
             },
@@ -383,6 +384,19 @@ def _handle_tool_call(
         upd = _current_update_status()
         upd_seg = upd.get("receipt_segment")
         if name == "offload":
+            resume_from = args.get("resume_from_job")
+            if resume_from is not None and str(resume_from).strip():
+                info = jobs.resume_job(
+                    str(resume_from).strip(),
+                    user_input=args.get("prompt"),
+                    confirmed=False,
+                    caller="mcp",
+                    is_tty=False,
+                )
+                return {
+                    "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(info, upd), ensure_ascii=False)}],
+                    "isError": False,
+                }
             scene = str(args.get("scene") or "research")
             is_fast = scene.strip().lower() == "fast"
             cwd = args.get("cwd")
@@ -574,7 +588,7 @@ def _is_fast_inline_tool(name: str, args: dict[str, Any]) -> bool:
     """Fast control-plane tool calls run inline on the reader thread (<10ms) and never queue behind slow workers."""
     if name == "offload_job":
         return str(args.get("action") or "").strip().lower() in ("status", "result")
-    if name == "offload" and bool(args.get("async", False)):
+    if name == "offload" and (bool(args.get("async", False)) or bool(str(args.get("resume_from_job") or "").strip())):
         return True
     return False
 
