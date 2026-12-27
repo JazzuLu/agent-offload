@@ -197,6 +197,12 @@ def _cli() -> int:
     pcancel.add_argument("job_id")
     pcancel.add_argument("--json", action="store_true")
 
+    presume = sub.add_parser("resume", help="Resume a needs_input job by spawning a linked child job (TTY required for approval/auth/captcha)")
+    presume.add_argument("job_id")
+    presume.add_argument("--input", default=None, help="Clarification text for kind=clarification pauses")
+    presume.add_argument("--confirmed", action="store_true", help="Confirm completion of auth_login/captcha/approval in an interactive TTY")
+    presume.add_argument("--json", action="store_true")
+
     pworker = sub.add_parser("_job-worker", help=argparse.SUPPRESS)
     pworker.add_argument("job_id")
 
@@ -1246,7 +1252,7 @@ def _cli() -> int:
                 open_browser=not args.no_open,
                 cwd=args.cwd,
             )
-        if args.cmd in ("start", "status", "result", "cancel", "_job-worker"):
+        if args.cmd in ("start", "status", "result", "cancel", "resume", "_job-worker"):
             if args.cmd == "start":
                 if args.scene and args.role and args.scene.strip().lower() != args.role.strip().lower():
                     raise OffloadPolicyError(
@@ -1283,6 +1289,19 @@ def _cli() -> int:
             if args.cmd == "cancel":
                 view = jobs.cancel_job(args.job_id)
                 print(json.dumps(view, ensure_ascii=False, indent=2) if args.json else jobs.format_status(view))
+                return 0
+            if args.cmd == "resume":
+                info = jobs.resume_job(
+                    args.job_id,
+                    user_input=args.input,
+                    confirmed=bool(args.confirmed),
+                    caller="cli",
+                )
+                print(
+                    json.dumps(info, ensure_ascii=False, indent=2)
+                    if args.json
+                    else f"job {info['job_id']} resumed from {info.get('parent_job_id') or args.job_id} (pid {info['pid']})"
+                )
                 return 0
             jobs.execute_job(args.job_id)
             return 0
