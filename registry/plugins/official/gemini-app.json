@@ -1,0 +1,97 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "free-quota",
+  "capabilities": [
+    "web_research",
+    "async_jobs",
+    "needs_input_resume",
+    "attachments",
+    "quota_hint"
+  ],
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.2.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "runtimes": []
+  },
+  "id": "official/gemini-app",
+  "kind": "connector",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-gemini-app/",
+    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
+  },
+  "name": {
+    "en": "Gemini App Deep Research",
+    "zh": "Gemini App 深度研究"
+  },
+  "origin": "official",
+  "provides": [
+    "connector.personal_agent"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "planned",
+  "subtype": "personal-agent",
+  "summary": {
+    "en": "Invoke your personal Gemini App research quota asynchronously and receive structured markdown capsules in your terminal.",
+    "zh": "调用个人 Gemini App 免费/订阅研究额度，将结构化报告胶囊异步回流到终端。"
+  },
+  "tags": [
+    "deep-research",
+    "free-quota",
+    "gemini-app",
+    "personal-agent"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "command": [
+      "node",
+      "dist/server.mjs"
+    ],
+    "protocol_version": "2.0",
+    "type": "stdio-rpc"
+  },
+  "trust": {
+    "integration_mode": "local-authorized-bridge",
+    "permissions": {
+      "env": [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY"
+      ],
+      "filesystem": [
+        "plugin_data_dir_only"
+      ],
+      "network": [
+        "remote_agent"
+      ]
+    },
+    "quota_isolation": "independent_consumer",
+    "writes_workspace": false
+  },
+  "trust_tier": "external",
+  "verification": "official",
+  "version": "0.1.0"
+}

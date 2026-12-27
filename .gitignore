@@ -3,7 +3,7 @@ __pycache__/
 .DS_Store
 .pytest_cache/
 *.tmp
-dist/
+/dist/
 
 # Isolated Astro + Starlight portal build & generated SSOT outputs (zero hand-copy drift)
 website/node_modules/

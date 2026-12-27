@@ -1,0 +1,83 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "curated_series"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/pack-spec-review",
+  "kind": "pack",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-pack-spec-review/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Spec Review Committee",
+    "zh": "Spec 多视角评审委员会"
+  },
+  "origin": "builtin",
+  "provides": [
+    "pack.bundle"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "bundle",
+  "summary": {
+    "en": "Curated 4-angle built-in review committee (Architect, Plan Checker, Code & UX/UI Reviewer).",
+    "zh": "内置 4 视角评审委员会组合包（架构师、方案核查、代码与 UX/UI 审查官）。"
+  },
+  "tags": [
+    "builtin",
+    "bundle",
+    "local-free",
+    "pack"
+  ],
+  "transport": {
+    "featured_series": true,
+    "members": [
+      "builtin/architect",
+      "builtin/plan-checker",
+      "builtin/code-reviewer",
+      "builtin/ux-ui-reviewer"
+    ],
+    "type": "declarative-pack"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "builtin",
+  "version": "2.0.0"
+}

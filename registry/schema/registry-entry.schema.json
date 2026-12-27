@@ -1,0 +1,186 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agentoffload.dev/schemas/registry-entry-v1.schema.json",
+  "title": "agent-offload Canonical Plugin Registry Entry",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "api_version",
+    "id",
+    "version",
+    "license",
+    "kind",
+    "subtype",
+    "origin",
+    "verification",
+    "status",
+    "name",
+    "summary",
+    "provides",
+    "trust_tier",
+    "billing_hint",
+    "compatibility",
+    "transport",
+    "ratings"
+  ],
+  "properties": {
+    "schema_version": { "type": "integer", "const": 1 },
+    "api_version": { "type": "string", "const": "2.0" },
+    "id": {
+      "type": "string",
+      "pattern": "^((builtin|official|local)/[a-z0-9][a-z0-9-]{0,39}|community/[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,39})$"
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\\+[0-9A-Za-z.-]+)?$"
+    },
+    "license": { "type": "string", "minLength": 1 },
+    "kind": { "type": "string", "enum": ["connector", "role", "host", "pack"] },
+    "subtype": {
+      "type": "string",
+      "enum": ["personal-agent", "coding-cli", "gateway-bridge", "worker", "reviewer", "planner", "bundle"]
+    },
+    "origin": { "type": "string", "enum": ["builtin", "official", "community"] },
+    "verification": {
+      "type": "string",
+      "enum": ["builtin", "official", "community-audited", "unverified"]
+    },
+    "status": {
+      "type": "string",
+      "enum": ["stable", "preview", "planned", "deprecated", "yanked_security"]
+    },
+    "name": {
+      "type": "object",
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "minLength": 1 },
+        "zh": { "type": "string" }
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["en"],
+      "properties": {
+        "en": { "type": "string", "minLength": 1 },
+        "zh": { "type": "string" }
+      }
+    },
+    "provides": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "capabilities": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "trust_tier": { "type": "string", "enum": ["read", "scoped-write", "external"] },
+    "billing_hint": { "type": "string", "enum": ["free-quota", "subscription", "api", "local-free"] },
+    "compatibility": {
+      "type": "object",
+      "required": ["min_ao_version", "os"],
+      "properties": {
+        "min_ao_version": { "type": "string", "minLength": 5 },
+        "max_ao_version": { "type": ["string", "null"] },
+        "os": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "enum": ["macos", "linux", "windows"] }
+        },
+        "runtimes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name"],
+            "properties": {
+              "name": { "type": "string", "minLength": 1 },
+              "min_version": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "trust": {
+      "type": "object",
+      "properties": {
+        "integration_mode": {
+          "type": "string",
+          "enum": ["official-api", "official-cli", "bot-token", "local-authorized-bridge", "builtin", "local-dev"]
+        },
+        "quota_isolation": {
+          "type": "string",
+          "enum": ["independent_consumer", "shared_gateway", "local"]
+        },
+        "writes_workspace": { "type": "boolean" },
+        "permissions": {
+          "type": "object",
+          "properties": {
+            "network": { "type": "array", "items": { "type": "string" } },
+            "env": { "type": "array", "items": { "type": "string" } },
+            "filesystem": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "transport": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "declarative-role",
+            "declarative-pack",
+            "declarative-cli",
+            "declarative-acp",
+            "declarative-http",
+            "declarative-host",
+            "stdio-rpc"
+          ]
+        }
+      }
+    },
+    "ratings": {
+      "type": "object",
+      "required": ["schema_version", "provider", "average", "count", "breakdown", "compat_votes", "ratings_ref"],
+      "properties": {
+        "schema_version": { "type": "integer", "const": 1 },
+        "provider": { "type": "string", "minLength": 1 },
+        "average": { "type": ["number", "null"] },
+        "count": { "type": "integer", "minimum": 0 },
+        "breakdown": {
+          "type": "object",
+          "required": ["reliability", "quota_value", "setup_ease"],
+          "properties": {
+            "reliability": { "type": ["number", "null"] },
+            "quota_value": { "type": ["number", "null"] },
+            "setup_ease": { "type": ["number", "null"] }
+          }
+        },
+        "compat_votes": {
+          "type": "object",
+          "required": ["works", "broken", "for_ao_version"],
+          "properties": {
+            "works": { "type": "integer", "minimum": 0 },
+            "broken": { "type": "integer", "minimum": 0 },
+            "for_ao_version": { "type": ["string", "null"] }
+          }
+        },
+        "ratings_ref": { "type": ["string", "null"] }
+      }
+    },
+    "commit_sha": { "type": ["string", "null"], "pattern": "^[0-9a-f]{40}$" },
+    "tree_sha256": { "type": ["string", "null"], "pattern": "^[0-9a-f]{64}$" },
+    "target_milestone": { "type": "string" },
+    "legacy_alias": { "type": "string" },
+    "tags": { "type": "array", "items": { "type": "string" } },
+    "links": {
+      "type": "object",
+      "properties": {
+        "homepage": { "type": "string" },
+        "docs": { "type": "string" },
+        "issue": { "type": "string" }
+      }
+    }
+  }
+}

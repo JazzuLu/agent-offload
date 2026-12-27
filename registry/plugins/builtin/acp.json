@@ -1,0 +1,85 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "api",
+  "capabilities": [
+    "code_read",
+    "code_write",
+    "acp"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/acp",
+  "kind": "connector",
+  "legacy_alias": "acp",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-acp/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Generic ACP Runner",
+    "zh": "通用 ACP 执行器"
+  },
+  "origin": "builtin",
+  "provides": [
+    "connector.acp"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "coding-cli",
+  "summary": {
+    "en": "Stdlib JSON-RPC ACP adapter configured via agents.json.",
+    "zh": "通过 agents.json 驱动的零依赖 ACP 连接器。"
+  },
+  "tags": [
+    "api",
+    "builtin",
+    "coding-cli",
+    "connector"
+  ],
+  "transport": {
+    "command": [
+      "acp"
+    ],
+    "model_control": "acp_set_model",
+    "type": "declarative-acp"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_scoped"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": true
+  },
+  "trust_tier": "scoped-write",
+  "verification": "builtin",
+  "version": "2.0.0"
+}

@@ -51,13 +51,14 @@ RUNTIME_ROOT_FILES = (
 )
 RUNTIME_GLOBS = (
     ("hooks", "*.json"),
+    ("registry/plugins/builtin", "*.json"),
     ("rules", "*.md"),
     ("scenes", "*.md"),
     ("scripts", "*.py"),
     ("scripts", "*.ts"),
     ("skills/agent-offload", "SKILL.md"),
 )
-EXCLUDED_SCRIPT_NAMES = frozenset({"build_mcpb.py", "sync_docs_ssot.py", "check_release.py"})
+EXCLUDED_SCRIPT_NAMES = frozenset({"build_mcpb.py", "build_registry.py", "sync_docs_ssot.py", "check_release.py"})
 
 
 def _read_plugin_meta(root: pathlib.Path = REPO_ROOT) -> dict[str, Any]:
@@ -118,14 +119,20 @@ def collect_runtime_files(root: pathlib.Path = REPO_ROOT) -> list[tuple[str, pat
     entries: dict[str, pathlib.Path] = {}
     for rel in RUNTIME_ROOT_FILES:
         p = root / rel
+        if p.is_symlink():
+            raise ValueError(f"Refusing to pack symlinked runtime file: {rel}")
         if p.is_file():
             entries[rel] = p
 
     for subdir, pattern in RUNTIME_GLOBS:
         base = root / subdir
+        if base.is_symlink():
+            raise ValueError(f"Refusing to pack symlinked runtime directory: {subdir}")
         if not base.is_dir():
             continue
         for p in sorted(base.glob(pattern)):
+            if p.is_symlink():
+                raise ValueError(f"Refusing to pack symlinked runtime file: {p.relative_to(root).as_posix()}")
             if not p.is_file():
                 continue
             if subdir == "scripts" and p.name in EXCLUDED_SCRIPT_NAMES:

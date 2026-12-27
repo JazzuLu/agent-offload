@@ -1,0 +1,100 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "free-quota",
+  "capabilities": [
+    "web_research",
+    "gateway_pools",
+    "async_jobs"
+  ],
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.1.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "runtimes": [
+      {
+        "min_version": "0.1.0",
+        "name": "magpie"
+      }
+    ]
+  },
+  "id": "official/magpie-bridge",
+  "kind": "connector",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-magpie-bridge/",
+    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
+  },
+  "name": {
+    "en": "Magpie Bridge",
+    "zh": "Magpie 本地桥接"
+  },
+  "origin": "official",
+  "provides": [
+    "connector.gateway_bridge"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "planned",
+  "subtype": "gateway-bridge",
+  "summary": {
+    "en": "Reuse your locally signed-in Magpie pools, multi-engine websearch, and capability tools under shared-gateway guardrails.",
+    "zh": "零重复登录复用本机已配好的 Magpie 免费/订阅号池、多引擎搜索与能力工具。"
+  },
+  "tags": [
+    "free-quota",
+    "gateway-bridge",
+    "magpie",
+    "websearch"
+  ],
+  "target_milestone": "M3",
+  "transport": {
+    "command": [
+      "python3",
+      "bridge.py"
+    ],
+    "protocol_version": "2.0",
+    "type": "stdio-rpc"
+  },
+  "trust": {
+    "integration_mode": "local-authorized-bridge",
+    "permissions": {
+      "env": [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY"
+      ],
+      "filesystem": [
+        "plugin_data_dir_only"
+      ],
+      "network": [
+        "remote_agent"
+      ]
+    },
+    "quota_isolation": "shared_gateway",
+    "writes_workspace": false
+  },
+  "trust_tier": "external",
+  "verification": "official",
+  "version": "0.1.0"
+}

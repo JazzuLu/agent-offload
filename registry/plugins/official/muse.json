@@ -1,0 +1,96 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "free-quota",
+  "capabilities": [
+    "web_research",
+    "async_jobs",
+    "needs_input_resume",
+    "quota_hint"
+  ],
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.2.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "runtimes": []
+  },
+  "id": "official/muse",
+  "kind": "connector",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-muse/",
+    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
+  },
+  "name": {
+    "en": "Muse Personal Agent",
+    "zh": "Muse 个人助手"
+  },
+  "origin": "official",
+  "provides": [
+    "connector.personal_agent"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "planned",
+  "subtype": "personal-agent",
+  "summary": {
+    "en": "Unlock your monthly free Muse Personal Agent quota for consumer research and everyday web workflows from any Brain CLI.",
+    "zh": "盘活每月免费的 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
+  },
+  "tags": [
+    "free-quota",
+    "muse",
+    "personal-agent",
+    "research"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "command": [
+      "node",
+      "dist/server.mjs"
+    ],
+    "protocol_version": "2.0",
+    "type": "stdio-rpc"
+  },
+  "trust": {
+    "integration_mode": "local-authorized-bridge",
+    "permissions": {
+      "env": [
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY"
+      ],
+      "filesystem": [
+        "plugin_data_dir_only"
+      ],
+      "network": [
+        "remote_agent"
+      ]
+    },
+    "quota_isolation": "independent_consumer",
+    "writes_workspace": false
+  },
+  "trust_tier": "external",
+  "verification": "official",
+  "version": "0.1.0"
+}

@@ -1,0 +1,81 @@
+{
+  "api_version": "2.0",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "curated_series"
+  ],
+  "compatibility": {
+    "min_ao_version": "2.0.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "id": "builtin/pack-research-writing",
+  "kind": "pack",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/builtin-pack-research-writing/",
+    "homepage": "https://github.com/JazzuLu/agent-offload"
+  },
+  "name": {
+    "en": "Research -> Writing Pack",
+    "zh": "深度调研到写作套装"
+  },
+  "origin": "builtin",
+  "provides": [
+    "pack.bundle"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "status": "stable",
+  "subtype": "bundle",
+  "summary": {
+    "en": "Curated research and fact-checking workflow ready for Personal Agent connectors.",
+    "zh": "面向 Personal Agent 的调研与事实核查组合包。"
+  },
+  "tags": [
+    "builtin",
+    "bundle",
+    "local-free",
+    "pack"
+  ],
+  "transport": {
+    "featured_series": true,
+    "members": [
+      "builtin/researcher",
+      "builtin/fact-checker"
+    ],
+    "type": "declarative-pack"
+  },
+  "trust": {
+    "integration_mode": "builtin",
+    "permissions": {
+      "env": [],
+      "filesystem": [],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "builtin",
+  "version": "2.0.0"
+}
