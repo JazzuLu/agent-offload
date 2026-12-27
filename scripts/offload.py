@@ -478,9 +478,23 @@ def _cli() -> int:
     pl_ref.add_argument("--timeout", type=float, default=15.0)
     pl_ref.add_argument("--json", action="store_true")
 
-    pl_val = pplg_sub.add_parser("validate", help="Validate a plugin directory offline")
+    pl_val = pplg_sub.add_parser("validate", help="Validate a plugin directory offline (add --conformance for live Tier-2 RPC suite)")
     pl_val.add_argument("path")
+    pl_val.add_argument("--conformance", action="store_true", help="Run full offline Plugin Conformance Suite (incl. Tier-2 stdio-rpc checks)")
+    pl_val.add_argument("--timeout", type=float, default=10.0)
     pl_val.add_argument("--json", action="store_true")
+
+    pl_doc = pplg_sub.add_parser("doctor", help="Check installed plugin runtimes, SHA-256 pins, circuit breaker & Tier-2 handshake")
+    pl_doc.add_argument("plugin_id", nargs="?", default=None)
+    pl_doc.add_argument("--timeout", type=float, default=3.0)
+    pl_doc.add_argument("--json", action="store_true")
+
+    pl_scaf = pplg_sub.add_parser("scaffold", help="Generate a starter connector, role, or pack plugin directory")
+    pl_scaf.add_argument("kind", choices=["connector", "role", "pack"])
+    pl_scaf.add_argument("name")
+    pl_scaf.add_argument("--out", default=None, help="Parent directory for scaffolded plugin (default: cwd)")
+    pl_scaf.add_argument("--force", action="store_true", help="Overwrite non-empty target directory")
+    pl_scaf.add_argument("--json", action="store_true")
 
     args = parser.parse_args()
     from i18n import resolve_lang
@@ -613,6 +627,18 @@ def _cli() -> int:
                         print(f"refreshed registry cache ({res['count']} entries) -> {res['path']}")
                     return 0
                 if act == "validate":
+                    if getattr(args, "conformance", False):
+                        import plugin_devkit as _pd
+                        res = _pd.run_plugin_conformance(args.path, timeout_sec=float(args.timeout))
+                        if args.json:
+                            print(json.dumps(res, ensure_ascii=False, indent=2))
+                        else:
+                            for chk in res["checks"]:
+                                print(f"[{chk['status']}] {chk['name']}: {chk['detail']}")
+                            if not res["ok"]:
+                                for err in res["errors"]:
+                                    print(f"ERROR: {err}", file=sys.stderr)
+                        return 0 if res["ok"] else 1
                     res = _pr.validate_plugin_dir(args.path)
                     if args.json:
                         print(json.dumps(res, ensure_ascii=False, indent=2))
@@ -623,6 +649,31 @@ def _cli() -> int:
                             for err in res["errors"]:
                                 print(f"ERROR: {err}", file=sys.stderr)
                     return 0 if res["ok"] else 1
+                if act == "doctor":
+                    import plugin_devkit as _pd
+                    res = _pd.run_plugin_doctor(args.plugin_id, timeout_sec=float(args.timeout))
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        if not res["plugins"]:
+                            print(f"No external plugins installed ({res['builtin_count']} built-in plugins ready).")
+                        for p in res["plugins"]:
+                            extra = f" ({'; '.join(p['hints'])})" if p.get("hints") else ""
+                            print(f"{p['id']}  health={p['health']}  auth={p['auth_status']}{extra}")
+                    return 0 if res["ok"] else 1
+                if act == "scaffold":
+                    import plugin_devkit as _pd
+                    res = _pd.scaffold_plugin(
+                        args.kind,
+                        args.name,
+                        output_dir=args.out,
+                        force=bool(args.force),
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"scaffolded {res['plugin_id']} ({res['kind']}) -> {res['path']}")
+                    return 0
             except _pr.PluginError as exc:
                 if getattr(args, "json", False):
                     print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False, indent=2))

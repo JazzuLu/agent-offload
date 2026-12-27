@@ -39,6 +39,7 @@ LEAF_MODULES = frozenset({
     "i18n.py",
     "job_store.py",
     "platform_io.py",
+    "plugin_devkit.py",
     "plugin_registry.py",
     "plugin_rpc.py",
     "prompt_cache.py",
@@ -179,7 +180,7 @@ class ArchitectureGateTests(unittest.TestCase):
                 violations.append(f"scripts/plugin_registry.py:{lineno} imports disallowed sibling '{mod}'")
         # True full-AST walk over pre_tool_guard.py (catches both top-level and function-local imports)
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
-            if mod in ("plugin_registry", "plugin_rpc", "build_registry"):
+            if mod in ("plugin_registry", "plugin_rpc", "plugin_devkit", "build_registry"):
                 violations.append(
                     f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}' on hook hot path"
                 )
@@ -192,6 +193,11 @@ class ArchitectureGateTests(unittest.TestCase):
             for lineno, mod in _collect_imported_modules(rpc_path):
                 if mod in sibling_mods and mod not in {"platform_io"}:
                     violations.append(f"scripts/plugin_rpc.py:{lineno} imports disallowed sibling '{mod}'")
+        dk_path = SCRIPTS_DIR / "plugin_devkit.py"
+        if dk_path.exists():
+            for lineno, mod in _collect_imported_modules(dk_path):
+                if mod in sibling_mods and mod not in {"platform_io", "plugin_registry", "plugin_rpc"}:
+                    violations.append(f"scripts/plugin_devkit.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:

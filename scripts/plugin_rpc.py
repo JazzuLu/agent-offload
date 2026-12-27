@@ -775,6 +775,7 @@ def invoke_plugin_rpc(
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: threading.Event | None = None,
     source_env: dict[str, str] | None = None,
+    record_breaker: bool = True,
 ) -> RpcCallOutcome:
     """Spawn an ephemeral Tier-2 stdio-rpc plugin, handshake, invoke ``method``, and tear down.
 
@@ -831,7 +832,8 @@ def invoke_plugin_rpc(
             **platform_io.subprocess_group_kwargs(),
         )
     except OSError as exc:
-        record_plugin_breaker_result(plugin_id, crashed=True, error=str(exc), state_dir=state_dir)
+        if record_breaker:
+            record_plugin_breaker_result(plugin_id, crashed=True, error=str(exc), state_dir=state_dir)
         raise PluginRpcError(
             f"[PLUGIN_PROTOCOL_ERROR] Failed to spawn plugin {plugin_id!r}: {exc}",
             ao_code="PROTOCOL_ERROR",
@@ -900,7 +902,8 @@ def invoke_plugin_rpc(
             )
             progress_events = hs_prog + call_prog
 
-        record_plugin_breaker_result(plugin_id, crashed=False, state_dir=state_dir)
+        if record_breaker:
+            record_plugin_breaker_result(plugin_id, crashed=False, state_dir=state_dir)
         duration_ms = int((time.monotonic() - t0) * 1000)
         return RpcCallOutcome(
             method=method,
@@ -913,7 +916,8 @@ def invoke_plugin_rpc(
     except PluginRpcError as exc:
         if exc.category == "crash":
             crashed = True
-            record_plugin_breaker_result(plugin_id, crashed=True, error=str(exc), state_dir=state_dir)
+            if record_breaker:
+                record_plugin_breaker_result(plugin_id, crashed=True, error=str(exc), state_dir=state_dir)
         raise
     finally:
         _shutdown_child(proc, grace_sec=EXIT_GRACE_SEC if not crashed else CANCEL_GRACE_SEC)
