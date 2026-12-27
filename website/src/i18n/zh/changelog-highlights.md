@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.0.0 — 2026-12-27
+
+**主版本：插件微内核、双语插件市场、本地 Plugins Center、薄分发解耦与 8 角色多角色盲审委员会（M1 + M2，100% 标准库、100% 兼容 v1.x）**
+
+- **插件注册表与双端市场（`#207`–`#210`）**：新增严格叶模块 `scripts/plugin_registry.py`（全树 SHA-256 `plugins-lock.json`、执行前校验、`pre_tool_guard.py` 热路径 AST 静默禁令）、28 份规范 `registry/` 插件清单、双语公开插件市场（`/plugins/` 与 `/zh/plugins/`）以及按请求 Nonce CSP 加固的本地 Dashboard Plugins Center。
+- **内部薄分发解耦与 `grok` 双处 SSOT 修复（`#211`）**：连接器/宿主元数据与门户兼容矩阵统一由 `registry/plugins/builtin/*.json` 派生；`runner.py` 跨平台（含 Windows CRLF）严格压在 130KB 以内；MCP `backend` 放宽支持 `plugin:<id>` 且 `tools/list` 降至 3,460 字符；补齐 `grok` 只读机制（`--permission-mode plan`）与中英 `OFFLOAD_BACKEND` 文档。
+- **8 角色内置角色包与共享轮次多角色 `council.py`（`#212`）**：新增 `scenes/ux-ui-review.md`（`builtin/ux-ui-reviewer`）、`--role` 别名、`builtin/pack-spec-review` 及 `--roles`/`--pack` 多角色并发盲审（单轮次共享计数、硬上限 `max_rounds=2`、严格 `access=read && trust=read` 只读闸门）；并合入 `#202`/`#203`/`#223` 稳定性修复。
+
 ## v1.12.1 — 2026-12-22
 
 **补丁：异步 `⚡ AO` 回执、默认本地化 v2、并行突发合并、零结论 `max_rounds` 回滚与门户 v2**
