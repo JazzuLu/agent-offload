@@ -40,6 +40,7 @@ LEAF_MODULES = frozenset({
     "job_store.py",
     "platform_io.py",
     "plugin_registry.py",
+    "plugin_rpc.py",
     "prompt_cache.py",
     "role_pool.py",
     "routing_scores.py",
@@ -185,6 +186,12 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "build_registry.py"):
             if mod in sibling_mods and mod not in {"platform_io", "plugin_registry"}:
                 violations.append(f"scripts/build_registry.py:{lineno} imports disallowed sibling '{mod}'")
+        # Issue #214: plugin_rpc.py is a strict leaf (`platform_io` only, ZERO handoff/plugin_registry imports)
+        rpc_path = SCRIPTS_DIR / "plugin_rpc.py"
+        if rpc_path.exists():
+            for lineno, mod in _collect_imported_modules(rpc_path):
+                if mod in sibling_mods and mod not in {"platform_io"}:
+                    violations.append(f"scripts/plugin_rpc.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_pre_tool_guard_lazy_backends_import(self) -> None:

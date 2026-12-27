@@ -175,13 +175,44 @@ def events_path(state_dir: str | pathlib.Path | None = None) -> pathlib.Path:
     return resolve_state_dir(state_dir) / "routing_events.jsonl"
 
 
+def encode_plugin_target_id(plugin_id: str) -> str:
+    """Bijectively encode slash-delimited plugin IDs using ``~`` (Spec 01 §1.1 & §6)."""
+    raw = str(plugin_id or "").strip().lower()
+    if raw.startswith("plugin:"):
+        raw = raw[len("plugin:"):].strip()
+    return raw.replace("/", "~")
+
+
+def decode_plugin_target_key(target_key: str) -> tuple[str, str] | None:
+    """Decode ``plugin:<encoded_id>/<target>`` -> ``(plugin_id, target)``, or ``None`` if not a plugin key."""
+    raw = str(target_key or "").strip().lower()
+    if not raw.startswith("plugin:"):
+        return None
+    rest = raw[len("plugin:"):]
+    if "/" not in rest:
+        return None
+    enc_id, target = rest.split("/", 1)
+    if not enc_id:
+        return None
+    return enc_id.replace("~", "/"), (target or "default")
+
+
 def make_target_key(
     backend: str,
     model: str,
     *,
     group_id: str | None = None,
+    plugin_id: str | None = None,
 ) -> str:
     b = (backend or "unknown").strip().lower() or "unknown"
+    if plugin_id and str(plugin_id).strip():
+        enc = encode_plugin_target_id(str(plugin_id))
+        tgt = re.sub(r"[^a-zA-Z0-9._-]", "_", (model or "default").strip().lower())[:64] or "default"
+        return f"plugin:{enc}/{tgt}"
+    if b.startswith("plugin:"):
+        enc = encode_plugin_target_id(b)
+        tgt = re.sub(r"[^a-zA-Z0-9._-]", "_", (model or "default").strip().lower())[:64] or "default"
+        return f"plugin:{enc}/{tgt}"
     if group_id and str(group_id).strip():
         gid = re.sub(r"[^a-zA-Z0-9._-]", "_", str(group_id).strip())[:64]
         return f"group:{b}/{gid}"
@@ -465,8 +496,21 @@ def _get_or_init_entry(
     return rec
 
 
+def _normalize_leak_backend(raw: str) -> str:
+    """Normalize backend names (including ``plugin:<id>``) consistently for sibling leak matching."""
+    val = str(raw or "").strip().lower()
+    if val.startswith("plugin:"):
+        return f"plugin:{encode_plugin_target_id(val)}"
+    return val
+
+
 def _target_key_backend(target_key: str) -> str:
     raw = str(target_key or "").strip().lower()
+    if raw.startswith("plugin:"):
+        rest = raw[len("plugin:"):]
+        if "/" in rest:
+            return f"plugin:{rest.split('/', 1)[0].strip()}"
+        return ""
     if ":" in raw:
         rest = raw.split(":", 1)[1]
         if "/" in rest:
@@ -893,13 +937,13 @@ def is_flagship_leak_blocked(
     if isinstance(arec, dict) and arec.get("flagship_leak_blocked"):
         return True, str(arec.get("flagship_leak_model") or "flagship_leak")
 
-    norm_bk = str(backend or _target_key_backend(target_key)).strip().lower()
+    norm_bk = _normalize_leak_backend(backend or _target_key_backend(target_key))
     norm_url = str(base_url or "").strip().rstrip("/").lower()
     if norm_bk and norm_url:
         for k, rec in avail.items():
             if not isinstance(rec, dict) or not rec.get("flagship_leak_blocked"):
                 continue
-            rec_bk = str(rec.get("flagship_leak_backend") or _target_key_backend(str(k))).strip().lower()
+            rec_bk = _normalize_leak_backend(rec.get("flagship_leak_backend") or _target_key_backend(str(k)))
             rec_url = str(rec.get("flagship_leak_base_url") or "").strip().rstrip("/").lower()
             if rec_bk == norm_bk and rec_url == norm_url:
                 return True, f"same_gateway:{k}"
