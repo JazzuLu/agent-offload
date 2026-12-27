@@ -981,6 +981,9 @@ def prune_stale_state_files(
         return 0
     for entry in entries:
         name = entry.name
+        # The user's policy, not a per-session guard state: the state dir may be the config dir.
+        if name == "guard_policy.json":
+            continue
         if not (
             (name.startswith("last_offload_") and name.endswith(".ts"))
             or (name.startswith("guard_") and name.endswith(".json"))

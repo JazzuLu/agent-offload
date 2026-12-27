@@ -98,6 +98,20 @@ class TestIssue194StateDirAndGC(unittest.TestCase):
         self.assertTrue(fresh_guard.exists())
         self.assertTrue(unrelated_old.exists())
 
+    def test_prune_stale_state_files_keeps_the_user_guard_policy(self) -> None:
+        now = time.time()
+        old_ts = now - (30 * 86400)
+        policy = self.state_dir / "guard_policy.json"
+        stale_guard = self.state_dir / "guard_policy_session.json"
+        for p in (policy, stale_guard):
+            p.write_text("{}", encoding="utf-8")
+            os.utime(p, (old_ts, old_ts))
+
+        removed = platform_io.prune_stale_state_files(self.state_dir, now=now, min_interval_sec=0)
+        self.assertEqual(removed, 1)
+        self.assertTrue(policy.exists())
+        self.assertFalse(stale_guard.exists())
+
     def test_touch_last_offload_marker_triggers_lazy_gc(self) -> None:
         now = time.time()
         old_ts = now - (20 * 86400)
