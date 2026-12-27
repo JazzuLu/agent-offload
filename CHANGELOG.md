@@ -3,6 +3,22 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] — 2026-12-27
+
+**Major Release — Plugin Micro-Kernel, Bilingual Plugin Marketplace, Local Plugins Center, Thin Dispatcher & 8-Role Multi-Role Review Committee (M1 + M2, 100% Stdlib, 100% v1.x Compatible)**
+
+### Added
+- **Plugin Registry, Lockfile & CLI Lifecycle (`scripts/plugin_registry.py`, `scripts/offload.py`, #207)**: strict-leaf `plugin_registry.py` (`platform_io` only) with `ao-plugin.json` schema validation, full-tree SHA-256 `plugins-lock.json` verify-on-exec & symlink/hardlink rejection, AST hot-path ban keeping `pre_tool_guard.py` `<20ms`, `offload.py plugin` lifecycle (`list`/`search`/`info`/`on`/`off`/`preset`/`add`/`rm`/`dump`/`validate`), and uninstaller `--purge` integration.
+- **Canonical Typed Registry & Bilingual Marketplace (`registry/`, `scripts/build_registry.py`, `scripts/sync_docs_ssot.py`, `website/`, #208, #209)**: 23 canonical `builtin/*` + `official/*` typed manifests, deterministic compiler & CI gate, `.mcpb` inclusion, bilingual Public Plugin Marketplace (`/plugins/` & `/zh/plugins/`), and 10 SSOT plugin reference docs.
+- **CSP-Hardened Local Plugins Center (`scripts/ui.py`, #210)**: per-request cryptographic nonce CSP, zero inline `onclick=` handlers, `textContent`-safe DOM rendering, local built-in role/plugin toggles, and CLI-gated install modal.
+- **Manifest-Derived Connectors/Hosts & Thin Transport Dispatcher (`scripts/backends.py`, `scripts/host_compiler.py`, `scripts/runner.py`, `scripts/mcp_server.py`, `scripts/sync_docs_ssot.py`, #211)**: derived `KNOWN_BACKENDS`/`SUPPORTED_HOSTS` and pure-stdlib portal matrices from `registry/plugins/builtin/*.json`, added integrity-verified `resolve_transport_dispatch()` supporting `plugin:<id>` (fail-closed on lockfile path escape, SHA mismatch, and Tier-2 `stdio-rpc` until M3), relaxed MCP `backend` schema within `<3,600` chars (`3,460`), kept `runner.py <= 130KB` on both LF & Windows CRLF (extracting budget/session-gc helpers into `budget.py`/`job_store.py`), and fixed both `grok` SSOT drift sites (`--permission-mode plan` & `OFFLOAD_BACKEND` EN/ZH docs).
+- **8-Role Built-in Role Pack & Shared-Round Multi-Role Committee (`scenes/ux-ui-review.md`, `scripts/scenes.py`, `scripts/council.py`, `scripts/offload.py`, #212)**: added `builtin/ux-ui-reviewer` (`ux-ui-review`) with full EN/ZH portal parity, `--role` CLI alias & `plugin off` enforcement, `builtin/pack-spec-review` (`architect`, `plan-checker`, `code-reviewer`, `ux-ui-reviewer`), and shared-round multi-role `council.py` (`--roles` / `--pack`, 1 round increment per committee pass under hard cap `max_rounds=2`, heterogeneous `review_pool` cycling, and strict `access=read && trust=read` guard).
+
+### Fixed
+- **Preserve `guard_policy.json` During State-Dir TTL Pruning (`scripts/platform_io.py`, #202, #204)**: exempt exact `guard_policy.json` from `guard_*.json` lazy GC while keeping stale session guard pruning intact.
+- **Per-Role Active Backend Filtering (`scripts/role_pool.py`, #203, #205)**: retain active `backends.<name>` fallback targets for any role without a configured `role_pool` so degraded warnings are not silently suppressed.
+- **Deterministic Stats Window Test (`tests/test_agent_offload.py`, #223)**: anchor `test_stats_windows_corrupt_lines_and_cli_json` to local noon to eliminate midnight boundary flakes.
+
 ## [1.14.3] — 2026-12-26
 
 **Patch Release — Antigravity Subagent Guard Detection, Timeout/Cooldown Defaults, `check-plan` Positive Scoring, State-Dir Lazy GC & Active-Target Degraded Filtering**

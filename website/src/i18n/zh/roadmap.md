@@ -125,13 +125,25 @@
 
 ---
 
-## 待办 · v2.0.0 —「场景生态、原生限域写入与 MCP Tasks」
+## 已交付 · v2.0.0 —「插件微内核、双语市场、内置角色包与多角色盲审委员会」✅
 
-*目标：可组合的用户级场景、机械校验的原生 `ao-exec` 限域写入，以及在宿主 GA 对齐后接入原生 MCP Tasks。*
+*目标：在 100% 纯标准库与 v1.x 配置零破坏前提下，完成插件微内核、双端插件市场、薄分发解耦与 8 角色共享轮次多角色盲审委员会（Milestone M1 + M2）。*
 
-- [ ] **可组合场景包（`#10`，`p1`）**：一条命令把精选 Markdown 场景安装到 `~/.config/agent-offload/scenes/`（或经 SHA-256 信任的仓库）
-- [ ] **可选原生 `ao-exec` 限域写入（`#80`，`p2`）**：`--include-exec` 编译，配合按 `agent_id` 的 `PreToolUse`/`PostToolUse` 写范围检查与 `snapshot.py` diff 审计（自 v1.8.0 推迟，直至写边界被机械验证）
-- [ ] **原生 MCP Tasks 桥（`#11`，`p2`）**：主流宿主达到 GA 对齐后，把文件型异步任务桥接到 `io.modelcontextprotocol/tasks`
+- [x] **叶模块插件注册表、SHA-256 锁文件与 CLI 生命周期（`#207`，PR #219）**：`scripts/plugin_registry.py`（仅依赖 `platform_io`）、`plugins-lock.json` 全树 SHA-256 与执行前校验、`pre_tool_guard.py` 热路径 AST 静态禁令，以及 `offload.py plugin` 全套管理命令
+- [x] **规范 `registry/` 目录与双语公开插件市场（`#208`–`#209`，PR #220–#221）**：23 份内置与 5 份官方清单、确定性编译器与 CI 门禁、`.mcpb` 打包接入、`/plugins/` 与 `/zh/plugins/` 双语插件市场及 10 篇 SSOT 插件文档
+- [x] **按请求 Nonce CSP 加固与本地 Plugins Center（`#210`，PR #222）**：`scripts/ui.py` 清除内联 `onclick=`、按请求生成随机 nonce CSP、安全 DOM 渲染、本地内置角色开关与 CLI 门控安装弹窗
+- [x] **清单驱动薄分发解耦与 `grok` 双处 SSOT 漂移修复（`#211`，PR #224）**：`backends.py`/`host_compiler.py`/`sync_docs_ssot.py` 从 `registry/plugins/builtin/*.json` 派生元数据、`runner.py` 跨平台（含 Windows CRLF）严格低于 130KB、MCP `backend` 放宽支持 `plugin:<id>`（`tools/list` 3,460 < 3,600 字符）、修复 `grok` 矩阵与 `OFFLOAD_BACKEND` 文档漂移
+- [x] **8 角色内置角色包与共享单轮次多角色 `council.py`（`#212`，PR #225）**：新增 `scenes/ux-ui-review.md`（`builtin/ux-ui-reviewer`）、`--role` 别名、`builtin/pack-spec-review` 与 `--roles`/`--pack` 共享单轮次多角色盲审（`max_rounds=2`、严格 `access=read && trust=read` 闸门）；旧 `#10` 场景包安装器已由上述插件与角色包体系完整替代关闭
+
+---
+
+## 下一站 · v2.1.0（M3）与 v2.2.0（M4）— Tier-2 RPC、链接恢复与 Personal Agents
+
+- [ ] **M3 · 链接式 `needs_input` 恢复流与 TTY 人工确认门禁（`#213`，`p1`）**
+- [ ] **M3 · 叶模块 `plugin_rpc.py`（Tier-2 stdio JSON-RPC）、出站防外泄与斜杠安全评分键（`#214`，`p1`）**
+- [ ] **M3 · `official/magpie-bridge`、旗舰 `official/grok-bot` 与插件开发套件（`#215`，`p1`）**
+- [ ] **M4 · Wave-2 Personal Agents（`official/muse`、`official/gemini-app`、`#16` 收口）、独立生态包与二层评分（`#216`–`#218`，`p2`）**
+- [ ] **延迟待办**：可选原生 `ao-exec` 限域写入（`#80`，`p2`）、原生 MCP Tasks 桥（`#11`，`p2`）
 
 ---
 

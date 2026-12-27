@@ -173,13 +173,37 @@
 
 ---
 
-## Backlog · v2.0.0 — "Scene Ecosystem, Native Scoped-Write & MCP Tasks"
+## Shipped · v2.0.0 — "Plugin Micro-Kernel, Bilingual Marketplace, Built-in Role Pack & Multi-Role Review Committee" ✅
 
-*Goal: Expand user-level composable scene workflows, add mechanically verified native `ao-exec` scoped writes, and adopt native MCP Tasks at GA parity.*
+*Goal: Ship a 100% stdlib, 100% v1.x-compatible plugin micro-kernel (M1 + M2) — typed registry & lockfile, bilingual marketplace, local Plugins Center, thin transport dispatcher, and an 8-role multi-role review committee — without breaking CLI or MCP callers.*
 
-- [ ] **Composable Scene Packs (`#10`, `p1`)**: one-command install of curated Markdown scene packs into user-level `~/.config/agent-offload/scenes/` (or SHA-256-trusted repos)
-- [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
-- [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
+- **M1 — Plugin Micro-Kernel & Marketplace**
+  - [x] **Plugin Registry, Lockfile & CLI Lifecycle (`#207`)**: strict-leaf `scripts/plugin_registry.py` (`platform_io` only) with `ao-plugin.json` validation, full-tree SHA-256 `plugins-lock.json` verify-on-exec (symlink/hardlink rejection), AST hot-path ban (`pre_tool_guard.py` `<20ms`), and `offload.py plugin` lifecycle (`list`/`search`/`info`/`on`/`off`/`preset`/`add`/`rm`/`dump`/`validate`) plus uninstaller `--purge`
+  - [x] **Canonical Typed Registry (`#208`)**: 23 canonical `builtin/*` + `official/*` typed manifests, deterministic `scripts/build_registry.py` compiler & CI schema gate, and `.mcpb` inclusion
+  - [x] **Bilingual Public Plugin Marketplace (`#209`)**: `/plugins/` & `/zh/plugins/` portal pages plus 10 SSOT plugin reference docs via `scripts/sync_docs_ssot.py`
+  - [x] **CSP-Hardened Local Plugins Center (`#210`)**: per-request cryptographic nonce CSP in `scripts/ui.py`, zero inline `onclick=` handlers, `textContent`-safe DOM, local built-in role/plugin toggles, and a CLI-gated install modal
+- **M2 — Thin Dispatcher & Built-in Role Pack**
+  - [x] **Manifest-Derived Connectors/Hosts & Thin Transport Dispatcher (`#211`)**: `KNOWN_BACKENDS`/`SUPPORTED_HOSTS` derived from `registry/plugins/builtin/*.json`, integrity-verified `resolve_transport_dispatch()` for `plugin:<id>` (fail-closed on lockfile path escape, SHA mismatch, and Tier-2 `stdio-rpc` until M3), MCP `backend` schema held under `<3,600` chars, `runner.py <= 130KB` on LF & CRLF, and both `grok` SSOT drift sites fixed
+  - [x] **8-Role Built-in Role Pack & Shared-Round Multi-Role Committee (`#212`)**: `builtin/ux-ui-reviewer`, `builtin/pack-spec-review`, `--role` alias with `plugin off` enforcement, and shared-round `council.py` (`--roles` / `--pack`, hard cap `max_rounds=2`, heterogeneous `review_pool`, strict `access=read && trust=read`)
+- [x] **Composable Scene Packs (`#10`, superseded)**: the original one-command Markdown scene-pack install is superseded by the v2.0.0 plugin micro-kernel (`#207`–`#212`) and extended Marketplace role packs (`#218`)
+
+---
+
+## Next · v2.1.0 (M3) & v2.2.0 (M4) — Tier-2 RPC, Linked Resume, Personal Agents & Backlog
+
+*Goal: Open Tier-2 plugin RPC and linked human-resume (M3), then ship cloud Personal Agents and the extended marketplace wave (M4). Native scoped-write and MCP Tasks stay deferred until their host boundaries are mechanically verified.*
+
+- **v2.1.0 (M3) — Tier-2 RPC & Linked Resume**
+  - [ ] **Linked `needs_input` Resume (`#213`)**: kind-aware resume flow with a TTY human-approval gate and a UI pause card
+  - [ ] **Tier-2 stdio JSON-RPC (`#214`)**: leaf `plugin_rpc.py`, outbound exfil guard, and slash-safe `routing_scores`
+  - [ ] **Pre-M3 Personal Agent spike & Plugin Dev Kit (`#215`)**: ship `official/magpie-bridge`, flagship `official/grok-bot`, and the Plugin Dev Kit
+- **v2.2.0 (M4) — Personal Agents (incl. `#16`)**
+  - [ ] **Pre-M4 feasibility spike (`#216`)**: Magpie standalone plugin candidates, Muse / Gemini App / Hark feasibility, and Layer-2 ratings research
+  - [ ] **Wave-2 Personal Agents (`#217`, closes `#16`)**: ship `official/muse`, `official/gemini-app`, and the Hark evaluation (cloud Personal Agents RFC)
+  - [ ] **Extended Marketplace Role Packs & Layer-2 Ratings (`#218`)**: Magpie-inspired standalone wave plus extended marketplace role packs
+- **Deferred backlog**
+  - [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
+  - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 
 ---
 

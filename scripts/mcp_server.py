@@ -36,7 +36,7 @@ from runner import (  # noqa: E402
     run_offload,
 )
 
-SERVER_INFO = {"name": "agent-offload", "version": "1.14.3"}
+SERVER_INFO = {"name": "agent-offload", "version": "2.0.0"}
 # Capture UNRESOLVED launch root so plugin symlink flips trigger restart detection.
 LAUNCH_ROOT = pathlib.Path(__file__).parent.parent
 SUPPORTED_PROTOCOL_VERSION = "2025-03-26"
