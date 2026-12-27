@@ -282,29 +282,34 @@ def candidate_target_key(cand: dict[str, Any]) -> str:
 
 
 def get_active_target_keys(user_config: dict[str, Any] | None = None) -> set[str]:
-    """Return the set of routing_scores target_keys configured in active role_pool/route_groups."""
+    """Return the set of routing_scores target_keys that routing can still use.
+
+    These are the route_groups, the role_pool entries and, for each role without
+    a pool, the ``backends.<name>`` models that role falls back to.
+    """
     cfg = user_config if isinstance(user_config, dict) else {}
     active: set[str] = set()
     for gdef in get_route_groups(cfg).values():
         tk = candidate_target_key(gdef)
         if tk:
             active.add(tk)
-    has_role_pool = False
+    fallback_keys: set[str] = set()
     for role in ROLE_NAMES:
         entries = get_role_pool(role, cfg)
-        if entries:
-            has_role_pool = True
-            for cand in entries:
-                tk = candidate_target_key(cand)
-                if tk:
-                    active.add(tk)
-    if not has_role_pool and not active:
+        if not entries:
+            # Reviews without a review_pool run on the worker models.
+            fallback_keys.add("fast_model" if role == "fast" else "worker_model")
+        for cand in entries:
+            tk = candidate_target_key(cand)
+            if tk:
+                active.add(tk)
+    if fallback_keys:
         bmap = cfg.get("backends")
         if isinstance(bmap, dict):
             for bname, bcfg in bmap.items():
                 if not isinstance(bcfg, dict):
                     continue
-                for mk in ("worker_model", "fast_model"):
+                for mk in sorted(fallback_keys):
                     mval = str(bcfg.get(mk) or "").strip()
                     if mval:
                         tk = routing_scores.make_target_key(str(bname), mval)
