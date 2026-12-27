@@ -325,14 +325,121 @@ def _parse_changelog_releases(md: str, limit: int = 8) -> list[dict[str, Any]]:
     return releases
 
 
+# Native host rows stay in this display order (not filesystem sort of host-*.json).
+_HOST_DISPLAY_ORDER: tuple[str, ...] = ("antigravity", "claude-code", "cursor", "codex")
+# Individual worker rows, then a single grouped Tier 3 line (opencode / kimi / gemini / custom).
+_WORKER_ROW_ORDER: tuple[str, ...] = ("codex", "pi", "claude", "grok", "acp", "api")
+_TIER3_CONNECTOR_ORDER: tuple[str, ...] = ("opencode", "kimi", "gemini")
+# Docs enum for OFFLOAD_BACKEND: builtin connector legacy_aliases + custom.
+_OFFLOAD_BACKEND_ORDER: tuple[str, ...] = (
+    "pi",
+    "opencode",
+    "kimi",
+    "claude",
+    "grok",
+    "codex",
+    "gemini",
+    "api",
+    "acp",
+    "custom",
+)
+_WORKER_ROW_SPECS: dict[str, dict[str, str]] = {
+    "codex": {
+        "backend": "codex",
+        "tier": "Tier 1 · OS Sandbox",
+        "mechanism": "--sandbox read-only + post-run git SHA-256",
+        "best_for": "Strict pre-execution OS read-only isolation",
+    },
+    "pi": {
+        "backend": "pi",
+        "tier": "Tier 2 · Runtime Hook",
+        "mechanism": "pi_guard_ext.ts path/bash/credential guard + git SHA-256",
+        "best_for": "Lowest cold-start (~6.9k tok) & scoped exec",
+    },
+    "claude": {
+        "backend": "claude",
+        "tier": "Tier 2 · CLI Plan Mode",
+        "mechanism": "--permission-mode plan + git SHA-256",
+        "best_for": "Haiku cheap worker + native --resume",
+    },
+    "grok": {
+        "backend": "grok",
+        "tier": "Tier 2 · CLI Plan Mode",
+        "mechanism": "--permission-mode plan + git SHA-256",
+        "best_for": "Grok Build CLI cheap worker with plan-mode read guard",
+    },
+    "acp": {
+        "backend": "acp",
+        "tier": "Tier 2 · JSON-RPC Intercept",
+        "mechanism": "Layer-2 permission intercept + fail-closed model read-back",
+        "best_for": "Any Agent Client Protocol compliant CLI",
+    },
+    "api": {
+        "backend": "api",
+        "tier": "Tier 2 · Tool-less HTTP",
+        "mechanism": "Zero-dep urllib (no FS/shell tools; blocks tool scenes)",
+        "best_for": "<1s fast pure-text extraction & formatting",
+    },
+}
+
+
+def _load_builtin_manifests(root: pathlib.Path) -> list[dict[str, Any]]:
+    """Load builtin plugin manifests with pure stdlib (sorted ``*.json``, no sibling imports)."""
+    directory = root / "registry" / "plugins" / "builtin"
+    manifests: list[dict[str, Any]] = []
+    for path in sorted(directory.glob("*.json")):
+        payload = json.loads(_read_text(path))
+        if isinstance(payload, dict):
+            manifests.append(payload)
+    return manifests
+
+
+def _host_ids_from_manifests(manifests: list[dict[str, Any]]) -> set[str]:
+    host_ids: set[str] = set()
+    for manifest in manifests:
+        if manifest.get("kind") != "host":
+            continue
+        transport = manifest.get("transport")
+        if not isinstance(transport, dict):
+            continue
+        host_id = str(transport.get("host_id") or "").strip()
+        if host_id:
+            host_ids.add(host_id)
+    return host_ids
+
+
+def _connector_aliases_from_manifests(manifests: list[dict[str, Any]]) -> set[str]:
+    aliases: set[str] = set()
+    for manifest in manifests:
+        if manifest.get("kind") != "connector":
+            continue
+        alias = str(manifest.get("legacy_alias") or "").strip()
+        if alias:
+            aliases.add(alias)
+    return aliases
+
+
+def _offload_backend_names(root: pathlib.Path) -> list[str]:
+    """Canonical OFFLOAD_BACKEND docs enum: connector legacy_aliases + ``custom``."""
+    present = _connector_aliases_from_manifests(_load_builtin_manifests(root))
+    known = set(_OFFLOAD_BACKEND_ORDER)
+    ordered = [name for name in _OFFLOAD_BACKEND_ORDER if name in present or name == "custom"]
+    extras = sorted(alias for alias in present if alias not in known)
+    if extras:
+        custom_at = ordered.index("custom")
+        ordered[custom_at:custom_at] = extras
+    return ordered
+
+
 def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
     hooks_dir = root / "hooks"
     has_agy = (hooks_dir / "antigravity.json").is_file()
     has_cc = (hooks_dir / "claude-code.json").is_file()
     has_cursor = (hooks_dir / "cursor.json").is_file()
     has_cc_plugin = (root / ".claude-plugin" / "plugin.json").is_file()
-    return [
-        {
+    present = _host_ids_from_manifests(_load_builtin_manifests(root))
+    specs: dict[str, dict[str, str]] = {
+        "antigravity": {
             "host": "Antigravity",
             "cli": "Yes (Default)",
             "mcp": "Optional 3-tool",
@@ -341,7 +448,7 @@ def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
             "profiles": "full",
             "windows": "Yes (install.ps1)",
         },
-        {
+        "claude-code": {
             "host": "Claude Code",
             "cli": "Yes (Default)",
             "mcp": "Marketplace / --mode mcp" if has_cc_plugin else "Optional",
@@ -350,7 +457,7 @@ def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
             "profiles": "full / subagent-only",
             "windows": "Yes (install.ps1)",
         },
-        {
+        "cursor": {
             "host": "Cursor",
             "cli": "Yes (Default)",
             "mcp": "Optional 3-tool",
@@ -359,7 +466,7 @@ def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
             "profiles": "full / subagent-only",
             "windows": "Yes (install.ps1)",
         },
-        {
+        "codex": {
             "host": "Codex CLI",
             "cli": "Yes (Default)",
             "mcp": "Optional 3-tool",
@@ -368,6 +475,9 @@ def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
             "profiles": "full / subagent-only",
             "windows": "Yes (install.ps1)",
         },
+    }
+    rows = [dict(specs[host_id]) for host_id in _HOST_DISPLAY_ORDER if host_id in present]
+    rows.append(
         {
             "host": "Windsurf / Cline / Roo / OpenCode / CI",
             "cli": "Yes (CLI --json)",
@@ -376,19 +486,31 @@ def _build_host_matrix(root: pathlib.Path) -> list[dict[str, str]]:
             "native_subagent": "—",
             "profiles": "n/a",
             "windows": "Yes",
-        },
-    ]
+        }
+    )
+    return rows
 
 
-def _build_worker_matrix() -> list[dict[str, str]]:
-    return [
-        {"backend": "codex", "tier": "Tier 1 · OS Sandbox", "mechanism": "--sandbox read-only + post-run git SHA-256", "best_for": "Strict pre-execution OS read-only isolation"},
-        {"backend": "pi", "tier": "Tier 2 · Runtime Hook", "mechanism": "pi_guard_ext.ts path/bash/credential guard + git SHA-256", "best_for": "Lowest cold-start (~6.9k tok) & scoped exec"},
-        {"backend": "claude", "tier": "Tier 2 · CLI Plan Mode", "mechanism": "--permission-mode plan + git SHA-256", "best_for": "Haiku cheap worker + native --resume"},
-        {"backend": "acp", "tier": "Tier 2 · JSON-RPC Intercept", "mechanism": "Layer-2 permission intercept + fail-closed model read-back", "best_for": "Any Agent Client Protocol compliant CLI"},
-        {"backend": "api", "tier": "Tier 2 · Tool-less HTTP", "mechanism": "Zero-dep urllib (no FS/shell tools; blocks tool scenes)", "best_for": "<1s fast pure-text extraction & formatting"},
-        {"backend": "opencode / kimi / gemini / custom", "tier": "Tier 3 · Post-Run Audit", "mechanism": "git status --porcelain + dirty-file SHA-256 verification", "best_for": "Multi-provider / local Ollama / custom CLIs"},
-    ]
+def _build_worker_matrix(root: pathlib.Path | None = None) -> list[dict[str, str]]:
+    """Worker rows from builtin ``kind=connector`` manifests, plus always-on ``custom``."""
+    if root is None:
+        root = REPO_ROOT
+    present = _connector_aliases_from_manifests(_load_builtin_manifests(root))
+    rows: list[dict[str, str]] = []
+    for name in _WORKER_ROW_ORDER:
+        if name in present and name in _WORKER_ROW_SPECS:
+            rows.append(dict(_WORKER_ROW_SPECS[name]))
+    tier3 = [name for name in _TIER3_CONNECTOR_ORDER if name in present]
+    tier3.append("custom")
+    rows.append(
+        {
+            "backend": " / ".join(tier3),
+            "tier": "Tier 3 · Post-Run Audit",
+            "mechanism": "git status --porcelain + dirty-file SHA-256 verification",
+            "best_for": "Multi-provider / local Ollama / custom CLIs",
+        }
+    )
+    return rows
 
 
 def _make_doc_page(title: str, description: str, body: str, extra_fm: str = "") -> str:
@@ -461,7 +583,7 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     reason_codes = _parse_markdown_table(skill_body, r"2×2 Routing Matrix")
     capability_bands = _parse_markdown_table(baseline_raw, r"The 4 Capability Bands")
     hosts = _build_host_matrix(root)
-    workers = _build_worker_matrix()
+    workers = _build_worker_matrix(root)
     acp_agents = _parse_acp_agents(root)
     releases = _parse_changelog_releases(changelog_raw, limit=8)
 
@@ -704,6 +826,9 @@ Practical patterns refined from daily dogfooding across large codebases.
     emit_doc("zh/docs/workflows.md", "最佳实践与日常工作流", "KV Cache 保护铁律、三套高频分工工作流与常见反模式避坑清单。", zh_workflows, lang="zh")
 
     # --- 5. NEW: CLI Command Reference (EN + ZH) ---
+    offload_backends = _offload_backend_names(root)
+    en_offload_backend_enum = ", ".join(f"`{name}`" for name in offload_backends)
+    zh_offload_backend_enum = "/".join(f"`{name}`" for name in offload_backends)
     en_cli = r"""
 Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py` (100% Python 3.10+ stdlib).
 
@@ -747,11 +872,11 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `AGENT_OFFLOAD_STATE_ROOT` | Custom private state directory (default: `$XDG_STATE_HOME/agent-offload`) |
 | `AGENT_OFFLOAD_LANG` | Force CLI & receipt language (`en` or `zh`) |
 | `AGENT_OFFLOAD_STRICT` | Set `1` to enforce hard blocking on repeated explore/test loops |
-| `OFFLOAD_BACKEND` | Override default worker backend (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `api`, `acp`, `custom`) |
+| `OFFLOAD_BACKEND` | Override default worker backend (__OFFLOAD_BACKEND_ENUM__) |
 | `OFFLOAD_WORKER_MODEL` / `OFFLOAD_FAST_MODEL` | Override bound worker/fast cheap model IDs |
 | `OFFLOAD_CUSTOM_CMD` | Shell command template for `custom` backend (e.g. `ollama run qwen2.5-coder:14b {prompt}`) |
 | `OFFLOAD_FORBIDDEN_MODELS` | Comma-separated extra flagship model patterns blocked from worker dispatch |
-"""
+""".replace("__OFFLOAD_BACKEND_ENUM__", en_offload_backend_enum)
     zh_cli = r"""
 `python3 ~/.local/share/agent-offload/scripts/offload.py` 完整命令参考（100% Python 3.10+ 标准库）。
 
@@ -795,11 +920,11 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `AGENT_OFFLOAD_STATE_ROOT` | 自定义私有状态目录（默认 `$XDG_STATE_HOME/agent-offload`） |
 | `AGENT_OFFLOAD_LANG` | 指定 CLI 与回执语言（`en` 或 `zh`） |
 | `AGENT_OFFLOAD_STRICT` | 设为 `1` 时对重复探索/测试循环执行硬拦截 |
-| `OFFLOAD_BACKEND` | 临时覆盖默认后端（`pi`/`codex`/`claude`/`opencode`/`kimi`/`gemini`/`api`/`acp`/`custom`） |
+| `OFFLOAD_BACKEND` | 临时覆盖默认后端（__OFFLOAD_BACKEND_ENUM__） |
 | `OFFLOAD_WORKER_MODEL` / `OFFLOAD_FAST_MODEL` | 临时覆盖绑定的便宜 Worker / Fast 模型 ID |
 | `OFFLOAD_CUSTOM_CMD` | `custom` 后端自定义命令模板（如 `ollama run qwen2.5-coder:14b {prompt}`） |
 | `OFFLOAD_FORBIDDEN_MODELS` | 逗号分隔的额外禁止派发旗舰模型名 |
-"""
+""".replace("__OFFLOAD_BACKEND_ENUM__", zh_offload_backend_enum)
     emit_doc("docs/cli-reference.md", "CLI Command Reference", "Complete CLI subcommands, flags, and environment variables for offload.py.", en_cli, raw_slug="cli-reference", lang="en")
     emit_doc("zh/docs/cli-reference.md", "CLI 命令速查手册", "offload.py 全部核心执行命令、治理工具与环境变量速查表。", zh_cli, lang="zh")
 

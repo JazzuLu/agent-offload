@@ -803,3 +803,53 @@ def reset_budget(
         ledger["updated_iso"] = _utc_iso(ts)
         _write_ledger(path, ledger)
     return {"ok": True, "scope": scope, "day_key": day, "session_key": key, "budget_path": str(path)}
+
+
+def record_event_budget_safe(
+    event: dict[str, Any],
+    *,
+    state_dir: pathlib.Path,
+    session_key: str | None = None,
+    cwd: str | None = None,
+    reservation_id: str | None = None,
+    config: dict[str, Any] | None = None,
+) -> None:
+    """Record budget spend or release reservation from an audit event without raising."""
+    try:
+        bpath = resolve_budget_path(state_dir)
+        if event.get("event") != "run":
+            if reservation_id:
+                release_budget_reservation(reservation_id, budget_path=bpath)
+            return
+        tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
+        raw_wc = event.get("worker_cost_usd")
+        cost_usd = None if raw_wc is None else float(raw_wc)
+        outcome = str(event.get("outcome") or "")
+        if (
+            tokens == 0
+            and (cost_usd is None or cost_usd == 0.0)
+            and outcome in ("circuit_breaker_tripped", "config_error", "max_rounds_exceeded")
+        ):
+            if reservation_id:
+                release_budget_reservation(reservation_id, budget_path=bpath)
+            return
+        backend_name = str(event.get("backend") or "unknown")
+        raw_metered = event.get("metered")
+        metered = (
+            bool(tokens > 0 or (cost_usd is not None and cost_usd > 0.0))
+            if raw_metered is None
+            else bool(raw_metered)
+        )
+        record_spend(
+            backend=backend_name,
+            cost_usd=cost_usd,
+            tokens=tokens,
+            metered=metered,
+            session_key=session_key,
+            cwd=os.path.abspath(cwd or os.getcwd()),
+            budget_path=bpath,
+            reservation_id=reservation_id,
+            config=config,
+        )
+    except Exception:
+        pass

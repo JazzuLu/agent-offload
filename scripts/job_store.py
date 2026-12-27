@@ -309,3 +309,37 @@ class OffloadPolicyError(ValueError):
 
 class OffloadCancelledError(RuntimeError):
     """Raised when an in-flight offload request is cancelled by the MCP client."""
+
+
+def gc_old_sessions(
+    session_dir: pathlib.Path | None = None,
+    *,
+    retention_seconds: int = 7 * 86400,
+    max_files: int = 100,
+) -> None:
+    """Prune expired or excess session jsonl logs best-effort."""
+    try:
+        sdir = session_dir if session_dir is not None else SESSION_DIR
+        if not sdir.exists():
+            return
+        entries = list(sdir.rglob("*.jsonl"))
+        cutoff = time.time() - retention_seconds
+        survivors: list[tuple[float, pathlib.Path]] = []
+        for p in entries:
+            try:
+                mt = p.stat().st_mtime
+                if mt < cutoff:
+                    p.unlink(missing_ok=True)
+                else:
+                    survivors.append((mt, p))
+            except OSError:
+                pass
+        if len(survivors) > max_files:
+            survivors.sort(key=lambda item: item[0], reverse=True)
+            for _, p in survivors[max_files:]:
+                try:
+                    p.unlink(missing_ok=True)
+                except OSError:
+                    pass
+    except Exception:
+        pass

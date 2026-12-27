@@ -104,7 +104,7 @@ class ArchitectureGateTests(unittest.TestCase):
         )
 
     def test_host_compiler_strict_leaf_import_allowlist(self) -> None:
-        allowed_local = {"backends", "guard_policy", "platform_io", "scenes"}
+        allowed_local = {"backends", "guard_policy", "platform_io", "plugin_registry", "scenes"}
         sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
         violations: list[str] = []
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "host_compiler.py"):
@@ -198,7 +198,7 @@ class ArchitectureGateTests(unittest.TestCase):
                 (
                     f"import sys; sys.path.insert(0, {str(SCRIPTS_DIR)!r}); "
                     "import pre_tool_guard; "
-                    "bad = [m for m in ('backends', 'api_client', 'host_compiler') if m in sys.modules]; "
+                    "bad = [m for m in ('backends', 'api_client', 'host_compiler', 'plugin_registry') if m in sys.modules]; "
                     "assert not bad, f'Eagerly imported heavy modules: {bad}'"
                 ),
             ],

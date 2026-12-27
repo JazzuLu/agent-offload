@@ -8,8 +8,8 @@ and Antigravity in MVP; Codex in #79), while maintaining a user-owned SHA-256 ma
 shadowing and tampering.
 
 Architecture boundary: strict leaf module (stdlib + ``backends``, ``guard_policy``,
-``platform_io``, ``scenes`` only; never imports ``offload``, ``runner``, ``jobs``,
-``mcp_server``, or ``ui``).
+``platform_io``, ``plugin_registry``, ``scenes`` only; never imports ``offload``, ``runner``,
+``jobs``, ``mcp_server``, or ``ui``).
 """
 
 from __future__ import annotations
@@ -27,6 +27,7 @@ from typing import Any
 import backends
 import guard_policy
 import platform_io
+import plugin_registry
 import scenes
 
 try:
@@ -36,7 +37,38 @@ except ImportError:  # Python 3.10 fallback
 
 MANIFEST_SCHEMA_VERSION = 1
 PLUGIN_ROOT = pathlib.Path(__file__).resolve().parent.parent
-SUPPORTED_HOSTS: tuple[str, ...] = ("cursor", "claude-code", "codex", "antigravity")
+def _derive_supported_hosts() -> tuple[str, ...]:
+    """Host ids from builtin host plugins, canonical order preserved by the registry."""
+    hosts: list[str] = []
+    for manifest in plugin_registry.list_builtin_hosts():
+        transport = manifest.get("transport") if isinstance(manifest.get("transport"), dict) else {}
+        host_id = transport.get("host_id")
+        if isinstance(host_id, str):
+            host_id = host_id.strip()
+        else:
+            host_id = ""
+        if host_id and host_id not in hosts:
+            hosts.append(host_id)
+    return tuple(hosts)
+
+
+SUPPORTED_HOSTS: tuple[str, ...] = _derive_supported_hosts()
+
+
+def get_host_manifest(host: str) -> dict[str, Any] | None:
+    """Return the builtin host manifest for a ``host_id``, plugin id, or ``plugin:<id>``."""
+    key = str(host or "").strip().lower()
+    if not key:
+        return None
+    if key.startswith("plugin:"):
+        key = key[len("plugin:"):].strip()
+    for manifest in plugin_registry.list_builtin_hosts():
+        transport = manifest.get("transport") if isinstance(manifest.get("transport"), dict) else {}
+        host_id = str(transport.get("host_id") or "").strip().lower()
+        pid = str(manifest.get("id") or "").strip().lower()
+        if key == host_id or key == pid:
+            return manifest
+    return None
 VALID_HOOK_PROFILES: tuple[str, ...] = ("full", "subagent-only")
 
 # Default compiled read-only footprint (capped to protect Brain's standing system prompt).

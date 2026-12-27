@@ -26,6 +26,7 @@ import acp_client  # noqa: E402
 from api_client import api_backend_configured  # noqa: E402
 import guard_policy  # noqa: E402
 import platform_io  # noqa: E402
+import plugin_registry  # noqa: E402
 
 USER_CONFIG_PATH = pathlib.Path(
     os.environ.get("AGENT_OFFLOAD_CONFIG", str(pathlib.Path.home() / ".config/agent-offload/config.json"))
@@ -963,8 +964,89 @@ def detect_backend(name: str) -> BackendInfo:
     )
 
 
-KNOWN_BACKENDS = ("pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp", "custom")
-AUTO_PICK_BACKENDS = ("pi", "opencode", "kimi", "claude", "grok", "codex", "custom")
+def _connector_backend_name(manifest: dict[str, Any]) -> str:
+    alias = manifest.get("legacy_alias")
+    if isinstance(alias, str) and alias.strip():
+        return alias.strip()
+    pid = str(manifest.get("id") or "")
+    return pid.split("/", 1)[1] if "/" in pid else pid
+
+
+def _derive_known_backends() -> tuple[str, ...]:
+    """Legacy connector aliases/slugs from the builtin catalog, then ``custom``."""
+    names: list[str] = []
+    for manifest in plugin_registry.list_builtin_connectors():
+        name = _connector_backend_name(manifest)
+        if name and name not in names:
+            names.append(name)
+    if "custom" not in names:
+        names.append("custom")
+    return tuple(names)
+
+
+KNOWN_BACKENDS = _derive_known_backends()
+_AUTO_PICK_EXCLUDED = frozenset({"gemini", "api", "acp"})
+AUTO_PICK_BACKENDS = tuple(name for name in KNOWN_BACKENDS if name not in _AUTO_PICK_EXCLUDED)
+
+
+def get_connector_manifest(name: str) -> dict[str, Any] | None:
+    """Return the connector manifest for a legacy alias, builtin id, or ``plugin:<id>``."""
+    resolved = plugin_registry.resolve_connector_target(name)
+    if resolved.get("kind") not in ("builtin", "external"):
+        return None
+    manifest = resolved.get("manifest")
+    return manifest if isinstance(manifest, dict) else None
+
+
+def resolve_transport_dispatch(backend_name: str, *, config_dir: str | pathlib.Path | None = None) -> dict[str, Any]:
+    """Resolve a backend name to its connector transport, or raise ``[CONFIG_ERROR]``.
+
+    Tier-2 ``stdio-rpc`` connectors are recognized but refused until the M3
+    ``plugin_rpc`` runtime (v2.1.0).
+    """
+    resolved = plugin_registry.resolve_connector_target(backend_name, config_dir=config_dir)
+    kind = str(resolved.get("kind") or "")
+    plugin_id = resolved.get("plugin_id")
+    backend = resolved.get("backend")
+    if kind == "invalid":
+        raise ValueError(
+            f"[CONFIG_ERROR] Invalid plugin id {plugin_id!r}. "
+            "Expected a legacy connector alias (pi, opencode, kimi, claude, grok, codex, gemini, api, acp), "
+            "'custom', 'auto', 'builtin/<slug>', or 'plugin:<id>'."
+        )
+    if kind == "missing":
+        raise ValueError(
+            f"[CONFIG_ERROR] Connector plugin {plugin_id!r} is not installed. "
+            "Install it with `offload.py plugin add` or choose a built-in backend."
+        )
+    if kind == "not_connector":
+        manifest = resolved.get("manifest") if isinstance(resolved.get("manifest"), dict) else {}
+        actual = manifest.get("kind") or "unknown"
+        raise ValueError(
+            f"[CONFIG_ERROR] Plugin {plugin_id!r} is kind={actual!r}, not a connector. "
+            "Select a connector plugin or a legacy backend alias."
+        )
+    if kind == "untrusted":
+        raise ValueError(
+            resolved.get("error")
+            or f"[UNTRUSTED_PLUGIN_MODIFIED] Connector plugin {plugin_id!r} failed integrity verification."
+        )
+    if kind == "unknown":
+        known = ", ".join(KNOWN_BACKENDS)
+        raise ValueError(
+            f"[CONFIG_ERROR] Unknown backend {backend!r}. "
+            f"Choose from {known}, auto, or plugin:<id>."
+        )
+    transport_type = resolved.get("transport_type")
+    if transport_type == "stdio-rpc":
+        raise ValueError(
+            f"[CONFIG_ERROR] Tier-2 stdio-rpc connector plugin '{plugin_id}' requires plugin_rpc runtime (M3 / v2.1.0)"
+        )
+    if kind == "external" and transport_type not in ("declarative-http", "declarative-acp"):
+        raise ValueError(
+            f"[CONFIG_ERROR] Unsupported external connector transport {transport_type!r} for plugin '{plugin_id}'."
+        )
+    return resolved
 
 
 def discover_backends() -> list[BackendInfo]:
@@ -973,20 +1055,23 @@ def discover_backends() -> list[BackendInfo]:
 
 def resolve_backend(requested: str | None = None) -> BackendInfo:
     if requested and requested.strip().lower() != "auto":
-        info = detect_backend(requested)
+        resolved = resolve_transport_dispatch(requested)
+        info = detect_backend(str(resolved["backend"]))
         if not info.available:
             raise RuntimeError(f"Requested backend {info.name!r} is not installed or configured on this host.")
         return info
 
     env_default = os.environ.get("OFFLOAD_BACKEND", "").strip().lower()
     if env_default and env_default != "auto":
-        info = detect_backend(env_default)
+        resolved = resolve_transport_dispatch(env_default)
+        info = detect_backend(str(resolved["backend"]))
         if info.available:
             return info
 
     cfg_default = str(load_user_config().get("default_backend") or "").strip().lower()
     if cfg_default and cfg_default != "auto":
-        info = detect_backend(cfg_default)
+        resolved = resolve_transport_dispatch(cfg_default)
+        info = detect_backend(str(resolved["backend"]))
         if info.available:
             return info
 

@@ -746,6 +746,270 @@ def load_builtin_plugins(repo_root: str | pathlib.Path | None = None) -> dict[st
     return result
 
 
+# Canonical legacy connector aliases (Spec / Issue #211). Unknown aliases sort by id.
+_CONNECTOR_ALIAS_ORDER: tuple[str, ...] = (
+    "pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp",
+)
+_CONNECTOR_ALIAS_INDEX: dict[str, int] = {alias: i for i, alias in enumerate(_CONNECTOR_ALIAS_ORDER)}
+
+# Canonical host_id order. Unknown hosts sort by plugin id.
+_HOST_ID_ORDER: tuple[str, ...] = ("cursor", "claude-code", "codex", "antigravity")
+_HOST_ID_INDEX: dict[str, int] = {host_id: i for i, host_id in enumerate(_HOST_ID_ORDER)}
+
+
+def _transport_dict(manifest: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(manifest, dict):
+        return {}
+    transport = manifest.get("transport")
+    return transport if isinstance(transport, dict) else {}
+
+
+def _transport_type_of(manifest: dict[str, Any] | None, fallback: Any = None) -> str | None:
+    ttype = _transport_dict(manifest).get("type")
+    if isinstance(ttype, str) and ttype.strip():
+        return ttype.strip()
+    if isinstance(fallback, str) and fallback.strip():
+        return fallback.strip()
+    return None
+
+
+def list_builtin_connectors(repo_root: str | pathlib.Path | None = None) -> list[dict[str, Any]]:
+    """Built-in ``kind=connector`` manifests in canonical legacy-alias order.
+
+    Order is ``pi, opencode, kimi, claude, grok, codex, gemini, api, acp``,
+    then any remaining connectors sorted by plugin id.
+    """
+    plugins = load_builtin_plugins(repo_root)
+    connectors = [item for item in plugins.values() if item.get("kind") == "connector"]
+
+    def _sort_key(manifest: dict[str, Any]) -> tuple[Any, ...]:
+        alias = manifest.get("legacy_alias")
+        pid = str(manifest.get("id") or "")
+        if isinstance(alias, str) and alias in _CONNECTOR_ALIAS_INDEX:
+            return (0, _CONNECTOR_ALIAS_INDEX[alias], pid)
+        return (1, pid, "")
+
+    connectors.sort(key=_sort_key)
+    return connectors
+
+
+def list_builtin_hosts(repo_root: str | pathlib.Path | None = None) -> list[dict[str, Any]]:
+    """Built-in ``kind=host`` manifests in canonical ``host_id`` order.
+
+    Order is ``cursor, claude-code, codex, antigravity``, then any remaining
+    hosts sorted by plugin id.
+    """
+    plugins = load_builtin_plugins(repo_root)
+    hosts = [item for item in plugins.values() if item.get("kind") == "host"]
+
+    def _sort_key(manifest: dict[str, Any]) -> tuple[Any, ...]:
+        host_id = _transport_dict(manifest).get("host_id")
+        pid = str(manifest.get("id") or "")
+        if isinstance(host_id, str) and host_id in _HOST_ID_INDEX:
+            return (0, _HOST_ID_INDEX[host_id], pid)
+        return (1, pid, "")
+
+    hosts.sort(key=_sort_key)
+    return hosts
+
+
+def connector_alias_map(repo_root: str | pathlib.Path | None = None) -> dict[str, str]:
+    """Map legacy connector aliases (``grok``, ``claude``, ``pi``, ...) to plugin ids."""
+    mapping: dict[str, str] = {}
+    for manifest in list_builtin_connectors(repo_root):
+        alias = manifest.get("legacy_alias")
+        pid = manifest.get("id")
+        if not isinstance(alias, str) or not isinstance(pid, str):
+            continue
+        key = alias.strip().lower()
+        if key and key not in mapping:
+            mapping[key] = pid
+    return mapping
+
+
+def _verified_manifest_from_lock_entry(
+    cfg_dir: pathlib.Path,
+    plugin_id: str,
+    entry: dict[str, Any],
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Load an installed plugin manifest with strict path containment and tree SHA-256 check."""
+    recorded_path = entry.get("install_path")
+    expected_sha = str(entry.get("tree_sha256") or "").strip()
+    if recorded_path or expected_sha:
+        try:
+            inst_dir = _resolve_contained_install_path(cfg_dir, plugin_id, recorded_path)
+        except PluginIntegrityError as exc:
+            return None, str(exc)
+        if inst_dir.is_symlink():
+            return None, f"[UNTRUSTED_PLUGIN_SYMLINK] Install path is a symlink: {inst_dir}"
+        if inst_dir.is_dir():
+            if expected_sha:
+                try:
+                    actual_sha = compute_tree_sha256(inst_dir)
+                except PluginIntegrityError as exc:
+                    return None, str(exc)
+                if actual_sha != expected_sha:
+                    return None, (
+                        f"[UNTRUSTED_PLUGIN_MODIFIED] Plugin {plugin_id!r} tree_sha256 mismatch "
+                        f"(expected {expected_sha[:12]}, got {actual_sha[:12]})"
+                    )
+            manifest_file = inst_dir / "ao-plugin.json"
+            if manifest_file.is_symlink():
+                return None, f"[UNTRUSTED_PLUGIN_SYMLINK] Manifest is a symlink: {manifest_file}"
+            if manifest_file.is_file():
+                loaded = _read_json_file(manifest_file, {})
+                if loaded:
+                    return loaded, None
+        elif expected_sha:
+            return None, f"[UNTRUSTED_PLUGIN_MODIFIED] Plugin {plugin_id!r} install directory missing"
+    nested = entry.get("manifest")
+    if isinstance(nested, dict) and nested:
+        return dict(nested), None
+    return dict(entry), None
+
+
+def _connector_resolution(
+    *,
+    kind: str,
+    backend: Any,
+    plugin_id: str | None,
+    transport_type: str | None,
+    manifest: dict[str, Any] | None,
+    error: str | None = None,
+) -> dict[str, Any]:
+    resolved: dict[str, Any] = {
+        "kind": kind,
+        "backend": backend,
+        "plugin_id": plugin_id,
+        "transport_type": transport_type,
+        "manifest": manifest,
+    }
+    if error is not None:
+        resolved["error"] = error
+    return resolved
+
+
+def resolve_connector_target(
+    raw: str,
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    repo_root: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Resolve a legacy alias, ``builtin/<slug>``, ``plugin:<id>``, ``auto``, or ``custom``.
+
+    Ids are matched lowercase. ``auto`` / ``custom`` are sentinels (no plugin).
+    Built-ins win over the installed lockfile. Non-connectors, missing installs,
+    and malformed ids return a structured result instead of raising.
+    """
+    original = raw if isinstance(raw, str) else ""
+    key = original.strip().lower()
+
+    if key == "auto":
+        return _connector_resolution(
+            kind="auto", backend="auto", plugin_id=None, transport_type=None, manifest=None,
+        )
+    if key == "custom":
+        return _connector_resolution(
+            kind="custom",
+            backend="custom",
+            plugin_id=None,
+            transport_type="declarative-cli",
+            manifest=None,
+        )
+
+    pid: str | None = None
+    if key.startswith("plugin:"):
+        pid = key[len("plugin:"):].strip()
+        if not validate_plugin_id(pid):
+            return _connector_resolution(
+                kind="invalid",
+                backend=original,
+                plugin_id=pid,
+                transport_type=None,
+                manifest=None,
+                error="Invalid plugin id",
+            )
+    elif key.startswith("builtin/"):
+        if not validate_plugin_id(key):
+            return _connector_resolution(
+                kind="unknown", backend=original, plugin_id=None, transport_type=None, manifest=None,
+            )
+        pid = key
+    else:
+        pid = connector_alias_map(repo_root).get(key)
+        if not pid:
+            return _connector_resolution(
+                kind="unknown", backend=original, plugin_id=None, transport_type=None, manifest=None,
+            )
+
+    builtins = load_builtin_plugins(repo_root)
+    manifest = builtins.get(pid)
+    if isinstance(manifest, dict):
+        transport_type = _transport_type_of(manifest)
+        if manifest.get("kind") != "connector":
+            return _connector_resolution(
+                kind="not_connector",
+                backend=original,
+                plugin_id=pid,
+                transport_type=transport_type,
+                manifest=manifest,
+            )
+        alias = manifest.get("legacy_alias")
+        backend_name = alias.strip() if isinstance(alias, str) and alias.strip() else pid.split("/", 1)[1]
+        return _connector_resolution(
+            kind="builtin",
+            backend=backend_name,
+            plugin_id=pid,
+            transport_type=transport_type,
+            manifest=manifest,
+        )
+
+    cfg_dir = default_config_dir(config_dir)
+    lock = load_lockfile(cfg_dir)
+    plugins = lock.get("plugins") if isinstance(lock.get("plugins"), dict) else {}
+    entry = plugins.get(pid) if isinstance(plugins, dict) else None
+    if isinstance(entry, dict):
+        lock_transport = entry.get("transport_type")
+        lock_t = lock_transport.strip() if isinstance(lock_transport, str) and lock_transport.strip() else None
+        manifest, integrity_err = _verified_manifest_from_lock_entry(cfg_dir, pid, entry)
+        if integrity_err is not None or manifest is None:
+            return _connector_resolution(
+                kind="untrusted",
+                backend=f"plugin:{pid}",
+                plugin_id=pid,
+                transport_type=lock_t,
+                manifest=None,
+                error=integrity_err or f"[UNTRUSTED_PLUGIN_MODIFIED] Failed to verify plugin {pid!r}",
+            )
+        kind_name = manifest.get("kind") or entry.get("kind")
+        manifest_t = _transport_type_of(manifest, lock_t)
+        # Dual-check: if EITHER the pinned lock entry OR manifest says stdio-rpc, enforce stdio-rpc.
+        transport_type = "stdio-rpc" if (lock_t == "stdio-rpc" or manifest_t == "stdio-rpc") else manifest_t
+        if kind_name != "connector":
+            return _connector_resolution(
+                kind="not_connector",
+                backend=f"plugin:{pid}",
+                plugin_id=pid,
+                transport_type=transport_type,
+                manifest=manifest,
+            )
+        return _connector_resolution(
+            kind="external",
+            backend=f"plugin:{pid}",
+            plugin_id=pid,
+            transport_type=transport_type,
+            manifest=manifest,
+        )
+
+    return _connector_resolution(
+        kind="missing",
+        backend=f"plugin:{pid}",
+        plugin_id=pid,
+        transport_type=None,
+        manifest=None,
+    )
+
+
 # ---------------------------------------------------------------------------
 # Registry cache & namespace hijack prevention
 # ---------------------------------------------------------------------------
