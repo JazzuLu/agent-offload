@@ -26,6 +26,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jobs  # noqa: E402
 import platform_io  # noqa: E402
 import update_check  # noqa: E402
+import backends  # noqa: E402
+import plugin_registry  # noqa: E402
 from runner import (  # noqa: E402
     OffloadCancelledError,
     OffloadPolicyError,
@@ -42,8 +44,30 @@ MCP_MAX_TIMEOUT_SEC = 165
 MCP_BATCH_BUDGET_SEC = 160
 MCP_MAX_WORKERS = 8
 
-_BACKENDS = ["auto", "pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp", "custom"]
+_BACKENDS = ["auto", *backends.KNOWN_BACKENDS]
 _THINKING = ["low", "medium", "high"]
+
+
+def _validate_backend_arg(raw: Any) -> None:
+    """Validate a task/offload backend argument: 'auto', a known backend, or 'plugin:<id>'."""
+    if raw is None or raw == "":
+        return
+    if not isinstance(raw, str):
+        raise ValueError(f"[CONFIG_ERROR] backend must be a string, got {type(raw).__name__}")
+    s = raw.strip().lower()
+    if s in _BACKENDS:
+        return
+    if s.startswith("plugin:"):
+        if not plugin_registry.validate_plugin_id(s[7:]):
+            raise ValueError(f"[CONFIG_ERROR] Invalid plugin backend id: {raw!r}")
+        return
+    if s.startswith("builtin/"):
+        if not plugin_registry.validate_plugin_id(s):
+            raise ValueError(f"[CONFIG_ERROR] Invalid plugin backend id: {raw!r}")
+        return
+    raise ValueError(
+        f"[CONFIG_ERROR] Unknown backend {raw!r}; expected one of {_BACKENDS} or plugin:<id>"
+    )
 
 TOOLS: list[dict[str, Any]] = [
     {
@@ -59,7 +83,7 @@ TOOLS: list[dict[str, Any]] = [
                 "prompt": {"type": "string", "description": "Self-contained brief and deliverables."},
                 "cwd": {"type": "string", "description": "Working directory (optional for scene='fast')."},
                 "scene": {"type": "string", "description": "Scene name (default 'research')."},
-                "backend": {"type": "string", "enum": _BACKENDS},
+                "backend": {"type": "string", "description": "auto, backend, or plugin:<id>"},
                 "files": {"type": "array", "items": {"type": "string"}},
                 "model": {"type": "string"},
                 "thinking": {"type": "string", "enum": _THINKING},
@@ -109,8 +133,8 @@ TOOLS: list[dict[str, Any]] = [
                         "properties": {
                             "label": {"type": "string"},
                             "scene": {"type": "string"},
-                            "backend": {"type": "string", "enum": _BACKENDS},
-                            "prompt": {"type": "string"},
+                            "backend": {"type": "string", "description": "auto, backend, or plugin:<id>"},
+                "prompt": {"type": "string"},
                             "cwd": {"type": "string"},
                             "files": {"type": "array", "items": {"type": "string"}},
                             "model": {"type": "string"},
@@ -364,6 +388,7 @@ def _handle_tool_call(
             cwd = args.get("cwd")
             if not cwd and not is_fast:
                 raise OffloadPolicyError("`cwd` is required for non-fast scenes.")
+            _validate_backend_arg(args.get("backend"))
 
             if bool(args.get("async", False)):
                 platform_io.touch_last_offload_marker(cwd=cwd)
@@ -473,6 +498,8 @@ def _handle_tool_call(
             raw_conc = int(args.get("max_concurrency", 4))
             norm_conc = max(1, min(raw_conc, len(tasks) if tasks else 1, 6))
             clamped = _clamp_batch_tasks(tasks, norm_conc)
+            for _t in clamped:
+                _validate_backend_arg(_t.get("backend"))
             emitter = ProgressEmitter(
                 progress_token,
                 total_sec=MCP_BATCH_BUDGET_SEC,

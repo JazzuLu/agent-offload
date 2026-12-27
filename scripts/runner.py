@@ -50,6 +50,7 @@ from backends import (  # noqa: E402
     load_user_config,
     parse_generic_output,
     resolve_backend,
+    resolve_transport_dispatch,
     save_user_config,
     scan_all_backends,
     user_config_path,
@@ -880,6 +881,17 @@ def _check_api_tool_requirement(scene_spec: SceneSpec, files: list[str] | None, 
         raise OffloadPolicyError(err)
 
 
+def _normalize_explicit_backend(raw: str | None) -> str | None:
+    """Resolve explicit plugin backends ('plugin:<id>') to their canonical backend name."""
+    if raw is None or not str(raw).strip() or str(raw).strip().lower() == "auto":
+        return raw
+    try:
+        resolved = resolve_transport_dispatch(str(raw))
+    except ValueError as exc:
+        raise OffloadPolicyError(str(exc)) from exc
+    return resolved["backend"]
+
+
 def run_offload(
     prompt: str,
     *,
@@ -930,6 +942,7 @@ def run_offload(
 
     candidates: list[dict[str, Any]] = []
     demoted_tag = ""
+    backend = _normalize_explicit_backend(backend)
     if not (model or "").strip():
         pool = get_role_pool(role, user_cfg)
         if pool:
@@ -1513,7 +1526,7 @@ def _run_offload_impl_body(
         policy_warnings.extend(budget_check["warnings"])
 
     try:
-        backend_info = resolve_backend(backend or scene_spec.preferred_backend)
+        backend_info = resolve_backend(_normalize_explicit_backend(backend) or scene_spec.preferred_backend)
     except (ValueError, RuntimeError) as exc:
         raise OffloadPolicyError(str(exc)) from exc
 
