@@ -72,11 +72,11 @@ class PortalSSOTSyncTests(unittest.TestCase):
             self.assertIn("## 快速上手", zh_qs)
             self.assertNotIn("(#快速开始)", zh_qs)
 
-            # Verify all 7 scenes synced in EN + ZH and carry substantive Chinese translations
+            # Verify all 8 scenes synced in EN + ZH and carry substantive Chinese translations
             def _cjk_count(text: str) -> int:
                 return sum(1 for ch in text if "\u4e00" <= ch <= "\u9fff")
 
-            for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "fact-check"):
+            for scene in ("research", "exec", "fast", "review-diff", "check-plan", "independent-plan", "ux-ui-review", "fact-check"):
                 self.assertTrue((docs_root / "docs" / "scenes" / f"{scene}.md").is_file())
                 zh_sc_p = docs_root / "zh" / "docs" / "scenes" / f"{scene}.md"
                 self.assertTrue(zh_sc_p.is_file())

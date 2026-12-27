@@ -223,6 +223,67 @@ def select_council_reviewers(
     )
 
 
+def _select_committee_candidates(
+    count: int,
+    *,
+    council_models: list[str] | None = None,
+    user_config: dict[str, Any] | None = None,
+    allow_brain: bool = False,
+) -> tuple[list[dict[str, str]], bool, str]:
+    count = max(1, int(count))
+    candidates = _gather_candidates(user_config, council_models, allow_brain=allow_brain)
+    distinct: list[dict[str, str]] = []
+    used_families: set[str] = set()
+    for cand in candidates:
+        fam = cand["family"]
+        if fam in used_families:
+            continue
+        used_families.add(fam)
+        distinct.append(cand)
+
+    if not distinct:
+        raise ValueError(
+            "[COUNCIL_CONFIG_ERROR] Multi-role committee requires at least one cheap model target. "
+            "Configure `role_pool.review_pool` via `offload.py setup --review-pool <backendA:modelA,...>` "
+            "or pass `--council-models backendA:modelA,backendB:modelB`."
+        )
+
+    picked: list[dict[str, str]] = [dict(distinct[i % len(distinct)]) for i in range(count)]
+    family_unverified = False
+    warning_parts: list[str] = []
+    for cand in picked:
+        family = cand["family"]
+        if family in ("unknown", "mixed", "") or str(family).startswith("backend:"):
+            family_unverified = True
+    if family_unverified:
+        warning_parts.append("[COUNCIL_FAMILY_UNVERIFIED]")
+    distinct_selected = len({c["family"] for c in picked})
+    if count >= 2 and distinct_selected < 2:
+        family_unverified = True
+        warning_parts.append(
+            f"[COUNCIL_COMMITTEE_LOW_FAMILY_DIVERSITY: {distinct_selected} distinct family across {count} reviewers]"
+        )
+    return picked, family_unverified, " ".join(warning_parts)
+
+
+def select_committee_reviewers(
+    count: int,
+    *,
+    council_models: list[str] | None = None,
+    user_config: dict[str, Any] | None = None,
+    allow_brain: bool = False,
+) -> tuple[list[tuple[str, str, str]], bool, str]:
+    """Select ``count`` reviewer slots cycling across distinct model families (Issue #212)."""
+    picked, family_unverified, warning = _select_committee_candidates(
+        count,
+        council_models=council_models,
+        user_config=user_config,
+        allow_brain=allow_brain,
+    )
+    slots = [(c["backend"], c["model"], c["family"]) for c in picked]
+    return slots, family_unverified, warning
+
+
 def parse_review_signals(text: str) -> dict[str, Any]:
     """Extract line-anchored severity counts and finding/verdict signal from a brief.
 
@@ -294,6 +355,18 @@ def compute_council_agreement(reviewer_summaries: list[dict[str, Any]]) -> str:
 
 
 @dataclass
+class CouncilReviewerResult:
+    """Role metadata attached to committee reviewer results (Issue #212, M2-2).
+
+    Reviewer payloads are plain dicts carrying the same keys (``role_id`` and
+    ``scene``), defaulting to empty strings for legacy 2-family council runs.
+    """
+
+    role_id: str = ""
+    scene: str = ""
+
+
+@dataclass
 class CouncilResult:
     ok: bool
     scene: str = "review-diff"
@@ -345,28 +418,51 @@ class CouncilResult:
                 "(pass force=true only to explicitly start a fresh round cycle)."
             )
 
-        lines: list[str] = [
-            f"=== Review Council (Heterogeneous · Round {self.round_num}/{self.max_rounds}) ===",
-        ]
+        lines: list[str]
+        is_committee = any(
+            str(r.get("role_id") or "").strip() or str(r.get("scene") or "").strip()
+            for r in self.reviewers
+        )
         labels = ["Reviewer A", "Reviewer B", "Reviewer C"]
+        if is_committee:
+            lines = [
+                f"=== Multi-Role Review Committee (Round {self.round_num}/{self.max_rounds} · {len(self.reviewers)} roles) ===",
+            ]
+        else:
+            lines = [
+                f"=== Review Council (Heterogeneous · Round {self.round_num}/{self.max_rounds}) ===",
+            ]
         for idx, rev in enumerate(self.reviewers):
-            tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
             sig = rev.get("signals") or {}
             status = sig.get("verdict", "UNKNOWN") if rev.get("ok") else f"ERROR({rev.get('error') or 'failed'})"
             counts = f"HIGH={sig.get('high', 0)}, MEDIUM={sig.get('medium', 0)}, LOW={sig.get('low', 0)}"
             trace_note = f" | trace={rev['trace_path']}" if rev.get("trace_path") else ""
-            lines.append(
-                f"- {tag} [{rev['family']}] (`{rev['backend']}:{rev['model']}`) — "
-                f"SIGNAL: {status} ({counts}){trace_note}"
-            )
+            if is_committee:
+                role_id = str(rev.get("role_id") or rev.get("scene") or "").strip()
+                scene_name = str(rev.get("scene") or "").strip()
+                lines.append(
+                    f"- {role_id} ({scene_name}) · {rev['backend']}/{rev['model']} — "
+                    f"SIGNAL: {status} ({counts}){trace_note}"
+                )
+            else:
+                tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
+                lines.append(
+                    f"- {tag} [{rev['family']}] (`{rev['backend']}:{rev['model']}`) — "
+                    f"SIGNAL: {status} ({counts}){trace_note}"
+                )
         lines.append(f"- Consensus: **{self.agreement}**")
         if self.diversity_warning:
             lines.append(f"- Diversity: {self.diversity_warning}")
 
         for idx, rev in enumerate(self.reviewers):
-            tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
             lines.append("")
-            lines.append(f"## {tag} — {rev['family']} (`{rev['backend']}:{rev['model']}`)")
+            if is_committee:
+                role_id = str(rev.get("role_id") or rev.get("scene") or "").strip()
+                scene_name = str(rev.get("scene") or "").strip()
+                lines.append(f"### Role: {role_id} ({scene_name}) · {rev['backend']}/{rev['model']}")
+            else:
+                tag = labels[idx] if idx < len(labels) else f"Reviewer {idx + 1}"
+                lines.append(f"## {tag} — {rev['family']} (`{rev['backend']}:{rev['model']}`)")
             raw_brief = rev.get("text") or rev.get("brain_text") or "(no output)"
             lines.append(
                 _truncate_reviewer_brief(
@@ -430,12 +526,225 @@ class CouncilResult:
         return "\n".join(lines)
 
 
+def _run_multi_role_committee(
+    prompt: str,
+    *,
+    work_dir: str,
+    roles: list[str] | None,
+    pack: str | None,
+    files: list[str] | None,
+    council_models: list[str] | None,
+    thinking: str | None,
+    session_id: str | None,
+    allow_brain: bool,
+    allow_default_model: bool,
+    max_chars: int | None,
+    timeout: int | None,
+    force: bool,
+    handoff_from: str | None,
+    allow_cross_repo: bool,
+    on_progress: Callable[[dict[str, Any]], None] | None,
+    cancel_event: Any,
+) -> CouncilResult:
+    """Execute a blind multi-role review committee under ONE shared round increment (max_rounds=2)."""
+    import plugin_registry
+    import runner
+    import scenes
+
+    resolved_pack_id: str | None = None
+    ordered_inputs: list[str] = []
+    if pack:
+        try:
+            pack_info = plugin_registry.resolve_pack_roles(pack)
+        except ValueError as exc:
+            raise runner.OffloadPolicyError(str(exc)) from exc
+        resolved_pack_id = str(pack_info["pack_id"])
+        ordered_inputs.extend(pack_info["members"])
+    if roles:
+        for raw_role in roles:
+            for item in str(raw_role).split(","):
+                cleaned = item.strip()
+                if cleaned:
+                    ordered_inputs.append(cleaned)
+
+    if not ordered_inputs:
+        raise runner.OffloadPolicyError("[CONFIG_ERROR] Multi-role review committee requires at least one role.")
+
+    role_entries: list[tuple[str, Any]] = []
+    seen_slugs: set[str] = set()
+    for raw_item in ordered_inputs:
+        try:
+            spec = scenes.get_scene(raw_item, cwd=work_dir)
+        except ValueError as exc:
+            raise runner.OffloadPolicyError(str(exc)) from exc
+        if spec.name in seen_slugs:
+            continue
+        if spec.access != "read" or spec.trust != "read":
+            raise runner.OffloadPolicyError(
+                f"[CONFIG_ERROR] Multi-role review committee only permits local read-only roles (access=read, trust=read); "
+                f"rejected {spec.name!r} (access={spec.access}, trust={spec.trust})."
+            )
+        seen_slugs.add(spec.name)
+        role_id = spec.role_id or plugin_registry.role_id_for_slug(spec.name) or spec.name
+        role_entries.append((role_id, spec))
+
+    user_cfg = backends.load_user_config()
+    try:
+        picked, slot_unverified, slot_warning = _select_committee_candidates(
+            len(role_entries),
+            council_models=council_models,
+            user_config=user_cfg,
+            allow_brain=allow_brain,
+        )
+    except ValueError as exc:
+        raise runner.OffloadPolicyError(str(exc)) from exc
+
+    role_slugs = [spec.name for _, spec in role_entries]
+    if resolved_pack_id and not roles:
+        committee_id = f"committee:{resolved_pack_id}"
+    else:
+        committee_id = f"committee:{','.join(sorted(role_slugs))}"
+
+    clean_session = runner._sanitize_session_id(session_id)
+    max_rounds = 2
+    round_key = runner._round_key(committee_id, work_dir, clean_session)
+    allowed_round, cur_round = runner.check_and_increment_round(round_key, max_rounds, force=force)
+    if not allowed_round:
+        return CouncilResult(
+            ok=False,
+            scene=committee_id,
+            round_num=cur_round,
+            max_rounds=max_rounds,
+            agreement="blocked",
+            needs_brain_decision=True,
+            error="max_rounds_exceeded",
+        )
+
+    def _run_role(role_id: str, spec: Any, cand: dict[str, str]) -> dict[str, Any]:
+        role_prompt = (
+            f"[BLIND COMMITTEE REVIEW · Role: {role_id} ({spec.name}) · Round {cur_round}/{max_rounds}]\n"
+            "Evaluate independently and blind to sibling reviewers. "
+            "Include an explicit YAGNI / Anti-Overengineering check.\n\n"
+            f"{prompt}"
+        )
+        try:
+            res = runner.run_offload(
+                prompt=role_prompt,
+                scene=spec.name,
+                cwd=work_dir,
+                backend=cand["backend"],
+                model=cand["model"],
+                files=files,
+                thinking=thinking,
+                allow_brain=allow_brain,
+                allow_default_model=allow_default_model,
+                max_chars=max_chars,
+                timeout=timeout,
+                force=force,
+                handoff_from=handoff_from,
+                allow_cross_repo=allow_cross_repo,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+                _skip_round_check=True,
+                _round_num=cur_round,
+                _route_group_def=dict(cand) if cand.get("kind") == "route_group" else None,
+            )
+            signals = parse_review_signals(res.text)
+            return {
+                "role_id": role_id,
+                "scene": spec.name,
+                "backend": cand["backend"],
+                "model": cand["model"],
+                "family": cand["family"],
+                "kind": cand.get("kind"),
+                "group_id": cand.get("group_id"),
+                "family_hint": cand.get("family_hint"),
+                "resolved_model": getattr(res, "resolved_model", None),
+                "resolved_model_observable": getattr(res, "resolved_model_observable", None),
+                "ok": res.ok,
+                "partial": bool(res.partial),
+                "error": res.error,
+                "config_error": res.config_error,
+                "cost_usd": float(res.cost_usd or 0.0),
+                "shielded_tokens": int(res.shielded_tokens or 0),
+                "duration_ms": int(res.duration_ms or 0),
+                "signals": signals,
+                "text": res.text,
+                "brain_text": res.format_for_brain(),
+                "trace_path": res.trace_path,
+                "unverified_paths": list(res.unverified_paths or []),
+            }
+        except Exception as exc:
+            return {
+                "role_id": role_id,
+                "scene": spec.name,
+                "backend": cand["backend"],
+                "model": cand["model"],
+                "family": cand["family"],
+                "kind": cand.get("kind"),
+                "group_id": cand.get("group_id"),
+                "family_hint": cand.get("family_hint"),
+                "resolved_model": None,
+                "resolved_model_observable": None,
+                "ok": False,
+                "error": str(exc),
+                "config_error": False,
+                "cost_usd": 0.0,
+                "shielded_tokens": 0,
+                "duration_ms": 0,
+                "signals": {"verdict": "UNKNOWN", "high": 0, "medium": 0, "low": 0},
+                "text": f"[COUNCIL_REVIEWER_ERROR] {exc}",
+                "brain_text": f"[COUNCIL_REVIEWER_ERROR] {exc}",
+                "trace_path": None,
+            }
+
+    results: list[dict[str, Any] | None] = [None] * len(role_entries)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=len(role_entries)) as pool:
+        futs = {
+            pool.submit(_run_role, role_id, spec, picked[i]): i
+            for i, (role_id, spec) in enumerate(role_entries)
+        }
+        for fut in concurrent.futures.as_completed(futs):
+            idx = futs[fut]
+            results[idx] = fut.result()
+
+    final_reviewers = [r for r in results if r is not None]
+    any_ok_or_partial = any(r.get("ok") or r.get("partial") for r in final_reviewers)
+    if final_reviewers and not any_ok_or_partial:
+        runner.decrement_round(round_key)
+
+    agreement = compute_council_agreement(final_reviewers)
+    any_ok = any(r.get("ok") for r in final_reviewers)
+    total_cost = sum(float(r.get("cost_usd") or 0.0) for r in final_reviewers)
+    total_shield = sum(int(r.get("shielded_tokens") or 0) for r in final_reviewers)
+    div_ok, div_warning = verify_council_family_diversity(final_reviewers)
+    combined_warning = " ".join(part for part in (slot_warning, div_warning) if part and part not in (slot_warning if part == div_warning else "")).strip() or None
+
+    return CouncilResult(
+        ok=any_ok,
+        scene=committee_id,
+        round_num=cur_round,
+        max_rounds=max_rounds,
+        agreement=agreement,
+        reviewers=final_reviewers,
+        needs_brain_decision=(agreement in ("divergent", "unanimous_needs_fix")),
+        error=None if any_ok else "council_all_failed",
+        total_cost_usd=total_cost,
+        total_shielded_tokens=total_shield,
+        diversity_verified=(div_ok and not slot_unverified),
+        diversity_warning=combined_warning,
+        lang_hint=prompt[:400],
+    )
+
+
 def run_council_review(
     prompt: str,
     *,
     cwd: str | None = None,
     files: list[str] | None = None,
     council_models: list[str] | None = None,
+    roles: list[str] | None = None,
+    pack: str | None = None,
     thinking: str | None = None,
     session_id: str | None = None,
     allow_brain: bool = False,
@@ -448,7 +757,7 @@ def run_council_review(
     on_progress: Callable[[dict[str, Any]], None] | None = None,
     cancel_event: Any = None,
 ) -> CouncilResult:
-    """Run heterogeneous 2-family `review-diff` in parallel under one shared round cap."""
+    """Run heterogeneous 2-family `review-diff` or multi-role committee under one shared round cap."""
     import runner
     import scenes
 
@@ -457,6 +766,27 @@ def run_council_review(
         raise runner.OffloadPolicyError(f"Working directory does not exist: {work_dir}")
     if not prompt or not prompt.strip():
         raise runner.OffloadPolicyError("Prompt must be non-empty.")
+
+    if roles is not None or pack is not None:
+        return _run_multi_role_committee(
+            prompt,
+            work_dir=work_dir,
+            roles=roles,
+            pack=pack,
+            files=files,
+            council_models=council_models,
+            thinking=thinking,
+            session_id=session_id,
+            allow_brain=allow_brain,
+            allow_default_model=allow_default_model,
+            max_chars=max_chars,
+            timeout=timeout,
+            force=force,
+            handoff_from=handoff_from,
+            allow_cross_repo=allow_cross_repo,
+            on_progress=on_progress,
+            cancel_event=cancel_event,
+        )
 
     try:
         scene_spec = scenes.get_scene("review-diff", cwd=work_dir)

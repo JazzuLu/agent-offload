@@ -39,11 +39,13 @@ import scenes  # noqa: E402
 class TestScenesAndBackends(unittest.TestCase):
     def test_builtin_and_project_custom_scenes(self) -> None:
         all_s = scenes.load_all_scenes()
-        for expected in ("research", "exec", "fast", "independent-plan", "review-diff", "fact-check", "check-plan"):
+        for expected in ("research", "exec", "fast", "independent-plan", "review-diff", "fact-check", "check-plan", "ux-ui-review"):
             self.assertIn(expected, all_s)
         self.assertEqual(all_s["exec"].access, "write")
         self.assertEqual(all_s["review-diff"].access, "read")
         self.assertEqual(all_s["review-diff"].max_rounds, 2)
+        self.assertEqual(all_s["ux-ui-review"].access, "read")
+        self.assertEqual(all_s["ux-ui-review"].max_rounds, 2)
         self.assertIn("leads", all_s["review-diff"].after.lower())
 
         with tempfile.TemporaryDirectory() as td:

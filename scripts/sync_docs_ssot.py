@@ -1110,14 +1110,16 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
     emit_doc("docs/matrix.md", "2×2 Routing & Compatibility Matrix", "Live 2x2 routing reason codes, 4-band capability rubric, host integration hooks, worker sandbox tiers, and ACP agents.", render_matrix_md("en"), raw_slug="matrix", lang="en")
     emit_doc("zh/docs/matrix.md", "2×2 理由码与兼容矩阵", "实时同步的 2×2 路由理由码、4 档能力基线、宿主 Hook 兼容表、Worker 沙箱分层与 ACP 声明清单。", render_matrix_md("zh"), lang="zh")
 
-    # --- 12. Built-in Scenes (index + 7 pages, EN + ZH) ---
+    # --- 12. Built-in Scenes (index + N pages, EN + ZH) ---
+    scene_count = len(scenes)
+
     def render_scenes_index(lang: str) -> str:
         is_zh = lang == "zh"
         p = f"{BASE_PATH}/zh/docs/scenes" if is_zh else f"{BASE_PATH}/docs/scenes"
         lines = [
-            "仓库内置 7 个声明式 Markdown 场景（位于 `scenes/*.md`），支持在 `~/.config/agent-offload/scenes/` 自定义扩展，或用 `offload.py trust-repo` 对项目级场景做 SHA-256 信任锁定。"
+            f"仓库内置 {scene_count} 个声明式 Markdown 场景（位于 `scenes/*.md`），支持在 `~/.config/agent-offload/scenes/` 自定义扩展，或用 `offload.py trust-repo` 对项目级场景做 SHA-256 信任锁定。"
             if is_zh
-            else "Seven built-in declarative Markdown scenes compiled live from `scenes/*.md`. Drop personal scenes in `~/.config/agent-offload/scenes/` or SHA-256 pin repo scenes via `offload.py trust-repo`.",
+            else f"{scene_count} built-in declarative Markdown scenes compiled live from `scenes/*.md`. Drop personal scenes in `~/.config/agent-offload/scenes/` or SHA-256 pin repo scenes via `offload.py trust-repo`.",
             "",
             "| Scene | Access | Trust | Tier | Thinking | Limits | Tools |",
             "| --- | --- | --- | --- | --- | --- | --- |",
@@ -1130,8 +1132,8 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
             )
         return "\n".join(lines) + "\n"
 
-    emit_doc("docs/scenes/index.md", "Built-in Markdown Scenes", "All 7 built-in declarative scenes compiled from scenes/*.md.", render_scenes_index("en"), raw_slug="scenes-index", lang="en")
-    emit_doc("zh/docs/scenes/index.md", "内置场景规范 (7)", "自动同步自 scenes/*.md 的 7 个内置声明式场景总览。", render_scenes_index("zh"), lang="zh")
+    emit_doc("docs/scenes/index.md", "Built-in Markdown Scenes", f"All {scene_count} built-in declarative scenes compiled from scenes/*.md.", render_scenes_index("en"), raw_slug="scenes-index", lang="en")
+    emit_doc("zh/docs/scenes/index.md", f"内置场景规范 ({scene_count})", f"自动同步自 scenes/*.md 的 {scene_count} 个内置声明式场景总览。", render_scenes_index("zh"), lang="zh")
 
     for sc in scenes:
         limits = f"`max_rounds={sc['max_rounds']}`" if sc["max_rounds"] else "None"
