@@ -570,5 +570,191 @@ class I18nParityTests(unittest.TestCase):
             self.assertIn(slug, ui.I18N["zh"].values())
 
 
+class PluginsCenterAndCspTests(unittest.TestCase):
+    """Issue #210: strict nonce CSP, zero inline on*= handlers, safe DOM & Plugins Center API."""
+
+    def test_zero_inline_event_handlers_and_safe_plugin_dom_rendering(self) -> None:
+        html_doc = ui.render_dashboard_html("csrf-test-token", csp_nonce="nonce-abc123")
+        # Zero inline on*= attributes anywhere in HTML or JS strings
+        inline_hits = re.findall(r"\bon(?:click|change|input|keydown|keyup|load|submit|error|focus)\s*=", html_doc, re.I)
+        self.assertEqual(inline_hits, [], f"Found forbidden inline event handlers: {inline_hits}")
+        self.assertIn('<script nonce="nonce-abc123">', html_doc)
+
+        # Plugin rendering functions must use textContent/createElement, never innerHTML
+        m_start = html_doc.index("function _el(")
+        m_end = html_doc.index("function renderDrawer()")
+        plugin_js = html_doc[m_start:m_end]
+        self.assertNotIn("innerHTML", plugin_js)
+        self.assertIn("textContent", plugin_js)
+        self.assertIn("createElement", plugin_js)
+
+        # All Spec 04 health pill classes & UI tab exist
+        for health in (
+            "st-ready", "st-disabled", "st-needs_login", "st-runtime_missing",
+            "st-hash_mismatch", "st-quarantined", "st-quota_cooldown", "st-deprecated", "st-yanked",
+        ):
+            self.assertIn(health, html_doc)
+        self.assertIn('id="tab-plugins"', html_doc)
+        self.assertIn("https://agentoffload.dev/plugins/", html_doc)
+
+    def test_per_request_nonce_csp_headers_and_plugins_api_mutations(self) -> None:
+        import http.client
+        import plugin_registry as pr
+
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            sdir = base / "state"
+            ldir = base / "logs"
+            cdir = base / "config"
+            sdir.mkdir()
+            ldir.mkdir()
+            cdir.mkdir()
+
+            # Install one verified external plugin in isolated config_dir
+            src = base / "ext-role"
+            src.mkdir()
+            manifest = {
+                "schema_version": 1,
+                "api_version": "2.0",
+                "id": "community/alice/ui-test-role",
+                "version": "1.0.0",
+                "license": "MIT",
+                "kind": "role",
+                "subtype": "reviewer",
+                "name": {"en": "UI <script>alert(1)</script> Role"},
+                "summary": {"en": "Tests safe DOM escaping."},
+                "provides": ["role.declarative"],
+                "trust_tier": "read",
+                "billing_hint": "local-free",
+                "compatibility": {"min_ao_version": "2.0.0", "os": ["macos", "linux", "windows"]},
+                "transport": {"type": "declarative-role", "entry": "role.md"},
+            }
+            (src / "ao-plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+            (src / "role.md").write_text("# Role\nSafe.\n", encoding="utf-8")
+            inst = pr.install_plugin(str(src), config_dir=cdir, state_root=base)
+            pid = inst["plugin"]["id"]
+            inst_dir = pathlib.Path(inst["plugin"]["install_path"])
+
+            server, token = ui.create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                state_dir=sdir,
+                log_dir=ldir,
+                config_dir=cdir,
+                cwd=str(base),
+                csrf_token="tok-210-secret",
+            )
+            port = server.server_address[1]
+            t_srv = threading.Thread(target=server.serve_forever, daemon=True)
+            t_srv.start()
+            try:
+                # 1) Two GET / requests MUST emit distinct per-request CSP nonces matching <script nonce="...">
+                nonces = []
+                for _ in range(2):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", f"/?token={token}")
+                    resp = conn.getresponse()
+                    body = resp.read().decode("utf-8")
+                    csp = resp.getheader("Content-Security-Policy") or ""
+                    self.assertEqual(resp.status, 200)
+                    self.assertEqual(resp.getheader("X-Content-Type-Options"), "nosniff")
+                    self.assertEqual(resp.getheader("X-Frame-Options"), "DENY")
+                    m = re.search(r"script-src 'nonce-([^']+)'", csp)
+                    self.assertIsNotNone(m, f"Missing script-src nonce in CSP: {csp}")
+                    nonce = m.group(1)
+                    self.assertNotIn("script-src 'unsafe-inline'", csp)
+                    self.assertIn(f'<script nonce="{nonce}">', body)
+                    nonces.append(nonce)
+                    conn.close()
+                self.assertNotEqual(nonces[0], nonces[1])
+
+                # 2) GET /api/plugins returns built-ins + installed external plugin
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("GET", "/api/plugins", headers={"X-Offload-Token": token})
+                resp = conn.getresponse()
+                data = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(data["preset"], "essentials")
+                by_id = {p["id"]: p for p in data["plugins"]}
+                self.assertIn(pid, by_id)
+                self.assertEqual(by_id[pid]["health"], "ready")
+
+                # 3) POST /api/plugins/preset switches to minimal
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request(
+                    "POST",
+                    "/api/plugins/preset",
+                    body=json.dumps({"preset": "minimal"}),
+                    headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                pres = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertTrue(pres["ok"])
+                self.assertIn("builtin/ux-ui-reviewer", pres["disabled"])
+
+                # 4) POST /api/plugins/toggle off succeeds; tampering disk blocks re-enable with 403!
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request(
+                    "POST",
+                    "/api/plugins/toggle",
+                    body=json.dumps({"id": pid, "enabled": False}),
+                    headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                self.assertEqual(resp.status, 200)
+                resp.read()
+                conn.close()
+
+                (inst_dir / "role.md").write_text("# Tampered!\n", encoding="utf-8")
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request(
+                    "POST",
+                    "/api/plugins/toggle",
+                    body=json.dumps({"id": pid, "enabled": True}),
+                    headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                )
+                resp = conn.getresponse()
+                err_body = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                self.assertEqual(resp.status, 403)
+                self.assertIn("UNTRUSTED_PLUGIN_MODIFIED", err_body["error"])
+
+                # 5) Mutating plugin routes MUST NOT be mounted on GET (must return 404)
+                for get_only_check in ("/api/plugins/toggle", "/api/plugins/preset"):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", get_only_check, headers={"X-Offload-Token": token})
+                    resp = conn.getresponse()
+                    resp.read()
+                    conn.close()
+                    self.assertEqual(resp.status, 404, get_only_check)
+
+                # 6) Remote install/add/rm/update over localhost HTTP MUST be refused with 403 cli_only_mutation
+                for blocked_path in (
+                    "/api/plugins/install",
+                    "/api/plugins/add",
+                    "/api/plugins/rm",
+                    "/api/plugins/remove",
+                    "/api/plugins/update",
+                ):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        blocked_path,
+                        body=json.dumps({"source": "official/grok-bot"}),
+                        headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                    )
+                    resp = conn.getresponse()
+                    b = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    self.assertEqual(resp.status, 403, blocked_path)
+                    self.assertEqual(b["error"], "cli_only_mutation")
+            finally:
+                server.shutdown()
+                server.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
