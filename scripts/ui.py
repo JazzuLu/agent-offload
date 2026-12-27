@@ -174,19 +174,95 @@ def _cache_hit_pct(event: dict[str, Any]) -> float:
     return pct
 
 
+def _collect_plugins_snapshot(
+    *,
+    config_dir: pathlib.Path | None = None,
+    state_root: pathlib.Path | None = None,
+    scores_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Collect local-only plugin inventory, SHA-256 health & empirical scores (zero network calls)."""
+    import plugin_registry as _pr
+
+    dump = _pr.dump_plugins(config_dir=config_dir, state_root=state_root)
+    listed = {
+        row["id"]: row
+        for row in _pr.list_plugins(config_dir=config_dir, state_root=state_root)
+    }
+    score_by_prefix: dict[str, dict[str, Any]] = {}
+    for row in scores_rows or []:
+        tk = str(row.get("target_key") or "")
+        if tk.startswith("plugin:"):
+            prefix = tk.split("/", 1)[0]
+            if prefix not in score_by_prefix:
+                score_by_prefix[prefix] = {
+                    "target_key": tk,
+                    "score": row.get("score"),
+                    "n_eff": row.get("n_eff"),
+                    "bucket": row.get("bucket"),
+                }
+
+    plugins: list[dict[str, Any]] = []
+    for item in dump.get("plugins") or []:
+        pid = str(item.get("id") or "")
+        meta = listed.get(pid, {})
+        enc = _pr.encode_plugin_id(pid) if _pr.validate_plugin_id(pid) else ""
+        origin = str(item.get("origin") or "external")
+        cli_manage = f"offload.py plugin {'on' if origin == 'builtin' else 'add'} {pid}"
+        cli_remove = "" if origin == "builtin" else f"offload.py plugin rm {pid}"
+        plugins.append({
+            "id": pid,
+            "origin": origin,
+            "kind": item.get("kind") or meta.get("kind") or "-",
+            "subtype": meta.get("subtype") or "-",
+            "version": item.get("version") or meta.get("version") or "-",
+            "enabled": bool(item.get("enabled", True)),
+            "health": str(item.get("health") or "ready"),
+            "health_detail": item.get("health_detail"),
+            "trust_tier": item.get("trust_tier") or meta.get("trust_tier") or "read",
+            "billing_hint": meta.get("billing_hint") or "local-free",
+            "transport_type": item.get("transport_type") or (meta.get("transport") or {}).get("type") or "declarative",
+            "tree_sha256": item.get("tree_sha256"),
+            "install_path": item.get("install_path"),
+            "permissions": item.get("permissions") or {},
+            "name": meta.get("name") or {"en": pid},
+            "summary": meta.get("summary") or {"en": ""},
+            "local_score": score_by_prefix.get(f"plugin:{enc}") if enc else None,
+            "cli_manage_cmd": cli_manage,
+            "cli_remove_cmd": cli_remove,
+        })
+
+    return {
+        "preset": dump.get("preset", "essentials"),
+        "config_dir": dump.get("config_dir"),
+        "lockfile": dump.get("lockfile"),
+        "precedence": dump.get("precedence") or [],
+        "registry_cache": dump.get("registry_cache") or {"exists": False, "entry_count": 0},
+        "marketplace_url": "https://agentoffload.dev/plugins/",
+        "plugins": plugins,
+    }
+
+
+def _derive_state_root(state_dir: pathlib.Path | None) -> pathlib.Path | None:
+    if state_dir is None:
+        return None
+    return state_dir.parent if state_dir.name == "state" else state_dir
+
+
 def collect_dashboard_snapshot(
     *,
     window: str = "all",
     state_dir: pathlib.Path | None = None,
     log_dir: pathlib.Path | None = None,
+    config_dir: pathlib.Path | None = None,
     cwd: str | None = None,
     limit_events: int = 200,
 ) -> dict[str, Any]:
-    """Build complete JSON snapshot for all 4 dashboard views."""
+    """Build complete JSON snapshot for all dashboard views (including local Plugins Center)."""
     import job_store
 
     sdir = state_dir or job_store.STATE_DIR
     ldir = log_dir or job_store.LOG_DIR
+    st_root = _derive_state_root(state_dir)
     win = window if window in ("today", "7d", "all") else "all"
 
     audit_path = audit.resolve_audit_path(sdir)
@@ -299,6 +375,11 @@ def collect_dashboard_snapshot(
             "budget_path": str(budget.resolve_budget_path(sdir)),
         },
         "snippets": _mcp_snippets(),
+        "plugins_center": _collect_plugins_snapshot(
+            config_dir=config_dir,
+            state_root=st_root,
+            scores_rows=scores_rows,
+        ),
         "update": update_check.check_update_status(
             running_version=RUNNING_VERSION,
             launch_root=LAUNCH_ROOT,
@@ -477,6 +558,41 @@ I18N: dict[str, dict[str, str]] = {
         "status.stall_detected": "stall escalated",
         "status.stall_escalated": "stall escalated",
         "status.guardrail": "guardrail",
+        "status.disabled": "disabled",
+        "status.needs_login": "needs login",
+        "status.runtime_missing": "runtime missing",
+        "status.hash_mismatch": "hash mismatch",
+        "status.quarantined": "quarantined",
+        "status.quota_cooldown": "quota cooldown",
+        "status.deprecated": "deprecated",
+        "status.yanked": "yanked",
+        "nav.overview": "Overview",
+        "nav.plugins": "Plugins",
+        "plugins.title": "Plugins Center (Local-Only)",
+        "plugins.preset": "Built-in Preset",
+        "plugins.browse": "Browse Marketplace ↗",
+        "plugins.cliGuide": "Install via CLI",
+        "plugins.colName": "Plugin & Kind",
+        "plugins.colToggle": "Status",
+        "plugins.colHealth": "Health",
+        "plugins.colActions": "Inspect",
+        "plugins.builtinGroup": "Built-in Plugins",
+        "plugins.externalGroup": "Installed External Plugins",
+        "plugins.noExternal": "No external plugins installed yet. Browse agentoffload.dev/plugins/ and install via CLI.",
+        "plugins.cacheMissing": "No local catalog cache. Run `offload.py plugin refresh` or browse agentoffload.dev/plugins/.",
+        "plugins.cacheOffline": "Offline cache",
+        "plugins.inspect": "Audit",
+        "plugins.enable": "On",
+        "plugins.disable": "Off",
+        "plugins.drawerTitle": "Plugin Security & Diagnostic Audit",
+        "plugins.drawerPermissions": "Approved Permissions",
+        "plugins.drawerTelemetry": "Local Empirical Score",
+        "plugins.drawerNoScore": "No local runs recorded yet (`offload.py scores list`).",
+        "plugins.drawerCliTitle": "CLI-Gated Install & Removal (Zero HTTP RCE)",
+        "plugins.drawerCliNote": "Remote downloads, updates, and credential purges are strictly CLI/TTY-gated. Copy a command below to run in your terminal:",
+        "plugins.copy": "Copy",
+        "plugins.copied": "Copied ✓",
+        "plugins.toggleBlocked": "Toggle refused",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -620,6 +736,41 @@ I18N: dict[str, dict[str, str]] = {
         "status.stall_detected": "空转升级",
         "status.stall_escalated": "空转升级",
         "status.guardrail": "护栏",
+        "status.disabled": "已停用",
+        "status.needs_login": "待登录",
+        "status.runtime_missing": "缺少运行时",
+        "status.hash_mismatch": "哈希不匹配",
+        "status.quarantined": "已隔离熔断",
+        "status.quota_cooldown": "额度冷却中",
+        "status.deprecated": "已弃用",
+        "status.yanked": "安全撤回",
+        "nav.overview": "总览",
+        "nav.plugins": "插件中心",
+        "plugins.title": "本地插件管理中心（仅本机）",
+        "plugins.preset": "内置预设",
+        "plugins.browse": "浏览插件市场 ↗",
+        "plugins.cliGuide": "CLI 安装引导",
+        "plugins.colName": "插件与类型",
+        "plugins.colToggle": "启停开关",
+        "plugins.colHealth": "健康状态",
+        "plugins.colActions": "审计",
+        "plugins.builtinGroup": "内置官方插件",
+        "plugins.externalGroup": "已装外部插件",
+        "plugins.noExternal": "暂未安装外部插件。可浏览 agentoffload.dev/plugins/ 并通过 CLI 安装。",
+        "plugins.cacheMissing": "尚无本地目录缓存。请运行 `offload.py plugin refresh` 或浏览 agentoffload.dev/plugins/。",
+        "plugins.cacheOffline": "离线目录缓存",
+        "plugins.inspect": "审计详情",
+        "plugins.enable": "已启用",
+        "plugins.disable": "已停用",
+        "plugins.drawerTitle": "插件安全与诊断审计",
+        "plugins.drawerPermissions": "已批准权限清单",
+        "plugins.drawerTelemetry": "本机实测评分",
+        "plugins.drawerNoScore": "暂无本机实测记录（可查 `offload.py scores list`）。",
+        "plugins.drawerCliTitle": "CLI 终端确认安装与卸载（零浏览器 RCE）",
+        "plugins.drawerCliNote": "远程下载、权限升级与凭证清除仅允许在终端 CLI 执行。可一键复制命令后在终端运行：",
+        "plugins.copy": "复制",
+        "plugins.copied": "已复制 ✓",
+        "plugins.toggleBlocked": "切换被拦截",
     },
 }
 
@@ -683,8 +834,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); }
   .st-working { color: var(--accent); border-color: var(--accent); }
   .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
-  .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered { color: var(--warn); border-color: var(--warn); }
-  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated { color: var(--err); border-color: var(--err); }
+  .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered, .st-needs_login, .st-deprecated, .st-quota_cooldown { color: var(--warn); border-color: var(--warn); }
+  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated, .st-hash_mismatch, .st-yanked, .st-quarantined, .st-runtime_missing { color: var(--err); border-color: var(--err); }
+  .st-disabled { color: var(--muted); border-color: var(--border); }
+  .tab-hidden { display: none !important; }
+  .plugin-banner { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); font-size: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .plugin-err { color: var(--err); font-size: 12px; margin-bottom: 8px; }
+  .ext-link { color: var(--accent); text-decoration: none; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+  .ext-link:hover { border-color: var(--accent); }
   .funnel-svg { display: block; width: 100%; max-width: 180px; height: 10px; }
   .funnel-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
   .chain-arrow { color: var(--muted); margin: 0 3px; }
@@ -716,11 +873,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 </style>
 </head>
 <body>
-<div id="drawer-backdrop" class="drawer-backdrop" onclick="closeDrawer()"></div>
+<div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
 <aside id="detail-drawer" class="drawer" aria-hidden="true">
   <div class="drawer-head">
     <h2 id="drawer-title" data-i18n="drawer.title">Details</h2>
-    <button id="drawer-close" data-i18n-title="drawer.close" onclick="closeDrawer()">✕</button>
+    <button id="drawer-close" data-i18n-title="drawer.close" data-act="close-drawer">✕</button>
   </div>
   <div class="drawer-body" id="drawer-body"></div>
 </aside>
@@ -729,18 +886,23 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <span>⚡ <span data-i18n="app.title">agent-offload</span></span>
     <span class="badge" data-i18n="app.badge">local-only</span>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
+    <div class="controls" style="margin-left:8px;">
+      <button id="tab-btn-overview" class="active" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
+      <button id="tab-btn-plugins" data-act="set-tab" data-tab="plugins" data-i18n="nav.plugins">Plugins</button>
+    </div>
   </div>
   <div class="controls">
-    <button data-win="today" data-i18n="header.today" onclick="setWin('today')">Today</button>
-    <button data-win="7d" data-i18n="header.7d" onclick="setWin('7d')">7d</button>
-    <button data-win="all" class="active" data-i18n="header.all" onclick="setWin('all')">All</button>
+    <button data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
+    <button data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
+    <button data-win="all" class="active" data-act="set-win" data-i18n="header.all">All</button>
     <label class="auto"><input type="checkbox" id="autoPoll" checked /><span data-i18n="header.auto">Auto 3s</span></label>
-    <button data-i18n="header.refresh" onclick="refresh()">Refresh</button>
-    <button id="theme-toggle" data-i18n-title="header.theme" onclick="toggleTheme()">☾</button>
-    <button id="lang-toggle" data-i18n-title="header.lang" onclick="toggleLang()">中文 / EN</button>
+    <button data-act="refresh" data-i18n="header.refresh">Refresh</button>
+    <button id="theme-toggle" data-act="toggle-theme" data-i18n-title="header.theme">☾</button>
+    <button id="lang-toggle" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
   </div>
 </header>
 <main>
+  <div id="tab-overview" style="display:flex;flex-direction:column;gap:16px;">
   <section class="strip" id="kpiStrip"></section>
 
   <section class="card">
@@ -763,15 +925,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div class="card-head">
       <h2 data-i18n="audit.title">3. Audit Timeline &amp; Trace Inspector</h2>
       <div class="filters">
-        <button id="view-events" class="active" data-i18n="audit.viewEvents" onclick="setTimelineMode('events')">Events</button>
-        <button id="view-chains" data-i18n="audit.viewChains" onclick="setTimelineMode('chains')">Task Chains</button>
-        <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" oninput="onSearch()" />
-        <select id="fRepo" onchange="onFilterChange()"><option value="" data-i18n="filters.allRepos">All repos</option></select>
-        <select id="fScene" onchange="onFilterChange()"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
-        <select id="fBackend" onchange="onFilterChange()"><option value="" data-i18n="filters.allBackends">All backends</option></select>
-        <select id="fOutcome" onchange="onFilterChange()"><option value="" data-i18n="filters.allOutcomes">All outcomes</option></select>
-        <button data-i18n="filters.reset" onclick="resetFilters()">Reset filters</button>
-        <select id="trace-picker" data-i18n-title="audit.tracePicker" onchange="onTracePick(this.value)"></select>
+        <button id="view-events" class="active" data-act="set-timeline" data-mode="events" data-i18n="audit.viewEvents">Events</button>
+        <button id="view-chains" data-act="set-timeline" data-mode="chains" data-i18n="audit.viewChains">Task Chains</button>
+        <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" />
+        <select id="fRepo"><option value="" data-i18n="filters.allRepos">All repos</option></select>
+        <select id="fScene"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
+        <select id="fBackend"><option value="" data-i18n="filters.allBackends">All backends</option></select>
+        <select id="fOutcome"><option value="" data-i18n="filters.allOutcomes">All outcomes</option></select>
+        <button data-act="reset-filters" data-i18n="filters.reset">Reset filters</button>
+        <select id="trace-picker" data-i18n-title="audit.tracePicker"></select>
       </div>
     </div>
     <div id="eventsBody"></div>
@@ -788,14 +950,35 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div class="card-head">
         <h2 data-i18n="guard.title">4b. Guardrails, Budget &amp; MCP Snippets</h2>
         <div class="controls">
-          <button class="danger" data-i18n="guard.resetBreaker" onclick="resetGuardrail('breaker')">Reset Breaker</button>
-          <button class="danger" data-i18n="guard.resetRounds" onclick="resetGuardrail('rounds')">Reset Rounds</button>
-          <button class="danger" data-i18n="guard.resetBudget" onclick="resetGuardrail('budget')">Reset Today Budget</button>
+          <button class="danger" data-act="reset-guardrail" data-target="breaker" data-i18n="guard.resetBreaker">Reset Breaker</button>
+          <button class="danger" data-act="reset-guardrail" data-target="rounds" data-i18n="guard.resetRounds">Reset Rounds</button>
+          <button class="danger" data-act="reset-guardrail" data-target="budget" data-i18n="guard.resetBudget">Reset Today Budget</button>
         </div>
       </div>
       <div id="guardrailsBody"></div>
       <div id="snippetsBody" style="margin-top:12px;"></div>
     </div>
+  </section>
+  </div>
+
+  <section id="tab-plugins" class="card tab-hidden">
+    <div class="card-head">
+      <h2 data-i18n="plugins.title">Plugins Center (Local-Only)</h2>
+      <div class="controls">
+        <label class="auto"><span data-i18n="plugins.preset">Built-in Preset</span>
+          <select id="pluginPreset">
+            <option value="essentials">essentials</option>
+            <option value="minimal">minimal</option>
+            <option value="all">all</option>
+          </select>
+        </label>
+        <button data-act="open-cli-guide" data-i18n="plugins.cliGuide">Install via CLI</button>
+        <a class="ext-link" href="https://agentoffload.dev/plugins/" target="_blank" rel="noopener noreferrer" data-i18n="plugins.browse">Browse Marketplace ↗</a>
+      </div>
+    </div>
+    <div id="pluginsBanner" class="plugin-banner"></div>
+    <div id="pluginsError" class="plugin-err" style="display:none;"></div>
+    <div id="pluginsBody"></div>
   </section>
 
   <footer class="hints">
@@ -804,7 +987,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   </footer>
 </main>
 <script type="application/json" id="ao-i18n">__I18N_JSON__</script>
-<script>
+<script nonce="__CSP_NONCE__">
 const I18N = JSON.parse(document.getElementById('ao-i18n').textContent);
 const CSRF_TOKEN = __CSRF_JSON__;
 if (window.history && window.location && window.location.search.indexOf('token=') !== -1) {
@@ -869,10 +1052,24 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
   const lb = document.getElementById('lang-toggle');
   if (lb) lb.title = t('header.lang');
-  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); }
+  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); renderPlugins(); }
   if (drawerState) renderDrawer();
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
+
+let curTab = 'overview';
+function setMainTab(tab) {
+  curTab = tab === 'plugins' ? 'plugins' : 'overview';
+  const ov = document.getElementById('tab-overview');
+  const pl = document.getElementById('tab-plugins');
+  if (ov) ov.classList.toggle('tab-hidden', curTab !== 'overview');
+  if (pl) pl.classList.toggle('tab-hidden', curTab !== 'plugins');
+  const bo = document.getElementById('tab-btn-overview');
+  const bp = document.getElementById('tab-btn-plugins');
+  if (bo) bo.classList.toggle('active', curTab === 'overview');
+  if (bp) bp.classList.toggle('active', curTab === 'plugins');
+  syncUrl();
+}
 
 async function api(path, opts) {
   opts = opts || {};
@@ -891,6 +1088,7 @@ async function refresh() {
     renderEvents();
     renderBackends();
     renderGuardrails();
+    renderPlugins();
     syncUrl();
   } catch (err) { console.error(err); }
 }
@@ -961,15 +1159,15 @@ function renderJobs() {
   const rows = list.slice(0, 30).map(function (j) {
     const note = j.error || (j.partial ? t('jobs.partial') : '');
     const cancelBtn = j.status === 'working'
-      ? '<button class="danger" data-job-id="' + esc(j.job_id) + '" onclick="event.stopPropagation();cancelJob(this.dataset.jobId)">' + esc(t('jobs.cancel')) + '</button>'
+      ? '<button class="danger" data-act="cancel-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.cancel')) + '</button>'
       : '';
-    return '<tr class="row-click" data-job-id="' + esc(j.job_id) + '" onclick="openJobDetail(this.dataset.jobId)">' +
+    return '<tr class="row-click" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' +
       '<td class="mono">' + esc(j.job_id) + '</td>' +
       '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span></td>' +
       '<td>' + esc(j.scene || '-') + '</td>' +
       '<td class="mono num">' + esc(j.pid || '-') + '</td>' +
       '<td class="muted">' + esc(note) + '</td>' +
-      '<td><button data-job-id="' + esc(j.job_id) + '" onclick="event.stopPropagation();openJobDetail(this.dataset.jobId)">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</td>' +
+      '<td><button data-act="open-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</td>' +
       '</tr>';
   }).join('');
   document.getElementById('jobsBody').innerHTML = '<table><thead><tr><th>' + esc(t('jobs.jobId')) + '</th><th>' + esc(t('jobs.status')) + '</th><th>' + esc(t('jobs.scene')) + '</th><th>' + esc(t('jobs.pid')) + '</th><th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
@@ -1078,7 +1276,7 @@ function renderChains() {
     const flags = (c.stall_steps ? ' <span class="pill st-stall_detected">stall:' + c.stall_steps + '</span>' : '') +
       (c.low_roi_steps ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ':' + c.low_roi_steps + '</span>' : '');
     const costTxt = isQuotaFirst ? (fmtTok(c.total_shielded_tokens) + ' shielded') : fmtUsd(c.total_cost_usd);
-    return '<tr class="row-click" data-cidx="' + i + '" onclick="openChainRow(this)">' +
+    return '<tr class="row-click" data-act="open-chain" data-cidx="' + i + '">' +
       '<td class="mono">' + esc(c.chain_id) + '</td>' +
       '<td>' + esc(c.cwd_name || '-') + '</td>' +
       '<td>' + flow + flags + '</td>' +
@@ -1143,7 +1341,7 @@ function renderEvents() {
       : (billTag + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
     const nativePill = isNative ? ' <span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
     const lowRoiPill = e.low_roi ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
-    return '<tr class="row-click" data-idx="' + i + '" onclick="openEventRow(this)">' +
+    return '<tr class="row-click" data-act="open-event" data-idx="' + i + '">' +
       '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
       '<td>' + esc(e.cwd_name || '-') + '</td>' +
       '<td><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</td>' +
@@ -1238,7 +1436,7 @@ function jobDetailHtml(d) {
   const bars = turnBars(durs.map(function (ms, i) { return { turn: 'T' + (i + 1), ms: ms }; }));
   const traceName = d.trace_path ? String(d.trace_path).split(/[\\/]/).pop() : '';
   const traceBtn = traceName
-    ? '<button data-trace="' + esc(traceName) + '" onclick="openTrace(this.dataset.trace)">' + esc(t('drawer.loadTrace')) + '</button>'
+    ? '<button data-act="open-trace" data-trace="' + esc(traceName) + '">' + esc(t('drawer.loadTrace')) + '</button>'
     : '<div class="muted">' + esc(t('drawer.noTrace')) + '</div>';
   return '<div class="drawer-sub mono muted">' + esc(t('drawer.jobDetail')) + ' · ' + esc(d.status || '-') + '</div>' +
     '<h3>' + esc(t('drawer.brief')) + '</h3><pre class="mono">' + esc(text || '-') + '</pre>' +
@@ -1269,9 +1467,233 @@ function chainDetailHtml(c) {
     '</div><h3>' + esc(t('drawer.chainStages')) + '</h3>' +
     '<table><thead><tr><th>#</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
+function _el(tag, cls, text) {
+  const n = document.createElement(tag);
+  if (cls) n.className = cls;
+  if (text !== undefined && text !== null) n.textContent = String(text);
+  return n;
+}
+
+function _pluginDisplayName(p) {
+  const n = p && p.name;
+  if (n && typeof n === 'object') {
+    if (lang === 'zh' && n.zh) return String(n.zh);
+    if (n.en) return String(n.en);
+  }
+  return String((p && p.id) || '-');
+}
+
+function _pluginSummary(p) {
+  const s = p && p.summary;
+  if (s && typeof s === 'object') {
+    if (lang === 'zh' && s.zh) return String(s.zh);
+    if (s.en) return String(s.en);
+  }
+  return '';
+}
+
+function renderPluginDrawer(box, p) {
+  box.textContent = '';
+  box.appendChild(_el('div', 'drawer-sub mono muted', t('plugins.drawerTitle') + ' · ' + (p.id || '-')));
+  const kvWrap = _el('div', 'kv-list');
+  const pairs = [
+    ['id', p.id || '-'],
+    ['origin', p.origin || '-'],
+    ['kind / subtype', (p.kind || '-') + ' / ' + (p.subtype || '-')],
+    ['version', p.version || '-'],
+    ['health', statusLabel(p.health || 'ready')],
+    ['trust_tier', p.trust_tier || '-'],
+    ['transport', p.transport_type || '-'],
+    ['tree_sha256', p.tree_sha256 || 'builtin'],
+  ];
+  if (p.health_detail) pairs.push(['detail', p.health_detail]);
+  pairs.forEach(function (pair) {
+    const row = _el('div', 'kv');
+    row.appendChild(_el('div', 'k', pair[0]));
+    row.appendChild(_el('div', 'v', pair[1]));
+    kvWrap.appendChild(row);
+  });
+  box.appendChild(kvWrap);
+
+  const sumText = _pluginSummary(p);
+  if (sumText) {
+    box.appendChild(_el('p', 'muted', sumText));
+  }
+
+  box.appendChild(_el('h3', '', t('plugins.drawerPermissions')));
+  const permsPre = _el('pre', 'mono', JSON.stringify(p.permissions || {}, null, 2));
+  box.appendChild(permsPre);
+
+  box.appendChild(_el('h3', '', t('plugins.drawerTelemetry')));
+  if (p.local_score && p.local_score.score != null) {
+    box.appendChild(_el('pre', 'mono', JSON.stringify(p.local_score, null, 2)));
+  } else {
+    box.appendChild(_el('div', 'muted', t('plugins.drawerNoScore')));
+  }
+
+  box.appendChild(_el('h3', '', t('plugins.drawerCliTitle')));
+  box.appendChild(_el('div', 'muted', t('plugins.drawerCliNote')));
+  const cliLines = [p.cli_manage_cmd || ('offload.py plugin info ' + p.id)];
+  if (p.cli_remove_cmd) cliLines.push(p.cli_remove_cmd, p.cli_remove_cmd + ' --purge-data');
+  const cmdBlock = _el('pre', 'mono', cliLines.join('\n'));
+  box.appendChild(cmdBlock);
+  const cpBtn = _el('button', '', t('plugins.copy'));
+  cpBtn.style.marginTop = '8px';
+  cpBtn.dataset.act = 'copy-text';
+  cpBtn.dataset.copyText = cliLines[0];
+  box.appendChild(cpBtn);
+}
+
+function renderCliGuideDrawer(box) {
+  box.textContent = '';
+  box.appendChild(_el('div', 'drawer-sub mono muted', t('plugins.drawerCliTitle')));
+  box.appendChild(_el('p', 'muted', t('plugins.drawerCliNote')));
+  const cmds = [
+    'offload.py plugin refresh',
+    'offload.py plugin search --billing free-quota',
+    'offload.py plugin add <registry-id | ./local-dir>',
+    'offload.py plugin dump',
+  ].join('\n');
+  box.appendChild(_el('pre', 'mono', cmds));
+}
+
+function openPluginDetail(pid) {
+  const pc = (snap && snap.plugins_center) || {};
+  const list = Array.isArray(pc.plugins) ? pc.plugins : [];
+  const found = list.find(function (x) { return x.id === pid; });
+  if (!found) return;
+  drawerState = { kind: 'plugin', data: found };
+  showDrawer();
+}
+
+function openCliGuide() {
+  drawerState = { kind: 'cli_guide', data: {} };
+  showDrawer();
+}
+
+async function togglePluginState(pid, nextEnabled) {
+  const errEl = document.getElementById('pluginsError');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const res = await api('/api/plugins/toggle', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id: pid, enabled: !!nextEnabled }),
+  });
+  if (!res || !res.ok) {
+    if (errEl) {
+      errEl.textContent = t('plugins.toggleBlocked') + ': ' + ((res && res.error) || 'error');
+      errEl.style.display = 'block';
+    }
+    return;
+  }
+  refresh();
+}
+
+async function changePluginPreset(presetName) {
+  const errEl = document.getElementById('pluginsError');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const res = await api('/api/plugins/preset', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ preset: presetName }),
+  });
+  if (!res || !res.ok) {
+    if (errEl) {
+      errEl.textContent = ((res && res.error) || 'error');
+      errEl.style.display = 'block';
+    }
+    return;
+  }
+  refresh();
+}
+
+function _buildPluginTable(items) {
+  const tbl = _el('table');
+  const thead = _el('thead');
+  const hr = _el('tr');
+  [t('plugins.colName'), t('plugins.colToggle'), t('plugins.colHealth'), t('plugins.colActions')].forEach(function (lbl) {
+    hr.appendChild(_el('th', '', lbl));
+  });
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+
+  const tbody = _el('tbody');
+  items.forEach(function (p) {
+    const tr = _el('tr');
+    const tdName = _el('td');
+    tdName.appendChild(_el('div', '', _pluginDisplayName(p)));
+    tdName.appendChild(_el('div', 'muted mono', (p.id || '-') + ' · ' + (p.kind || '-') + '/' + (p.subtype || '-')));
+    tr.appendChild(tdName);
+
+    const tdToggle = _el('td');
+    const tbtn = _el('button', p.enabled ? 'active' : '', p.enabled ? t('plugins.enable') : t('plugins.disable'));
+    tbtn.dataset.act = 'toggle-plugin';
+    tbtn.dataset.pluginId = p.id;
+    tbtn.dataset.nextEnabled = p.enabled ? '0' : '1';
+    tdToggle.appendChild(tbtn);
+    tr.appendChild(tdToggle);
+
+    const tdHealth = _el('td');
+    const h = p.health || 'ready';
+    const pill = _el('span', 'pill st-' + h, statusLabel(h));
+    if (p.health_detail) pill.title = String(p.health_detail);
+    tdHealth.appendChild(pill);
+    tr.appendChild(tdHealth);
+
+    const tdAct = _el('td');
+    const ibtn = _el('button', '', t('plugins.inspect'));
+    ibtn.dataset.act = 'open-plugin';
+    ibtn.dataset.pluginId = p.id;
+    tdAct.appendChild(ibtn);
+    tr.appendChild(tdAct);
+
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  return tbl;
+}
+
+function renderPlugins() {
+  const pc = (snap && snap.plugins_center) || {};
+  const banner = document.getElementById('pluginsBanner');
+  const body = document.getElementById('pluginsBody');
+  const sel = document.getElementById('pluginPreset');
+  if (sel && pc.preset) sel.value = pc.preset;
+
+  if (banner) {
+    banner.textContent = '';
+    const cache = pc.registry_cache || {};
+    if (cache.exists && cache.fetched_at) {
+      banner.appendChild(_el('span', 'mono', t('plugins.cacheOffline') + ': ' + cache.fetched_at + ' (' + (cache.entry_count || 0) + ')'));
+    } else {
+      banner.appendChild(_el('span', '', t('plugins.cacheMissing')));
+    }
+  }
+  if (!body) return;
+  body.textContent = '';
+
+  const all = Array.isArray(pc.plugins) ? pc.plugins : [];
+  const builtins = all.filter(function (p) { return p.origin === 'builtin'; });
+  const externals = all.filter(function (p) { return p.origin !== 'builtin'; });
+
+  body.appendChild(_el('h3', '', t('plugins.externalGroup') + ' (' + externals.length + ')'));
+  if (externals.length) {
+    body.appendChild(_buildPluginTable(externals));
+  } else {
+    body.appendChild(_el('div', 'empty', t('plugins.noExternal')));
+  }
+
+  body.appendChild(_el('h3', '', t('plugins.builtinGroup') + ' (' + builtins.length + ')'));
+  if (builtins.length) {
+    body.appendChild(_buildPluginTable(builtins));
+  }
+}
+
 function renderDrawer() {
   const box = document.getElementById('drawer-body');
-  if (!drawerState) { box.innerHTML = '<div class="empty">' + esc(t('drawer.empty')) + '</div>'; return; }
+  if (!drawerState) { box.textContent = ''; box.appendChild(_el('div', 'empty', t('drawer.empty'))); return; }
+  if (drawerState.kind === 'plugin') { renderPluginDrawer(box, drawerState.data || {}); return; }
+  if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(drawerState.data || {});
   else if (drawerState.kind === 'job') box.innerHTML = jobDetailHtml(drawerState.data || {});
   else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(drawerState.data || {});
@@ -1301,12 +1723,12 @@ function renderGuardrails() {
     '<pre>breaker.json: ' + esc(JSON.stringify(g.breaker || {}, null, 2)) + '\n\nrounds.json: ' + esc(JSON.stringify(g.rounds || {}, null, 2)) + '</pre>';
   document.getElementById('snippetsBody').innerHTML =
     '<div class="controls" style="margin-bottom:6px;">' +
-    '<button data-snip="antigravity" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.antigravity')) + '</button>' +
-    '<button data-snip="claude_code" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeCode')) + '</button>' +
-    '<button data-snip="codex" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.codex')) + '</button>' +
-    '<button data-snip="claude_code_hook" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.claudeHook')) + '</button>' +
-    '<button data-snip="cursor" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.cursor')) + '</button>' +
-    '<button data-snip="cursor_hook" onclick="showSnip(this.dataset.snip)">' + esc(t('guard.cursorHook')) + '</button>' +
+    '<button data-act="show-snip" data-snip="antigravity">' + esc(t('guard.antigravity')) + '</button>' +
+    '<button data-act="show-snip" data-snip="claude_code">' + esc(t('guard.claudeCode')) + '</button>' +
+    '<button data-act="show-snip" data-snip="codex">' + esc(t('guard.codex')) + '</button>' +
+    '<button data-act="show-snip" data-snip="claude_code_hook">' + esc(t('guard.claudeHook')) + '</button>' +
+    '<button data-act="show-snip" data-snip="cursor">' + esc(t('guard.cursor')) + '</button>' +
+    '<button data-act="show-snip" data-snip="cursor_hook">' + esc(t('guard.cursorHook')) + '</button>' +
     '</div><pre id="snipCode" class="mono">' + esc(sn.antigravity || '') + '</pre>';
 }
 function showSnip(k) {
@@ -1341,6 +1763,7 @@ function resetFilters() {
 function syncUrl() {
   const p = new URLSearchParams();
   p.append('window', curWin);
+  if (curTab !== 'overview') p.append('tab', curTab);
   if (state.repo) p.append('repo', state.repo);
   if (state.scene) p.append('scene', state.scene);
   if (state.backend) p.append('backend', state.backend);
@@ -1353,6 +1776,8 @@ function restoreFromUrl() {
   const p = new URLSearchParams(location.search);
   const w = p.getAll('window')[0];
   curWin = (w === 'today' || w === '7d' || w === 'all') ? w : 'all';
+  const tb = p.getAll('tab')[0];
+  curTab = tb === 'plugins' ? 'plugins' : 'overview';
   state.repo = p.getAll('repo')[0] || '';
   state.scene = p.getAll('scene')[0] || '';
   state.backend = p.getAll('backend')[0] || '';
@@ -1363,7 +1788,54 @@ function restoreFromUrl() {
   document.querySelectorAll('button[data-win]').forEach(function (b) {
     b.classList.toggle('active', b.dataset.win === curWin);
   });
+  setMainTab(curTab);
 }
+
+// Delegated event listeners (zero inline on*= attributes; compatible with strict nonce CSP)
+document.addEventListener('click', function (ev) {
+  const tEl = ev.target && ev.target.closest ? ev.target.closest("[data-act]") : null;
+  if (!tEl) return;
+  const act = tEl.dataset.act;
+  if (act === 'close-drawer') { closeDrawer(); return; }
+  if (act === 'set-tab') { setMainTab(tEl.dataset.tab); return; }
+  if (act === 'set-win') { setWin(tEl.dataset.win); return; }
+  if (act === 'refresh') { refresh(); return; }
+  if (act === 'toggle-theme') { toggleTheme(); return; }
+  if (act === 'toggle-lang') { toggleLang(); return; }
+  if (act === 'set-timeline') { setTimelineMode(tEl.dataset.mode); return; }
+  if (act === 'reset-filters') { resetFilters(); return; }
+  if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target); return; }
+  if (act === 'cancel-job') { ev.stopPropagation(); cancelJob(tEl.dataset.jobId); return; }
+  if (act === 'open-job') { ev.stopPropagation(); openJobDetail(tEl.dataset.jobId); return; }
+  if (act === 'open-chain') { openChainRow(tEl); return; }
+  if (act === 'open-event') { openEventRow(tEl); return; }
+  if (act === 'open-trace') { openTrace(tEl.dataset.trace); return; }
+  if (act === 'show-snip') { showSnip(tEl.dataset.snip); return; }
+  if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1'); return; }
+  if (act === 'open-plugin') { openPluginDetail(tEl.dataset.pluginId); return; }
+  if (act === 'open-cli-guide') { openCliGuide(); return; }
+  if (act === 'copy-text') {
+    const txt = tEl.dataset.copyText || '';
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(function () {
+        tEl.textContent = t('plugins.copied');
+        setTimeout(function () { tEl.textContent = t('plugins.copy'); }, 1500);
+      }).catch(function () {});
+    }
+    return;
+  }
+});
+
+document.addEventListener('change', function (ev) {
+  const id = ev.target && ev.target.id;
+  if (id === 'fRepo' || id === 'fScene' || id === 'fBackend' || id === 'fOutcome') { onFilterChange(); return; }
+  if (id === 'trace-picker') { onTracePick(ev.target.value); return; }
+  if (id === 'pluginPreset') { changePluginPreset(ev.target.value); return; }
+});
+
+document.addEventListener('input', function (ev) {
+  if (ev.target && ev.target.id === 'filter-search') onSearch();
+});
 
 document.addEventListener('keydown', function (ev) {
   const el = ev.target || {};
@@ -1393,13 +1865,22 @@ setInterval(function () {
 """
 
 
-def render_dashboard_html(csrf_token: str) -> str:
-    """Return the self-contained single-file HTML/CSS/JS dashboard."""
+def render_dashboard_html(csrf_token: str, *, csp_nonce: str | None = None) -> str:
+    """Return the self-contained single-file HTML/CSS/JS dashboard with nonce CSP."""
+    nonce = csp_nonce or secrets.token_urlsafe(16)
     i18n_json = json.dumps(I18N, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
     page = _DASHBOARD_TEMPLATE
+    page = page.replace("__CSP_NONCE__", nonce)
     page = page.replace("__CSRF_JSON__", json.dumps(str(csrf_token)))
     page = page.replace("__I18N_JSON__", i18n_json)
     return page
+
+
+def build_csp_header(nonce: str) -> str:
+    return (
+        f"default-src 'self'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; "
+        "connect-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+    )
 
 
 def create_dashboard_server(
@@ -1408,6 +1889,7 @@ def create_dashboard_server(
     port: int = 8765,
     state_dir: pathlib.Path | None = None,
     log_dir: pathlib.Path | None = None,
+    config_dir: pathlib.Path | None = None,
     cwd: str | None = None,
     csrf_token: str | None = None,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
@@ -1416,7 +1898,7 @@ def create_dashboard_server(
         raise ValueError(f"Dashboard host must be loopback ({sorted(ALLOWED_LOOPBACK_HOSTS)}), got {host!r}")
     token = csrf_token or secrets.token_hex(16)
     token_bytes = token.encode("utf-8")
-    page_bytes = render_dashboard_html(token).encode("utf-8")
+    st_root = _derive_state_root(state_dir)
 
     class DashboardHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -1427,6 +1909,8 @@ def create_dashboard_server(
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
@@ -1439,9 +1923,28 @@ def create_dashboard_server(
             self.send_response(403)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("Referrer-Policy", "no-referrer")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
+
+        def _read_json_body(self, max_bytes: int = 65536) -> dict[str, Any]:
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None or not raw_len.strip():
+                raise ValueError("missing_content_length")
+            try:
+                length = int(raw_len.strip())
+            except ValueError:
+                raise ValueError("invalid_content_length")
+            if length <= 0 or length > max_bytes:
+                raise ValueError("invalid_body_size")
+            raw = self.rfile.read(length)
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("json_object_required")
+            return data
 
         def _bound_port(self) -> int:
             return int(self.server.server_address[1])
@@ -1542,17 +2045,23 @@ def create_dashboard_server(
                         "Authentication required. Open the tokenized URL printed by `offload.py ui`."
                     )
                     return
+                req_nonce = secrets.token_urlsafe(16)
+                req_page_bytes = render_dashboard_html(token, csp_nonce=req_nonce).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Security-Policy", build_csp_header(req_nonce))
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("X-Frame-Options", "DENY")
+                self.send_header("Referrer-Policy", "no-referrer")
                 if via_query:
                     self.send_header(
                         "Set-Cookie",
                         f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/",
                     )
-                self.send_header("Content-Length", str(len(page_bytes)))
+                self.send_header("Content-Length", str(len(req_page_bytes)))
                 self.end_headers()
-                self.wfile.write(page_bytes)
+                self.wfile.write(req_page_bytes)
                 return
 
             if path.startswith("/api/"):
@@ -1562,9 +2071,14 @@ def create_dashboard_server(
             if path == "/api/overview":
                 win = (qs.get("window") or ["all"])[0]
                 snap = collect_dashboard_snapshot(
-                    window=win, state_dir=state_dir, log_dir=log_dir, cwd=cwd
+                    window=win, state_dir=state_dir, log_dir=log_dir, config_dir=config_dir, cwd=cwd
                 )
                 self._send_json(200, snap)
+                return
+
+            if path == "/api/plugins":
+                snap_p = _collect_plugins_snapshot(config_dir=config_dir, state_root=st_root)
+                self._send_json(200, snap_p)
                 return
 
             if path == "/api/jobs":
@@ -1619,6 +2133,55 @@ def create_dashboard_server(
                     res = reset_guardrail_state(target, state_dir=state_dir)
                     self._send_json(200, res)
                 except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path in (
+                "/api/plugins/install",
+                "/api/plugins/add",
+                "/api/plugins/rm",
+                "/api/plugins/remove",
+                "/api/plugins/update",
+            ):
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": "cli_only_mutation",
+                        "message": "Remote plugin install, update, and removal are disabled over localhost HTTP; run `offload.py plugin add|update|rm` in your terminal.",
+                    },
+                )
+                return
+
+            if path == "/api/plugins/toggle":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body()
+                    pid = str(body.get("id") or "")
+                    enabled = bool(body.get("enabled"))
+                    res = _pr.set_plugin_enabled(
+                        pid,
+                        enabled,
+                        config_dir=config_dir,
+                        state_root=st_root,
+                    )
+                    self._send_json(200, res)
+                except (_pr.PluginTamperedError, _pr.PluginYankedError) as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/plugins/preset":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body()
+                    preset = str(body.get("preset") or "")
+                    res = _pr.apply_preset(preset, config_dir=config_dir)
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
