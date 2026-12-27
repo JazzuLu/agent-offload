@@ -756,31 +756,11 @@ def record_breaker_outcome(
 
 
 def _gc_old_sessions() -> None:
-    try:
-        if not job_store.SESSION_DIR.exists():
-            return
-        entries = list(job_store.SESSION_DIR.rglob("*.jsonl"))
-        cutoff = time.time() - SESSION_RETENTION_SECONDS
-        survivors: list[tuple[float, pathlib.Path]] = []
-        for p in entries:
-            try:
-                mt = p.stat().st_mtime
-                if mt < cutoff:
-                    p.unlink(missing_ok=True)
-                else:
-                    survivors.append((mt, p))
-            except OSError:
-                pass
-        if len(survivors) > SESSION_MAX_FILES:
-            survivors.sort(key=lambda item: item[0], reverse=True)
-            for _, p in survivors[SESSION_MAX_FILES:]:
-                try:
-                    p.unlink(missing_ok=True)
-                except OSError:
-                    pass
-    except Exception:
-        pass
-
+    job_store.gc_old_sessions(
+        job_store.SESSION_DIR,
+        retention_seconds=SESSION_RETENTION_SECONDS,
+        max_files=SESSION_MAX_FILES,
+    )
 
 
 def _ready_fallback_backends(exclude: str) -> list[str]:
@@ -809,34 +789,11 @@ def _record_budget_safe(
 ) -> None:
     try:
         import budget as _budget
-        bpath = _budget.resolve_budget_path(job_store.STATE_DIR)
-        if event.get("event") != "run":
-            if reservation_id:
-                _budget.release_budget_reservation(reservation_id, budget_path=bpath)
-            return
-        tokens = int(((event.get("worker_tokens") or {}).get("total")) or 0)
-        raw_wc = event.get("worker_cost_usd")
-        cost_usd = None if raw_wc is None else float(raw_wc)
-        outcome = str(event.get("outcome") or "")
-        if (
-            tokens == 0
-            and (cost_usd is None or cost_usd == 0.0)
-            and outcome in ("circuit_breaker_tripped", "config_error", "max_rounds_exceeded")
-        ):
-            if reservation_id:
-                _budget.release_budget_reservation(reservation_id, budget_path=bpath)
-            return
-        backend_name = str(event.get("backend") or "unknown")
-        raw_metered = event.get("metered")
-        metered = bool(tokens > 0 or (cost_usd is not None and cost_usd > 0.0)) if raw_metered is None else bool(raw_metered)
-        _budget.record_spend(
-            backend=backend_name,
-            cost_usd=cost_usd,
-            tokens=tokens,
-            metered=metered,
+        _budget.record_event_budget_safe(
+            event,
+            state_dir=job_store.STATE_DIR,
             session_key=_sanitize_session_id(session_key),
-            cwd=os.path.abspath(cwd or os.getcwd()),
-            budget_path=bpath,
+            cwd=cwd,
             reservation_id=reservation_id,
             config=load_user_config(),
         )
