@@ -1,0 +1,15 @@
+---
+import ssot from '../../../data/ssot.json';
+import PluginDetailPage from '../../../components/PluginDetailPage.astro';
+
+export function getStaticPaths() {
+  const plugins: any[] = Array.isArray((ssot as any).plugins) ? (ssot as any).plugins : [];
+  return plugins.map((plugin) => ({
+    params: { slug: plugin.url_slug },
+    props: { plugin },
+  }));
+}
+
+const { plugin } = Astro.props;
+---
+<PluginDetailPage lang="zh" plugin={plugin} />

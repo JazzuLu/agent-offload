@@ -1050,7 +1050,199 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         emit_doc(f"docs/scenes/{sc['name']}.md", f"Scene: {sc['name']}", desc, meta_table_en, raw_slug=f"scene-{sc['name']}", lang="en")
         emit_doc(f"zh/docs/scenes/{sc['name']}.md", f"场景：{sc['name']}{zh_title_suffix}", zh_desc, meta_table_zh, lang="zh")
 
-    # --- 13. Changelog & Roadmap (EN + ZH) ---
+    # --- 13. Plugin Ecosystem Reference Docs (EN + ZH, synced from registry/dist/index.json) ---
+    registry_index_path = root / "registry" / "dist" / "index.json"
+    registry_raw_text = ""
+    registry_data: dict[str, Any] = {
+        "schema_version": 1,
+        "api_version": "2.0",
+        "counts": {"total": 0, "by_kind": {}, "by_origin": {}, "by_status": {}, "featured_series": 0},
+        "featured_series": [],
+        "plugins": [],
+    }
+    if registry_index_path.is_file():
+        registry_raw_text = registry_index_path.read_text(encoding="utf-8")
+        parsed_reg = json.loads(registry_raw_text)
+        if isinstance(parsed_reg, dict) and isinstance(parsed_reg.get("plugins"), list):
+            registry_data = parsed_reg
+            _write_file(public_dir / "registry" / "index.json", registry_raw_text)
+
+    reg_plugins: list[dict[str, Any]] = list(registry_data.get("plugins") or [])
+    reg_counts: dict[str, Any] = dict(registry_data.get("counts") or {})
+    reg_series: list[str] = list(registry_data.get("featured_series") or [])
+
+    en_plugins_overview = (
+        "## Micro-Kernel + Open Plugin Marketplace\n\n"
+        "`agent-offload` separates a **100% Python 3.10+ stdlib immutable Core Kernel** from extensible plugins across three orthogonal axes plus curated bundles:\n\n"
+        "| Axis | Kind | Transport | Examples |\n"
+        "|---|---|---|---|\n"
+        "| **Agent Connectors** | `connector` | Tier-1 declarative (`cli`/`acp`/`http`) or Tier-2 `stdio-rpc` | `builtin/pi`, `builtin/grok-cli`, `official/grok-bot`, `official/magpie-bridge` |\n"
+        "| **Specialist Roles** | `role` | 100% Tier-1 declarative (`SceneSpec` superset) | `builtin/researcher`, `builtin/architect`, `builtin/code-reviewer`, `builtin/ux-ui-reviewer` |\n"
+        "| **Host Bridges** | `host` | Core-maintained declarative templates | `builtin/host-claude-code`, `builtin/host-codex`, `builtin/host-cursor`, `builtin/host-antigravity` |\n"
+        "| **Curated Series / Packs** | `pack` | 100% Tier-1 declarative member lists | `builtin/pack-spec-review`, `official/pack-free-quota-personal-agents` |\n\n"
+        "### Eight Mechanical Quality Gates\n"
+        "- **Simplicity & Conceptual Integrity**: Roles unify with `scenes/*.md`; committees reuse `kind: pack`; Tier-2 IPC is scoped strictly to `connector`s.\n"
+        "- **Extensibility**: Universal `ao-plugin.json` envelope with `provides[]` capability negotiation and `RegistrySource` abstraction.\n"
+        "- **Backward Compatibility**: All `v1.x` `config.json`, `role_pool`, `route_groups`, `agents.json`, and `scenes/*.md` keep working unmodified.\n"
+        "- **Fault Isolation**: Ephemeral per-turn Tier-2 child subprocesses (zero 24/7 resident daemons) + per-plugin circuit breaker.\n"
+        "- **Zero-Trust Security**: Empty-env allowlist (`env={}`), verify-on-exec full-tree SHA-256 pinning, symlink/hardlink rejection, and TTY human approval.\n"
+        "- **Determinism & Testability**: Leaf-module DAG, `build_registry.py --check`, `sync_docs_ssot.py --check`, and offline conformance testing.\n"
+        "- **Hot-Path Performance**: `pre_tool_guard.py` stays `<20ms` via an AST-enforced CI ban on importing plugin loaders.\n"
+        "- **Observability & Maintainability**: `runner.py <= 130 KB`, MCP `tools/list < 3,600` chars, slash-safe `routing_scores` keys, and `offload.py plugin dump`.\n\n"
+        "Browse the live catalog in the [Plugin Marketplace](/plugins/).\n"
+    )
+    zh_plugins_overview = (
+        "## 微内核 + 开放插件市场\n\n"
+        "`agent-offload` 将**100% Python 3.10+ 标准库不可变内核（Core Kernel）**与可扩展插件彻底解耦，通过三条正交轴加组合包形态防止概念膨胀与笛卡尔积爆炸：\n\n"
+        "| 正交轴 | 类型 (`kind`) | 传输形态 | 代表插件 |\n"
+        "|---|---|---|---|\n"
+        "| **执行载体（Agent Connectors）** | `connector` | Tier-1 声明式（`cli`/`acp`/`http`）或 Tier-2 `stdio-rpc` 子进程 | `builtin/pi`、`builtin/grok-cli`、`official/grok-bot`、`official/magpie-bridge` |\n"
+        "| **专家角色（Specialist Roles）** | `role` | 100% Tier-1 声明式（与 `SceneSpec` 概念统一） | `builtin/researcher`、`builtin/architect`、`builtin/code-reviewer`、`builtin/ux-ui-reviewer` |\n"
+        "| **宿主桥接（Host Bridges）** | `host` | 内核维护的声明式宿主模板 | `builtin/host-claude-code`、`builtin/host-codex`、`builtin/host-cursor`、`builtin/host-antigravity` |\n"
+        "| **市场系列 / 组合包（Packs）** | `pack` | 100% Tier-1 声明式成员引用列表 | `builtin/pack-spec-review`、`official/pack-free-quota-personal-agents` |\n\n"
+        "### 八大机械工程质量门禁\n"
+        "- **简单性与概念统一**：专家角色与现有 `scenes/*.md` 统一，审查委员会复用 `kind: pack`，Tier-2 子进程通信仅开放给 `connector`。\n"
+        "- **高扩展性**：统一 `ao-plugin.json` 封包、`provides[]` 能力协商与 `RegistrySource` 抽象，未来新增扩展点无需推翻外围生态。\n"
+        "- **向后兼容**：现有 `v1.x` 的 `config.json`、`role_pool`、`route_groups`、`agents.json` 与自定义场景无缝延续。\n"
+        "- **故障隔离与零常驻守护**：Tier-2 插件按轮次瞬时拉起并在返回结果或 `needs_input` 后优雅退出，单个插件异常不拖垮主进程。\n"
+        "- **零信任安全**：空环境白板（`env={}`）白名单透传、执行前全树 SHA-256 复核、拒绝符号链接与 POSIX 硬链接、人工审批强制 TTY。\n"
+        "- **确定性与可测试性**：叶模块架构门禁、`build_registry.py --check` 与 `sync_docs_ssot.py --check` 双次字节一致性校验。\n"
+        "- **热路径低延迟**：通过真全树 AST 静态测试禁止 `pre_tool_guard.py` 导入任何插件加载模块，确保 Hook 热路径 `<20ms`。\n"
+        "- **可观测与防熵增**：死守 `runner.py <= 130 KB` 与 MCP Schema `<3,600` 字符上限，提供 `offload.py plugin dump` 分层诊断。\n\n"
+        "立即浏览交互式 [插件市场](/zh/plugins/)。\n"
+    )
+
+    en_personal_agents = (
+        "## Unlocking Personal Agent Quotas Without Cross-Window Copy-Paste\n\n"
+        "Many developers hold valuable **free or subscribed Personal Agent quotas** (Grok Bot, Muse monthly free tier, Gemini App, Magpie-managed pools). "
+        "Instead of switching windows to prompt a Personal Agent for deep research and manually pasting the output back into your Brain CLI, "
+        "`agent-offload` treats Personal Agents as first-class asynchronous `connector` plugins.\n\n"
+        "### End-to-End Research -> Writing Flow\n"
+        "1. **Dispatch asynchronously**: Your Brain CLI dispatches a research brief to `plugin:official/grok-bot` (explicitly bound under `quota_isolation: independent_consumer`).\n"
+        "2. **Clean human-in-the-loop pause (`needs_input`)**: If login, 2FA, CAPTCHA, or approval is required, the turn ends cleanly in `needs_input` with `remote_session_id` and a single-use `checkpoint_token`.\n"
+        "3. **Linked resume**: After human TTY confirmation (`offload.py resume <job_id> --confirmed`), a linked child job continues the exact remote thread while keeping `job_store.py` invariants intact.\n"
+        "4. **Injection-safe handoff**: Returned web research is wrapped in a nonce-framed `handoff_capsule` tagged as untrusted external data, while large binary artifacts stay on disk referenced by path only.\n\n"
+        "### Bidirectional Security & Compliance\n"
+        "- **Outbound exfiltration defense**: Local context requires explicit `trust_tier: external` consent plus sensitive-path/secret denylist checks (`.env*`, `*.pem`, `~/.ssh`, `~/.aws`) before bytes leave your machine.\n"
+        "- **Anti-Roadmap compliance**: Official and Community-Audited tiers allow only official APIs, official CLIs, bot tokens, or user-authorized local bridges running strictly on your computer — never shared cookie farms or web-chat reverse proxies.\n"
+    )
+    zh_personal_agents = (
+        "## 盘活个人 Agent 免费/订阅额度，彻底告别跨窗口人肉传话\n\n"
+        "许多高阶用户手里都有高价值的**免费或已订阅 Personal Agent 额度**（如 Grok Bot、Muse 每月免费额度、Gemini App、以及本机 Magpie 管理的免费与订阅号池）。"
+        "过去写文章或做调研时，必须在终端和网页/App 之间来回切窗、等调研跑完再人肉复制粘贴回主脑；现在 `agent-offload` 将 Personal Agent 设为原生一等公民异步连接器插件。\n\n"
+        "### 端到端「调研 -> 写稿」闭环流程\n"
+        "1. **异步派发任务**：主脑 CLI 一条命令将调研任务派发给已绑定的 `plugin:official/grok-bot`（采用 `quota_isolation: independent_consumer` 独立消费额度隔离，不消耗编程 API 预算）。\n"
+        "2. **优雅暂停等待人工介入（`needs_input`）**：遇到需要登录、验证码或确认时，当前轮次安全结束并持久化 `remote_session_id` 与一次性 `checkpoint_token`，不会丢失远端对话线程。\n"
+        "3. **链式子任务续接**：用户在终端完成确认后执行 `offload.py resume <job_id> --confirmed` 拉起关联子任务无缝续跑；其中 `approval`/`auth_login`/`captcha` 强制人类 TTY 确认，禁止模型自我批准。\n"
+        "4. **防注入胶囊回流**：外部调研报告通过带随机 nonce 的 `handoff_capsule` 标记为不可信外部数据后回流给主脑直接开写，大体积附件仅以本地路径引用，零上下文污染。\n\n"
+        "### 双向安全与合规边界\n"
+        "- **出站防源码外泄**：向 `external` 级 Personal Agent 发送本地上下文前，强制检查显式外部授权与敏感路径拒绝名单（`.env*`、`*.pem`、`~/.ssh`、`~/.aws` 等）。\n"
+        "- **严格对齐 Anti-Roadmap**：官方与社区审计层仅接纳官方 API、官方 CLI、Bot Token 或完全运行于用户本机的授权桥接，严禁共享号池逆向代理或 Cookie 灰产包装。\n"
+    )
+
+    en_roles_loop = (
+        "## Specialist Roles & Multi-Angle Review Loop\n\n"
+        "Every `kind: role` plugin is a 100% Tier-1 declarative superset of `scenes/*.md` (CLI keeps `-s <role>` with `--role` alias). "
+        "Roles divide cleanly into three functional families: `worker`, `reviewer`, and `planner`. Multi-role committees compose them as `kind: pack` bundles.\n\n"
+        "### Official Built-in Role Pack (8 Toggleable Roles)\n"
+        "- `builtin/researcher` (`research`) — codebase exploration & external deep research\n"
+        "- `builtin/builder` (`exec`) — scoped multi-file edits & targeted tests\n"
+        "- `builtin/fast-worker` (`fast`) — tool-less sub-second extraction & formatting\n"
+        "- `builtin/architect` (`independent-plan`) — blind architecture design & systems review\n"
+        "- `builtin/code-reviewer` (`review-diff`) — de-empowered adversarial diff audit\n"
+        "- `builtin/plan-checker` (`check-plan`) — fact-checking plans against real repo files\n"
+        "- `builtin/ux-ui-reviewer` (`ux-ui-review`) — user journeys, visual density, EN/ZH parity & error states\n"
+        "- `builtin/fact-checker` (`fact-check`) — external web source verification table\n\n"
+        "### Presets & Bounded Multi-Role Review Loop\n"
+        "- Toggle any built-in role cleanly via `offload.py plugin on|off <id>` or switch presets (`offload.py plugin preset essentials|minimal|all`).\n"
+        "- Multi-role committees run blind parallel Round-1 critiques (including mandatory YAGNI anti-overengineering checks), share **1 round increment per committee pass**, and enforce the hard `max_rounds = 2` cap before escalating unresolved tradeoffs to the user.\n"
+    )
+    zh_roles_loop = (
+        "## 专家角色体系与多视角对抗 Review Loop\n\n"
+        "所有 `kind: role` 专家角色插件都是 `scenes/*.md` 的 100% Tier-1 声明式超集（CLI 延续 `-s <role>` 并提供 `--role` 别名，零学习分裂）。"
+        "角色严格划分为三大职能族：`worker`（执行/调研）、`reviewer`（审查）、`planner`（独立盲方案）；多角色评审委员会直接复用 `kind: pack` 组合包。\n\n"
+        "### 官方内置角色包（8 个可独立开关）\n"
+        "- `builtin/researcher`（`research`）——只读代码库探索与外部深度调研\n"
+        "- `builtin/builder`（`exec`）——严格文件范围受控的多文件修改与定向单测\n"
+        "- `builtin/fast-worker`（`fast`）——无工具亚秒级提取、摘要与格式整理\n"
+        "- `builtin/architect`（`independent-plan`）——独立盲方案设计与系统级架构审查\n"
+        "- `builtin/code-reviewer`（`review-diff`）——去权化对抗式 Diff 审查\n"
+        "- `builtin/plan-checker`（`check-plan`）——编码前对照仓库源码核验计划\n"
+        "- `builtin/ux-ui-reviewer`（`ux-ui-review`）——用户旅程、视觉密度、双语一致性与空/错态审查\n"
+        "- `builtin/fact-checker`（`fact-check`）——外部网络来源事实核查表\n\n"
+        "### 预设切换与有界对抗审查闭环\n"
+        "- 支持类似 Magpie 的统一开关与预设：`offload.py plugin on|off <id>` 以及 `offload.py plugin preset essentials|minimal|all`。\n"
+        "- 多角色委员会在 Round 1 盲审并行输出发现（且强制附带 YAGNI 反过度设计挑刺），同一轮委员会共享 **1 次轮次计数**，严守 `max_rounds = 2` 硬上限，由主脑裁决收敛。\n"
+    )
+
+    en_market_rules = (
+        "## Marketplace Governance, Trust Tiers & Ratings\n\n"
+        "The public catalog (`registry/dist/index.json`, served at `/registry/index.json`) is compiled deterministically from `registry/plugins/{builtin,official,community}/` and gated in CI by `python3 scripts/build_registry.py --check`.\n\n"
+        "### Admission & Security Rules\n"
+        "1. **Strict Namespaces**: `builtin/*` (core release), `official/*` (org-maintained), `community/<github-owner>/<slug>` (owner-matched PRs), `local/*` (unlisted dev/enterprise). Custom `plugin_registries` are hard-blocked from declaring or overriding `builtin/*` or `official/*`.\n"
+        "2. **Immutable Pinning**: Installable `official` and `community` plugins MUST pin a 40-char Git `commit_sha` and 64-char `tree_sha256` (floating `main`/`latest` refs and symlinks/hardlinks are rejected fail-closed).\n"
+        "3. **SPDX License & Least Privilege**: Every entry must declare a valid SPDX license, accurate `trust_tier`, and explicit permissions. Privilege escalation on upgrade blocks until explicit user approval.\n"
+        "4. **Cache-Backed `yanked_security`**: Revoked versions are refused at launch with `[PLUGIN_YANKED_SECURITY]` when present in local `registry_cache.json` (`offload.py plugin refresh`).\n"
+        "5. **Dual-Layer Rating Reservation**: Local empirical Beta scoring tracks reliability per `(plugin, role)` via `routing_scores.py`, while every registry entry reserves a `ratings` schema slot (`provider: \"none\"`) for future zero-ops community ratings.\n"
+    )
+    zh_market_rules = (
+        "## 插件市场治理规则、信任分层与评分接口\n\n"
+        "公网目录索引（`registry/dist/index.json`，同步发布在 `/registry/index.json`）由 `registry/plugins/{builtin,official,community}/` 确定性编译生成，并由 CI 中的 `python3 scripts/build_registry.py --check` 强制把关。\n\n"
+        "### 核心准入与安全铁律\n"
+        "1. **严格命名空间隔离**：`builtin/*`（随主仓发布）、`official/*`（官方独立维护）、`community/<github-owner>/<slug>`（社区 PR 严格校验作者前缀）、`local/*`（本地开发或企业私有）。自定义 `plugin_registries` 严禁声明或覆盖 `builtin/*` 与 `official/*`。\n"
+        "2. **不可变哈希锁定**：可安装的外部插件必须锁定 40 位 Git `commit_sha` 与 64 位全树 `tree_sha256`，拒绝 `main`/`latest` 浮动引用、符号链接与 POSIX 硬链接。\n"
+        "3. **SPDX 许可证与最小权限**：所有条目必须填写合法 SPDX 许可证并如实声明 `trust_tier` 与权限清单；版本升级若扩大权限或跨升至 Tier-2，默认拦截直至人工明确批准。\n"
+        "4. **安全撤回（`yanked_security`）**：本地通过 `offload.py plugin refresh` 刷新缓存，一旦命中已撤回版本，执行前复核即刻以 `[PLUGIN_YANKED_SECURITY]` 阻断启动。\n"
+        "5. **双层评分接口预留**：第一层为本机实测 Beta 后验评分（按插件与角色自动统计可靠性与省 Token 表现）；第二层在每个索引条目预留 `ratings` 槽位（一期 `provider: \"none\"`），未来无需迁移 schema 即可无缝亮灯社区评分。\n"
+    )
+
+    en_authoring = (
+        "## Third-Party Plugin Authoring Guide\n\n"
+        "Contributors can extend `agent-offload` across six entry tiers — from a 10-minute Markdown Role to a language-agnostic Tier-2 Personal Agent bridge:\n\n"
+        "1. **Declarative Specialist Role (Tier 1, ~10 min)**: Ship `ao-plugin.json` (`transport.type = \"declarative-role\"`) + `role.md`.\n"
+        "2. **Curated Series / Pack (Tier 1, ~15 min)**: Ship `kind: \"pack\"` referencing existing canonical plugin IDs.\n"
+        "3. **Declarative ACP or HTTP Connector (Tier 1, ~30 min)**: Ship `declarative-acp` or `declarative-http` transport metadata.\n"
+        "4. **Personal Agent / Gateway Bridge (Tier 2 `stdio-rpc`)**: Write an ephemeral subprocess in Node/TS, Go, Rust, or Python implementing 5 newline-delimited JSON-RPC 2.0 methods on stdout: `plugin/handshake`, `plugin/discover`, `plugin/dispatch`, `plugin/resume`, `plugin/cancel`.\n"
+        "5. **Host Bridge**: Contribute declarative hook/install templates via core PR.\n"
+        "6. **Private Enterprise Plugins**: Host internally via private Git + `config.json` `plugin_registries`.\n\n"
+        "### Local Validation & Submission\n"
+        "```bash\n"
+        "python3 scripts/offload.py plugin validate ./my-plugin\n"
+        "python3 scripts/offload.py plugin add ./my-plugin --dev\n"
+        "python3 scripts/build_registry.py --check\n"
+        "```\n\n"
+        "See the interactive [Submit a Plugin](/plugins/submit/) checklist for full PR steps.\n"
+    )
+    zh_authoring = (
+        "## 第三方插件开发与贡献指南\n\n"
+        "外部开发者可按六档门槛由浅入深贡献插件——从 10 分钟写一个 Markdown 专家角色，到用任意语言编写 Tier-2 Personal Agent 桥接：\n\n"
+        "1. **声明式专家角色（Tier 1，约 10 分钟）**：提供 `ao-plugin.json`（`transport.type = \"declarative-role\"`）与 `role.md` 即可。\n"
+        "2. **组合工作流 / 系列策展（Tier 1，约 15 分钟）**：提交 `kind: \"pack\"` 引用已有规范插件 ID。\n"
+        "3. **声明式 ACP / HTTP 连接器（Tier 1，约 30 分钟）**：填写 `declarative-acp` 或 `declarative-http` 传输配置。\n"
+        "4. **Personal Agent / 异构桥接（Tier 2 `stdio-rpc`）**：用 Node/TS、Go、Rust 或 Python 编写瞬时子进程，在 stdout 实现 5 个换行分隔 JSON-RPC 2.0 方法：`plugin/handshake`、`plugin/discover`、`plugin/dispatch`、`plugin/resume`、`plugin/cancel`。\n"
+        "5. **宿主桥接（Host Bridge）**：通过主仓 PR 贡献新 IDE/Agent 宿主的声明式 Hook 与安装模板。\n"
+        "6. **企业私有插件**：托管在内部 Git 仓并通过 `config.json` 的 `plugin_registries` 接入。\n\n"
+        "### 本地校验与提交流程\n"
+        "```bash\n"
+        "python3 scripts/offload.py plugin validate ./my-plugin\n"
+        "python3 scripts/offload.py plugin add ./my-plugin --dev\n"
+        "python3 scripts/build_registry.py --check\n"
+        "```\n\n"
+        "完整提交流程与清单见 [提交插件](/zh/plugins/submit/)。\n"
+    )
+
+    emit_doc("docs/plugins/index.md", "Plugin Architecture & Quality Gates", "Micro-kernel + open plugin & role marketplace overview and 8 mechanical quality gates.", en_plugins_overview, raw_slug="plugins-overview", lang="en")
+    emit_doc("zh/docs/plugins/index.md", "插件系统架构与质量门禁", "微内核架构、三条正交插件轴与八大机械工程质量门禁说明。", zh_plugins_overview, lang="zh")
+    emit_doc("docs/plugins/personal-agents.md", "Personal Agent Quotas & Async Flows", "Unlock Grok Bot, Muse, and Gemini App quotas with linked needs_input resume and injection-safe capsules.", en_personal_agents, raw_slug="plugins-personal-agents", lang="en")
+    emit_doc("zh/docs/plugins/personal-agents.md", "Personal Agent 额度与异步闭环", "盘活 Grok Bot、Muse、Gemini App 免费/订阅额度，消除跨窗复制并保障双向安全。", zh_personal_agents, lang="zh")
+    emit_doc("docs/plugins/roles-and-review-loop.md", "Specialist Roles & Review Loop", "Eight built-in toggleable specialist roles (including ux-ui-reviewer) and bounded multi-role review committees.", en_roles_loop, raw_slug="plugins-roles-review-loop", lang="en")
+    emit_doc("zh/docs/plugins/roles-and-review-loop.md", "专家角色与多视角 Review Loop", "8 个内置可开关专家角色（含 ux-ui-reviewer）、预设切换与有界多视角对抗审查机制。", zh_roles_loop, lang="zh")
+    emit_doc("docs/plugins/marketplace-rules.md", "Marketplace Governance & Ratings", "Namespace rules, immutable SHA-256 pinning, yanked_security enforcement, and dual-layer ratings.", en_market_rules, raw_slug="plugins-marketplace-rules", lang="en")
+    emit_doc("zh/docs/plugins/marketplace-rules.md", "插件市场治理规则与评分", "命名空间隔离、不可变哈希锁定、安全撤回机制与双层评分接口规范。", zh_market_rules, lang="zh")
+    emit_doc("docs/plugins/authoring.md", "Third-Party Plugin Authoring", "Six contributor paths from Markdown roles to language-agnostic Tier-2 stdio-rpc connectors.", en_authoring, raw_slug="plugins-authoring", lang="en")
+    emit_doc("zh/docs/plugins/authoring.md", "第三方插件开发指南", "六档第三方开发者贡献路径、Tier-2 stdio JSON-RPC 契约与本地校验提交清单。", zh_authoring, lang="zh")
+
+    # --- 14. Changelog & Roadmap (EN + ZH) ---
     emit_doc("docs/changelog.md", "Changelog", f"Full release timeline for agent-offload through v{version}.", changelog_raw, raw_slug="changelog", lang="en")
     zh_cl_body = (
         f"## 近期核心版本中文摘要\n\n{_strip_leading_h1(zh_changelog_hi)}\n\n"
@@ -1086,6 +1278,9 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         "acp_agents": acp_agents,
         "releases": releases,
         "faq": FAQ_ITEMS,
+        "plugins": reg_plugins,
+        "plugin_counts": reg_counts,
+        "featured_series": reg_series,
     }
     _write_file(data_dir / "ssot.json", json.dumps(ssot_payload, indent=2, ensure_ascii=False, sort_keys=True) + "\n")
 
@@ -1109,6 +1304,8 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         llms_lines.append(f"- [{title}]({SITE_ORIGIN}{BASE_PATH}/{raw_rel})")
     llms_lines.append("")
     llms_lines.append("## Optional")
+    llms_lines.append(f"- [Plugin Marketplace]({SITE_ORIGIN}{BASE_PATH}/plugins/)")
+    llms_lines.append(f"- [Machine-Readable Plugin Registry JSON]({SITE_ORIGIN}{BASE_PATH}/registry/index.json)")
     llms_lines.append(f"- [GitHub Repository]({REPO_URL})")
     llms_lines.append(f"- [Chinese Portal]({SITE_ORIGIN}{BASE_PATH}/zh/)")
     llms_lines.append(f"- [Agent Skills Registry]({SKILLS_SH_URL})")

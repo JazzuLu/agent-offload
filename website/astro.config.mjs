@@ -89,6 +89,17 @@ export default defineConfig({
           ],
         },
         {
+          label: 'Plugin Ecosystem',
+          translations: { 'zh-CN': '插件生态与市场' },
+          items: [
+            { label: 'Plugin Architecture', translations: { 'zh-CN': '插件系统架构与质量门禁' }, slug: 'docs/plugins' },
+            { label: 'Personal Agents & Quotas', translations: { 'zh-CN': 'Personal Agent 与额度闭环' }, slug: 'docs/plugins/personal-agents' },
+            { label: 'Specialist Roles & Review Loop', translations: { 'zh-CN': '专家角色与 Review Loop' }, slug: 'docs/plugins/roles-and-review-loop' },
+            { label: 'Marketplace Rules & Ratings', translations: { 'zh-CN': '市场治理规则与评分' }, slug: 'docs/plugins/marketplace-rules' },
+            { label: 'Authoring Guide', translations: { 'zh-CN': '第三方插件开发指南' }, slug: 'docs/plugins/authoring' },
+          ],
+        },
+        {
           label: 'Releases',
           translations: { 'zh-CN': '版本与路线图' },
           items: [

@@ -169,11 +169,58 @@ class PortalSSOTSyncTests(unittest.TestCase):
         # Regression: inline JSON-LD / JSON script blocks must escape '<' to prevent </script> breakout
         for tpl in (
             ROOT / "website" / "src" / "components" / "LandingPage.astro",
+            ROOT / "website" / "src" / "components" / "MarketplacePage.astro",
+            ROOT / "website" / "src" / "components" / "PluginDetailPage.astro",
             ROOT / "website" / "src" / "components" / "starlight" / "CustomHead.astro",
         ):
             src = tpl.read_text(encoding="utf-8")
             self.assertIn("replace(/</g, '\\\\u003c')", src)
             self.assertNotIn("set:html={JSON.stringify(", src)
+
+    def test_plugin_marketplace_ssot_docs_and_safe_ai_prompt(self) -> None:
+        """Issue #209: sync_docs_ssot emits plugins into ssot.json, public/registry/index.json,
+        5 EN+ZH plugin reference docs, and enforces prompt-injection-safe AI Install Prompt."""
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = pathlib.Path(td) / "web"
+            sync_docs_ssot.sync_docs_ssot(out_dir, ROOT)
+
+            ssot = json.loads((out_dir / "src" / "data" / "ssot.json").read_text(encoding="utf-8"))
+            self.assertEqual(len(ssot["plugins"]), 28)
+            self.assertEqual(ssot["plugin_counts"]["featured_series"], 3)
+            self.assertIn("official/grok-bot", {p["id"] for p in ssot["plugins"]})
+
+            pub_reg = out_dir / "public" / "registry" / "index.json"
+            self.assertTrue(pub_reg.is_file())
+            self.assertEqual(
+                pub_reg.read_text(encoding="utf-8"),
+                (ROOT / "registry" / "dist" / "index.json").read_text(encoding="utf-8"),
+            )
+
+            for slug in (
+                "plugins/index.md",
+                "plugins/personal-agents.md",
+                "plugins/roles-and-review-loop.md",
+                "plugins/marketplace-rules.md",
+                "plugins/authoring.md",
+            ):
+                en_p = out_dir / "src" / "content" / "docs" / "docs" / slug
+                zh_p = out_dir / "src" / "content" / "docs" / "zh" / "docs" / slug
+                self.assertTrue(en_p.is_file(), f"missing {en_p}")
+                self.assertTrue(zh_p.is_file(), f"missing {zh_p}")
+                zh_txt = zh_p.read_text(encoding="utf-8")
+                cjk = sum(1 for ch in zh_txt if "\u4e00" <= ch <= "\u9fff")
+                self.assertGreaterEqual(cjk, 180, f"Chinese plugin doc {slug} too sparse: {cjk} CJK chars")
+
+        # Security regression: PluginDetailPage validates canonical plugin_id regex and never injects --yes or author summary
+        detail_src = (ROOT / "website" / "src" / "components" / "PluginDetailPage.astro").read_text(encoding="utf-8")
+        self.assertIn("CANONICAL_ID_RE", detail_src)
+        self.assertNotIn("plugin add --yes", detail_src)
+        self.assertNotIn("pSum.text}`", detail_src)
+
+        # UX regression: planned cards must not render Copy CLI
+        market_src = (ROOT / "website" / "src" / "components" / "MarketplacePage.astro").read_text(encoding="utf-8")
+        self.assertIn("isPlanned ?", market_src)
+        self.assertIn("data-copy-cli", market_src)
 
 
 if __name__ == "__main__":
