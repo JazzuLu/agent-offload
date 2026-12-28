@@ -66,10 +66,10 @@ No speculative coding before these verified spikes complete:
 2. **Magpie Bridge Exact CLI/API Surface**: Verify exact non-secret `magpie models --json` / `magpie tool <name> --json` contracts and timeout behavior for `official/magpie-bridge`.
 3. **Linked `needs_input` Resume & Prompt-Injection Red-Team**: Validate linked child job resume across CLI, MCP (`clarification`-only), and Local Dashboard amber card; red-team `handoff_capsule` framing + outbound secret denylist on hostile inputs.
 
-### Pre-M4 Research Spike (Before Magpie Standalone Wave, Wave-2 Personal Agents & Ratings)
-4. **Magpie Community Plugin Audit**: Survey Magpie plugins (`websearch`, `workbuddy-tasks`, free-quota adapters, optional `agent.js` reverse integration) to classify each as *bridge via `magpie-bridge`* vs *standalone AO plugin* vs *out of scope*.
-5. **Muse / Gemini App / Hark Feasibility Matrix**: Verify compliant transports, `quota_hint` observability, attachment limits, and cross-platform reliability.
-6. **Zero-Ops Layer-2 Ratings Architecture**: Compare GitHub Discussions/Action static aggregation vs Cloudflare Worker + GitHub OAuth for anti-sybil safety and minimal ops cost.
+### Pre-M4 Research Spike (Completed — see `pre-m4-spike-report.md`, `#216`)
+4. **Magpie Community Plugin Audit**: Completed (`pre-m4-spike-report.md` §1) — GO on standalone `official/websearch` + 4 declarative role packs; keep provider pools/tools bridged via `official/magpie-bridge`; Hard No-Go on cookie-scraping proxies.
+5. **Muse / Gemini App / Hark Feasibility Matrix**: Completed (`pre-m4-spike-report.md` §2) — GO on `official/gemini-app` (Google Interactions API Deep Research) & `official/muse` (Meta Model API `/v1/responses`); defer `official/hark` to MCP bridge recipe.
+6. **Zero-Ops Layer-2 Ratings Architecture**: Completed (`pre-m4-spike-report.md` §3) — Selected **GitHub Discussions + Scheduled Actions Static Aggregation** (`provider: "github-discussions"`, `account_age >= 30d`, 1-user-1-vote, zero external cloud ops).
 
 ---
 
