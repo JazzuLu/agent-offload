@@ -153,7 +153,7 @@ class PortalSSOTSyncTests(unittest.TestCase):
 
     def test_workflows_and_isolated_website_exist(self) -> None:
         pages_wf = (ROOT / ".github" / "workflows" / "pages.yml").read_text(encoding="utf-8")
-        self.assertIn("actions/deploy-pages@v4", pages_wf)
+        self.assertIn("actions/deploy-pages@v5", pages_wf)
         self.assertIn("scripts/sync_docs_ssot.py --check", pages_wf)
         self.assertIn("website/dist", pages_wf)
 

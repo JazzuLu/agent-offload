@@ -42,7 +42,7 @@ def _node_supports_ts_strip() -> bool:
     if not node:
         return False
     try:
-        out = subprocess.check_output([node, "--version"], text=True, timeout=5).strip().lstrip("v")
+        out = subprocess.check_output([node, "--version"], text=True, timeout=15).strip().lstrip("v")
         parts = tuple(int(x) for x in out.split(".")[:2])
         return parts >= (22, 6)
     except Exception:
@@ -180,7 +180,7 @@ console.log(JSON.stringify(out));
             ["node", "--experimental-strip-types", "--input-type=module", "-e", js],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=45,
             check=True,
         )
         res = json.loads(proc.stdout.strip())

@@ -1,0 +1,69 @@
+name: Test (macOS)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "hooks/**"
+      - "hooks.json"
+      - "scenes/**"
+      - "rules/**"
+      - "registry/**"
+      - "skills/**"
+      - ".claude-plugin/**"
+      - "plugin.json"
+      - "agents.json"
+      - "server.json"
+      - "docs/templates/**"
+      - ".github/workflows/macos.yml"
+  pull_request:
+    paths:
+      - "scripts/**"
+      - "tests/**"
+      - "hooks/**"
+      - "hooks.json"
+      - "scenes/**"
+      - "rules/**"
+      - "registry/**"
+      - "skills/**"
+      - ".claude-plugin/**"
+      - "plugin.json"
+      - "agents.json"
+      - "server.json"
+      - "docs/templates/**"
+      - ".github/workflows/macos.yml"
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  unittest-macos:
+    if: github.event_name != 'schedule' || github.repository == 'JazzuLu/agent-offload'
+    timeout-minutes: 15
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Compile all Python modules & check version/portal/registry SSOT consistency
+        run: |
+          python -m compileall -q scripts tests
+          python scripts/check_release.py
+          python scripts/build_registry.py --check
+          python scripts/sync_docs_ssot.py --check
+      - name: Run full unit test suite
+        run: |
+          python -m unittest discover -s tests -v
+      - name: MCP boot & guardrails self-test
+        run: |
+          python -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"

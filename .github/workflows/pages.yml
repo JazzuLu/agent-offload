@@ -3,8 +3,25 @@ name: Deploy Docs Portal (GitHub Pages)
 on:
   push:
     branches: [main]
-    tags:
-      - "v[0-9]+.[0-9]+.[0-9]+*"
+    paths:
+      - "website/**"
+      - "scripts/sync_docs_ssot.py"
+      - "README.md"
+      - "README.zh-CN.md"
+      - "CHANGELOG.md"
+      - "ROADMAP.md"
+      - "AGENT-INSTALL-PROMPT.md"
+      - "plugin.json"
+      - "server.json"
+      - "agents.json"
+      - "docs/routing-baseline.md"
+      - "docs/assets/**"
+      - "scenes/**"
+      - "skills/agent-offload/SKILL.md"
+      - "hooks/**"
+      - ".claude-plugin/plugin.json"
+      - "registry/**"
+      - ".github/workflows/pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -18,13 +35,14 @@ concurrency:
 
 jobs:
   build:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: "22"
           cache: npm
@@ -38,14 +56,16 @@ jobs:
         working-directory: website
         run: npm run build
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: website/dist
+          include-hidden-files: true
 
   deploy:
     needs: build
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     environment:
       name: github-pages
@@ -53,4 +73,4 @@ jobs:
     steps:
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
