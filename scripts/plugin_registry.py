@@ -21,6 +21,7 @@ import os
 import pathlib
 import re
 import shutil
+import socket
 import stat
 import tarfile
 import tempfile
@@ -1273,9 +1274,33 @@ class _HttpsOnlyRedirectHandler(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
+_FAKE_IP_TUN_NET = ipaddress.ip_network("198.18.0.0/15")  # RFC 2544 TUN fake-IP pool (Clash/Surge/Mihomo)
+_DNS_REFLECTION_SUFFIXES = (".local", ".internal", ".nip.io", ".sslip.io", ".xip.io", ".localtest.me")
+
+
+def _assert_public_ip_literal(raw_ip: str, target_url: str, *, allow_fake_ip_tun: bool = False) -> None:
+    ip_obj = ipaddress.ip_address(raw_ip.strip("[]"))
+    mapped = getattr(ip_obj, "ipv4_mapped", None)
+    if mapped is not None:
+        ip_obj = mapped
+    if allow_fake_ip_tun and isinstance(ip_obj, ipaddress.IPv4Address) and ip_obj in _FAKE_IP_TUN_NET:
+        return
+    if (
+        not ip_obj.is_global
+        or ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_reserved
+        or ip_obj.is_multicast
+    ):
+        raise PluginValidationError(
+            f"Registry URL cannot target non-public IP address: {target_url!r}"
+        )
+
+
 def _validate_registry_url(target_url: str) -> None:
     parsed = urllib.parse.urlparse(target_url)
-    host = (parsed.hostname or "").lower()
+    host = (parsed.hostname or "").lower().rstrip(".")
     if parsed.scheme != "https" or not host:
         raise PluginValidationError(
             f"Registry URL must use https:// scheme with valid host: {target_url!r}"
@@ -1284,7 +1309,7 @@ def _validate_registry_url(target_url: str) -> None:
         raise PluginValidationError(
             f"Registry URL cannot include embedded credentials: {target_url!r}"
         )
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith((".local", ".internal")):
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith(_DNS_REFLECTION_SUFFIXES):
         raise PluginValidationError(
             f"Registry URL cannot target loopback/local host: {target_url!r}"
         )
@@ -1293,16 +1318,23 @@ def _validate_registry_url(target_url: str) -> None:
             f"Registry URL cannot use numeric IP literal host: {target_url!r}"
         )
     try:
-        ip_obj = ipaddress.ip_address(host.strip("[]"))
-        mapped = getattr(ip_obj, "ipv4_mapped", None)
-        if mapped is not None:
-            ip_obj = mapped
-        if not ip_obj.is_global or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
-            raise PluginValidationError(
-                f"Registry URL cannot target non-public IP address: {target_url!r}"
-            )
+        _assert_public_ip_literal(host, target_url, allow_fake_ip_tun=False)
+        return
     except ValueError:
         pass
+    # Defense-in-depth against DNS rebinding to loopback/private/metadata IPs
+    # while allowing local Clash/Surge/Mihomo RFC 2544 fake-IP TUN resolvers (198.18.0.0/15).
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or 443, type=socket.SOCK_STREAM)
+    except OSError:
+        return
+    for info in infos:
+        sockaddr = info[4]
+        if sockaddr and isinstance(sockaddr[0], str):
+            try:
+                _assert_public_ip_literal(sockaddr[0], target_url, allow_fake_ip_tun=True)
+            except ValueError:
+                continue
 
 
 def refresh_registry_cache(
@@ -1572,7 +1604,9 @@ def _extract_verified_tarball_bytes(
     # Flatten a single top-level directory if every file shares the same prefix segment
     top_segments = {parts[0] for parts, _ in extracted_paths}
     strip_prefix = len(top_segments) == 1 and all(len(parts) >= 2 for parts, _ in extracted_paths)
+    rel_entries: list[tuple[list[str], str, bytes]] = []
     seen_rel_lower: set[str] = set()
+    dir_prefixes_lower: set[str] = set()
     for parts, data in extracted_paths:
         rel_parts = parts[1:] if strip_prefix else parts
         rel_key = "/".join(rel_parts).lower()
@@ -1581,6 +1615,17 @@ def _extract_verified_tarball_bytes(
                 f"[UNTRUSTED_PLUGIN_MODIFIED] Duplicate or case-colliding path in plugin archive: {'/'.join(rel_parts)}"
             )
         seen_rel_lower.add(rel_key)
+        for i in range(1, len(rel_parts)):
+            dir_prefixes_lower.add("/".join(rel_parts[:i]).lower())
+        rel_entries.append((rel_parts, rel_key, data))
+
+    for rel_parts, rel_key, _ in rel_entries:
+        if rel_key in dir_prefixes_lower:
+            raise PluginIntegrityError(
+                f"[UNTRUSTED_PLUGIN_MODIFIED] File/directory path collision in plugin archive: {'/'.join(rel_parts)}"
+            )
+
+    for rel_parts, _, data in rel_entries:
         out_path = (dest / pathlib.Path(*rel_parts)).resolve()
         try:
             out_path.relative_to(dest)
@@ -1588,8 +1633,13 @@ def _extract_verified_tarball_bytes(
             raise PluginIntegrityError(
                 f"[UNTRUSTED_PLUGIN_ESCAPE] Extracted file escapes destination: {'/'.join(rel_parts)}"
             ) from exc
-        out_path.parent.mkdir(parents=True, exist_ok=True)
-        out_path.write_bytes(data)
+        try:
+            out_path.parent.mkdir(parents=True, exist_ok=True)
+            out_path.write_bytes(data)
+        except OSError as exc:
+            raise PluginIntegrityError(
+                f"Failed writing extracted plugin file {'/'.join(rel_parts)}: {exc}"
+            ) from exc
     return dest
 
 
