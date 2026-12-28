@@ -565,7 +565,29 @@ def verify_cited_paths(text: str, cwd: str) -> list[str]:
                 candidates = []
 
             if not candidates:
-                issues.append(f"{label} (file not found)")
+                hint = ""
+                if "/" in rel_str or "\\" in rel_str:
+                    rel_norm = rel_str.replace("\\", "/")
+                    while rel_norm.startswith("./"):
+                        rel_norm = rel_norm[2:]
+                    rel_norm = rel_norm.lstrip("/")
+                    bname = rel_norm.rsplit("/", 1)[-1]
+                    if bname:
+                        if basename_idx is None:
+                            basename_idx = _index_workspace_basenames(root)
+                        suffix = "/" + rel_norm
+                        suffix_matches: list[str] = []
+                        for p in basename_idx.get(bname, ()):
+                            try:
+                                rp = p.resolve()
+                                rel_found = rp.relative_to(root).as_posix()
+                            except (OSError, ValueError):
+                                continue
+                            if rp.is_file() and rel_found.endswith(suffix):
+                                suffix_matches.append(rel_found)
+                        if len(suffix_matches) == 1:
+                            hint = f"; did you mean {suffix_matches[0]}?"
+                issues.append(f"{label} (file not found{hint})")
                 continue
 
             first_err: str | None = None
