@@ -71,6 +71,10 @@ const packMembers = (plugin.transport?.members || [])
 const perms = plugin.trust?.permissions || { network: [], env: [], filesystem: [] };
 const runtimes = plugin.compatibility?.runtimes || [];
 const hasLiveRating = plugin.ratings && plugin.ratings.provider && plugin.ratings.provider !== 'none' && plugin.ratings.average != null;
+const hasDiscussionProvider = plugin.ratings && plugin.ratings.provider === 'github-discussions';
+const ratingsRefUrl = safeHttpsUrl(plugin.ratings?.ratings_ref, `${ssot.repo_url}/discussions`);
+const ratingBreakdown = plugin.ratings?.breakdown || {};
+const compatVotes = plugin.ratings?.compat_votes || { works: 0, broken: 0, for_ao_version: null };
 
 const exampleDispatch =
   plugin.subtype === 'personal-agent'
@@ -97,6 +101,9 @@ const copy = isZh
       membersTitle: '包含成员插件',
       ratingsTitle: '评分与实测遥测',
       ratingsNone: '社区星级评分接口已预留（计划 M4 激活）。本机实测可靠性与省 Token 表现可通过 offload.py scores list 查看。',
+      ratingsReady: 'Layer-2 社区评分已启用（GitHub Discussions 零运维静态聚合），暂无投票。本机实测表现可通过 offload.py scores list 查看。',
+      rateCta: '去 GitHub Discussions 评分 / 反馈兼容性 ↗',
+      compatLabel: '兼容性投票',
       privacyNote: '本地运行红线：agent-offload 不托管任何中转代理，也不会收集或上传你的账号凭证与 Cookie。',
       navHome: '首页',
       navDocs: '文档',
@@ -119,6 +126,9 @@ const copy = isZh
       membersTitle: 'Included Member Plugins',
       ratingsTitle: 'Ratings & Local Telemetry',
       ratingsNone: 'Community ratings schema is reserved (activating in M4). Local empirical reliability & token-shielding scores are available via offload.py scores list.',
+      ratingsReady: 'Layer-2 community ratings are active (zero-ops GitHub Discussions aggregation), with 0 votes so far. Local empirical scores are available via offload.py scores list.',
+      rateCta: 'Rate / Report Compat on GitHub Discussions ↗',
+      compatLabel: 'Compat votes',
       privacyNote: 'Local-only privacy boundary: agent-offload never hosts proxies or collects your personal account credentials/cookies.',
       navHome: 'Home',
       navDocs: 'Docs',
@@ -294,9 +304,25 @@ const ld = {
             </table>
             <div class="mp-note">
               <strong>{copy.ratingsTitle}:</strong>{' '}
-              {hasLiveRating
-                ? `★ ${Number(plugin.ratings.average).toFixed(1)} (${plugin.ratings.count})`
-                : copy.ratingsNone}
+              {hasLiveRating ? (
+                <span>
+                  ★ {Number(plugin.ratings.average).toFixed(1)} ({plugin.ratings.count})
+                  {ratingBreakdown.reliability != null && ` · reliability ${Number(ratingBreakdown.reliability).toFixed(1)}`}
+                  {ratingBreakdown.quota_value != null && ` · quota ${Number(ratingBreakdown.quota_value).toFixed(1)}`}
+                  {ratingBreakdown.setup_ease != null && ` · setup ${Number(ratingBreakdown.setup_ease).toFixed(1)}`}
+                  {(compatVotes.works > 0 || compatVotes.broken > 0) &&
+                    ` · ${copy.compatLabel}: ${compatVotes.works} works / ${compatVotes.broken} broken`}
+                  {' · '}
+                  <a href={ratingsRefUrl} target="_blank" rel="noopener">{copy.rateCta}</a>
+                </span>
+              ) : hasDiscussionProvider ? (
+                <span>
+                  {copy.ratingsReady}{' '}
+                  <a href={ratingsRefUrl} target="_blank" rel="noopener">{copy.rateCta}</a>
+                </span>
+              ) : (
+                copy.ratingsNone
+              )}
             </div>
           </div>
         </section>

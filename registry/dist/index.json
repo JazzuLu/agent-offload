@@ -2,21 +2,21 @@
   "api_version": "2.0",
   "counts": {
     "by_kind": {
-      "connector": 13,
+      "connector": 14,
       "host": 4,
       "pack": 3,
-      "role": 8
+      "role": 12
     },
     "by_origin": {
       "builtin": 23,
-      "official": 5
+      "official": 10
     },
     "by_status": {
-      "preview": 5,
+      "preview": 10,
       "stable": 23
     },
     "featured_series": 3,
-    "total": 28
+    "total": 33
   },
   "featured_series": [
     "builtin/pack-research-writing",
@@ -70,8 +70,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/acp%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -155,8 +155,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/api%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -237,8 +237,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/architect%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -317,8 +317,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/builder%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -398,8 +398,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/claude-cli%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -480,8 +480,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/code-reviewer%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -561,8 +561,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/codex%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -643,8 +643,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/fact-checker%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -725,8 +725,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/fast-worker%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -807,8 +807,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/gemini-cli%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -890,8 +890,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/grok-cli%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -972,8 +972,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/host-antigravity%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1054,8 +1054,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/host-claude-code%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1136,8 +1136,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/host-codex%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1218,8 +1218,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/host-cursor%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1303,8 +1303,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/kimi%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1388,8 +1388,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/opencode%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1469,8 +1469,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/pack-research-writing%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1552,8 +1552,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/pack-spec-review%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1639,8 +1639,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/pi%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1721,8 +1721,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/plan-checker%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1801,8 +1801,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/researcher%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1881,8 +1881,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/ux-ui-reviewer%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -1976,8 +1976,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/gemini-app%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -2087,8 +2087,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -2196,8 +2196,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/magpie-bridge%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -2307,8 +2307,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/muse%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -2409,8 +2409,8 @@
           "works": 0
         },
         "count": 0,
-        "provider": "none",
-        "ratings_ref": null,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/pack-free-quota-personal-agents%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
       "schema_version": 1,
@@ -2451,6 +2451,481 @@
       },
       "trust_tier": "external",
       "url_slug": "official-pack-free-quota-personal-agents",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "archive_sha256": "c2bb01ea15c5993b3fd2bdf4db651128093fdf3e71d64a3abbbf4f58458af46a",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "code_read"
+      ],
+      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-deep-research-desk-0.1.0.tar.gz",
+      "encoded_id": "official~role-deep-research-desk",
+      "id": "official/role-deep-research-desk",
+      "kind": "role",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-role-deep-research-desk/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-deep-research-desk",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+      },
+      "name": {
+        "en": "Deep Research Desk",
+        "zh": "深度调研分析席"
+      },
+      "origin": "official",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-deep-research-desk%5D%20Community%20Rating%20%26%20Compatibility",
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/role-deep-research-desk",
+      "status": "preview",
+      "subtype": "planner",
+      "summary": {
+        "en": "Read-only specialist role for structured multi-source synthesis, citation verification, and explicit [VERIFIED]/[INFERRED] evidence separation.",
+        "zh": "专注多源结构化综合、引用核验及严格区分 [VERIFIED]/[INFERRED] 证据的只读深度调研角色。"
+      },
+      "tags": [
+        "planner",
+        "research",
+        "role",
+        "synthesis"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "entry": "role.md",
+        "type": "declarative-role"
+      },
+      "tree_sha256": "67bd7e7d9de36bc946c07980fa6fe6cc468563be8ff9db3ff0b4e98d473a7fcd",
+      "trust": {
+        "integration_mode": "local-dev",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "official-role-deep-research-desk",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "archive_sha256": "f0e8339ff84f22eb164ef86194c39d5ef21256fc106cafc2906a0b9a8f54d032",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "code_read"
+      ],
+      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
+      "encoded_id": "official~role-dx-advocate",
+      "id": "official/role-dx-advocate",
+      "kind": "role",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-role-dx-advocate/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-dx-advocate",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+      },
+      "name": {
+        "en": "Developer Experience Advocate",
+        "zh": "开发者体验 (DX) 审查专家"
+      },
+      "origin": "official",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-dx-advocate%5D%20Community%20Rating%20%26%20Compatibility",
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/role-dx-advocate",
+      "status": "preview",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, and zero-surprise defaults.",
+        "zh": "专注 CLI 易用性、可操作报错提示、文档一致性和零意外默认行为的只读专家审查角色。"
+      },
+      "tags": [
+        "cli",
+        "dx",
+        "reviewer",
+        "role"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "entry": "role.md",
+        "type": "declarative-role"
+      },
+      "tree_sha256": "cc75aec62192ec052aae49d3301d1f19fce37da4c0dd0984f6144e12296aef22",
+      "trust": {
+        "integration_mode": "local-dev",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "official-role-dx-advocate",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "archive_sha256": "0f36c330e56fd8121fd079f1bab5b992bac993afe67585c92d13941136ad71f8",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "code_read"
+      ],
+      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-python-core-0.1.0.tar.gz",
+      "encoded_id": "official~role-python-core",
+      "id": "official/role-python-core",
+      "kind": "role",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-role-python-core/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-python-core",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+      },
+      "name": {
+        "en": "Python Core Reviewer",
+        "zh": "Python 核心审查专家"
+      },
+      "origin": "official",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-python-core%5D%20Community%20Rating%20%26%20Compatibility",
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/role-python-core",
+      "status": "preview",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "Read-only specialist reviewer enforcing Python 3.10+ stdlib idioms, zero-dep discipline, resource safety, and cross-platform correctness.",
+        "zh": "专注 Python 3.10+ 标准库惯用法、零外部依赖纪律、资源安全与跨平台正确性的只读专家审查角色。"
+      },
+      "tags": [
+        "python",
+        "reviewer",
+        "role",
+        "stdlib"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "entry": "role.md",
+        "type": "declarative-role"
+      },
+      "tree_sha256": "d98974483602bf4eb0894d19d8a3e3c3d92c885add3370e64e9157aac3aa858d",
+      "trust": {
+        "integration_mode": "local-dev",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "official-role-python-core",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "archive_sha256": "89bbc92e5d6e385f458cbbc3b4cc3a00d2c3155b769c72c5c5428a61498b9e41",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "code_read"
+      ],
+      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ]
+      },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-security-yagni-0.1.0.tar.gz",
+      "encoded_id": "official~role-security-yagni",
+      "id": "official/role-security-yagni",
+      "kind": "role",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-role-security-yagni/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-security-yagni",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+      },
+      "name": {
+        "en": "Security & YAGNI Reviewer",
+        "zh": "安全与 YAGNI 审查专家"
+      },
+      "origin": "official",
+      "provides": [
+        "role.declarative"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-security-yagni%5D%20Community%20Rating%20%26%20Compatibility",
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/role-security-yagni",
+      "status": "preview",
+      "subtype": "reviewer",
+      "summary": {
+        "en": "Read-only specialist reviewer auditing trust boundaries, injection/SSRF/path-traversal risks, and speculative over-engineering.",
+        "zh": "专注信任边界、注入/SSRF/路径穿越风险及过度设计（YAGNI）的只读专家审查角色。"
+      },
+      "tags": [
+        "reviewer",
+        "role",
+        "security",
+        "yagni"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "entry": "role.md",
+        "type": "declarative-role"
+      },
+      "tree_sha256": "031caea4eecf060ca7706901447644ad77febc215abad6bd7647b89c91a8463f",
+      "trust": {
+        "integration_mode": "local-dev",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "workspace_read_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "official-role-security-yagni",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
+      "api_version": "2.0",
+      "archive_sha256": "f9cba85b5b204dd20d14326b4e75c3123da74d57e124e4414a63e13c861f78b3",
+      "billing_hint": "api",
+      "capabilities": [
+        "web_research",
+        "needs_input_resume",
+        "quota_hint"
+      ],
+      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "compatibility": {
+        "max_ao_version": null,
+        "min_ao_version": "2.1.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": [
+          {
+            "min_version": "3.10.0",
+            "name": "python3"
+          }
+        ]
+      },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-websearch-0.1.0.tar.gz",
+      "encoded_id": "official~websearch",
+      "id": "official/websearch",
+      "kind": "connector",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-websearch/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/websearch",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+      },
+      "name": {
+        "en": "Multi-Engine Web Search",
+        "zh": "多引擎网络搜索"
+      },
+      "origin": "official",
+      "provides": [
+        "connector.gateway_bridge"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "github-discussions",
+        "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
+        "schema_version": 1
+      },
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/websearch",
+      "status": "preview",
+      "subtype": "gateway-bridge",
+      "summary": {
+        "en": "Pure-stdlib Tier-2 multi-provider web search connector (Tavily, Jina, Serper) for non-Magpie users with explicit API key isolation.",
+        "zh": "面向非 Magpie 用户的纯标准库多引擎搜索连接器（支持 Tavily / Jina / Serper），采用显式环境变量与空环境隔离。"
+      },
+      "tags": [
+        "api",
+        "jina",
+        "serper",
+        "tavily",
+        "websearch"
+      ],
+      "target_milestone": "M4",
+      "transport": {
+        "command": [
+          "python3",
+          "server.py"
+        ],
+        "protocol_version": "2.0",
+        "type": "stdio-rpc"
+      },
+      "tree_sha256": "dbb6ad4787ae9daaad470e6132d949449a784720d95a599c15ea14c5e200d51a",
+      "trust": {
+        "integration_mode": "official-api",
+        "permissions": {
+          "env": [
+            "TAVILY_API_KEY",
+            "JINA_API_KEY",
+            "SERPER_API_KEY",
+            "WEBSEARCH_PROVIDER",
+            "TAVILY_API_BASE",
+            "JINA_API_BASE",
+            "SERPER_API_BASE"
+          ],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": [
+            "api.tavily.com",
+            "s.jina.ai",
+            "google.serper.dev"
+          ]
+        },
+        "quota_isolation": "independent_consumer",
+        "writes_workspace": false
+      },
+      "trust_tier": "external",
+      "url_slug": "official-websearch",
       "verification": "official",
       "version": "0.1.0"
     }

@@ -185,9 +185,11 @@ class PortalSSOTSyncTests(unittest.TestCase):
             sync_docs_ssot.sync_docs_ssot(out_dir, ROOT)
 
             ssot = json.loads((out_dir / "src" / "data" / "ssot.json").read_text(encoding="utf-8"))
-            self.assertEqual(len(ssot["plugins"]), 28)
+            self.assertEqual(len(ssot["plugins"]), 33)
             self.assertEqual(ssot["plugin_counts"]["featured_series"], 3)
             self.assertIn("official/grok-bot", {p["id"] for p in ssot["plugins"]})
+            self.assertIn("official/websearch", {p["id"] for p in ssot["plugins"]})
+            self.assertTrue(all(p["ratings"]["provider"] == "github-discussions" for p in ssot["plugins"]))
 
             pub_reg = out_dir / "public" / "registry" / "index.json"
             self.assertTrue(pub_reg.is_file())

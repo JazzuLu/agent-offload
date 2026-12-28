@@ -1,0 +1,88 @@
+{
+  "api_version": "2.0",
+  "archive_sha256": "c2bb01ea15c5993b3fd2bdf4db651128093fdf3e71d64a3abbbf4f58458af46a",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "code_read"
+  ],
+  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.1.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-deep-research-desk-0.1.0.tar.gz",
+  "id": "official/role-deep-research-desk",
+  "kind": "role",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-role-deep-research-desk/",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-deep-research-desk",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+  },
+  "name": {
+    "en": "Deep Research Desk",
+    "zh": "深度调研分析席"
+  },
+  "origin": "official",
+  "provides": [
+    "role.declarative"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "github-discussions",
+    "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-deep-research-desk%5D%20Community%20Rating%20%26%20Compatibility",
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/role-deep-research-desk",
+  "status": "preview",
+  "subtype": "planner",
+  "summary": {
+    "en": "Read-only specialist role for structured multi-source synthesis, citation verification, and explicit [VERIFIED]/[INFERRED] evidence separation.",
+    "zh": "专注多源结构化综合、引用核验及严格区分 [VERIFIED]/[INFERRED] 证据的只读深度调研角色。"
+  },
+  "tags": [
+    "planner",
+    "research",
+    "role",
+    "synthesis"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "entry": "role.md",
+    "type": "declarative-role"
+  },
+  "tree_sha256": "67bd7e7d9de36bc946c07980fa6fe6cc468563be8ff9db3ff0b4e98d473a7fcd",
+  "trust": {
+    "integration_mode": "local-dev",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_read_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "official",
+  "version": "0.1.0"
+}

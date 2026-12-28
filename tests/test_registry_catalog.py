@@ -53,7 +53,7 @@ class RegistryCatalogTests(unittest.TestCase):
         self.assertTrue(res["ok"])
         counts = res["counts"]
         self.assertEqual(counts["by_origin"]["builtin"], 23)
-        self.assertEqual(counts["by_origin"]["official"], 5)
+        self.assertEqual(counts["by_origin"]["official"], 10)
         self.assertEqual(counts["featured_series"], 3)
 
         # Dual-run byte-for-byte determinism
@@ -81,13 +81,18 @@ class RegistryCatalogTests(unittest.TestCase):
             "official/muse",
             "official/gemini-app",
             "official/pack-free-quota-personal-agents",
+            "official/websearch",
+            "official/role-python-core",
+            "official/role-security-yagni",
+            "official/role-dx-advocate",
+            "official/role-deep-research-desk",
         ):
             self.assertIn(preview_official, by_id)
             self.assertEqual(by_id[preview_official]["status"], "preview")
             self.assertEqual(by_id[preview_official]["source_repo"], "JazzuLu/agent-offload-plugins")
             self.assertRegex(by_id[preview_official]["commit_sha"], r"^[0-9a-f]{40}$")
             self.assertRegex(by_id[preview_official]["tree_sha256"], r"^[0-9a-f]{64}$")
-            self.assertEqual(by_id[preview_official]["ratings"]["provider"], "none")
+            self.assertEqual(by_id[preview_official]["ratings"]["provider"], "github-discussions")
 
     def test_governance_rejects_floating_refs_namespace_hijack_broken_packs_and_missing_fields(self) -> None:
         def _setup_mini_registry(base: pathlib.Path) -> pathlib.Path:

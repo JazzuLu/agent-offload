@@ -1,0 +1,113 @@
+{
+  "api_version": "2.0",
+  "archive_sha256": "f9cba85b5b204dd20d14326b4e75c3123da74d57e124e4414a63e13c861f78b3",
+  "billing_hint": "api",
+  "capabilities": [
+    "web_research",
+    "needs_input_resume",
+    "quota_hint"
+  ],
+  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.1.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "runtimes": [
+      {
+        "min_version": "3.10.0",
+        "name": "python3"
+      }
+    ]
+  },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-websearch-0.1.0.tar.gz",
+  "id": "official/websearch",
+  "kind": "connector",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-websearch/",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/websearch",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+  },
+  "name": {
+    "en": "Multi-Engine Web Search",
+    "zh": "多引擎网络搜索"
+  },
+  "origin": "official",
+  "provides": [
+    "connector.gateway_bridge"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "github-discussions",
+    "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/websearch",
+  "status": "preview",
+  "subtype": "gateway-bridge",
+  "summary": {
+    "en": "Pure-stdlib Tier-2 multi-provider web search connector (Tavily, Jina, Serper) for non-Magpie users with explicit API key isolation.",
+    "zh": "面向非 Magpie 用户的纯标准库多引擎搜索连接器（支持 Tavily / Jina / Serper），采用显式环境变量与空环境隔离。"
+  },
+  "tags": [
+    "api",
+    "jina",
+    "serper",
+    "tavily",
+    "websearch"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "command": [
+      "python3",
+      "server.py"
+    ],
+    "protocol_version": "2.0",
+    "type": "stdio-rpc"
+  },
+  "tree_sha256": "dbb6ad4787ae9daaad470e6132d949449a784720d95a599c15ea14c5e200d51a",
+  "trust": {
+    "integration_mode": "official-api",
+    "permissions": {
+      "env": [
+        "TAVILY_API_KEY",
+        "JINA_API_KEY",
+        "SERPER_API_KEY",
+        "WEBSEARCH_PROVIDER",
+        "TAVILY_API_BASE",
+        "JINA_API_BASE",
+        "SERPER_API_BASE"
+      ],
+      "filesystem": [
+        "plugin_data_dir_only"
+      ],
+      "network": [
+        "api.tavily.com",
+        "s.jina.ai",
+        "google.serper.dev"
+      ]
+    },
+    "quota_isolation": "independent_consumer",
+    "writes_workspace": false
+  },
+  "trust_tier": "external",
+  "verification": "official",
+  "version": "0.1.0"
+}
