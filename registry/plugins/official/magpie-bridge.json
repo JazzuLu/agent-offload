@@ -1,11 +1,13 @@
 {
   "api_version": "2.0",
+  "archive_sha256": "18a6ed9411dba23971cc63d8319303c246dded3b7f5dd0364e617bfd79085f73",
   "billing_hint": "free-quota",
   "capabilities": [
     "web_research",
     "gateway_pools",
     "async_jobs"
   ],
+  "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
   "compatibility": {
     "max_ao_version": null,
     "min_ao_version": "2.1.0",
@@ -16,17 +18,18 @@
     ],
     "runtimes": [
       {
-        "min_version": "0.1.0",
-        "name": "magpie"
+        "min_version": "3.10.0",
+        "name": "python3"
       }
     ]
   },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-magpie-bridge-0.1.0.tar.gz",
   "id": "official/magpie-bridge",
   "kind": "connector",
   "license": "MIT",
   "links": {
     "docs": "https://agentoffload.dev/plugins/official-magpie-bridge/",
-    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/magpie-bridge",
     "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
   },
   "name": {
@@ -55,7 +58,9 @@
     "schema_version": 1
   },
   "schema_version": 1,
-  "status": "planned",
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/magpie-bridge",
+  "status": "preview",
   "subtype": "gateway-bridge",
   "summary": {
     "en": "Reuse your locally signed-in Magpie pools, multi-engine websearch, and capability tools under shared-gateway guardrails.",
@@ -76,19 +81,21 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
+  "tree_sha256": "28f1e6e050e7ef6c6a223f2240630647cb28d8b118326d7a9eae7e5343af1751",
   "trust": {
     "integration_mode": "local-authorized-bridge",
     "permissions": {
       "env": [
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY"
+        "HOME",
+        "USERPROFILE",
+        "MAGPIE_ADDR",
+        "MAGPIE_GATEWAY"
       ],
       "filesystem": [
         "plugin_data_dir_only"
       ],
       "network": [
-        "remote_agent"
+        "local_gateway"
       ]
     },
     "quota_isolation": "shared_gateway",

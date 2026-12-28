@@ -14,12 +14,15 @@ from __future__ import annotations
 import datetime as _dt
 import hashlib
 import hmac
+import io
+import ipaddress
 import json
 import os
 import pathlib
 import re
 import shutil
 import stat
+import tarfile
 import tempfile
 import urllib.error
 import urllib.parse
@@ -32,13 +35,19 @@ CURRENT_SCHEMA_VERSION = 1
 CURRENT_API_VERSION = "2.0"
 DEFAULT_REGISTRY_URL = "https://agentoffload.dev/registry/index.json"
 MAX_REGISTRY_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap against OOM / DoS
+MAX_ARCHIVE_BYTES = 8 * 1024 * 1024  # 8 MiB hard cap on plugin release tarballs
+MAX_ARCHIVE_FILES = 200
+MAX_ARCHIVE_UNCOMPRESSED_BYTES = 16 * 1024 * 1024  # 16 MiB zip-bomb defense
 
 _SEGMENT_RE = re.compile(r"^[a-z0-9][a-z0-9-]{0,39}$")
 _SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$")
 _SHA40_RE = re.compile(r"^[0-9a-f]{40}$")
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _TARGET_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}$")
-_GITHUB_REF_RE = re.compile(r"^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?:@(.*))?$")
+_GITHUB_REF_RE = re.compile(
+    r"^github:([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+)(?://([^@\s]+))?(?:@(.*))?$"
+)
+_SUBDIR_SEG_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
 VALID_KINDS = frozenset({"connector", "role", "host", "pack"})
 VALID_SUBTYPES = frozenset({
@@ -1271,10 +1280,29 @@ def _validate_registry_url(target_url: str) -> None:
         raise PluginValidationError(
             f"Registry URL must use https:// scheme with valid host: {target_url!r}"
         )
-    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0"):
+    if parsed.username or parsed.password:
+        raise PluginValidationError(
+            f"Registry URL cannot include embedded credentials: {target_url!r}"
+        )
+    if host in ("localhost", "127.0.0.1", "::1", "0.0.0.0") or host.endswith((".local", ".internal")):
         raise PluginValidationError(
             f"Registry URL cannot target loopback/local host: {target_url!r}"
         )
+    if host.isdigit() or (host.startswith("0x") and all(c in "0123456789abcdef" for c in host[2:])):
+        raise PluginValidationError(
+            f"Registry URL cannot use numeric IP literal host: {target_url!r}"
+        )
+    try:
+        ip_obj = ipaddress.ip_address(host.strip("[]"))
+        mapped = getattr(ip_obj, "ipv4_mapped", None)
+        if mapped is not None:
+            ip_obj = mapped
+        if not ip_obj.is_global or ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
+            raise PluginValidationError(
+                f"Registry URL cannot target non-public IP address: {target_url!r}"
+            )
+    except ValueError:
+        pass
 
 
 def refresh_registry_cache(
@@ -1437,16 +1465,154 @@ def _copy_verified_tree(src: pathlib.Path, dst: pathlib.Path) -> None:
             shutil.copy2(entry, target, follow_symlinks=False)
 
 
-def _validate_github_source_ref(source: str) -> tuple[str, str, str]:
+def _parse_github_source_ref(source: str) -> tuple[str, str, str | None, str]:
+    """Parse ``github:owner/repo[//subdir]@<40-hex-sha>`` with strict monorepo subdir checks."""
     m = _GITHUB_REF_RE.match(source.strip())
     if not m:
         raise PluginValidationError(f"Invalid GitHub plugin ref: {source!r}")
-    owner, repo, ref = m.group(1), m.group(2), (m.group(3) or "").strip()
+    owner, repo, subdir_raw, ref = m.group(1), m.group(2), m.group(3), (m.group(4) or "").strip()
     if not ref or not _SHA40_RE.match(ref):
         raise PluginValidationError(
             f"Floating Git refs are forbidden; pin a 40-char commit SHA: github:{owner}/{repo}@<40-hex-sha>"
         )
+    subdir: str | None = None
+    if subdir_raw is not None:
+        if "\\" in subdir_raw or subdir_raw.startswith("/") or subdir_raw.endswith("/"):
+            raise PluginValidationError(f"Invalid monorepo subdirectory in GitHub ref: {subdir_raw!r}")
+        segs = subdir_raw.split("/")
+        if not segs or any(seg in ("", ".", "..") or not _SUBDIR_SEG_RE.match(seg) for seg in segs):
+            raise PluginValidationError(f"Unsafe monorepo subdirectory in GitHub ref: {subdir_raw!r}")
+        subdir = "/".join(segs)
+    return owner, repo, subdir, ref
+
+
+def _validate_github_source_ref(source: str) -> tuple[str, str, str]:
+    owner, repo, _subdir, ref = _parse_github_source_ref(source)
     return owner, repo, ref
+
+
+def _extract_verified_tarball_bytes(
+    raw_bytes: bytes,
+    dest_dir: pathlib.Path,
+    *,
+    expected_archive_sha256: str | None = None,
+) -> pathlib.Path:
+    """Verify optional archive SHA-256 and safely extract a plugin .tar.gz into ``dest_dir``.
+
+    Security invariants:
+    - Enforces compressed size, file count, and total uncompressed size caps.
+    - Rejects symlinks, hardlinks, device nodes, absolute paths, and ``..`` traversal.
+    - Flattens a single common top-level directory (e.g. ``magpie-bridge/ao-plugin.json``).
+    """
+    if len(raw_bytes) > MAX_ARCHIVE_BYTES:
+        raise PluginIntegrityError(
+            f"Plugin archive exceeds {MAX_ARCHIVE_BYTES} byte safety cap ({len(raw_bytes)} bytes)."
+        )
+    if expected_archive_sha256:
+        if not _SHA256_RE.match(expected_archive_sha256):
+            raise PluginValidationError(f"Invalid expected archive_sha256: {expected_archive_sha256!r}")
+        actual_sha = hashlib.sha256(raw_bytes).hexdigest()
+        if not hmac.compare_digest(actual_sha, expected_archive_sha256):
+            raise PluginIntegrityError(
+                f"[UNTRUSTED_PLUGIN_MODIFIED] Archive SHA-256 mismatch: expected {expected_archive_sha256}, got {actual_sha}"
+            )
+
+    dest = dest_dir.resolve()
+    dest.mkdir(parents=True, exist_ok=True)
+    file_count = 0
+    total_bytes = 0
+    extracted_paths: list[tuple[list[str], bytes]] = []
+
+    try:
+        with tarfile.open(fileobj=io.BytesIO(raw_bytes), mode="r:gz") as tf:
+            for member in tf.getmembers():
+                if member.issym() or member.islnk():
+                    raise PluginIntegrityError(
+                        f"[UNTRUSTED_PLUGIN_SYMLINK] Link entry forbidden in plugin archive: {member.name!r}"
+                    )
+                if member.isdir():
+                    continue
+                if not member.isfile():
+                    raise PluginIntegrityError(
+                        f"Unsupported non-regular tar entry in plugin archive: {member.name!r}"
+                    )
+                norm_name = member.name.replace("\\", "/")
+                if norm_name.startswith("/") or "\x00" in norm_name:
+                    raise PluginIntegrityError(
+                        f"[UNTRUSTED_PLUGIN_ESCAPE] Absolute/unsafe path in plugin archive: {member.name!r}"
+                    )
+                parts = [p for p in norm_name.split("/") if p not in ("", ".")]
+                if not parts or any(p == ".." or ":" in p for p in parts):
+                    raise PluginIntegrityError(
+                        f"[UNTRUSTED_PLUGIN_ESCAPE] Path traversal or unsafe segment forbidden in plugin archive: {member.name!r}"
+                    )
+                file_count += 1
+                if file_count > MAX_ARCHIVE_FILES:
+                    raise PluginIntegrityError(f"Plugin archive exceeds {MAX_ARCHIVE_FILES} file limit.")
+                if member.size < 0 or total_bytes + member.size > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                    raise PluginIntegrityError(
+                        f"Plugin archive exceeds {MAX_ARCHIVE_UNCOMPRESSED_BYTES} byte uncompressed limit."
+                    )
+                fh = tf.extractfile(member)
+                if fh is None:
+                    raise PluginIntegrityError(f"Could not read archive entry: {member.name!r}")
+                data = fh.read(MAX_ARCHIVE_UNCOMPRESSED_BYTES - total_bytes + 1)
+                total_bytes += len(data)
+                if total_bytes > MAX_ARCHIVE_UNCOMPRESSED_BYTES:
+                    raise PluginIntegrityError(
+                        f"Plugin archive exceeds {MAX_ARCHIVE_UNCOMPRESSED_BYTES} byte uncompressed limit."
+                    )
+                extracted_paths.append((parts, data))
+    except (tarfile.TarError, EOFError, OSError) as exc:
+        raise PluginIntegrityError(f"Failed to unpack plugin archive: {exc}") from exc
+
+    if not extracted_paths:
+        raise PluginValidationError("Plugin archive is empty.")
+
+    # Flatten a single top-level directory if every file shares the same prefix segment
+    top_segments = {parts[0] for parts, _ in extracted_paths}
+    strip_prefix = len(top_segments) == 1 and all(len(parts) >= 2 for parts, _ in extracted_paths)
+    seen_rel_lower: set[str] = set()
+    for parts, data in extracted_paths:
+        rel_parts = parts[1:] if strip_prefix else parts
+        rel_key = "/".join(rel_parts).lower()
+        if rel_key in seen_rel_lower:
+            raise PluginIntegrityError(
+                f"[UNTRUSTED_PLUGIN_MODIFIED] Duplicate or case-colliding path in plugin archive: {'/'.join(rel_parts)}"
+            )
+        seen_rel_lower.add(rel_key)
+        out_path = (dest / pathlib.Path(*rel_parts)).resolve()
+        try:
+            out_path.relative_to(dest)
+        except ValueError as exc:
+            raise PluginIntegrityError(
+                f"[UNTRUSTED_PLUGIN_ESCAPE] Extracted file escapes destination: {'/'.join(rel_parts)}"
+            ) from exc
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_bytes(data)
+    return dest
+
+
+def _fetch_verified_plugin_tarball(
+    download_url: str,
+    dest_dir: pathlib.Path,
+    *,
+    expected_archive_sha256: str | None = None,
+    timeout: float = 15.0,
+) -> pathlib.Path:
+    """Download a pinned HTTPS plugin release tarball and safely extract it."""
+    _validate_registry_url(download_url)
+    opener = urllib.request.build_opener(_HttpsOnlyRedirectHandler())
+    req = urllib.request.Request(
+        download_url,
+        headers={"User-Agent": "agent-offload-plugin-registry/2.0", "Accept": "application/octet-stream"},
+    )
+    try:
+        with opener.open(req, timeout=timeout) as resp:
+            raw = resp.read(MAX_ARCHIVE_BYTES + 1)
+    except urllib.error.URLError as exc:
+        raise PluginValidationError(f"Failed downloading plugin archive {download_url}: {exc}") from exc
+    return _extract_verified_tarball_bytes(raw, dest_dir, expected_archive_sha256=expected_archive_sha256)
 
 
 def install_plugin(
@@ -1468,146 +1634,174 @@ def install_plugin(
 
     commit_sha: str | None = None
     src_path: pathlib.Path | None = None
+    source_display: str | None = None
+    expected_plugin_id: str | None = None
+    temp_fetch_dir: pathlib.Path | None = None
 
     if source.startswith("github:"):
-        _owner, _repo, commit_sha = _validate_github_source_ref(source)
+        _owner, _repo, _subdir, commit_sha = _parse_github_source_ref(source)
         raise PluginValidationError(
             f"Remote GitHub fetch for {source} is not yet enabled offline; clone locally and install from directory."
         )
 
     candidate = pathlib.Path(source).expanduser()
-    if candidate.exists():
-        src_path = candidate
-    elif validate_plugin_id(source):
-        cache = load_registry_cache(state_root)
-        reg_entry = cache["entries"].get(source)
-        if not reg_entry:
-            raise PluginValidationError(
-                f"Plugin {source!r} not found in local registry cache. Run `offload.py plugin refresh` or pass a local directory."
-            )
-        if reg_entry.get("status") == "planned":
-            raise PluginValidationError(f"Plugin {source!r} is currently planned and not yet available to install.")
-        if reg_entry.get("status") == "yanked_security":
-            reason = reg_entry.get("yank_reason") or "security revocation"
-            raise PluginYankedError(f"[PLUGIN_YANKED_SECURITY] Refusing to install yanked plugin {source}: {reason}")
-        local_src = reg_entry.get("local_source")
-        if local_src and pathlib.Path(local_src).expanduser().is_dir():
-            src_path = pathlib.Path(local_src).expanduser()
-            commit_sha = reg_entry.get("commit_sha")
-            expected_sha256 = expected_sha256 or reg_entry.get("tree_sha256")
+    try:
+        if candidate.exists():
+            src_path = candidate
+        elif validate_plugin_id(source):
+            expected_plugin_id = source
+            cache = load_registry_cache(state_root)
+            reg_entry = cache["entries"].get(source)
+            if not reg_entry:
+                raise PluginValidationError(
+                    f"Plugin {source!r} not found in local registry cache. Run `offload.py plugin refresh` or pass a local directory."
+                )
+            if reg_entry.get("status") == "planned":
+                raise PluginValidationError(f"Plugin {source!r} is currently planned and not yet available to install.")
+            if reg_entry.get("status") == "yanked_security":
+                reason = reg_entry.get("yank_reason") or "security revocation"
+                raise PluginYankedError(f"[PLUGIN_YANKED_SECURITY] Refusing to install yanked plugin {source}: {reason}")
+            local_src = reg_entry.get("local_source")
+            dl_url = str(reg_entry.get("download_url") or "").strip()
+            if local_src and pathlib.Path(local_src).expanduser().is_dir():
+                src_path = pathlib.Path(local_src).expanduser()
+                commit_sha = reg_entry.get("commit_sha")
+                expected_sha256 = expected_sha256 or reg_entry.get("tree_sha256")
+            elif dl_url:
+                pinned_tree = expected_sha256 or reg_entry.get("tree_sha256")
+                if not pinned_tree or not _SHA256_RE.match(str(pinned_tree)):
+                    raise PluginIntegrityError(
+                        f"[UNTRUSTED_PLUGIN_MODIFIED] Refusing remote tarball install for {source} without a 64-char pinned tree_sha256."
+                    )
+                temp_fetch_dir = pathlib.Path(tempfile.mkdtemp(prefix="fetch-", dir=str(staging_root)))
+                src_path = _fetch_verified_plugin_tarball(
+                    dl_url,
+                    temp_fetch_dir / "unpacked",
+                    expected_archive_sha256=reg_entry.get("archive_sha256"),
+                )
+                source_display = dl_url
+                commit_sha = reg_entry.get("commit_sha")
+                expected_sha256 = str(pinned_tree)
+            else:
+                raise PluginValidationError(
+                    f"Registry entry {source!r} requires remote download; clone pinned source and pass local directory."
+                )
         else:
+            raise PluginValidationError(f"Plugin source not found or invalid: {source!r}")
+
+        # Step 1: Validate source before staging (catches symlinks/hardlinks/manifest errors early)
+        validation = validate_plugin_dir(src_path)
+        if not validation["ok"]:
             raise PluginValidationError(
-                f"Registry entry {source!r} requires remote download; clone pinned source and pass local directory."
+                "Plugin validation failed: " + "; ".join(validation["errors"])
             )
-    else:
-        raise PluginValidationError(f"Plugin source not found or invalid: {source!r}")
 
-    # Step 1: Validate source before staging (catches symlinks/hardlinks/manifest errors early)
-    validation = validate_plugin_dir(src_path)
-    if not validation["ok"]:
-        raise PluginValidationError(
-            "Plugin validation failed: " + "; ".join(validation["errors"])
-        )
-
-    manifest = validation["manifest"]
-    pid = manifest["id"]
-    if pid.startswith("builtin/"):
-        raise PluginValidationError(f"Cannot overwrite built-in plugin via add: {pid}")
-    version = manifest["version"]
-    src_sha = validation["tree_sha256"]
-
-    if expected_sha256:
-        if not _SHA256_RE.match(expected_sha256):
-            raise PluginValidationError(f"Invalid expected_sha256: {expected_sha256!r}")
-        if not hmac.compare_digest(src_sha, expected_sha256):
+        manifest = validation["manifest"]
+        pid = manifest["id"]
+        if expected_plugin_id and pid != expected_plugin_id:
             raise PluginIntegrityError(
-                f"[UNTRUSTED_PLUGIN_MODIFIED] SHA-256 mismatch for {pid}: expected {expected_sha256}, got {src_sha}"
+                f"[UNTRUSTED_PLUGIN_MODIFIED] Manifest ID mismatch: requested {expected_plugin_id!r}, archive declared {pid!r}"
             )
+        if pid.startswith("builtin/"):
+            raise PluginValidationError(f"Cannot overwrite built-in plugin via add: {pid}")
+        version = manifest["version"]
+        src_sha = validation["tree_sha256"]
 
-    yank_reason = _check_yanked_in_cache(pid, version, state_root)
-    if yank_reason is not None:
-        raise PluginYankedError(f"[PLUGIN_YANKED_SECURITY] {pid}@{version}: {yank_reason}")
-
-    encoded = encode_plugin_id(pid)
-    target_dir = p_dir / encoded
-
-    lock_guard = cfg_dir / ".plugins-lock.lock"
-    with platform_io.file_lock(lock_guard):
-        lock_data = load_lockfile(cfg_dir)
-        old_entry = lock_data["plugins"].get(pid)
-        if isinstance(old_entry, dict):
-            escalations = detect_privilege_escalation(old_entry, manifest)
-            if escalations and not approve_escalation:
-                raise PrivilegeEscalationError(
-                    f"[PRIVILEGE_ESCALATION_BLOCKED] Upgrade of {pid} requires explicit approval: "
-                    + "; ".join(escalations),
-                    escalations,
-                )
-
-        stage_dir = pathlib.Path(tempfile.mkdtemp(prefix=f"stage-{encoded}-", dir=str(staging_root)))
-        stage_payload = stage_dir / "payload"
-        backup_dir: pathlib.Path | None = None
-        moved_aside = False
-        promoted = False
-        try:
-            _copy_verified_tree(src_path, stage_payload)
-            staged_sha = compute_tree_sha256(stage_payload)
-            if not hmac.compare_digest(staged_sha, src_sha):
+        if expected_sha256:
+            if not _SHA256_RE.match(expected_sha256):
+                raise PluginValidationError(f"Invalid expected_sha256: {expected_sha256!r}")
+            if not hmac.compare_digest(src_sha, expected_sha256):
                 raise PluginIntegrityError(
-                    f"[UNTRUSTED_PLUGIN_MODIFIED] Staged tree hash drifted for {pid}"
+                    f"[UNTRUSTED_PLUGIN_MODIFIED] SHA-256 mismatch for {pid}: expected {expected_sha256}, got {src_sha}"
                 )
 
-            if target_dir.exists():
-                backup_dir = pathlib.Path(tempfile.mkdtemp(prefix=f"bak-{encoded}-", dir=str(staging_root))) / "old"
-                shutil.move(str(target_dir), str(backup_dir))
-                moved_aside = True
+        yank_reason = _check_yanked_in_cache(pid, version, state_root)
+        if yank_reason is not None:
+            raise PluginYankedError(f"[PLUGIN_YANKED_SECURITY] {pid}@{version}: {yank_reason}")
 
-            shutil.move(str(stage_payload), str(target_dir))
-            promoted = True
+        encoded = encode_plugin_id(pid)
+        target_dir = p_dir / encoded
 
-            trust_obj = manifest.get("trust") if isinstance(manifest.get("trust"), dict) else {}
-            new_entry = {
-                "id": pid,
-                "version": version,
-                "kind": manifest["kind"],
-                "subtype": manifest["subtype"],
-                "origin": "local" if dev or pid.startswith("local/") else pid.split("/", 1)[0],
-                "source": str(src_path.resolve()),
-                "commit_sha": commit_sha,
-                "install_path": str(target_dir),
-                "tree_sha256": staged_sha,
-                "transport_type": manifest["transport"]["type"],
-                "trust_tier": manifest["trust_tier"],
-                "writes_workspace": bool(trust_obj.get("writes_workspace", False)),
-                "permissions": _extract_permissions(manifest),
-                "dev": bool(dev),
-                "installed_at": _utc_now_iso(),
-            }
-            lock_data["plugins"][pid] = new_entry
-            _write_json_atomic(lockfile_path(cfg_dir), lock_data, private=True)
+        lock_guard = cfg_dir / ".plugins-lock.lock"
+        with platform_io.file_lock(lock_guard):
+            lock_data = load_lockfile(cfg_dir)
+            old_entry = lock_data["plugins"].get(pid)
+            if isinstance(old_entry, dict):
+                escalations = detect_privilege_escalation(old_entry, manifest)
+                if escalations and not approve_escalation:
+                    raise PrivilegeEscalationError(
+                        f"[PRIVILEGE_ESCALATION_BLOCKED] Upgrade of {pid} requires explicit approval: "
+                        + "; ".join(escalations),
+                        escalations,
+                    )
 
-            # Ensure plugin is enabled in state (remove from disabled list if present)
-            st = load_plugins_state(cfg_dir)
-            if pid in st["disabled"]:
-                st["disabled"] = [x for x in st["disabled"] if x != pid]
-                _write_json_atomic(state_file_path(cfg_dir), st, private=True)
+            stage_dir = pathlib.Path(tempfile.mkdtemp(prefix=f"stage-{encoded}-", dir=str(staging_root)))
+            stage_payload = stage_dir / "payload"
+            backup_dir: pathlib.Path | None = None
+            moved_aside = False
+            promoted = False
+            try:
+                _copy_verified_tree(src_path, stage_payload)
+                staged_sha = compute_tree_sha256(stage_payload)
+                if not hmac.compare_digest(staged_sha, src_sha):
+                    raise PluginIntegrityError(
+                        f"[UNTRUSTED_PLUGIN_MODIFIED] Staged tree hash drifted for {pid}"
+                    )
 
-            return {
-                "ok": True,
-                "action": "updated" if old_entry else "installed",
-                "plugin": new_entry,
-                "warnings": validation["warnings"],
-            }
-        except Exception:
-            if promoted and target_dir.exists():
-                shutil.rmtree(target_dir, ignore_errors=True)
-            if moved_aside and backup_dir and backup_dir.exists() and not target_dir.exists():
-                shutil.move(str(backup_dir), str(target_dir))
-            raise
-        finally:
-            shutil.rmtree(stage_dir, ignore_errors=True)
-            if backup_dir and backup_dir.parent.exists():
-                shutil.rmtree(backup_dir.parent, ignore_errors=True)
+                if target_dir.exists():
+                    backup_dir = pathlib.Path(tempfile.mkdtemp(prefix=f"bak-{encoded}-", dir=str(staging_root))) / "old"
+                    shutil.move(str(target_dir), str(backup_dir))
+                    moved_aside = True
+
+                shutil.move(str(stage_payload), str(target_dir))
+                promoted = True
+
+                trust_obj = manifest.get("trust") if isinstance(manifest.get("trust"), dict) else {}
+                new_entry = {
+                    "id": pid,
+                    "version": version,
+                    "kind": manifest["kind"],
+                    "subtype": manifest["subtype"],
+                    "origin": "local" if dev or pid.startswith("local/") else pid.split("/", 1)[0],
+                    "source": source_display or str(src_path.resolve()),
+                    "commit_sha": commit_sha,
+                    "install_path": str(target_dir),
+                    "tree_sha256": staged_sha,
+                    "transport_type": manifest["transport"]["type"],
+                    "trust_tier": manifest["trust_tier"],
+                    "writes_workspace": bool(trust_obj.get("writes_workspace", False)),
+                    "permissions": _extract_permissions(manifest),
+                    "dev": bool(dev),
+                    "installed_at": _utc_now_iso(),
+                }
+                lock_data["plugins"][pid] = new_entry
+                _write_json_atomic(lockfile_path(cfg_dir), lock_data, private=True)
+
+                # Ensure plugin is enabled in state (remove from disabled list if present)
+                st = load_plugins_state(cfg_dir)
+                if pid in st["disabled"]:
+                    st["disabled"] = [x for x in st["disabled"] if x != pid]
+                    _write_json_atomic(state_file_path(cfg_dir), st, private=True)
+
+                return {
+                    "ok": True,
+                    "action": "updated" if old_entry else "installed",
+                    "plugin": new_entry,
+                    "warnings": validation["warnings"],
+                }
+            except Exception:
+                if promoted and target_dir.exists():
+                    shutil.rmtree(target_dir, ignore_errors=True)
+                if moved_aside and backup_dir and backup_dir.exists() and not target_dir.exists():
+                    shutil.move(str(backup_dir), str(target_dir))
+                raise
+            finally:
+                shutil.rmtree(stage_dir, ignore_errors=True)
+                if backup_dir and backup_dir.parent.exists():
+                    shutil.rmtree(backup_dir.parent, ignore_errors=True)
+    finally:
+        if temp_fetch_dir is not None:
+            shutil.rmtree(temp_fetch_dir, ignore_errors=True)
 
 
 def _resolve_contained_install_path(

@@ -295,6 +295,140 @@ class TestPluginDevKitEndToEnd(unittest.TestCase):
             # Verify inst_a still exists
             self.assertEqual(inst_a["plugin"]["id"], "local/plug-a")
 
+    def test_monorepo_github_ref_and_verified_tarball_install(self) -> None:
+        import gzip
+        import hashlib
+        import tarfile
+
+        sha40 = "a" * 40
+        owner, repo, subdir, ref = plugin_registry._parse_github_source_ref(
+            f"github:JazzuLu/agent-offload-plugins//plugins/magpie-bridge@{sha40}"
+        )
+        self.assertEqual((owner, repo, subdir, ref), ("JazzuLu", "agent-offload-plugins", "plugins/magpie-bridge", sha40))
+
+        # Traversal or floating ref rejected
+        for bad_ref in (
+            f"github:JazzuLu/agent-offload-plugins//../escape@{sha40}",
+            "github:JazzuLu/agent-offload-plugins//plugins/magpie-bridge@main",
+            f"github:JazzuLu/agent-offload-plugins///leading@{sha40}",
+        ):
+            with self.assertRaises(plugin_registry.PluginValidationError):
+                plugin_registry._parse_github_source_ref(bad_ref)
+
+        # Build an in-memory .tar.gz from a scaffolded connector and install via mocked registry download_url
+        with tempfile.TemporaryDirectory() as td:
+            tpath = pathlib.Path(td)
+            scaf = plugin_devkit.scaffold_plugin("connector", "tarball-demo", output_dir=tpath / "src")
+            pdir = pathlib.Path(scaf["path"])
+            tree_sha = plugin_registry.compute_tree_sha256(pdir)
+
+            buf = io.BytesIO()
+            with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=1704067200) as gz:
+                with tarfile.open(fileobj=gz, mode="w") as tf:
+                    for fp in sorted(pdir.rglob("*")):
+                        if fp.is_file():
+                            data = fp.read_bytes()
+                            ti = tarfile.TarInfo(name=f"tarball-demo/{fp.relative_to(pdir).as_posix()}")
+                            ti.size = len(data)
+                            tf.addfile(ti, io.BytesIO(data))
+            tar_bytes = buf.getvalue()
+            arch_sha = hashlib.sha256(tar_bytes).hexdigest()
+
+            # Reject symlink inside tar archive
+            bad_buf = io.BytesIO()
+            with tarfile.open(fileobj=bad_buf, mode="w:gz") as tf:
+                ti = tarfile.TarInfo(name="tarball-demo/evil")
+                ti.type = tarfile.SYMTYPE
+                ti.linkname = "/etc/passwd"
+                tf.addfile(ti)
+            with self.assertRaises(plugin_registry.PluginIntegrityError):
+                plugin_registry._extract_verified_tarball_bytes(bad_buf.getvalue(), tpath / "bad_out")
+
+            # Reject archive_sha256 mismatch
+            with self.assertRaises(plugin_registry.PluginIntegrityError):
+                plugin_registry._extract_verified_tarball_bytes(
+                    tar_bytes, tpath / "bad_sha", expected_archive_sha256="0" * 64
+                )
+
+            # End-to-end registry install via mocked HTTPS release tarball
+            cfg_dir = tpath / "cfg"
+            st_root = tpath / "state_root"
+            st_root.mkdir()
+            dl_url = "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-tarball-demo-0.1.0.tar.gz"
+            plugin_registry.registry_cache_path(st_root).write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "plugins": [
+                            {
+                                "id": "local/tarball-demo",
+                                "status": "preview",
+                                "commit_sha": sha40,
+                                "tree_sha256": tree_sha,
+                                "archive_sha256": arch_sha,
+                                "download_url": dl_url,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            class _FakeResp:
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    return False
+
+                def read(self, n: int = -1) -> bytes:
+                    return tar_bytes
+
+            class _FakeOpener:
+                def open(self, req, timeout=15.0):
+                    return _FakeResp()
+
+            with mock.patch("urllib.request.build_opener", return_value=_FakeOpener()):
+                inst = plugin_registry.install_plugin(
+                    "local/tarball-demo", config_dir=cfg_dir, state_root=st_root
+                )
+            self.assertTrue(inst["ok"])
+            self.assertEqual(inst["plugin"]["tree_sha256"], tree_sha)
+            self.assertEqual(inst["plugin"]["source"], dl_url)
+
+            # Reject SSRF non-public/numeric URLs & registry ID substitution
+            for bad_url in (
+                "https://2130706433/evil.tar.gz",
+                "https://[::ffff:127.0.0.1]/evil.tar.gz",
+                "https://user:pass@github.com/evil.tar.gz",
+            ):
+                with self.assertRaises(plugin_registry.PluginValidationError):
+                    plugin_registry._validate_registry_url(bad_url)
+
+            plugin_registry.registry_cache_path(st_root).write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "plugins": [
+                            {
+                                "id": "local/different-id",
+                                "status": "preview",
+                                "commit_sha": sha40,
+                                "tree_sha256": tree_sha,
+                                "archive_sha256": arch_sha,
+                                "download_url": dl_url,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            with mock.patch("urllib.request.build_opener", return_value=_FakeOpener()):
+                with self.assertRaises(plugin_registry.PluginIntegrityError):
+                    plugin_registry.install_plugin(
+                        "local/different-id", config_dir=cfg_dir, state_root=st_root
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
