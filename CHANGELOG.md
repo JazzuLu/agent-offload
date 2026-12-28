@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] — 2026-12-28
+
+**Minor Release — Tier-2 Plugin stdio JSON-RPC Runtime, Linked `needs_input` Human-Approval Resume, Plugin Dev Kit & Official Plugins Monorepo (`official/magpie-bridge` & `official/grok-bot`, M3, 100% Stdlib Core)**
+
+### Added
+- **Linked `needs_input` Resume & TTY Human-Approval Gate (`scripts/job_store.py`, `scripts/offload.py`, `scripts/mcp_server.py`, `scripts/ui.py`, #213, PR #227)**: linked parent→child job resume flow (`offload.py resume <job_id>` and MCP `offload(resume_from_job=...)` kept within `<3,600` chars at `3,496`), fail-closed TTY-only `[HUMAN_APPROVAL_REQUIRED]` gate for `approval`/`auth_login`/`captcha` (single-use `checkpoint_token` preserved on rejection; MCP restricted to `clarification`), SSRF-hardened `validate_action_url`, and pure-DOM/nonce-CSP kind-aware amber pause card in `scripts/ui.py` with POSIX single-quote command copy.
+- **Leaf Tier-2 stdio JSON-RPC Runtime, Outbound Exfil Guard & Slash-Safe Routing Scores (`scripts/plugin_rpc.py`, `scripts/handoff.py`, `scripts/routing_scores.py`, #214, PR #228)**: strict-leaf `plugin_rpc.py` (`platform_io` + stdlib only, AST-banned from `pre_tool_guard.py`) featuring `env={}` allowlist isolation, verify-on-exec `tree_sha256`, interpreter & script containment, 5-method `PipeStreamPump` JSON-RPC 2.0 (`handshake`/`discover`/`dispatch`/`resume`/`cancel` + `progress`), and Win32-safe sidecar `.lock` circuit breaker; caller-side outbound exfil guard (`--allow-external`, hardlink/`>2 MiB`/secret regex) + inbound nonce `handoff_capsule`; slash-safe `~`-encoded `plugin:<encoded_id>/<target>` keys in `routing_scores.py`.
+- **Plugin Dev Kit & Pre-M3 Research Spike (`scripts/plugin_devkit.py`, `scripts/offload.py`, `docs/specs/plugins/pre-m3-spike-report.md`, #215, PR #229)**: strict-leaf `plugin_devkit.py` shipping `offload.py plugin scaffold <connector|role|pack> <name>` (symlink-safe), `plugin validate <dir> --conformance` (offline static + live isolated stdio JSON-RPC & canary-secret leak suite across `result`, `progress_events`, and `stderr`), and read-only `plugin doctor [<id>]` (`record_breaker=False`, checks yank/tamper even on disabled plugins).
+- **Official Plugins Monorepo & Verified Tarball Install (`scripts/plugin_registry.py`, `registry/`, #215, PR #230)**: launched standalone [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins) (`v0.1.0`) shipping `official/magpie-bridge` & `official/grok-bot` (keeping core 100% vendor-agnostic), added monorepo `github:owner/repo//subdir@<40-hex-sha>` ref parsing + dual SHA-256 (`archive_sha256` + `tree_sha256`) HTTPS release tarball extraction with SSRF/zip-bomb/Manifest-ID-substitution defenses, and promoted both official connectors to `preview` in the Marketplace.
+
 ## [2.0.0] — 2026-12-27
 
 **Major Release — Plugin Micro-Kernel, Bilingual Plugin Marketplace, Local Plugins Center, Thin Dispatcher & 8-Role Multi-Role Review Committee (M1 + M2, 100% Stdlib, 100% v1.x Compatible)**

@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.1.0 — 2026-12-28
+
+**次版本：Tier-2 插件 stdio JSON-RPC 运行时、链接式 `needs_input` 人工确认恢复、插件开发套件与官方插件单仓（M3，核心 100% 纯标准库）**
+
+- **链接式 `needs_input` 恢复流与 TTY 人工确认门禁（`#213`，PR #227）**：新增 `offload.py resume <job_id>` 与 MCP `offload(resume_from_job=...)`（`tools/list` 3,496 < 3,600 字符），对 `approval`/`auth_login`/`captcha` 强制仅限人工 TTY 确认（防 AI 自批），补齐 `validate_action_url` SSRF 防护与 `ui.py` 纯 DOM 琥珀色暂停卡。
+- **叶模块 Tier-2 `plugin_rpc.py`、出站防外泄与斜杠安全评分键（`#214`，PR #228）**：严格叶模块 `scripts/plugin_rpc.py` 实现 `env={}` 最小白名单、执行前 `tree_sha256` 校验、命令/解释器 Containment、5 方法 JSON-RPC 2.0 流式泵与 Win32 安全熔断器；新增 `handoff.py` 出站防外泄与防注入胶囊，及 `routing_scores.py` `~` 编码插件评分键。
+- **Plugin Dev Kit 与独立官方插件单仓（`#215`，PR #229–#230）**：新增 `plugin scaffold` / `validate --conformance` / `doctor`；发布独立官方单仓 `JazzuLu/agent-offload-plugins@v0.1.0`（含 `official/magpie-bridge` 与 `official/grok-bot`），主仓补齐双 SHA-256 校验的 HTTPS tarball 安全远端安装与 Monorepo `//subdir@sha` 语法，并在双语市场正式上线 `preview`。
+
 ## v2.0.0 — 2026-12-27
 
 **主版本：插件微内核、双语插件市场、本地 Plugins Center、薄分发解耦与 8 角色多角色盲审委员会（M1 + M2，100% 标准库、100% 兼容 v1.x）**
