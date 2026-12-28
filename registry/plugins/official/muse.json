@@ -1,28 +1,37 @@
 {
   "api_version": "2.0",
+  "archive_sha256": "3037ff5a816899f7fce65d3cf21df8e368d60cb88e892d0ff33e3fff7873ca0a",
   "billing_hint": "free-quota",
   "capabilities": [
     "web_research",
     "async_jobs",
     "needs_input_resume",
+    "multi_turn_session",
     "quota_hint"
   ],
+  "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
   "compatibility": {
     "max_ao_version": null,
-    "min_ao_version": "2.2.0",
+    "min_ao_version": "2.1.0",
     "os": [
       "macos",
       "linux",
       "windows"
     ],
-    "runtimes": []
+    "runtimes": [
+      {
+        "min_version": "3.10.0",
+        "name": "python3"
+      }
+    ]
   },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-muse-0.1.0.tar.gz",
   "id": "official/muse",
   "kind": "connector",
   "license": "MIT",
   "links": {
     "docs": "https://agentoffload.dev/plugins/official-muse/",
-    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/muse",
     "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
   },
   "name": {
@@ -51,11 +60,13 @@
     "schema_version": 1
   },
   "schema_version": 1,
-  "status": "planned",
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/muse",
+  "status": "preview",
   "subtype": "personal-agent",
   "summary": {
-    "en": "Unlock your monthly free Muse Personal Agent quota for consumer research and everyday web workflows from any Brain CLI.",
-    "zh": "盘活每月免费的 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
+    "en": "Unlock your Meta Muse agentic quota via the official Meta Model API (/v1/responses) from any Brain CLI.",
+    "zh": "通过官方 Meta Model API 接入 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
   },
   "tags": [
     "free-quota",
@@ -66,25 +77,26 @@
   "target_milestone": "M4",
   "transport": {
     "command": [
-      "node",
-      "dist/server.mjs"
+      "python3",
+      "server.py"
     ],
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
+  "tree_sha256": "46e8b6622e3e80e8ca3af7aceb8fc2efa5e1550fa3a45c6b3ac97fe8443f1281",
   "trust": {
-    "integration_mode": "local-authorized-bridge",
+    "integration_mode": "official-api",
     "permissions": {
       "env": [
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY"
+        "MODEL_API_KEY",
+        "MUSE_API_BASE",
+        "MUSE_MODEL"
       ],
       "filesystem": [
         "plugin_data_dir_only"
       ],
       "network": [
-        "remote_agent"
+        "api.meta.ai"
       ]
     },
     "quota_isolation": "independent_consumer",

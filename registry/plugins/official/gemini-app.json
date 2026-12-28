@@ -1,29 +1,38 @@
 {
   "api_version": "2.0",
+  "archive_sha256": "c3aa33435ad2db3a297b0727a68be2b01d8107ea378fb1bbcda2c4bcafe10140",
   "billing_hint": "free-quota",
   "capabilities": [
     "web_research",
     "async_jobs",
     "needs_input_resume",
+    "multi_turn_session",
     "attachments",
     "quota_hint"
   ],
+  "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
   "compatibility": {
     "max_ao_version": null,
-    "min_ao_version": "2.2.0",
+    "min_ao_version": "2.1.0",
     "os": [
       "macos",
       "linux",
       "windows"
     ],
-    "runtimes": []
+    "runtimes": [
+      {
+        "min_version": "3.10.0",
+        "name": "python3"
+      }
+    ]
   },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-gemini-app-0.1.0.tar.gz",
   "id": "official/gemini-app",
   "kind": "connector",
   "license": "MIT",
   "links": {
     "docs": "https://agentoffload.dev/plugins/official-gemini-app/",
-    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/gemini-app",
     "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
   },
   "name": {
@@ -52,11 +61,13 @@
     "schema_version": 1
   },
   "schema_version": 1,
-  "status": "planned",
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/gemini-app",
+  "status": "preview",
   "subtype": "personal-agent",
   "summary": {
-    "en": "Invoke your personal Gemini App research quota asynchronously and receive structured markdown capsules in your terminal.",
-    "zh": "调用个人 Gemini App 免费/订阅研究额度，将结构化报告胶囊异步回流到终端。"
+    "en": "Invoke Google's official Gemini Deep Research Interactions API asynchronously and return citation-backed markdown capsules.",
+    "zh": "通过官方 Gemini Interactions API 异步调用深度研究，将带引用的结构化报告胶囊回流到终端。"
   },
   "tags": [
     "deep-research",
@@ -67,25 +78,26 @@
   "target_milestone": "M4",
   "transport": {
     "command": [
-      "node",
-      "dist/server.mjs"
+      "python3",
+      "server.py"
     ],
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
+  "tree_sha256": "b754d90cdbe8dc603c9f55bad564b8ef8448934adebca6ab2415c4759d749cc7",
   "trust": {
-    "integration_mode": "local-authorized-bridge",
+    "integration_mode": "official-api",
     "permissions": {
       "env": [
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY"
+        "GEMINI_API_KEY",
+        "GEMINI_APP_API_BASE",
+        "GEMINI_APP_AGENT"
       ],
       "filesystem": [
         "plugin_data_dir_only"
       ],
       "network": [
-        "remote_agent"
+        "generativelanguage.googleapis.com"
       ]
     },
     "quota_isolation": "independent_consumer",
