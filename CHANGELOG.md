@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] — 2026-12-28
+
+**Minor Release — Wave-2 Personal Agents, Standalone Web Search, Extended Marketplace Role Packs & Layer-2 Marketplace Ratings (M4, 100% Stdlib Core)**
+
+### Added
+- **Pre-M4 Feasibility Spike (`docs/specs/plugins/pre-m4-spike-report.md`, #216, PR #234)**: audited `magpie-community/plugins`, evaluated Wave-2 Personal Agents (`official/gemini-app`, `official/muse`, `official/hark`), and selected zero-ops GitHub Discussions static aggregation (Option A) for Layer-2 Marketplace Ratings.
+- **Wave-2 Personal Agents & Hark Evaluation (`JazzuLu/agent-offload-plugins@v0.2.0`, `docs/specs/plugins/hark-evaluation.md`, #217, closes #16, PR #235)**: shipped `official/gemini-app` (Interactions API Deep Research), `official/muse` (Meta Model API `/v1/responses`), and `official/pack-free-quota-personal-agents` with dual SHA-256 registry pins.
+- **Magpie-Inspired Standalone Wave, Extended Role Packs & Layer-2 Ratings (`JazzuLu/agent-offload-plugins@v0.3.0`, `scripts/sync_ratings.py`, `website/src/components/PluginDetailPage.astro`, #218, PR #237)**: shipped `official/websearch` (pure-stdlib Tavily/Jina/Serper connector) and 4 declarative specialist roles (`official/role-python-core`, `official/role-security-yagni`, `official/role-dx-advocate`, `official/role-deep-research-desk`), rebuilt `registry/dist/index.json` (33 plugins), and activated zero-ops Layer-2 Marketplace Ratings (`provider: "github-discussions"`, `account_age >= 30d`, 1-user-1-vote dedup).
+
 ## [2.1.0] — 2026-12-28
 
 **Minor Release — Tier-2 Plugin stdio JSON-RPC Runtime, Linked `needs_input` Human-Approval Resume, Plugin Dev Kit & Official Plugins Monorepo (`official/magpie-bridge` & `official/grok-bot`, M3, 100% Stdlib Core)**

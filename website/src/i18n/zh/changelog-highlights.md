@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.2.0 — 2026-12-28
+
+**次版本：Wave-2 Personal Agents、独立多引擎搜索、扩展角色包与二层社区评分（M4，核心 100% 纯标准库）**
+
+- **Pre-M4 可行性调研（`#216`，PR #234）**：盘点 Magpie 社区插件，拍板 Wave-2 Personal Agents 与零运维 GitHub Discussions 二层社区评分（Option A）技术路线。
+- **Wave-2 Personal Agents 与 Hark 评估（`#217`，收口 `#16`，PR #235）**：在 `agent-offload-plugins@v0.2.0` 发布 `official/gemini-app`（Interactions API）、`official/muse`（Meta Model API）与 `official/pack-free-quota-personal-agents`。
+- **独立搜索、4 个扩展角色包与二层社区评分上线（`#218`，PR #237）**：在 `v0.3.0` 发布 `official/websearch` 与 `role-python-core` / `role-security-yagni` / `role-dx-advocate` / `role-deep-research-desk`（注册表升至 33 个插件），并落地 `scripts/sync_ratings.py`（30 天账号门槛 + 单人单票去重）与双语详情页评分入口。
+
 ## v2.1.0 — 2026-12-28
 
 **次版本：Tier-2 插件 stdio JSON-RPC 运行时、链接式 `needs_input` 人工确认恢复、插件开发套件与官方插件单仓（M3，核心 100% 纯标准库）**

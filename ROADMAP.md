@@ -199,15 +199,15 @@
 
 ---
 
-## Next · v2.2.0 (M4) — Wave-2 Personal Agents, Extended Role Packs, Layer-2 Ratings & Backlog
+## Shipped · v2.2.0 (M4) — Wave-2 Personal Agents, Extended Role Packs & Layer-2 Ratings ✅
 
-*Goal: Ship Wave-2 cloud Personal Agents (closing `#16`), Magpie-inspired standalone plugins, extended Marketplace role packs, and Layer-2 ratings. Native scoped-write and MCP Tasks stay deferred until their host boundaries are mechanically verified.*
+*Goal: Ship Wave-2 cloud Personal Agents (closing `#16`), Magpie-inspired standalone plugins, extended Marketplace role packs, and zero-ops Layer-2 ratings. Native scoped-write and MCP Tasks stay deferred until their host boundaries are mechanically verified.*
 
-- **v2.2.0 (M4) — Personal Agents (incl. `#16`)**
-  - [ ] **Pre-M4 feasibility spike (`#216`)**: Magpie standalone plugin candidates, Muse / Gemini App / Hark feasibility, and Layer-2 ratings research
-  - [ ] **Wave-2 Personal Agents (`#217`, closes `#16`)**: ship `official/muse`, `official/gemini-app`, and the Hark evaluation (cloud Personal Agents RFC)
-  - [ ] **Extended Marketplace Role Packs & Layer-2 Ratings (`#218`)**: Magpie-inspired standalone wave plus extended marketplace role packs
-- **Deferred backlog**
+- [x] **Pre-M4 feasibility spike (`#216`, PR #234)**: Magpie standalone plugin candidates, Muse / Gemini App / Hark feasibility, and Option A GitHub Discussions Layer-2 ratings architecture
+- [x] **Wave-2 Personal Agents (`#217`, closes `#16`, PR #235)**: shipped `official/muse`, `official/gemini-app`, `official/pack-free-quota-personal-agents`, and the Hark evaluation (`agent-offload-plugins@v0.2.0`)
+- [x] **Extended Marketplace Role Packs & Layer-2 Ratings (`#218`, PR #237)**: shipped `official/websearch` + 4 extended declarative role packs (`agent-offload-plugins@v0.3.0`), 33-plugin registry, and `scripts/sync_ratings.py` (`provider: "github-discussions"`)
+
+## Next · Deferred Backlog
   - [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 

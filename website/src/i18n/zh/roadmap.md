@@ -147,11 +147,14 @@
 
 ---
 
-## 下一站 · v2.2.0（M4）— Wave-2 Personal Agents、扩展角色包与二层评分
+## 已交付 · v2.2.0（M4）—「Wave-2 Personal Agents、扩展角色包与二层评分」✅
 
-- [ ] **M4 · Pre-M4 可行性调研（`#216`，`p2`）**：Magpie 独立插件候选、Muse / Gemini App / Hark 可行性与二层评分架构
-- [ ] **M4 · Wave-2 Personal Agents（`#217`，`p2`，收口 `#16`）**：交付 `official/muse`、`official/gemini-app` 与 Hark 评估
-- [ ] **M4 · 扩展市场角色包与二层评分上线（`#218`，`p2`）**
+- [x] **M4 · Pre-M4 可行性调研（`#216`，PR #234）**：Magpie 独立插件候选、Muse / Gemini App / Hark 可行性与 Option A 二层评分架构
+- [x] **M4 · Wave-2 Personal Agents（`#217`，收口 `#16`，PR #235）**：交付 `official/muse`、`official/gemini-app`、`official/pack-free-quota-personal-agents` 与 Hark 评估（`v0.2.0`）
+- [x] **M4 · 扩展市场角色包与二层评分上线（`#218`，PR #237）**：交付 `official/websearch` 与 4 个扩展角色包（`v0.3.0`，共 33 个插件）及 `scripts/sync_ratings.py`
+
+## 下一站 · 延迟待办
+
 - [ ] **延迟待办**：可选原生 `ao-exec` 限域写入（`#80`，`p2`）、原生 MCP Tasks 桥（`#11`，`p2`）
 
 ---
