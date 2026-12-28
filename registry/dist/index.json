@@ -12,8 +12,7 @@
       "official": 5
     },
     "by_status": {
-      "planned": 3,
-      "preview": 2,
+      "preview": 5,
       "stable": 23
     },
     "featured_series": 3,
@@ -1920,31 +1919,40 @@
     },
     {
       "api_version": "2.0",
+      "archive_sha256": "c3aa33435ad2db3a297b0727a68be2b01d8107ea378fb1bbcda2c4bcafe10140",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
         "async_jobs",
         "needs_input_resume",
+        "multi_turn_session",
         "attachments",
         "quota_hint"
       ],
+      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
       "compatibility": {
         "max_ao_version": null,
-        "min_ao_version": "2.2.0",
+        "min_ao_version": "2.1.0",
         "os": [
           "macos",
           "linux",
           "windows"
         ],
-        "runtimes": []
+        "runtimes": [
+          {
+            "min_version": "3.10.0",
+            "name": "python3"
+          }
+        ]
       },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-gemini-app-0.1.0.tar.gz",
       "encoded_id": "official~gemini-app",
       "id": "official/gemini-app",
       "kind": "connector",
       "license": "MIT",
       "links": {
         "docs": "https://agentoffload.dev/plugins/official-gemini-app/",
-        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/gemini-app",
         "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
       },
       "name": {
@@ -1973,11 +1981,13 @@
         "schema_version": 1
       },
       "schema_version": 1,
-      "status": "planned",
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/gemini-app",
+      "status": "preview",
       "subtype": "personal-agent",
       "summary": {
-        "en": "Invoke your personal Gemini App research quota asynchronously and receive structured markdown capsules in your terminal.",
-        "zh": "调用个人 Gemini App 免费/订阅研究额度，将结构化报告胶囊异步回流到终端。"
+        "en": "Invoke Google's official Gemini Deep Research Interactions API asynchronously and return citation-backed markdown capsules.",
+        "zh": "通过官方 Gemini Interactions API 异步调用深度研究，将带引用的结构化报告胶囊回流到终端。"
       },
       "tags": [
         "deep-research",
@@ -1988,25 +1998,26 @@
       "target_milestone": "M4",
       "transport": {
         "command": [
-          "node",
-          "dist/server.mjs"
+          "python3",
+          "server.py"
         ],
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
+      "tree_sha256": "b754d90cdbe8dc603c9f55bad564b8ef8448934adebca6ab2415c4759d749cc7",
       "trust": {
-        "integration_mode": "local-authorized-bridge",
+        "integration_mode": "official-api",
         "permissions": {
           "env": [
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY"
+            "GEMINI_API_KEY",
+            "GEMINI_APP_API_BASE",
+            "GEMINI_APP_AGENT"
           ],
           "filesystem": [
             "plugin_data_dir_only"
           ],
           "network": [
-            "remote_agent"
+            "generativelanguage.googleapis.com"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2240,30 +2251,39 @@
     },
     {
       "api_version": "2.0",
+      "archive_sha256": "3037ff5a816899f7fce65d3cf21df8e368d60cb88e892d0ff33e3fff7873ca0a",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
         "async_jobs",
         "needs_input_resume",
+        "multi_turn_session",
         "quota_hint"
       ],
+      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
       "compatibility": {
         "max_ao_version": null,
-        "min_ao_version": "2.2.0",
+        "min_ao_version": "2.1.0",
         "os": [
           "macos",
           "linux",
           "windows"
         ],
-        "runtimes": []
+        "runtimes": [
+          {
+            "min_version": "3.10.0",
+            "name": "python3"
+          }
+        ]
       },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-muse-0.1.0.tar.gz",
       "encoded_id": "official~muse",
       "id": "official/muse",
       "kind": "connector",
       "license": "MIT",
       "links": {
         "docs": "https://agentoffload.dev/plugins/official-muse/",
-        "homepage": "https://github.com/JazzuLu/agent-offload",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/muse",
         "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
       },
       "name": {
@@ -2292,11 +2312,13 @@
         "schema_version": 1
       },
       "schema_version": 1,
-      "status": "planned",
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/muse",
+      "status": "preview",
       "subtype": "personal-agent",
       "summary": {
-        "en": "Unlock your monthly free Muse Personal Agent quota for consumer research and everyday web workflows from any Brain CLI.",
-        "zh": "盘活每月免费的 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
+        "en": "Unlock your Meta Muse agentic quota via the official Meta Model API (/v1/responses) from any Brain CLI.",
+        "zh": "通过官方 Meta Model API 接入 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
       },
       "tags": [
         "free-quota",
@@ -2307,25 +2329,26 @@
       "target_milestone": "M4",
       "transport": {
         "command": [
-          "node",
-          "dist/server.mjs"
+          "python3",
+          "server.py"
         ],
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
+      "tree_sha256": "46e8b6622e3e80e8ca3af7aceb8fc2efa5e1550fa3a45c6b3ac97fe8443f1281",
       "trust": {
-        "integration_mode": "local-authorized-bridge",
+        "integration_mode": "official-api",
         "permissions": {
           "env": [
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY"
+            "MODEL_API_KEY",
+            "MUSE_API_BASE",
+            "MUSE_MODEL"
           ],
           "filesystem": [
             "plugin_data_dir_only"
           ],
           "network": [
-            "remote_agent"
+            "api.meta.ai"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2338,11 +2361,13 @@
     },
     {
       "api_version": "2.0",
+      "archive_sha256": "db6486ce5048be2c545756abc11c3d5ac7979ccec737ab079a6d1b17fa6115d1",
       "billing_hint": "free-quota",
       "capabilities": [
         "curated_series",
         "web_research"
       ],
+      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
       "compatibility": {
         "max_ao_version": null,
         "min_ao_version": "2.1.0",
@@ -2353,14 +2378,15 @@
         ],
         "runtimes": []
       },
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-pack-free-quota-personal-agents-0.1.0.tar.gz",
       "encoded_id": "official~pack-free-quota-personal-agents",
       "id": "official/pack-free-quota-personal-agents",
       "kind": "pack",
       "license": "MIT",
       "links": {
         "docs": "https://agentoffload.dev/plugins/official-pack-free-quota-personal-agents/",
-        "homepage": "https://github.com/JazzuLu/agent-offload",
-        "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/pack-free-quota-personal-agents",
+        "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
       },
       "name": {
         "en": "Free-Quota Personal Agents Series",
@@ -2388,7 +2414,9 @@
         "schema_version": 1
       },
       "schema_version": 1,
-      "status": "planned",
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/pack-free-quota-personal-agents",
+      "status": "preview",
       "subtype": "bundle",
       "summary": {
         "en": "Curated Personal Agent & bridge lineup designed to turn idle consumer quotas into async Brain workers.",
@@ -2399,7 +2427,7 @@
         "personal-agent",
         "series"
       ],
-      "target_milestone": "M3",
+      "target_milestone": "M4",
       "transport": {
         "featured_series": true,
         "members": [
@@ -2410,18 +2438,13 @@
         ],
         "type": "declarative-pack"
       },
+      "tree_sha256": "8b4a7419bf444af0e8194afcf44487a3f02120fb89e67feb7a704c12a0482c39",
       "trust": {
-        "integration_mode": "local-authorized-bridge",
+        "integration_mode": "official-api",
         "permissions": {
-          "env": [
-            "HTTPS_PROXY",
-            "HTTP_PROXY",
-            "NO_PROXY"
-          ],
+          "env": [],
           "filesystem": [],
-          "network": [
-            "remote_agent"
-          ]
+          "network": []
         },
         "quota_isolation": "independent_consumer",
         "writes_workspace": false
