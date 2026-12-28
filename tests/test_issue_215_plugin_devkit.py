@@ -396,14 +396,40 @@ class TestPluginDevKitEndToEnd(unittest.TestCase):
             self.assertEqual(inst["plugin"]["tree_sha256"], tree_sha)
             self.assertEqual(inst["plugin"]["source"], dl_url)
 
-            # Reject SSRF non-public/numeric URLs & registry ID substitution
+            # Reject SSRF non-public/numeric URLs, DNS reflection domains, DNS-resolved private IPs, tarball collisions & ID substitution
             for bad_url in (
                 "https://2130706433/evil.tar.gz",
                 "https://[::ffff:127.0.0.1]/evil.tar.gz",
+                "https://198.18.0.41/evil.tar.gz",
+                "https://127.0.0.1.nip.io/evil.tar.gz",
                 "https://user:pass@github.com/evil.tar.gz",
             ):
                 with self.assertRaises(plugin_registry.PluginValidationError):
                     plugin_registry._validate_registry_url(bad_url)
+
+            # DNS resolving to cloud metadata/loopback is blocked, while RFC 2544 fake-IP TUN DNS passes
+            with mock.patch(
+                "socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("169.254.169.254", 443))],
+            ):
+                with self.assertRaises(plugin_registry.PluginValidationError):
+                    plugin_registry._validate_registry_url("https://metadata-alias.example.com/evil.tar.gz")
+
+            with mock.patch(
+                "socket.getaddrinfo",
+                return_value=[(2, 1, 6, "", ("198.18.0.41", 443))],
+            ):
+                plugin_registry._validate_registry_url("https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/x.tar.gz")
+
+            # Reject file/directory prefix collision (`a` + `a/b`) cleanly as PluginIntegrityError
+            coll_buf = io.BytesIO()
+            with tarfile.open(fileobj=coll_buf, mode="w:gz") as tf:
+                for name, payload in (("pkg/a", b"file"), ("pkg/a/b", b"nested")):
+                    ti = tarfile.TarInfo(name=name)
+                    ti.size = len(payload)
+                    tf.addfile(ti, io.BytesIO(payload))
+            with self.assertRaises(plugin_registry.PluginIntegrityError):
+                plugin_registry._extract_verified_tarball_bytes(coll_buf.getvalue(), tpath / "coll_out")
 
             plugin_registry.registry_cache_path(st_root).write_text(
                 json.dumps(

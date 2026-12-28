@@ -31,6 +31,24 @@ DEFAULT_REPO = "JazzuLu/agent-offload"
 DEFAULT_CATEGORY = "Plugin Ratings"
 MIN_ACCOUNT_AGE_DAYS = 30
 GRAPHQL_URL = "https://api.github.com/graphql"
+MAX_GRAPHQL_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap against OOM / DoS
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP redirects so GITHUB_TOKEN is never forwarded off api.github.com."""
+
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> Any:
+        raise urllib.error.HTTPError(req.full_url, code, f"Refusing HTTP redirect ({code})", headers, fp)
+
+
+def _valid_discussion_url(raw_url: Any, repo: str) -> str | None:
+    if not isinstance(raw_url, str):
+        return None
+    url = raw_url.strip()
+    expected_prefix = f"https://github.com/{repo.strip().lower()}/discussions/"
+    if url.lower().startswith(expected_prefix) and not any(ch in url for ch in ("\r", "\n", " ")):
+        return url
+    return None
 
 _PLUGIN_TAG_RE = re.compile(r"\[plugin:([a-z0-9._-]+/[a-z0-9._/-]+)\]", re.IGNORECASE)
 _RATING_RE = re.compile(r"(?:^|\b)(?:rating|stars?)\s*[:=]\s*([1-5](?:\.\d+)?)(?:\s*/\s*5)?\b", re.IGNORECASE | re.MULTILINE)
@@ -116,12 +134,13 @@ def aggregate_discussions(
     *,
     now: dt.datetime | None = None,
     min_account_age_days: int = MIN_ACCOUNT_AGE_DAYS,
+    repo: str = DEFAULT_REPO,
 ) -> dict[str, dict[str, Any]]:
     """Aggregate GitHub Discussions into Layer-2 ``ratings`` blocks per plugin ID."""
     ref_now = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
     min_age = dt.timedelta(days=max(0, int(min_account_age_days)))
 
-    # Map plugin_id -> { "url": str, "votes": { login: (created_dt, parsed_vote) } }
+    # Map plugin_id -> { "url": str | None, "votes": { login: (created_dt, parsed_vote) } }
     by_plugin: dict[str, dict[str, Any]] = {}
 
     for disc in discussions:
@@ -130,9 +149,10 @@ def aggregate_discussions(
         pid = extract_plugin_id(disc)
         if not pid:
             continue
-        entry = by_plugin.setdefault(pid, {"url": disc.get("url") or None, "votes": {}})
-        if disc.get("url") and not entry["url"]:
-            entry["url"] = str(disc["url"])
+        safe_url = _valid_discussion_url(disc.get("url"), repo)
+        entry = by_plugin.setdefault(pid, {"url": safe_url, "votes": {}})
+        if safe_url and not entry["url"]:
+            entry["url"] = safe_url
 
         comments_raw = disc.get("comments")
         if isinstance(comments_raw, dict):
@@ -165,14 +185,20 @@ def aggregate_discussions(
     out: dict[str, dict[str, Any]] = {}
     for pid in sorted(by_plugin.keys()):
         info = by_plugin[pid]
-        votes = [v for _, v in info["votes"].values()]
-        ratings_vals = [v["rating"] for v in votes if v["rating"] is not None]
-        rel_vals = [v["reliability"] for v in votes if v["reliability"] is not None]
-        quota_vals = [v["quota_value"] for v in votes if v["quota_value"] is not None]
-        setup_vals = [v["setup_ease"] for v in votes if v["setup_ease"] is not None]
-        works = sum(1 for v in votes if v["compat"] == "works")
-        broken = sum(1 for v in votes if v["compat"] == "broken")
-        ao_versions = [v["ao_version"] for v in votes if v["ao_version"]]
+        ordered_votes = [
+            v
+            for _, (_, v) in sorted(
+                info["votes"].items(),
+                key=lambda item: (item[1][0], item[0]),
+            )
+        ]
+        ratings_vals = [v["rating"] for v in ordered_votes if v["rating"] is not None]
+        rel_vals = [v["reliability"] for v in ordered_votes if v["reliability"] is not None]
+        quota_vals = [v["quota_value"] for v in ordered_votes if v["quota_value"] is not None]
+        setup_vals = [v["setup_ease"] for v in ordered_votes if v["setup_ease"] is not None]
+        works = sum(1 for v in ordered_votes if v["compat"] == "works")
+        broken = sum(1 for v in ordered_votes if v["compat"] == "broken")
+        ao_versions = [v["ao_version"] for v in ordered_votes if v["ao_version"]]
         latest_ao_ver = ao_versions[-1] if ao_versions else None
 
         out[pid] = {
@@ -246,8 +272,12 @@ def fetch_github_discussions(repo: str, category_name: str, token: str) -> list[
                 "User-Agent": "agent-offload-ratings-sync/1.0",
             },
         )
-        with urllib.request.urlopen(req, timeout=20.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        with opener.open(req, timeout=20.0) as resp:
+            raw = resp.read(MAX_GRAPHQL_BYTES + 1)
+            if len(raw) > MAX_GRAPHQL_BYTES:
+                raise RuntimeError(f"GitHub GraphQL response exceeds {MAX_GRAPHQL_BYTES} byte safety cap")
+            data = json.loads(raw.decode("utf-8"))
         if data.get("errors"):
             raise RuntimeError(f"GitHub GraphQL error: {data['errors']}")
         disc_conn = (((data.get("data") or {}).get("repository") or {}).get("discussions") or {})
@@ -330,7 +360,7 @@ def main(argv: list[str] | None = None) -> int:
             return 1
         discussions = fetch_github_discussions(args.repo, args.category, token)
 
-    ratings = aggregate_discussions(discussions)
+    ratings = aggregate_discussions(discussions, repo=args.repo)
     if args.apply:
         count = apply_ratings_to_registry(ratings, root=root, repo=args.repo)
         print(f"[sync_ratings] OK: aggregated {len(ratings)} discussion(s), updated {count} registry file(s).")

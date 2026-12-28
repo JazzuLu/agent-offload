@@ -88,6 +88,39 @@ class TestRatingsSync(unittest.TestCase):
             self.assertEqual(after["ratings"]["provider"], "github-discussions")
             self.assertIn("discussions/new", after["ratings"]["ratings_ref"])
 
+    def test_chronological_latest_ao_version_and_spoofed_url_rejected(self) -> None:
+        now = dt.datetime(2026, 12, 29, 0, 0, 0, tzinfo=dt.timezone.utc)
+        discussions = [
+            {
+                "title": "[plugin:official/websearch] Rating",
+                "url": "https://evil.example.com/phish",
+                "comments": {
+                    "nodes": [
+                        {
+                            "body": "rating: 3\ncompat: works\nao_version: 2.1.0",
+                            "createdAt": "2026-12-20T10:00:00Z",
+                            "author": {"login": "alice", "createdAt": "2024-01-01T00:00:00Z"},
+                        },
+                        {
+                            "body": "rating: 4\ncompat: works\nao_version: 2.2.0",
+                            "createdAt": "2026-12-22T10:00:00Z",
+                            "author": {"login": "bob", "createdAt": "2024-01-01T00:00:00Z"},
+                        },
+                        {
+                            # Alice updates AFTER Bob -> her 2.2.1 MUST win chronologically!
+                            "body": "rating: 5\ncompat: works\nao_version: 2.2.1",
+                            "createdAt": "2026-12-28T10:00:00Z",
+                            "author": {"login": "alice", "createdAt": "2024-01-01T00:00:00Z"},
+                        },
+                    ]
+                },
+            }
+        ]
+        res = sync_ratings.aggregate_discussions(discussions, now=now)
+        r = res["official/websearch"]
+        self.assertEqual(r["compat_votes"]["for_ao_version"], "2.2.1")
+        self.assertIsNone(r["ratings_ref"])
+
 
 if __name__ == "__main__":
     unittest.main()
