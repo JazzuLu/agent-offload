@@ -8,8 +8,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   verify:
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -22,29 +27,51 @@ jobs:
             python-version: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Verify tag, versions, changelog, and compile all scripts
+      - name: Verify tag, versions, changelog, SSOT consistency, and compile all scripts
         run: |
           python -m compileall -q scripts tests
           python scripts/check_release.py --tag "${{ github.ref_name }}"
+          python scripts/build_registry.py --check
+          python scripts/sync_docs_ssot.py --check
       - name: Run full unit test suite
         run: |
           python -m unittest discover -s tests -v
       - name: MCP boot & guardrails self-test
         run: |
           python -c "import sys; sys.path.insert(0, 'scripts'); import doctor; c1 = doctor.check_mcp_boot_self_test(); c2 = doctor.check_guardrails_and_hooks(); print(c1); print(c2); assert c1['status'] == 'PASS' and c2['status'] == 'PASS'"
+      - name: Validate PowerShell installer syntax & dry-run (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "scripts/install.ps1").Path, [ref]$null, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) {
+            $errors | ForEach-Object { Write-Error $_.Message }
+            exit 1
+          }
+          Write-Host "scripts/install.ps1 AST syntax OK"
+          $tmpState = Join-Path ([System.IO.Path]::GetTempPath()) ("ao-ps1-test-" + [guid]::NewGuid().ToString("N"))
+          $env:AGENT_OFFLOAD_STATE_DIR = $tmpState
+          try {
+            & .\scripts\install.ps1 -Dir (Get-Location).Path -NoSetup
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } finally {
+            Remove-Item -Recurse -Force $tmpState -ErrorAction SilentlyContinue
+          }
 
   publish:
     needs: verify
+    timeout-minutes: 10
     permissions:
       contents: write
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
       - name: Extract release notes & build clean archive + deterministic MCPB
@@ -79,6 +106,7 @@ jobs:
   publish-mcp:
     needs: publish
     if: "!contains(github.ref_name, '-')"
+    timeout-minutes: 10
     permissions:
       contents: read
       id-token: write
@@ -87,17 +115,50 @@ jobs:
       MCP_PUBLISHER_VERSION: "v1.8.33"
       MCP_PUBLISHER_SHA256: "826bc9bcb14468966d32860c3009b1f47457ada2a07315d33e7a48efebb423d2"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ github.ref }}
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
-      - name: Verify tagged server.json matches release tag
-        run: python3 scripts/check_release.py --tag "${GITHUB_REF_NAME}"
+      - name: Verify tagged server.json and live GitHub Release .mcpb SHA-256
+        run: |
+          python3 scripts/check_release.py --tag "${GITHUB_REF_NAME}"
+          python3 - <<'PY'
+          import hashlib, json, pathlib, sys, time, urllib.error, urllib.request
+          data = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
+          pkg = data["packages"][0]
+          url = pkg["identifier"]
+          assert url.startswith("https://github.com/JazzuLu/agent-offload/releases/download/"), f"Unexpected URL: {url}"
+          expected = pkg["fileSha256"]
+          last_err = None
+          for attempt in range(1, 6):
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as resp:
+                      status = getattr(resp, "status", 200)
+                      if status != 200:
+                          raise RuntimeError(f"HTTP {status} for {url}")
+                      actual = hashlib.sha256(resp.read()).hexdigest()
+                  if actual == expected:
+                      print(f"LIVE_MCPB_VERIFIED attempt={attempt} url={url} sha256={actual}")
+                      sys.exit(0)
+                  last_err = f"Live release .mcpb sha256 mismatch: {actual} != {expected}"
+              except urllib.error.HTTPError as exc:
+                  if exc.code in (404, 429) or exc.code >= 500:
+                      last_err = f"HTTP {exc.code} for {url}"
+                  else:
+                      raise
+              except Exception as exc:
+                  last_err = f"{type(exc).__name__}: {exc}"
+              if attempt < 5:
+                  delay = attempt * 3
+                  print(f"Retry {attempt}/5 verifying live .mcpb ({last_err}); sleeping {delay}s...", file=sys.stderr)
+                  time.sleep(delay)
+          raise SystemExit(f"Failed live .mcpb verification after 5 attempts: {last_err}")
+          PY
       - name: Download & verify pinned mcp-publisher
         run: |
-          curl -fsSL -o mcp-publisher_linux_amd64.tar.gz \
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o mcp-publisher_linux_amd64.tar.gz \
             "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
           echo "${MCP_PUBLISHER_SHA256}  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c -
           tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
@@ -106,19 +167,32 @@ jobs:
       - name: Validate, login via GitHub OIDC, and publish server.json
         run: |
           ./mcp-publisher validate server.json
-          ALREADY=$(python3 -c '
-          import json, pathlib, urllib.parse, urllib.request
+          ALREADY=$(python3 - <<'PY'
+          import json, pathlib, sys, time, urllib.parse, urllib.request
           s = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
           name, ver = s["name"], s["version"]
           q = urllib.parse.urlencode({"search": name})
-          with urllib.request.urlopen(f"https://registry.modelcontextprotocol.io/v0/servers?{q}", timeout=20) as r:
-              payload = json.loads(r.read().decode("utf-8"))
-          found = any(
-              (item.get("server") or item).get("name") == name and (item.get("server") or item).get("version") == ver
-              for item in payload.get("servers", [])
+          url = f"https://registry.modelcontextprotocol.io/v0/servers?{q}"
+          last_err = None
+          for attempt in range(1, 4):
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as r:
+                      payload = json.loads(r.read().decode("utf-8"))
+                  found = any(
+                      (item.get("server") or item).get("name") == name
+                      and (item.get("server") or item).get("version") == ver
+                      for item in payload.get("servers", [])
+                  )
+                  print("yes" if found else "no")
+                  sys.exit(0)
+              except Exception as exc:
+                  last_err = f"{type(exc).__name__}: {exc}"
+                  if attempt < 3:
+                      time.sleep(attempt * 2)
+          print(f"MCP registry pre-check failed after 3 attempts: {last_err}", file=sys.stderr)
+          sys.exit(1)
+          PY
           )
-          print("yes" if found else "no")
-          ')
           if [ "${ALREADY}" = "yes" ]; then
             echo "MCP_REGISTRY_ALREADY_PUBLISHED tag=${GITHUB_REF_NAME}"
             exit 0

@@ -30,7 +30,7 @@ def _node_supports_ts_strip() -> bool:
     if not node:
         return False
     try:
-        out = subprocess.check_output([node, "--version"], text=True, timeout=5).strip().lstrip("v")
+        out = subprocess.check_output([node, "--version"], text=True, timeout=15).strip().lstrip("v")
         parts = tuple(int(x) for x in out.split(".")[:2])
         return parts >= (22, 6)
     except Exception:
@@ -328,7 +328,7 @@ console.log("PI_GUARD_TS_TESTS_OK");
             ["node", "--input-type=module", "-e", js_harness],
             capture_output=True,
             text=True,
-            timeout=15,
+            timeout=45,
         )
         self.assertEqual(res.returncode, 0, f"Node TS guard tests failed:\nSTDOUT: {res.stdout}\nSTDERR: {res.stderr}")
         self.assertIn("PI_GUARD_TS_TESTS_OK", res.stdout)

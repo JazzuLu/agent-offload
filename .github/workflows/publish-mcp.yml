@@ -11,8 +11,13 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: publish-mcp-${{ inputs.tag }}
+  cancel-in-progress: false
+
 jobs:
   publish-mcp:
+    timeout-minutes: 10
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -30,30 +35,53 @@ jobs:
           fi
 
       - name: Checkout tagged release
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           ref: ${{ inputs.tag }}
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
 
       - name: Verify server.json and live GitHub Release .mcpb SHA-256
         run: |
           python3 scripts/check_release.py --tag "${RELEASE_TAG}"
-          python3 -c '
-          import hashlib, json, pathlib, urllib.request
+          python3 - <<'PY'
+          import hashlib, json, pathlib, sys, time, urllib.error, urllib.request
           data = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
           pkg = data["packages"][0]
           url = pkg["identifier"]
           assert url.startswith("https://github.com/JazzuLu/agent-offload/releases/download/"), f"Unexpected URL: {url}"
           expected = pkg["fileSha256"]
-          with urllib.request.urlopen(url, timeout=30) as resp:
-              assert resp.status == 200, f"HTTP {resp.status} for {url}"
-              actual = hashlib.sha256(resp.read()).hexdigest()
-          assert actual == expected, f"Live release .mcpb sha256 mismatch: {actual} != {expected}"
-          print(f"LIVE_MCPB_VERIFIED url={url} sha256={actual}")
-          '
+          last_err = None
+          for attempt in range(1, 6):
+              try:
+                  with urllib.request.urlopen(url, timeout=30) as resp:
+                      status = getattr(resp, "status", 200)
+                      if status != 200:
+                          raise RuntimeError(f"HTTP {status} for {url}")
+                      actual = hashlib.sha256(resp.read()).hexdigest()
+                  if actual == expected:
+                      print(f"LIVE_MCPB_VERIFIED attempt={attempt} url={url} sha256={actual}")
+                      sys.exit(0)
+                  last_err = f"Live release .mcpb sha256 mismatch: {actual} != {expected}"
+              except urllib.error.HTTPError as exc:
+                  if exc.code in (404, 429) or exc.code >= 500:
+                      last_err = f"HTTP {exc.code} for {url}"
+                  else:
+                      raise
+              except Exception as exc:
+                  last_err = f"{type(exc).__name__}: {exc}"
+              if attempt < 5:
+                  delay = attempt * 3
+                  print(f"Retry {attempt}/5 verifying live .mcpb ({last_err}); sleeping {delay}s...", file=sys.stderr)
+                  time.sleep(delay)
+          raise SystemExit(f"Failed live .mcpb verification after 5 attempts: {last_err}")
+          PY
 
       - name: Download & verify pinned mcp-publisher
         run: |
-          curl -fsSL -o mcp-publisher_linux_amd64.tar.gz \
+          curl -fsSL --retry 3 --retry-delay 2 --retry-all-errors -o mcp-publisher_linux_amd64.tar.gz \
             "https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}/mcp-publisher_linux_amd64.tar.gz"
           echo "${MCP_PUBLISHER_SHA256}  mcp-publisher_linux_amd64.tar.gz" | sha256sum -c -
           tar xzf mcp-publisher_linux_amd64.tar.gz mcp-publisher
@@ -65,19 +93,32 @@ jobs:
 
       - name: Authenticate via GitHub OIDC and publish to Official MCP Registry
         run: |
-          ALREADY=$(python3 -c '
-          import json, pathlib, urllib.parse, urllib.request
+          ALREADY=$(python3 - <<'PY'
+          import json, pathlib, sys, time, urllib.parse, urllib.request
           s = json.loads(pathlib.Path("server.json").read_text(encoding="utf-8"))
           name, ver = s["name"], s["version"]
           q = urllib.parse.urlencode({"search": name})
-          with urllib.request.urlopen(f"https://registry.modelcontextprotocol.io/v0/servers?{q}", timeout=20) as r:
-              payload = json.loads(r.read().decode("utf-8"))
-          found = any(
-              (item.get("server") or item).get("name") == name and (item.get("server") or item).get("version") == ver
-              for item in payload.get("servers", [])
+          url = f"https://registry.modelcontextprotocol.io/v0/servers?{q}"
+          last_err = None
+          for attempt in range(1, 4):
+              try:
+                  with urllib.request.urlopen(url, timeout=20) as r:
+                      payload = json.loads(r.read().decode("utf-8"))
+                  found = any(
+                      (item.get("server") or item).get("name") == name
+                      and (item.get("server") or item).get("version") == ver
+                      for item in payload.get("servers", [])
+                  )
+                  print("yes" if found else "no")
+                  sys.exit(0)
+              except Exception as exc:
+                  last_err = f"{type(exc).__name__}: {exc}"
+                  if attempt < 3:
+                      time.sleep(attempt * 2)
+          print(f"MCP registry pre-check failed after 3 attempts: {last_err}", file=sys.stderr)
+          sys.exit(1)
+          PY
           )
-          print("yes" if found else "no")
-          ')
           if [ "${ALREADY}" = "yes" ]; then
             echo "MCP_REGISTRY_ALREADY_PUBLISHED tag=${RELEASE_TAG}"
             exit 0
