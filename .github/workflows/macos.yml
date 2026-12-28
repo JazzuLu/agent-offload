@@ -1,55 +1,35 @@
 name: Test (macOS)
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "scripts/**"
-      - "tests/**"
-      - "hooks/**"
-      - "hooks.json"
-      - "scenes/**"
-      - "rules/**"
-      - "registry/**"
-      - "skills/**"
-      - ".claude-plugin/**"
-      - "plugin.json"
-      - "agents.json"
-      - "server.json"
-      - "docs/templates/**"
-      - ".github/workflows/macos.yml"
-  pull_request:
-    paths:
-      - "scripts/**"
-      - "tests/**"
-      - "hooks/**"
-      - "hooks.json"
-      - "scenes/**"
-      - "rules/**"
-      - "registry/**"
-      - "skills/**"
-      - ".claude-plugin/**"
-      - "plugin.json"
-      - "agents.json"
-      - "server.json"
-      - "docs/templates/**"
-      - ".github/workflows/macos.yml"
   schedule:
-    - cron: "0 4 * * *"
+    - cron: "17 4 * * *"
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
+    inputs:
+      runner:
+        description: "macOS hosted runner label"
+        required: false
+        type: choice
+        default: macos-15
+        options:
+          - macos-15
+          - macos-15-intel
 
 permissions:
   contents: read
 
-concurrency:
-  group: macos-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
-
 jobs:
   unittest-macos:
-    if: github.event_name != 'schedule' || github.repository == 'JazzuLu/agent-offload'
+    if: >-
+      (github.event_name == 'schedule' && github.repository == 'JazzuLu/agent-offload') ||
+      (github.event_name == 'pull_request' && github.event.label.name == 'run-macos') ||
+      github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: macos-hosted
+      cancel-in-progress: false
     timeout-minutes: 15
-    runs-on: macos-15
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

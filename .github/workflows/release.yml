@@ -34,7 +34,7 @@ jobs:
       - name: Verify tag, versions, changelog, SSOT consistency, and compile all scripts
         run: |
           python -m compileall -q scripts tests
-          python scripts/check_release.py --tag "${{ github.ref_name }}"
+          python -c "import os, subprocess, sys; raise SystemExit(subprocess.call([sys.executable, 'scripts/check_release.py', '--tag', os.environ['GITHUB_REF_NAME']]))"
           python scripts/build_registry.py --check
           python scripts/sync_docs_ssot.py --check
       - name: Run full unit test suite
