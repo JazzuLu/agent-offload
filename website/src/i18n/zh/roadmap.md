@@ -137,12 +137,21 @@
 
 ---
 
-## 下一站 · v2.1.0（M3）与 v2.2.0（M4）— Tier-2 RPC、链接恢复与 Personal Agents
+## 已交付 · v2.1.0（M3）—「Tier-2 RPC、链接式人工恢复、插件开发套件与官方连接器」✅
 
-- [ ] **M3 · 链接式 `needs_input` 恢复流与 TTY 人工确认门禁（`#213`，`p1`）**
-- [ ] **M3 · 叶模块 `plugin_rpc.py`（Tier-2 stdio JSON-RPC）、出站防外泄与斜杠安全评分键（`#214`，`p1`）**
-- [ ] **M3 · `official/magpie-bridge`、旗舰 `official/grok-bot` 与插件开发套件（`#215`，`p1`）**
-- [ ] **M4 · Wave-2 Personal Agents（`official/muse`、`official/gemini-app`、`#16` 收口）、独立生态包与二层评分（`#216`–`#218`，`p2`）**
+*目标：在零依赖核心、空环境白名单与双 SHA-256 校验护栏下开放 Tier-2 `stdio-rpc` 与链接式 `needs_input` 恢复，并交付独立官方插件单仓。*
+
+- [x] **链接式 `needs_input` 恢复流与 TTY 人工确认门禁（`#213`，PR #227）**：`offload.py resume` + MCP `clarification` 恢复、防 AI 自批的 `[HUMAN_APPROVAL_REQUIRED]` 门禁、SSRF 加固 `validate_action_url` 与 `ui.py` 琥珀色暂停卡
+- [x] **叶模块 `plugin_rpc.py`、出站防外泄与斜杠安全评分键（`#214`，PR #228）**：严格叶模块 `scripts/plugin_rpc.py`（`env={}` 白名单、执行前 `tree_sha256`、5 方法流式 JSON-RPC、Win32 安全熔断器）、`handoff.py` 出站扫描与防注入胶囊、`routing_scores.py` `~` 编码插件评分键
+- [x] **Plugin Dev Kit、安全远端 tarball 安装与官方插件单仓（`#215`，PR #229–#230）**：`scripts/plugin_devkit.py`（`scaffold`/`validate --conformance`/`doctor`）、独立仓 `JazzuLu/agent-offload-plugins@v0.1.0`（`official/magpie-bridge` 与 `official/grok-bot`）、Monorepo `//subdir@sha` 与双 SHA-256 HTTPS tarball 安全安装
+
+---
+
+## 下一站 · v2.2.0（M4）— Wave-2 Personal Agents、扩展角色包与二层评分
+
+- [ ] **M4 · Pre-M4 可行性调研（`#216`，`p2`）**：Magpie 独立插件候选、Muse / Gemini App / Hark 可行性与二层评分架构
+- [ ] **M4 · Wave-2 Personal Agents（`#217`，`p2`，收口 `#16`）**：交付 `official/muse`、`official/gemini-app` 与 Hark 评估
+- [ ] **M4 · 扩展市场角色包与二层评分上线（`#218`，`p2`）**
 - [ ] **延迟待办**：可选原生 `ao-exec` 限域写入（`#80`，`p2`）、原生 MCP Tasks 桥（`#11`，`p2`）
 
 ---

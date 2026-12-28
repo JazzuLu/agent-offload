@@ -189,14 +189,20 @@
 
 ---
 
-## Next · v2.1.0 (M3) & v2.2.0 (M4) — Tier-2 RPC, Linked Resume, Personal Agents & Backlog
+## Shipped · v2.1.0 (M3) — "Tier-2 RPC, Linked Human-Approval Resume, Plugin Dev Kit & Official Connectors" ✅
 
-*Goal: Open Tier-2 plugin RPC and linked human-resume (M3), then ship cloud Personal Agents and the extended marketplace wave (M4). Native scoped-write and MCP Tasks stay deferred until their host boundaries are mechanically verified.*
+*Goal: Open Tier-2 `stdio-rpc` plugin execution and linked `needs_input` resume under strict empty-env & SHA-256 guardrails, ship the Plugin Dev Kit, and publish the first standalone official connectors outside core.*
 
-- **v2.1.0 (M3) — Tier-2 RPC & Linked Resume**
-  - [ ] **Linked `needs_input` Resume (`#213`)**: kind-aware resume flow with a TTY human-approval gate and a UI pause card
-  - [ ] **Tier-2 stdio JSON-RPC (`#214`)**: leaf `plugin_rpc.py`, outbound exfil guard, and slash-safe `routing_scores`
-  - [ ] **Pre-M3 Personal Agent spike & Plugin Dev Kit (`#215`)**: ship `official/magpie-bridge`, flagship `official/grok-bot`, and the Plugin Dev Kit
+- [x] **Linked `needs_input` Resume & TTY Human-Approval Gate (`#213`, PR #227)**: linked parent→child job resume (`offload.py resume` + MCP `clarification`-only `resume_from_job`), fail-closed TTY-only `[HUMAN_APPROVAL_REQUIRED]` gate, SSRF-hardened `validate_action_url`, and kind-aware amber pause card in `scripts/ui.py`
+- [x] **Leaf Tier-2 stdio JSON-RPC, Outbound Exfil Guard & Slash-Safe Scores (`#214`, PR #228)**: leaf `scripts/plugin_rpc.py` (`env={}` allowlist, verify-on-exec `tree_sha256`, interpreter/script containment, 5-method `PipeStreamPump`, sidecar `.lock` circuit breaker), `handoff.py` outbound exfil guard & inbound nonce `handoff_capsule`, and `~`-encoded plugin keys in `routing_scores.py`
+- [x] **Plugin Dev Kit, Verified Tarball Install & Official Plugins Monorepo (`#215`, PR #229–#230)**: `scripts/plugin_devkit.py` (`plugin scaffold`, `validate --conformance`, read-only `doctor`), standalone [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins) (`v0.1.0`: `official/magpie-bridge` & `official/grok-bot`), monorepo `//subdir@sha` & dual SHA-256 HTTPS tarball install, and Marketplace `preview` promotion
+
+---
+
+## Next · v2.2.0 (M4) — Wave-2 Personal Agents, Extended Role Packs, Layer-2 Ratings & Backlog
+
+*Goal: Ship Wave-2 cloud Personal Agents (closing `#16`), Magpie-inspired standalone plugins, extended Marketplace role packs, and Layer-2 ratings. Native scoped-write and MCP Tasks stay deferred until their host boundaries are mechanically verified.*
+
 - **v2.2.0 (M4) — Personal Agents (incl. `#16`)**
   - [ ] **Pre-M4 feasibility spike (`#216`)**: Magpie standalone plugin candidates, Muse / Gemini App / Hark feasibility, and Layer-2 ratings research
   - [ ] **Wave-2 Personal Agents (`#217`, closes `#16`)**: ship `official/muse`, `official/gemini-app`, and the Hark evaluation (cloud Personal Agents RFC)
