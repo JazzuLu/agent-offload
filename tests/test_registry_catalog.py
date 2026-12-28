@@ -75,16 +75,22 @@ class RegistryCatalogTests(unittest.TestCase):
 
         compiled = br.compile_registry(REPO_ROOT)
         by_id = {p["id"]: p for p in compiled["plugins"]}
-        for expected_official in (
-            "official/grok-bot",
-            "official/magpie-bridge",
+        for preview_official in ("official/grok-bot", "official/magpie-bridge"):
+            self.assertIn(preview_official, by_id)
+            self.assertEqual(by_id[preview_official]["status"], "preview")
+            self.assertEqual(by_id[preview_official]["source_repo"], "JazzuLu/agent-offload-plugins")
+            self.assertRegex(by_id[preview_official]["commit_sha"], r"^[0-9a-f]{40}$")
+            self.assertRegex(by_id[preview_official]["tree_sha256"], r"^[0-9a-f]{64}$")
+            self.assertEqual(by_id[preview_official]["ratings"]["provider"], "none")
+
+        for planned_official in (
             "official/muse",
             "official/gemini-app",
             "official/pack-free-quota-personal-agents",
         ):
-            self.assertIn(expected_official, by_id)
-            self.assertEqual(by_id[expected_official]["status"], "planned")
-            self.assertEqual(by_id[expected_official]["ratings"]["provider"], "none")
+            self.assertIn(planned_official, by_id)
+            self.assertEqual(by_id[planned_official]["status"], "planned")
+            self.assertEqual(by_id[planned_official]["ratings"]["provider"], "none")
 
     def test_governance_rejects_floating_refs_namespace_hijack_broken_packs_and_missing_fields(self) -> None:
         def _setup_mini_registry(base: pathlib.Path) -> pathlib.Path:

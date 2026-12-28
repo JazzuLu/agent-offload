@@ -1,5 +1,6 @@
 {
   "api_version": "2.0",
+  "archive_sha256": "b916e78846515c8a26edf3144f1bf63a3da08000cbbf80a3771355c4ec403989",
   "billing_hint": "subscription",
   "capabilities": [
     "web_research",
@@ -9,6 +10,7 @@
     "attachments",
     "quota_hint"
   ],
+  "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
   "compatibility": {
     "max_ao_version": null,
     "min_ao_version": "2.1.0",
@@ -19,17 +21,18 @@
     ],
     "runtimes": [
       {
-        "min_version": "20.0.0",
-        "name": "node"
+        "min_version": "3.10.0",
+        "name": "python3"
       }
     ]
   },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-grok-bot-0.1.0.tar.gz",
   "id": "official/grok-bot",
   "kind": "connector",
   "license": "MIT",
   "links": {
     "docs": "https://agentoffload.dev/plugins/official-grok-bot/",
-    "homepage": "https://github.com/JazzuLu/agent-offload",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/grok-bot",
     "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
   },
   "name": {
@@ -58,7 +61,9 @@
     "schema_version": 1
   },
   "schema_version": 1,
-  "status": "planned",
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/grok-bot",
+  "status": "preview",
   "subtype": "personal-agent",
   "summary": {
     "en": "Dispatch async web/X deep research on your Grok Bot quota and return an injection-safe handoff capsule straight to your Brain.",
@@ -74,25 +79,26 @@
   "target_milestone": "M3",
   "transport": {
     "command": [
-      "node",
-      "dist/server.mjs"
+      "python3",
+      "server.py"
     ],
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
+  "tree_sha256": "48ba2c1728e9f28e09117404be6a7a9f9f78644f3fff993eac7cf5d1585531f1",
   "trust": {
-    "integration_mode": "official-cli",
+    "integration_mode": "official-api",
     "permissions": {
       "env": [
-        "HTTPS_PROXY",
-        "HTTP_PROXY",
-        "NO_PROXY"
+        "XAI_API_KEY",
+        "GROK_BOT_API_BASE",
+        "GROK_BOT_MODEL"
       ],
       "filesystem": [
         "plugin_data_dir_only"
       ],
       "network": [
-        "remote_agent"
+        "api.x.ai"
       ]
     },
     "quota_isolation": "independent_consumer",
