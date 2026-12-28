@@ -1,0 +1,88 @@
+{
+  "api_version": "2.0",
+  "archive_sha256": "f0e8339ff84f22eb164ef86194c39d5ef21256fc106cafc2906a0b9a8f54d032",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "code_read"
+  ],
+  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.1.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
+  "id": "official/role-dx-advocate",
+  "kind": "role",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-role-dx-advocate/",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-dx-advocate",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+  },
+  "name": {
+    "en": "Developer Experience Advocate",
+    "zh": "开发者体验 (DX) 审查专家"
+  },
+  "origin": "official",
+  "provides": [
+    "role.declarative"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "github-discussions",
+    "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-dx-advocate%5D%20Community%20Rating%20%26%20Compatibility",
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/role-dx-advocate",
+  "status": "preview",
+  "subtype": "reviewer",
+  "summary": {
+    "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, and zero-surprise defaults.",
+    "zh": "专注 CLI 易用性、可操作报错提示、文档一致性和零意外默认行为的只读专家审查角色。"
+  },
+  "tags": [
+    "cli",
+    "dx",
+    "reviewer",
+    "role"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "entry": "role.md",
+    "type": "declarative-role"
+  },
+  "tree_sha256": "cc75aec62192ec052aae49d3301d1f19fce37da4c0dd0984f6144e12296aef22",
+  "trust": {
+    "integration_mode": "local-dev",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_read_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "official",
+  "version": "0.1.0"
+}

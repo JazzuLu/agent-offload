@@ -1,0 +1,88 @@
+{
+  "api_version": "2.0",
+  "archive_sha256": "0f36c330e56fd8121fd079f1bab5b992bac993afe67585c92d13941136ad71f8",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "code_read"
+  ],
+  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "compatibility": {
+    "max_ao_version": null,
+    "min_ao_version": "2.1.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ]
+  },
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-python-core-0.1.0.tar.gz",
+  "id": "official/role-python-core",
+  "kind": "role",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-role-python-core/",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/role-python-core",
+    "issue": "https://github.com/JazzuLu/agent-offload/issues/218"
+  },
+  "name": {
+    "en": "Python Core Reviewer",
+    "zh": "Python 核心审查专家"
+  },
+  "origin": "official",
+  "provides": [
+    "role.declarative"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "github-discussions",
+    "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-python-core%5D%20Community%20Rating%20%26%20Compatibility",
+    "schema_version": 1
+  },
+  "schema_version": 1,
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/role-python-core",
+  "status": "preview",
+  "subtype": "reviewer",
+  "summary": {
+    "en": "Read-only specialist reviewer enforcing Python 3.10+ stdlib idioms, zero-dep discipline, resource safety, and cross-platform correctness.",
+    "zh": "专注 Python 3.10+ 标准库惯用法、零外部依赖纪律、资源安全与跨平台正确性的只读专家审查角色。"
+  },
+  "tags": [
+    "python",
+    "reviewer",
+    "role",
+    "stdlib"
+  ],
+  "target_milestone": "M4",
+  "transport": {
+    "entry": "role.md",
+    "type": "declarative-role"
+  },
+  "tree_sha256": "d98974483602bf4eb0894d19d8a3e3c3d92c885add3370e64e9157aac3aa858d",
+  "trust": {
+    "integration_mode": "local-dev",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "workspace_read_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "official",
+  "version": "0.1.0"
+}

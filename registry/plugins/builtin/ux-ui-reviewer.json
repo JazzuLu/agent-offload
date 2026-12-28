@@ -41,8 +41,8 @@
       "works": 0
     },
     "count": 0,
-    "provider": "none",
-    "ratings_ref": null,
+    "provider": "github-discussions",
+    "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Abuiltin/ux-ui-reviewer%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
   "schema_version": 1,
