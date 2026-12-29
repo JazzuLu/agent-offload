@@ -207,6 +207,15 @@
 - [x] **Wave-2 Personal Agents (`#217`, closes `#16`, PR #235)**: shipped `official/muse`, `official/gemini-app`, `official/pack-free-quota-personal-agents`, and the Hark evaluation (`agent-offload-plugins@v0.2.0`)
 - [x] **Extended Marketplace Role Packs & Layer-2 Ratings (`#218`, PR #237)**: shipped `official/websearch` + 4 extended declarative role packs (`agent-offload-plugins@v0.3.0`), 33-plugin registry, and `scripts/sync_ratings.py` (`provider: "github-discussions"`)
 
+---
+
+## Shipped · v2.3.0 — "Seamless Background Auto-Upgrade, Plugin Auto-Updates & Web UI Policy Controls" ✅
+
+*Goal: Deliver near-invisible, fail-open background upgrades for both core and installed external plugins with zero resident daemon, strict zero-trust security boundaries, bilingual one-time post-upgrade notices, and local Web UI policy controls.*
+
+- [x] **Seamless Background Auto-Upgrade & One-Time Post-Upgrade Notice (`#128`, PR #241)**: strict-leaf `scripts/auto_upgrade.py`, non-blocking `platform_io.try_file_lock`, clean default-branch `git pull --ff-only` guard, `SHA256SUMS.txt` + peer-IP SSRF-hardened atomic tarball/symlink swap with rollback & crash recovery, `update_check.mode` (`auto|notify|off`), and combined `restart_required` → one-time `just_upgraded` notice lifecycle
+- [x] **Safe Remote Plugin Auto-Upgrade & Web Dashboard Policy Switches (PR #242)**: remote registry-backed `plugin_registry.update_plugin()` with dual SHA-256 verification & fail-closed privilege-escalation/yank blocking, `update_check.plugins_auto_update` with independent backoff & merged core+plugin notices, and CSP-hardened `POST /api/update/prefs` controls in `scripts/ui.py`
+
 ## Next · Deferred Backlog
   - [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity

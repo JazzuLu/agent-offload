@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] — 2026-12-29
+
+**Minor Release — Seamless Background Auto-Upgrade, Safe Remote Plugin Auto-Updates, One-Time Post-Upgrade Notices & Local Web UI Policy Controls (#128, 100% Stdlib Core)**
+
+### Added
+- **Seamless Background Auto-Upgrade Engine (`scripts/auto_upgrade.py`, `scripts/platform_io.py`, `docs/specs/seamless-auto-upgrade.md`, #128, PR #241)**: strict-leaf `auto_upgrade.py` (AST-banned from `pre_tool_guard.py`, 0 bytes added to `runner.py`) serialized by cross-platform non-blocking `platform_io.try_file_lock` with fail-open cooldown/exponential backoff. Safely upgrades clean default-branch git checkouts (`git -c pull.rebase=false -c core.hooksPath=<empty> pull --ff-only`, skipping dirty/feature/detached/ahead/worktree trees) and standalone/symlink installs (HTTPS-only `_PinnedPeerHTTPSConnection` peer-IP SSRF/DNS-rebinding check compatible with Fake-IP TUN `198.18.0.0/15`, `SHA256SUMS.txt` verification, safe tarball extraction, atomic swap + Windows directory-symlink backup swap + rollback + interrupted-backup self-heal).
+- **One-Time Post-Upgrade User Notice & Update Modes (`scripts/update_check.py`, `scripts/offload.py`, `scripts/mcp_server.py`, `scripts/doctor.py`, #128, PR #241)**: added `update_check.mode: "auto" | "notify" | "off"` (default `"notify"` for 100% backward compatibility), `AGENT_OFFLOAD_AUTO_UPDATE` env override, and `offload.py update --mode / --apply / --lang`. Combines with `restart_required` (`↻ Upgraded vX→vY on disk (restart MCP)`) without consuming while long-lived MCP lags, then surfaces a one-time bilingual `just_upgraded` notice (`✨ Upgraded vX→vY`) consumed atomically on display (`doctor`, `--json`, and `ui` polling remain read-only).
+- **Safe Remote Plugin Auto-Upgrade & Web Dashboard Policy Switches (`scripts/plugin_registry.py`, `scripts/auto_upgrade.py`, `scripts/ui.py`, PR #242)**: extended `plugin_registry.update_plugin()` to update remote registry-backed plugins via `registry_cache.json` + dual SHA-256 verification while skipping `dev` plugins, refusing `yanked_security`, and NEVER silently approving `PrivilegeEscalationError`; integrated `update_check.plugins_auto_update` with independent backoff and merged core+plugin notices (`✨ Upgraded vX→vY + N plugins`); added pure-DOM, strict-nonce-CSP Auto-Upgrade Policy controls (`Auto / Notify / Off` + plugin auto-upgrade toggle + CLI `--apply` copy) backed by CSRF/Bearer-protected `POST /api/update/prefs` (keeping `/api/plugins/install|update` strictly `403 cli_only_mutation`).
+
 ## [2.2.1] — 2026-12-29
 
 **Patch Release — DNS SSRF & Fake-IP TUN Hardening, Tarball Path-Collision Defense & Layer-2 Ratings Sync Determinism**
