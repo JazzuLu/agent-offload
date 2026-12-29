@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.2.1] — 2026-12-29
+
+**Patch Release — DNS SSRF & Fake-IP TUN Hardening, Tarball Path-Collision Defense & Layer-2 Ratings Sync Determinism**
+
+### Security & Fixed
+- **DNS SSRF Hardening with Local Fake-IP TUN Compatibility (`scripts/plugin_registry.py`, PR #239)**: strip trailing DNS dots, block wildcard DNS reflection suffixes (`*.nip.io`, `*.sslip.io`, `*.xip.io`, `*.localtest.me`), and inspect resolved A/AAAA addresses via `socket.getaddrinfo` against loopback/private/link-local/metadata IPs (re-checked on every redirect), while allowing RFC 2544 fake-IP TUN DNS resolution (`198.18.0.0/15`, still rejected as literal IP URLs) so Clash/Surge/Mihomo users can install remote plugins seamlessly.
+- **Tarball File/Directory Prefix-Collision Defense (`scripts/plugin_registry.py`, PR #239)**: pre-validate archive members against case-insensitive file/directory collisions (`a` + `a/b`) before writing and map extraction `OSError` cleanly to `PluginIntegrityError`.
+- **Deterministic Layer-2 Ratings Sync & Leaf AST Gate (`scripts/sync_ratings.py`, `tests/test_architecture.py`, PR #239)**: sort votes chronologically by `(comment_created, login)` for `for_ao_version`, validate `ratings_ref` strictly under `https://github.com/<repo>/discussions/`, add `_NoRedirectHandler` + 10 MiB response cap to GraphQL fetches, and register `sync_ratings.py` in `LEAF_MODULES` + `pre_tool_guard.py` AST ban.
+
 ## [2.2.0] — 2026-12-28
 
 **Minor Release — Wave-2 Personal Agents, Standalone Web Search, Extended Marketplace Role Packs & Layer-2 Marketplace Ratings (M4, 100% Stdlib Core)**

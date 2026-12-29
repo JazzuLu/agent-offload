@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.2.1 — 2026-12-29
+
+**补丁：DNS SSRF 防护与 Fake-IP TUN 兼容、Tarball 路径冲突拦截与评分聚合确定性加固**
+
+- **DNS SSRF 与本地代理兼容（PR #239）**：`plugin_registry.py` 补齐 DNS 尾部根点清理、`*.nip.io`/`*.sslip.io` 等反射域名拦截及 `socket.getaddrinfo` 解析校验，阻断内网/metadata IP；同时精准放行 DNS 侧 RFC 2544 Fake-IP TUN 段（`198.18.0.0/15`，字面量 IP 仍严禁），保障 Clash/Surge/Mihomo 用户远端装插件零中断。
+- **Tarball 解压路径冲突防护（PR #239）**：解压前拦截大小写不敏感的文件/目录同名碰撞（`a` + `a/b`），并将落盘 `OSError` 统一映射为 `PluginIntegrityError`。
+- **评分聚合确定性与叶模块门禁（PR #239）**：`sync_ratings.py` 按投票时间排序确定 `for_ao_version`、严格校验 `ratings_ref` 前缀、GraphQL 补防重定向与 `10 MiB` 上限，并纳入 `LEAF_MODULES` 与 `pre_tool_guard.py` AST 禁令。
+
 ## v2.2.0 — 2026-12-28
 
 **次版本：Wave-2 Personal Agents、独立多引擎搜索、扩展角色包与二层社区评分（M4，核心 100% 纯标准库）**
