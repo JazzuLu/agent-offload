@@ -279,6 +279,8 @@ class SceneTrustPolicyTests(unittest.TestCase):
         self.assertNotIn("VERDICT:", all_s["review-diff"].prompt)
         self.assertIn("[VERIFIED]", all_s["research"].prompt)
         self.assertIn("[INFERRED]", all_s["independent-plan"].prompt)
+        self.assertIn("Implicit Decisions", all_s["independent-plan"].prompt)
+        self.assertIn("4000 characters, including `Implicit Decisions`", all_s["independent-plan"].prompt)
 
     def test_end_to_end_external_block_and_scoped_write_violation(self) -> None:
         import json
