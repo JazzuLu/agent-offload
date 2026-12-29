@@ -77,8 +77,10 @@ DEFAULT_NATIVE_SPECS: tuple[tuple[str, str], ...] = (
     ("review-diff", "ao-review-diff"),
 )
 OPTIONAL_PLAN_SPEC: tuple[str, str] = ("independent-plan", "ao-plan")
+OPTIONAL_EXEC_SPEC: tuple[str, str] = ("exec", "ao-exec")
 
-# Hard-banned or deferred scenes that MUST NOT be compiled into native subagents.
+# Hard-banned scenes that MUST NOT be compiled into native subagents.
+# `exec` is opt-in only via `--include-exec` (#80) and still rejected unless explicitly opted in.
 BANNED_NATIVE_SCENES: frozenset[str] = frozenset({"fast"})
 DEFERRED_NATIVE_SCENES: frozenset[str] = frozenset({"exec"})
 
@@ -123,6 +125,8 @@ def resolve_manifest_path(manifest_path: str | pathlib.Path | None = None) -> pa
 
 def parse_scene_model_overrides(
     scene_models: dict[str, str] | list[str] | tuple[str, ...] | None,
+    *,
+    allow_exec: bool = False,
 ) -> dict[str, str]:
     """Parse and validate repeatable ``--scene-model <scene>=<model>`` overrides (#112)."""
     if not scene_models:
@@ -160,8 +164,10 @@ def parse_scene_model_overrides(
             )
         if scene_key in BANNED_NATIVE_SCENES:
             raise ValueError(f"Scene {scene_key!r} is banned from host-native subagent compilation.")
-        if scene_key in DEFERRED_NATIVE_SCENES:
-            raise ValueError(f"Scene {scene_key!r} is deferred and cannot be bound via --scene-model.")
+        if scene_key in DEFERRED_NATIVE_SCENES and not (allow_exec and scene_key == "exec"):
+            raise ValueError(
+                f"Scene {scene_key!r} requires explicit `--include-exec` opt-in to bind via --scene-model."
+            )
         if not is_valid_cheap_native_model(model_val):
             raise ValueError(
                 f"Refusing non-cheap or flagship model {model_val!r} for --scene-model {scene_key}. "
@@ -241,26 +247,37 @@ def save_native_manifest(
     return path
 
 
-def _load_builtin_scene(scene_name: str, plugin_root: pathlib.Path | None = None) -> scenes.SceneSpec:
+def _load_builtin_scene(
+    scene_name: str,
+    plugin_root: pathlib.Path | None = None,
+    *,
+    allow_exec: bool = False,
+) -> scenes.SceneSpec:
     """Load strictly from built-in scenes/*.md (never unpinned user/project scenes)."""
     if scene_name in BANNED_NATIVE_SCENES:
         raise ValueError(
             f"Scene '{scene_name}' is banned from host-native subagent compilation "
             "(2-5s subagent spin-up defeats <1s `backend=api`)."
         )
-    if scene_name in DEFERRED_NATIVE_SCENES:
+    if scene_name in DEFERRED_NATIVE_SCENES and not (allow_exec and scene_name == "exec"):
         raise ValueError(
-            f"Scene '{scene_name}' is deferred to v2.0.0 (#80) until mechanical scoped-write "
-            "enforcement exists for host-native subagents. Use `hybrid` or `external` mode for writes."
+            f"Scene '{scene_name}' requires explicit `--include-exec` opt-in (with `--hook-profile full`) "
+            "so PreToolUse scoped-write enforcement is active. Otherwise use `hybrid` or `external` mode for writes."
         )
     root = plugin_root or PLUGIN_ROOT
     scene_file = root / "scenes" / f"{scene_name}.md"
     if not scene_file.is_file():
         raise FileNotFoundError(f"Built-in scene file not found: {scene_file}")
     spec = scenes._load_scene_file(scene_file, source="builtin", trusted=True)
+    if spec.name == "exec" and allow_exec:
+        if spec.access != "write" or spec.trust != "scoped-write":
+            raise ValueError(
+                f"Opt-in native 'exec' requires access=write and trust=scoped-write; got access={spec.access}, trust={spec.trust}."
+            )
+        return spec
     if spec.access != "read" or spec.trust != "read":
         raise ValueError(
-            f"Host-native MVP only compiles read-only scenes; '{scene_name}' has access={spec.access}, trust={spec.trust}."
+            f"Host-native compiler only compiles read-only scenes by default; '{scene_name}' has access={spec.access}, trust={spec.trust}."
         )
     return spec
 
@@ -279,6 +296,10 @@ def _agent_description(scene_name: str) -> str:
             "Read-only clean-context blind architecture proposal on a cheap model. "
             "Invoke with requirements only (never pass Brain's draft)."
         ),
+        "exec": (
+            "Opt-in scoped-write execution worker on a cheap model. Requires explicit `Owned files:` "
+            "allowlist in prompt; PreToolUse enforces file-level write scope and safe verification commands."
+        ),
     }
     return descriptions.get(scene_name, f"Read-only agent-offload '{scene_name}' worker on a cheap model.")
 
@@ -291,7 +312,28 @@ def _render_agent_body(
     agent_name: str,
     ver: str,
 ) -> str:
-    lines: list[str] = [
+    is_exec = spec.name == "exec" and spec.access == "write" and spec.trust == "scoped-write"
+    if is_exec:
+        lines: list[str] = [
+            f"{_AO_GENERATED_MARKER} v{ver} scene={spec.name} host={host} -->",
+            "",
+            f"You are `{agent_name}`, an opt-in scoped-write `agent-offload` worker running on `{host}/{model}`.",
+            "",
+            "## Hard Constraints (Mechanically Enforced by PreToolUse + SubagentStop)",
+            "- **Strict write allowlist**: ONLY edit/create files explicitly listed in the dispatch prompt's `Owned files:` list. Out-of-scope edits are blocked fail-closed (`[SCOPED_WRITE_VIOLATION]`).",
+            "- **Verification-only shell**: Shell commands are restricted to read-only inspection and targeted test/lint verification (no redirections, `rm`/`mv`/`cp`, `git push`/`commit`, or inline write scripts).",
+            "- **No nested subagents**: Never spawn child subagents or delegate recursively.",
+            "- **Concise bounded return**: Report changed files, verification command + pass/fail, and any blockers (`<= 5,000` chars).",
+            "",
+            "## Scene Protocol",
+            spec.prompt.strip(),
+            "",
+            "## Mandatory Receipt",
+            f"End your response with this exact 1-line receipt: `⚡ AO-Native: {spec.name} ({host}/{model})`",
+            "",
+        ]
+        return "\n".join(lines)
+    lines = [
         f"{_AO_GENERATED_MARKER} v{ver} scene={spec.name} host={host} -->",
         "",
         f"You are `{agent_name}`, a read-only `agent-offload` worker running on `{host}/{model}`.",
@@ -326,12 +368,13 @@ def _render_cursor_agent(
     model: str,
     ver: str,
 ) -> str:
+    readonly_val = "false" if (spec.name == "exec" and spec.access == "write") else "true"
     frontmatter = "\n".join([
         "---",
         f"name: {agent_name}",
         f'description: "{_agent_description(spec.name)}"',
         f"model: {model}",
-        "readonly: true",
+        f"readonly: {readonly_val}",
         "is_background: false",
         "---",
         "",
@@ -346,13 +389,19 @@ def _render_claude_agent(
     model: str,
     ver: str,
 ) -> str:
+    if spec.name == "exec" and spec.access == "write":
+        tools_line = "tools: Read, Grep, Glob, Edit, MultiEdit, Write, Bash"
+        disallowed_line = "disallowedTools: Agent, Task"
+    else:
+        tools_line = "tools: Read, Grep, Glob"
+        disallowed_line = "disallowedTools: Edit, MultiEdit, Write, Bash, Agent, Task"
     frontmatter = "\n".join([
         "---",
         f"name: {agent_name}",
         f'description: "{_agent_description(spec.name)}"',
         f"model: {model}",
-        "tools: Read, Grep, Glob",
-        "disallowedTools: Edit, MultiEdit, Write, Bash, Agent, Task",
+        tools_line,
+        disallowed_line,
         "---",
         "",
     ])
@@ -387,13 +436,14 @@ def _render_codex_agent(
     ver: str,
 ) -> str:
     body = _render_agent_body(spec, host="codex", model=model, agent_name=agent_name, ver=ver)
+    sandbox = "workspace-write" if (spec.name == "exec" and spec.access == "write") else "read-only"
     return "\n".join([
         f"{_AO_TOML_MARKER} v{ver} scene={spec.name} host=codex",
         f"name = {json.dumps(agent_name)}",
         f"description = {json.dumps(_agent_description(spec.name))}",
         f"model = {json.dumps(model)}",
         'model_reasoning_effort = "low"',
-        'sandbox_mode = "read-only"',
+        f"sandbox_mode = {json.dumps(sandbox)}",
         "",
         f"developer_instructions = {_toml_multiline_basic(body)}",
         "",
@@ -406,6 +456,7 @@ def render_cursor_user_rules(
     model: str | None = None,
     ver: str | None = None,
     include_plan: bool = False,
+    include_exec: bool = False,
     scene_models: dict[str, str] | list[str] | None = None,
     plugin_root: pathlib.Path | None = None,
 ) -> str:
@@ -417,11 +468,19 @@ def render_cursor_user_rules(
             f"Refusing non-cheap or flagship model {chosen_model!r} for host-native subagents. "
             "Use an explicit cheap tier (e.g. fast, haiku, flash, mini, nano)."
         )
-    overrides = parse_scene_model_overrides(scene_models)
-    active_cursor_scenes = {"research", "review-diff"} | ({"independent-plan"} if include_plan else set())
+    overrides = parse_scene_model_overrides(scene_models, allow_exec=include_exec)
+    active_cursor_scenes = (
+        {"research", "review-diff"}
+        | ({"independent-plan"} if include_plan else set())
+        | ({"exec"} if include_exec else set())
+    )
     for ov_scene in overrides:
         if ov_scene not in active_cursor_scenes:
-            hint = " (pass `--include-plan` to include `ao-plan`)" if ov_scene == "independent-plan" else ""
+            hint = (
+                " (pass `--include-plan` to include `ao-plan`)"
+                if ov_scene == "independent-plan"
+                else (" (pass `--include-exec` to include `ao-exec`)" if ov_scene == "exec" else "")
+            )
             raise ValueError(
                 f"--scene-model target {ov_scene!r} is not among Cursor scenes "
                 f"{sorted(active_cursor_scenes)}{hint}."
@@ -430,6 +489,7 @@ def render_cursor_user_rules(
     res_m = overrides.get("research", chosen_model)
     rev_m = overrides.get("review-diff", chosen_model)
     plan_m = overrides.get("independent-plan", chosen_model)
+    exec_m = overrides.get("exec", chosen_model)
     if overrides:
         agents_list = (
             f"`@ao-research` (multi-file scans, `{res_m}`), "
@@ -437,10 +497,14 @@ def render_cursor_user_rules(
         )
         if include_plan:
             agents_list += f", `@ao-plan` (blind clean-context architecture proposal, `{plan_m}`)"
+        if include_exec:
+            agents_list += f", `@ao-exec` (opt-in scoped-write edits with mandatory `Owned files:` allowlist, `{exec_m}`)"
     else:
         agents_list = "`@ao-research` (multi-file scans), `@ao-review-diff` (adversarial diff audit)"
         if include_plan:
             agents_list += ", `@ao-plan` (blind clean-context architecture proposal)"
+        if include_exec:
+            agents_list += ", `@ao-exec` (opt-in scoped-write edits with mandatory `Owned files:` allowlist)"
     return "\n".join([
         f"{_AO_GENERATED_MARKER} v{resolved_ver} rule host=cursor mode={dispatch_mode} -->",
         "",
@@ -461,10 +525,16 @@ def _render_cursor_rule(
     model: str,
     ver: str,
     include_plan: bool,
+    include_exec: bool = False,
     scene_models: dict[str, str] | None = None,
 ) -> str:
     body = render_cursor_user_rules(
-        mode=mode, model=model, ver=ver, include_plan=include_plan, scene_models=scene_models
+        mode=mode,
+        model=model,
+        ver=ver,
+        include_plan=include_plan,
+        include_exec=include_exec,
+        scene_models=scene_models,
     )
     return "\n".join([
         "---",
@@ -820,6 +890,7 @@ def init_host(
     cheap_model: str | None = None,
     scene_models: dict[str, str] | list[str] | tuple[str, ...] | None = None,
     include_plan: bool = False,
+    include_exec: bool = False,
     scenes_override: list[str] | None = None,
     home_dir: str | pathlib.Path | None = None,
     manifest_path: str | pathlib.Path | None = None,
@@ -830,7 +901,7 @@ def init_host(
     dry_run: bool = False,
     project_rules_dir: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Compile read-only scenes into user-scope native cheap subagents + manifest + policy."""
+    """Compile scenes into user-scope native cheap subagents + manifest + policy."""
     host_key = str(host or "").strip().lower()
     if host_key not in SUPPORTED_HOSTS:
         raise ValueError(f"Unsupported host {host!r}; expected one of {', '.join(SUPPORTED_HOSTS)}.")
@@ -839,6 +910,17 @@ def init_host(
         raise ValueError(
             f"Unsupported --hook-profile {hook_profile!r}; expected one of {', '.join(VALID_HOOK_PROFILES)}."
         )
+    if include_exec:
+        if host_key == "antigravity":
+            raise ValueError(
+                "--include-exec is not supported for host 'antigravity' "
+                "(Antigravity does not compile user-scope ao-* agent files)."
+            )
+        if norm_hook_profile != "full" or not wire_hooks:
+            raise ValueError(
+                "--include-exec requires `--hook-profile full` with hooks enabled "
+                "(PreToolUse file/shell guards are mandatory to enforce scoped-write paths)."
+            )
     if project_rules_dir is not None and host_key != "cursor":
         raise ValueError("--project-rules is only supported for host 'cursor'.")
     resolved_project_rules_dir: pathlib.Path | None = None
@@ -881,13 +963,15 @@ def init_host(
         scene_pairs = list(DEFAULT_NATIVE_SPECS)
         if include_plan:
             scene_pairs.append(OPTIONAL_PLAN_SPEC)
+        if include_exec:
+            scene_pairs.append(OPTIONAL_EXEC_SPEC)
 
-    # Validate all requested scenes up front (enforces fast ban / exec deferral / read-only invariant).
+    # Validate all requested scenes up front (enforces fast ban / opt-in exec gate / read-only invariant).
     loaded_specs: list[tuple[scenes.SceneSpec, str]] = [
-        (_load_builtin_scene(scene_name, root), agent_name)
+        (_load_builtin_scene(scene_name, root, allow_exec=include_exec), agent_name)
         for scene_name, agent_name in scene_pairs
     ]
-    parsed_scene_models = parse_scene_model_overrides(scene_models)
+    parsed_scene_models = parse_scene_model_overrides(scene_models, allow_exec=include_exec)
     if parsed_scene_models and host_key == "antigravity":
         raise ValueError(
             "--scene-model is not supported for host 'antigravity' "
@@ -896,7 +980,11 @@ def init_host(
     active_scene_names = {spec.name for spec, _ in loaded_specs}
     for ov_scene in parsed_scene_models:
         if ov_scene not in active_scene_names:
-            hint = " (pass `--include-plan` to compile `ao-plan`)" if ov_scene == "independent-plan" else ""
+            hint = (
+                " (pass `--include-plan` to compile `ao-plan`)"
+                if ov_scene == "independent-plan"
+                else (" (pass `--include-exec` to compile `ao-exec`)" if ov_scene == "exec" else "")
+            )
             raise ValueError(
                 f"--scene-model target {ov_scene!r} is not among compiled scenes "
                 f"{sorted(active_scene_names)}{hint}."
@@ -920,16 +1008,19 @@ def init_host(
         agents_dir = home / ".cursor" / "agents"
         hooks_path = home / ".cursor" / "hooks.json"
 
-        # Remove stale optional ao-plan if not requested on re-init.
-        if not include_plan and scenes_override is None:
-            old_key = "cursor:ao-plan"
-            if old_key in manifest["agents"]:
-                old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
-                if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
-                    if not dry_run:
-                        old_p.unlink(missing_ok=True)
-                    removed_stale_files.append(str(old_p))
-                manifest["agents"].pop(old_key, None)
+        # Remove stale optional ao-plan / ao-exec if not requested on re-init.
+        if scenes_override is None:
+            for opt_flag, opt_name in ((include_plan, "ao-plan"), (include_exec, "ao-exec")):
+                if opt_flag:
+                    continue
+                old_key = f"cursor:{opt_name}"
+                if old_key in manifest["agents"]:
+                    old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
+                    if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
+                        if not dry_run:
+                            old_p.unlink(missing_ok=True)
+                        removed_stale_files.append(str(old_p))
+                    manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
@@ -949,7 +1040,9 @@ def init_host(
                 "scene": spec.name,
                 "path": str(target.resolve()),
                 "model": agent_model,
-                "readonly": True,
+                "readonly": spec.access == "read",
+                "access": spec.access,
+                "trust": spec.trust,
                 "sha256": digest,
                 "ao_version": ver,
                 "compiled_at": now_iso,
@@ -1007,6 +1100,7 @@ def init_host(
             model=chosen_model,
             ver=ver,
             include_plan=include_plan,
+            include_exec=include_exec,
             scene_models=parsed_scene_models,
         )
         cursor_rule_sha = ""
@@ -1017,6 +1111,7 @@ def init_host(
                 model=chosen_model,
                 ver=ver,
                 include_plan=include_plan,
+                include_exec=include_exec,
                 scene_models=parsed_scene_models,
             )
             if not dry_run:
@@ -1061,15 +1156,18 @@ def init_host(
         agents_dir = home / ".claude" / "agents"
         settings_path = home / ".claude" / "settings.json"
 
-        if not include_plan and scenes_override is None:
-            old_key = "claude-code:ao-plan"
-            if old_key in manifest["agents"]:
-                old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
-                if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
-                    if not dry_run:
-                        old_p.unlink(missing_ok=True)
-                    removed_stale_files.append(str(old_p))
-                manifest["agents"].pop(old_key, None)
+        if scenes_override is None:
+            for opt_flag, opt_name in ((include_plan, "ao-plan"), (include_exec, "ao-exec")):
+                if opt_flag:
+                    continue
+                old_key = f"claude-code:{opt_name}"
+                if old_key in manifest["agents"]:
+                    old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
+                    if old_p.is_file() and _AO_GENERATED_MARKER in old_p.read_text(encoding="utf-8", errors="ignore"):
+                        if not dry_run:
+                            old_p.unlink(missing_ok=True)
+                        removed_stale_files.append(str(old_p))
+                    manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
@@ -1089,7 +1187,9 @@ def init_host(
                 "scene": spec.name,
                 "path": str(target.resolve()),
                 "model": agent_model,
-                "readonly": True,
+                "readonly": spec.access == "read",
+                "access": spec.access,
+                "trust": spec.trust,
                 "sha256": digest,
                 "ao_version": ver,
                 "compiled_at": now_iso,
@@ -1121,15 +1221,18 @@ def init_host(
         agents_dir = home / ".codex" / "agents"
         hooks_path = home / ".codex" / "hooks.json"
 
-        if not include_plan and scenes_override is None:
-            old_key = "codex:ao-plan"
-            if old_key in manifest["agents"]:
-                old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
-                if old_p.is_file() and _is_ao_managed_text(old_p.read_text(encoding="utf-8", errors="ignore")):
-                    if not dry_run:
-                        old_p.unlink(missing_ok=True)
-                    removed_stale_files.append(str(old_p))
-                manifest["agents"].pop(old_key, None)
+        if scenes_override is None:
+            for opt_flag, opt_name in ((include_plan, "ao-plan"), (include_exec, "ao-exec")):
+                if opt_flag:
+                    continue
+                old_key = f"codex:{opt_name}"
+                if old_key in manifest["agents"]:
+                    old_p = pathlib.Path(manifest["agents"][old_key].get("path", ""))
+                    if old_p.is_file() and _is_ao_managed_text(old_p.read_text(encoding="utf-8", errors="ignore")):
+                        if not dry_run:
+                            old_p.unlink(missing_ok=True)
+                        removed_stale_files.append(str(old_p))
+                    manifest["agents"].pop(old_key, None)
 
         for spec, agent_name in loaded_specs:
             agent_model = resolved_scene_models[spec.name]
@@ -1149,7 +1252,9 @@ def init_host(
                 "scene": spec.name,
                 "path": str(target.resolve()),
                 "model": agent_model,
-                "readonly": True,
+                "readonly": spec.access == "read",
+                "access": spec.access,
+                "trust": spec.trust,
                 "sha256": digest,
                 "ao_version": ver,
                 "compiled_at": now_iso,
@@ -1406,7 +1511,8 @@ def verify_native_agent(
             None,
         )
 
-    # 3. Model must still be a valid non-flagship cheap model and readonly must be True.
+    # 3. Model must still be a valid non-flagship cheap model; readonly invariant is strict
+    #    for all agents EXCEPT opt-in `ao-exec` under `--hook-profile full` (#80).
     rec_model = str(rec.get("model") or "").strip()
     if not is_valid_cheap_native_model(rec_model):
         return (
@@ -1414,7 +1520,26 @@ def verify_native_agent(
             f"[UNTRUSTED_NATIVE_AGENT] Registered model {rec_model!r} for `{name_norm}` is not a valid cheap model.",
             None,
         )
-    if rec.get("readonly") is not True:
+    if name_norm == "ao-exec" and rec.get("readonly") is False:
+        host_meta = (manifest.get("hosts") or {}).get(host_norm)
+        host_hook_profile = str(host_meta.get("hook_profile") or "") if isinstance(host_meta, dict) else ""
+        if (
+            rec.get("scene") != "exec"
+            or rec.get("access") != "write"
+            or rec.get("trust") != "scoped-write"
+        ):
+            return (
+                False,
+                f"[UNTRUSTED_NATIVE_AGENT] Opt-in `{name_norm}` manifest metadata is invalid (requires scene=exec, access=write, trust=scoped-write).",
+                None,
+            )
+        if host_hook_profile != "full":
+            return (
+                False,
+                f"[UNTRUSTED_NATIVE_AGENT] Opt-in `{name_norm}` requires `--hook-profile full` on `{host_norm}` (found {host_hook_profile or 'none'!r}) so PreToolUse scoped-write guards are active.",
+                None,
+            )
+    elif rec.get("readonly") is not True:
         return (
             False,
             f"[UNTRUSTED_NATIVE_AGENT] Registered agent `{name_norm}` is not marked readonly=True.",

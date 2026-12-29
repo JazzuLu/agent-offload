@@ -67,7 +67,7 @@ Deliver a **second core pillar** of `agent-offload` alongside external CLI/ACP w
 |---|---|---|
 | Zero external CLI / uses host subscription | No | **Yes** |
 | Read-only mechanical enforcement | Layer 1–3 (`pi_guard` / sandbox / SHA-256 snapshot) | **Yes** (host `readonly` / `disallowedTools` / `read-only` sandbox) |
-| Scoped-write file allowlist + `--worktree` | **Yes** | Deferred to `#80` (use `hybrid`/`external` for `exec`) |
+| Scoped-write file allowlist + `--worktree` | **Yes** (file allowlist + `--worktree` + `--verify-cmd`) | Opt-in `--include-exec` (`#80`): mandatory `Owned files:` allowlist + `PreToolUse` path/shell gate + `SubagentStop` snapshot diff audit (no automatic `--worktree`; use external CLI `--worktree` for isolated branches) |
 | Cross-family `--council` | **Yes** | Multi-provider hosts only (Cursor opt-in) |
 | Exact `$cost` & hard budget caps | **Yes** (`budget.json`) | Unmetered (subscription quota + guardrail ROI telemetry) |
 
