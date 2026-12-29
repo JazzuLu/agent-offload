@@ -160,9 +160,15 @@
 - [x] **无感后台自动升级与一次性升级提示（`#128`，PR #241）**：叶模块 `scripts/auto_upgrade.py`、非阻塞锁 `try_file_lock`、干净默认分支 `git pull --ff-only`、连接层对端 IP 防 SSRF + `SHA256SUMS.txt` 校验 + 原子替换/回滚/崩溃自愈、`update_check.mode`（`auto|notify|off`）与 `restart_required` → 一次性 `just_upgraded` 通知闭环
 - [x] **远端关联插件安全自动升级与 Web 看板策略开关（PR #242）**：远端 `plugin_registry.update_plugin()` 双 SHA-256 更新（严格拦截提权与撤回插件）、独立退避与核心+插件合并提示，以及 `scripts/ui.py` 纯 DOM/严格 CSP 自动升级开关卡片（`POST /api/update/prefs`）
 
+---
+
+## 已交付 · v2.4.0 —「可选原生 `ao-exec` 限域写护栏」✅
+
+- [x] **可选原生 `ao-exec` 限域写护栏（`#80`，PR #244）**：显式 `--include-exec` 编译（Cursor / Claude Code / Codex，强制 `--hook-profile full`）、强制 `Owned files:` 白名单 + 并发重叠拦截、按 `agent_id` 的 Layer-2 `PreToolUse` 路径与验证 Shell 硬约束（防软链逃逸/壳包装器/环境变量注入/嵌套卸载）以及懒加载 `snapshot.py` Layer-3 `SubagentStop`/`PostToolUse` 快照审计
+
 ## 下一站 · 延迟待办
 
-- [ ] **延迟待办**：可选原生 `ao-exec` 限域写入（`#80`，`p2`）、原生 MCP Tasks 桥（`#11`，`p2`）
+- [ ] **延迟待办**：原生 MCP Tasks 桥（`#11`，`p2`）
 
 ---
 

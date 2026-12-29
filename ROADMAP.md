@@ -216,8 +216,15 @@
 - [x] **Seamless Background Auto-Upgrade & One-Time Post-Upgrade Notice (`#128`, PR #241)**: strict-leaf `scripts/auto_upgrade.py`, non-blocking `platform_io.try_file_lock`, clean default-branch `git pull --ff-only` guard, `SHA256SUMS.txt` + peer-IP SSRF-hardened atomic tarball/symlink swap with rollback & crash recovery, `update_check.mode` (`auto|notify|off`), and combined `restart_required` → one-time `just_upgraded` notice lifecycle
 - [x] **Safe Remote Plugin Auto-Upgrade & Web Dashboard Policy Switches (PR #242)**: remote registry-backed `plugin_registry.update_plugin()` with dual SHA-256 verification & fail-closed privilege-escalation/yank blocking, `update_check.plugins_auto_update` with independent backoff & merged core+plugin notices, and CSP-hardened `POST /api/update/prefs` controls in `scripts/ui.py`
 
+---
+
+## Shipped · v2.4.0 — "Opt-In Native `ao-exec` Scoped-Write Enforcement" ✅
+
+*Goal: Deliver opt-in host-native scoped-write execution (`--include-exec`) backed by mechanical Layer-2 `PreToolUse` path/shell enforcement and Layer-3 `SubagentStop` snapshot auditing without weakening read-only native guarantees.*
+
+- [x] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, PR #244)**: opt-in `--include-exec` compilation for Cursor, Claude Code, and Codex (requiring `--hook-profile full`), mandatory `Owned files:` allowlists + parallel-write overlap blocking, per-`agent_id` `PreToolUse` path/verification-shell enforcement (blocking symlink escapes, shell wrappers, dangerous env overrides, nested offloads), and lazy `snapshot.py` Layer-3 `SubagentStop`/`PostToolUse` diff audit
+
 ## Next · Deferred Backlog
-  - [ ] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, `p2`)**: opt-in `--include-exec` compilation backed by per-`agent_id` `PreToolUse`/`PostToolUse` write-scope checks and `snapshot.py` diff audit (deferred from v1.8.0 until write boundaries are mechanically verified)
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 
 ---

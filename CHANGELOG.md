@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] — 2026-12-29
+
+**Minor Release — Opt-In Native `ao-exec` Scoped-Write Enforcement (`--include-exec`, Layer-2 `PreToolUse` Path/Shell Gate & Layer-3 `SubagentStop` Snapshot Audit, #80, 100% Stdlib Core)**
+
+### Added
+- **Opt-In Native `ao-exec` Compilation & Zero-Trust Verification (`scripts/host_compiler.py`, `scripts/offload.py`, `docs/specs/native-exec-scoped-write.md`, #80, PR #244)**: added `--include-exec` to `offload.py init-host <cursor|claude-code|codex>` (hard-rejected on `antigravity`, `--hook-profile subagent-only`, and `--no-hooks`) compiling cheap-model scoped-write `ao-exec` definitions (`readonly: false` on Cursor, `Edit/MultiEdit/Write/Bash` with `disallowedTools: Agent, Task` on Claude Code, `sandbox_mode = "workspace-write"` on Codex) while preserving strict `readonly=True` enforcement on all read-only native subagents (`ao-research`, `ao-review-diff`, `ao-plan`). `verify_native_agent()` validates `ao-exec` strictly under `scene=="exec"`, `access=="write"`, `trust=="scoped-write"`, host `hook_profile=="full"`, cheap model, zero project shadowing, and exact SHA-256 match.
+- **Layer-2 `PreToolUse` Scoped-Write & Verification-Shell Guard (`scripts/pre_tool_guard.py`, #80, PR #244)**: enforces mandatory `Owned files:` allowlists on `ao-exec` dispatch (`[SCOPED_WRITE_REQUIRED]`), blocks wildcards, ancestor-walking symlink escapes, `.git/`/credential paths (`[SCOPED_WRITE_VIOLATION]`), and overlapping parallel `ao-exec` scopes (`[PARALLEL_WRITE_OVERLAP]`); runs per-`agent_id` enforcement before the Balanced subagent exemption across `Edit`/`MultiEdit`/`Write`/`StrReplace`/`apply_patch`, handles paired Claude Code `SubagentStart` payloads without repeated prompts, prevents parallel read-only subagents from stealing pending write scopes, and locks `ao-exec` shell commands to read-only inspection and explicit test/lint verification (blocking redirections, shell wrappers `bash -c`/`sh -c`/`pwsh -c`, dangerous env overrides `LD_PRELOAD`/`PYTHONPATH`/`NODE_OPTIONS`, write/output flags, nested `offload.py`, and `strict_*.flag` tampering).
+- **Layer-3 `SubagentStop` & `PostToolUse` Snapshot Audit (`scripts/pre_tool_guard.py`, `tests/test_native_exec_80.py`, #80, PR #244)**: lazily imports `snapshot.py` (preserving zero startup overhead) to capture pre-run workspace snapshots and diff at `SubagentStop`, flagging any out-of-scope disk mutation (`[SCOPED_WRITE_VIOLATION]`) with host-appropriate response schemas and audit telemetry.
+
 ## [2.3.0] — 2026-12-29
 
 **Minor Release — Seamless Background Auto-Upgrade, Safe Remote Plugin Auto-Updates, One-Time Post-Upgrade Notices & Local Web UI Policy Controls (#128, 100% Stdlib Core)**
