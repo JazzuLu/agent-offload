@@ -18,4 +18,5 @@ Rules:
    - Recommended architecture / step-by-step plan (each basis tagged `[VERIFIED]` or `[INFERRED]`)
    - Key tradeoffs & alternatives rejected
    - Hidden risks, edge cases, or assumptions that must be verified first
-5. Stay concise (under 4000 characters).
+   - **Implicit Decisions**: keep a running list of implicit taste, design, or default decisions NOT specified in the prompt (naming the choice taken and the other options considered for each) and output them concisely under an `Implicit Decisions` section (write `None` if every choice was specified)
+5. Stay concise (under 4000 characters, including `Implicit Decisions`).
