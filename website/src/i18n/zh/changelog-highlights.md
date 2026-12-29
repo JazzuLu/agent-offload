@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.4.0 — 2026-12-29
+
+**次版本：可选原生 `ao-exec` 限域写护栏（`--include-exec`、Layer-2 `PreToolUse` 路径/验证 Shell 硬约束与 Layer-3 `SubagentStop` 快照审计，`#80`，核心 100% 纯标准库）**
+
+- **显式 `--include-exec` 编译与零信任门禁（`#80`，PR #244）**：`offload.py init-host <cursor|claude-code|codex> --include-exec` 支持按需编译廉价模型限域写子代理 `ao-exec`（强制要求 `--hook-profile full`，硬拒 `subagent-only`、`--no-hooks` 与 `antigravity`）；`verify_native_agent()` 保持所有非 `ao-exec` 子代理严格 `readonly=True`，并核验 `ao-exec` 元数据、SHA-256 与防仓库劫持。
+- **Layer-2 `PreToolUse` 路径与验证 Shell 硬拦截（`#80`，PR #244）**：派发强制声明 `Owned files:` 白名单（阻断缺失 `[SCOPED_WRITE_REQUIRED]`、通配符/符号链接逃逸/`.git`/敏感凭证 `[SCOPED_WRITE_VIOLATION]` 及并发重叠 `[PARALLEL_WRITE_OVERLAP]`）；按 `agent_id` 租约抢在 subagent 豁免前拦截 `Edit`/`MultiEdit`/`Write`/`StrReplace`/`apply_patch` 越界写入，并将 Shell 锁死在只读与测试/lint 命令（拦截重定向、`bash -c` 等壳包装器、`LD_PRELOAD`/`PYTHONPATH`/`NODE_OPTIONS` 环境变量注入、嵌套 `offload.py` 与 `strict_*.flag` 篡改）。
+- **Layer-3 `SubagentStop` / `PostToolUse` 快照审计（`#80`，PR #244）**：懒加载 `snapshot.py`（零启动开销）在派发前与结束时比对磁盘快照，任何越界改动直接标记 `[SCOPED_WRITE_VIOLATION]` 并写入审计日志。
+
 ## v2.3.0 — 2026-12-29
 
 **次版本：无感后台自动升级、远端插件安全跟进、低噪音一次性升级提示与本地看板开关（`#128`，核心 100% 纯标准库）**
