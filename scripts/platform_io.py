@@ -279,6 +279,12 @@ def try_file_lock(lock_path: pathlib.Path) -> Iterator[bool]:
             fd = None
 
     if not acquired:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            fd = None
         tlock.release()
         yield False
         return
