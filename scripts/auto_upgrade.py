@@ -2,7 +2,7 @@
 r"""Zero-dependency, fail-open background auto-upgrade engine for agent-offload (#128).
 
 Strict leaf module invariants (enforced by tests/test_architecture.py):
-- Only Python stdlib + sibling leaf modules ``platform_io`` and ``update_check``.
+- Only Python stdlib + sibling leaf modules ``platform_io``, ``plugin_registry``, and ``update_check``.
 - NEVER imported by ``scripts/pre_tool_guard.py`` (PreToolUse hot path excluded).
 - NEVER runs on hot paths: executed exclusively in a detached one-shot child
   process (spawned via ``platform_io.spawn_detached_worker``) or synchronously
@@ -53,6 +53,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import platform_io  # noqa: E402
+import plugin_registry  # noqa: E402
 import update_check  # noqa: E402
 
 RELEASE_DOWNLOAD_BASE = "https://github.com/JazzuLu/agent-offload/releases/download"
@@ -825,6 +826,53 @@ def _compute_next_retry(status: str, consecutive_failures: int, *, now: float) -
     return round(now + delay, 3)
 
 
+def _upgrade_installed_plugins(
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    state_root: str | pathlib.Path | None = None,
+    refresh_remote: bool = True,
+    custom_registries: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Fail-open auto-upgrade for installed non-dev external plugins (never approves privilege escalations)."""
+    empty: dict[str, Any] = {
+        "ran": False,
+        "upgraded": [],
+        "up_to_date": [],
+        "skipped": [],
+        "escalations_blocked": [],
+        "errors": [],
+    }
+    try:
+        cfg_dir = plugin_registry.default_config_dir(config_dir)
+        lock_data = plugin_registry.load_lockfile(cfg_dir)
+        installed = lock_data.get("plugins") if isinstance(lock_data, dict) else {}
+        if not isinstance(installed, dict) or not installed:
+            return empty
+        non_dev = [pid for pid, ent in installed.items() if isinstance(ent, dict) and not ent.get("dev")]
+        if not non_dev:
+            return empty
+        res = plugin_registry.update_plugin(
+            None,
+            config_dir=cfg_dir,
+            state_root=state_root,
+            approve_escalation=False,
+            refresh_remote=refresh_remote,
+            skip_dev=True,
+            custom_registries=custom_registries,
+        )
+        return {
+            "ran": True,
+            "upgraded": list(res.get("upgraded_details") or []),
+            "up_to_date": list(res.get("up_to_date") or []),
+            "skipped": list(res.get("skipped") or []),
+            "escalations_blocked": list(res.get("escalations_blocked") or []),
+            "errors": list(res.get("errors") or []),
+        }
+    except Exception as exc:
+        empty["errors"] = [{"id": "*", "error": type(exc).__name__}]
+        return empty
+
+
 def _persist_attempt_state(
     state_dir: pathlib.Path,
     *,
@@ -836,6 +884,8 @@ def _persist_attempt_state(
     to_version: str | None,
     install_mode: str,
     now: float,
+    upgraded_plugins: list[dict[str, Any]] | None = None,
+    escalations_blocked: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     prev = prev_state if isinstance(prev_state, dict) else {}
     prev_fails = int(prev.get("consecutive_failures") or 0)
@@ -846,6 +896,8 @@ def _persist_attempt_state(
     else:
         fails = prev_fails
 
+    plugs = list(upgraded_plugins or [])
+    esc = list(escalations_blocked or [])
     payload: dict[str, Any] = {
         "schema_version": update_check.UPGRADE_STATE_SCHEMA_VERSION,
         "last_attempt_at": round(now, 3),
@@ -854,16 +906,41 @@ def _persist_attempt_state(
         "last_reason": reason,
         "install_mode": install_mode,
         "consecutive_failures": fails,
-        "next_retry_after": _compute_next_retry(status, fails, now=now),
+        "next_retry_after": (
+            prev.get("next_retry_after") or 0.0
+            if install_mode == "plugins"
+            else _compute_next_retry(status, fails, now=now)
+        ),
+        "plugins_next_retry_after": (
+            _compute_next_retry(status, fails, now=now)
+            if install_mode == "plugins"
+            else (prev.get("plugins_next_retry_after") or 0.0)
+        ),
         "pending_notice": prev.get("pending_notice"),
     }
 
-    if status == "upgraded" and from_version and to_version and update_check.is_newer(to_version, from_version):
+    core_did_upgrade = bool(
+        status == "upgraded" and from_version and to_version and update_check.is_newer(to_version, from_version)
+    )
+    if core_did_upgrade:
         payload["pending_notice"] = {
             "from_version": from_version,
             "to_version": to_version,
             "upgraded_at": round(now, 3),
             "install_mode": install_mode,
+            "plugins": plugs,
+            "escalations_blocked": esc,
+            "notified": False,
+            "notified_at": None,
+        }
+    elif plugs and from_version:
+        payload["pending_notice"] = {
+            "from_version": from_version,
+            "to_version": from_version,
+            "upgraded_at": round(now, 3),
+            "install_mode": "plugins",
+            "plugins": plugs,
+            "escalations_blocked": esc,
             "notified": False,
             "notified_at": None,
         }
@@ -887,8 +964,13 @@ def run_auto_upgrade(
     download_base_url: str = RELEASE_DOWNLOAD_BASE,
     timeout: float = HTTP_DOWNLOAD_TIMEOUT_SEC,
     allow_insecure_url: bool = False,
+    include_plugins: bool | None = None,
+    plugins_only: bool = False,
+    plugin_config_dir: str | pathlib.Path | None = None,
+    plugin_state_root: str | pathlib.Path | None = None,
+    refresh_plugin_registry: bool = True,
 ) -> dict[str, Any]:
-    """Safely attempt a lock-serialized auto-upgrade (fail-open; never raises)."""
+    """Safely attempt a lock-serialized core + plugin auto-upgrade (fail-open; never raises)."""
     ts = float(now if now is not None else time.time())
     root = pathlib.Path(launch_root) if launch_root is not None else update_check.DEFAULT_LAUNCH_ROOT
     st_dir = update_check.resolve_state_dir(state_dir)
@@ -908,6 +990,13 @@ def run_auto_upgrade(
         if update_check.resolve_update_mode(config=cfg, env=e) != "auto":
             return {"ok": False, "status": "skipped", "reason": "mode_not_auto"}
 
+    do_plugins = (
+        bool(include_plugins)
+        if include_plugins is not None
+        else update_check.resolve_plugins_auto_update(config=cfg, env=e)
+    )
+    custom_regs = cfg.get("plugin_registries") if isinstance(cfg, dict) and isinstance(cfg.get("plugin_registries"), list) else None
+
     lock_path = st_dir / update_check.UPGRADE_LOCK_FILENAME
     with platform_io.try_file_lock(lock_path) as acquired:
         if not acquired:
@@ -915,8 +1004,9 @@ def run_auto_upgrade(
 
         prev_state = update_check.load_upgrade_state(st_dir)
         if not force and isinstance(prev_state, dict):
+            retry_key = "plugins_next_retry_after" if plugins_only else "next_retry_after"
             try:
-                next_retry = float(prev_state.get("next_retry_after") or 0.0)
+                next_retry = float(prev_state.get(retry_key) or 0.0)
             except (TypeError, ValueError):
                 next_retry = 0.0
             if next_retry > ts:
@@ -926,6 +1016,42 @@ def run_auto_upgrade(
                     "reason": "cooldown_active",
                     "next_retry_after": next_retry,
                 }
+
+        if plugins_only:
+            plug_res = _upgrade_installed_plugins(
+                config_dir=plugin_config_dir,
+                state_root=plugin_state_root,
+                refresh_remote=refresh_plugin_registry,
+                custom_registries=custom_regs,
+            )
+            upgraded_p = plug_res["upgraded"]
+            esc_p = plug_res["escalations_blocked"]
+            st_p = "upgraded" if upgraded_p else "noop"
+            rsn_p = "plugins_upgraded" if upgraded_p else "plugins_up_to_date"
+            if upgraded_p:
+                _persist_attempt_state(
+                    st_dir,
+                    prev_state=prev_state,
+                    status=st_p,
+                    reason=rsn_p,
+                    target_version=from_ver,
+                    from_version=from_ver,
+                    to_version=from_ver,
+                    install_mode="plugins",
+                    now=ts,
+                    upgraded_plugins=upgraded_p,
+                    escalations_blocked=esc_p,
+                )
+            return {
+                "ok": True,
+                "status": st_p,
+                "reason": rsn_p,
+                "install_mode": "plugins",
+                "from_version": from_ver,
+                "to_version": from_ver,
+                "target_version": from_ver,
+                "plugins": plug_res,
+            }
 
         # Resolve & strictly validate 3-part SemVer target_version
         norm_target = update_check.normalize_semver(target_version) if target_version else None
@@ -958,12 +1084,47 @@ def run_auto_upgrade(
                     }
                 norm_target = fetched
         if not norm_target or not update_check.is_newer(norm_target, from_ver):
+            plug_res = (
+                _upgrade_installed_plugins(
+                    config_dir=plugin_config_dir,
+                    state_root=plugin_state_root,
+                    refresh_remote=refresh_plugin_registry,
+                    custom_registries=custom_regs,
+                )
+                if do_plugins
+                else {"ran": False, "upgraded": [], "up_to_date": [], "skipped": [], "escalations_blocked": [], "errors": []}
+            )
+            if plug_res["upgraded"]:
+                _persist_attempt_state(
+                    st_dir,
+                    prev_state=prev_state,
+                    status="upgraded",
+                    reason="plugins_upgraded",
+                    target_version=from_ver,
+                    from_version=from_ver,
+                    to_version=from_ver,
+                    install_mode="plugins",
+                    now=ts,
+                    upgraded_plugins=plug_res["upgraded"],
+                    escalations_blocked=plug_res["escalations_blocked"],
+                )
+                return {
+                    "ok": True,
+                    "status": "upgraded",
+                    "reason": "plugins_upgraded",
+                    "install_mode": "plugins",
+                    "from_version": from_ver,
+                    "to_version": from_ver,
+                    "target_version": from_ver,
+                    "plugins": plug_res,
+                }
             return {
                 "ok": True,
                 "status": "noop",
                 "reason": "up_to_date",
                 "from_version": from_ver,
                 "to_version": from_ver,
+                "plugins": plug_res,
             }
         if not force and update_check.is_version_snoozed(norm_target, config=cfg):
             return {
@@ -999,6 +1160,17 @@ def run_auto_upgrade(
                 allow_insecure_url=allow_insecure_url,
             )
 
+        plug_res = (
+            _upgrade_installed_plugins(
+                config_dir=plugin_config_dir,
+                state_root=plugin_state_root,
+                refresh_remote=refresh_plugin_registry,
+                custom_registries=custom_regs,
+            )
+            if do_plugins
+            else {"ran": False, "upgraded": [], "up_to_date": [], "skipped": [], "escalations_blocked": [], "errors": []}
+        )
+
         _persist_attempt_state(
             st_dir,
             prev_state=prev_state,
@@ -1009,6 +1181,8 @@ def run_auto_upgrade(
             to_version=new_ver,
             install_mode=install_mode,
             now=ts,
+            upgraded_plugins=plug_res["upgraded"],
+            escalations_blocked=plug_res["escalations_blocked"],
         )
 
         # Keep update_check.json cache aligned on successful upgrade
@@ -1032,6 +1206,7 @@ def run_auto_upgrade(
             "from_version": from_ver,
             "to_version": new_ver or from_ver,
             "target_version": norm_target,
+            "plugins": plug_res,
         }
 
 
@@ -1040,6 +1215,8 @@ def _cli_main(argv: list[str] | None = None) -> int:
     parser.add_argument("--apply", action="store_true", help="Attempt safe lock-protected upgrade")
     parser.add_argument("--background", action="store_true", help="Detached fail-open background mode (always exit 0)")
     parser.add_argument("--force", action="store_true", help="Bypass mode/cooldown checks for explicit user --apply")
+    parser.add_argument("--plugins-only", action="store_true", help="Upgrade installed non-dev plugins only")
+    parser.add_argument("--no-plugins", action="store_true", help="Skip installed plugin upgrades")
     parser.add_argument("--target-version", default=None, help="Target 3-part SemVer (e.g. 2.3.0)")
     parser.add_argument("--launch-root", default=None, help="Unresolved installation root path")
     parser.add_argument("--state-dir", default=None, help="Override state directory")
@@ -1056,6 +1233,8 @@ def _cli_main(argv: list[str] | None = None) -> int:
             target_version=args.target_version,
             force=bool(args.force),
             timeout=args.timeout,
+            include_plugins=False if args.no_plugins else None,
+            plugins_only=bool(args.plugins_only),
         )
     except Exception:
         if args.background:

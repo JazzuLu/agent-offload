@@ -608,6 +608,17 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.copy": "Copy",
         "plugins.copied": "Copied ✓",
         "plugins.toggleBlocked": "Toggle refused",
+        "update.policyTitle": "Auto-Upgrade Policy",
+        "update.modeLabel": "Core update mode",
+        "update.modeAuto": "Auto",
+        "update.modeNotify": "Notify",
+        "update.modeOff": "Off",
+        "update.pluginsToggle": "Auto-upgrade installed plugins",
+        "update.pluginsHint": "Privilege escalations & yanked plugins are never auto-approved.",
+        "update.cliApplyNote": "Manual apply (CLI-gated):",
+        "update.saved": "Saved",
+        "update.saveFailed": "Save failed",
+        "update.lastStatus": "Status",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -801,6 +812,17 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.copy": "复制",
         "plugins.copied": "已复制 ✓",
         "plugins.toggleBlocked": "切换被拦截",
+        "update.policyTitle": "无感自动升级策略",
+        "update.modeLabel": "核心升级模式",
+        "update.modeAuto": "自动升级",
+        "update.modeNotify": "仅提醒",
+        "update.modeOff": "关闭",
+        "update.pluginsToggle": "同步自动升级关联插件",
+        "update.pluginsHint": "新增权限或安全撤回的插件永不静默放行，需终端确认。",
+        "update.cliApplyNote": "手动立即升级（仅终端执行）：",
+        "update.saved": "已保存",
+        "update.saveFailed": "保存失败",
+        "update.lastStatus": "当前状态",
     },
 }
 
@@ -833,6 +855,10 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 20; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
   .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .upd-policy { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .upd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .upd-seg { display: inline-flex; gap: 4px; }
+  .upd-msg { font-size: 11px; color: var(--muted); }
   .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
   button, select, input[type="search"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
   button:hover, select:hover, input[type="search"]:focus { border-color: var(--accent); outline: none; }
@@ -1001,6 +1027,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button class="danger" data-act="reset-guardrail" data-target="budget" data-i18n="guard.resetBudget">Reset Today Budget</button>
         </div>
       </div>
+      <div id="updatePolicyBody"></div>
       <div id="guardrailsBody"></div>
       <div id="snippetsBody" style="margin-top:12px;"></div>
     </div>
@@ -1098,7 +1125,7 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
   const lb = document.getElementById('lang-toggle');
   if (lb) lb.title = t('header.lang');
-  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderGuardrails(); renderPlugins(); }
+  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderUpdatePolicy(); renderGuardrails(); renderPlugins(); }
   if (drawerState) renderDrawer();
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
@@ -1133,6 +1160,7 @@ async function refresh() {
     populateFilters();
     renderEvents();
     renderBackends();
+    renderUpdatePolicy();
     renderGuardrails();
     renderPlugins();
     syncUrl();
@@ -1867,6 +1895,93 @@ function renderPlugins() {
   }
 }
 
+function renderUpdatePolicy() {
+  const host = document.getElementById('updatePolicyBody');
+  if (!host) return;
+  host.textContent = '';
+  const upd = (snap && snap.update) || {};
+  const mode = upd.mode || 'notify';
+  const pluginsAuto = upd.plugins_auto_update !== false;
+
+  const box = _el('div', 'upd-policy');
+
+  const head = _el('div', 'upd-row');
+  head.appendChild(_el('strong', '', t('update.policyTitle')));
+  const statusPill = _el('span', 'badge', t('update.lastStatus') + ': ' + String(upd.status || 'up_to_date') + ' · v' + String(upd.running_version || ''));
+  head.appendChild(statusPill);
+  box.appendChild(head);
+
+  const modeRow = _el('div', 'upd-row');
+  modeRow.appendChild(_el('span', 'muted', t('update.modeLabel')));
+  const seg = _el('div', 'upd-seg');
+  [
+    { id: 'auto', key: 'update.modeAuto' },
+    { id: 'notify', key: 'update.modeNotify' },
+    { id: 'off', key: 'update.modeOff' },
+  ].forEach(function (opt) {
+    const b = _el('button', mode === opt.id ? 'active' : '', t(opt.key));
+    b.type = 'button';
+    b.dataset.act = 'set-update-mode';
+    b.dataset.mode = opt.id;
+    seg.appendChild(b);
+  });
+  modeRow.appendChild(seg);
+  box.appendChild(modeRow);
+
+  const plugRow = _el('div', 'upd-row');
+  const plugLeft = _el('div', '');
+  plugLeft.appendChild(_el('div', '', t('update.pluginsToggle')));
+  plugLeft.appendChild(_el('div', 'upd-msg', t('update.pluginsHint')));
+  plugRow.appendChild(plugLeft);
+  const pBtn = _el('button', pluginsAuto && mode === 'auto' ? 'active' : '', pluginsAuto ? t('plugins.enable') : t('plugins.disable'));
+  pBtn.type = 'button';
+  pBtn.dataset.act = 'toggle-plugins-auto';
+  pBtn.dataset.nextEnabled = pluginsAuto ? '0' : '1';
+  plugRow.appendChild(pBtn);
+  box.appendChild(plugRow);
+
+  const cliRow = _el('div', 'upd-row');
+  const cliCmd = 'python3 scripts/offload.py update --apply';
+  cliRow.appendChild(_el('span', 'upd-msg mono', t('update.cliApplyNote') + ' ' + cliCmd));
+  const copyBtn = _el('button', '', t('plugins.copy'));
+  copyBtn.type = 'button';
+  copyBtn.dataset.act = 'copy-text';
+  copyBtn.dataset.copyText = cliCmd;
+  cliRow.appendChild(copyBtn);
+  box.appendChild(cliRow);
+
+  const msgEl = _el('div', 'upd-msg', '');
+  msgEl.id = 'updatePolicyMsg';
+  box.appendChild(msgEl);
+  host.appendChild(box);
+}
+
+async function saveUpdatePrefs(patch) {
+  const msgEl = document.getElementById('updatePolicyMsg');
+  try {
+    const res = await api('/api/update/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch || {}),
+    });
+    if (!res || !res.ok) {
+      if (msgEl) msgEl.textContent = t('update.saveFailed') + ': ' + String((res && res.error) || 'error');
+      return;
+    }
+    if (snap && res.update) {
+      snap.update = res.update;
+      renderUpdateBadge();
+      renderUpdatePolicy();
+    } else {
+      await refresh();
+    }
+    const msgAfter = document.getElementById('updatePolicyMsg');
+    if (msgAfter) msgAfter.textContent = t('update.saved');
+  } catch (err) {
+    if (msgEl) msgEl.textContent = t('update.saveFailed') + ': ' + String(err);
+  }
+}
+
 function renderDrawer() {
   const box = document.getElementById('drawer-body');
   if (!drawerState) { box.textContent = ''; box.appendChild(_el('div', 'empty', t('drawer.empty'))); return; }
@@ -1989,6 +2104,8 @@ document.addEventListener('click', function (ev) {
   if (act === 'set-timeline') { setTimelineMode(tEl.dataset.mode); return; }
   if (act === 'reset-filters') { resetFilters(); return; }
   if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target); return; }
+  if (act === 'set-update-mode') { saveUpdatePrefs({ mode: tEl.dataset.mode }); return; }
+  if (act === 'toggle-plugins-auto') { saveUpdatePrefs({ plugins_auto_update: tEl.dataset.nextEnabled === '1' }); return; }
   if (act === 'cancel-job') { ev.stopPropagation(); cancelJob(tEl.dataset.jobId); return; }
   if (act === 'open-job') { ev.stopPropagation(); openJobDetail(tEl.dataset.jobId); return; }
   if (act === 'open-chain') { openChainRow(tEl); return; }
@@ -2371,6 +2488,45 @@ def create_dashboard_server(
                 except (_pr.PluginTamperedError, _pr.PluginYankedError) as exc:
                     self._send_json(403, {"ok": False, "error": str(exc)})
                 except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/update/prefs":
+                try:
+                    body = self._read_json_body()
+                    mode_arg = body.get("mode") if "mode" in body else None
+                    plugins_arg = body.get("plugins_auto_update") if "plugins_auto_update" in body else None
+                    clear_snooze = bool(body.get("clear_snooze", False))
+                    if mode_arg is None and plugins_arg is None and not clear_snooze:
+                        raise ValueError("Provide mode, plugins_auto_update, or clear_snooze")
+                    if mode_arg is not None and not isinstance(mode_arg, str):
+                        raise ValueError("mode must be a string: auto | notify | off")
+                    if plugins_arg is not None and not isinstance(plugins_arg, bool):
+                        raise ValueError("plugins_auto_update must be a boolean")
+                    pref_res = update_check.update_config_prefs(
+                        mode=mode_arg,
+                        plugins_auto_update=plugins_arg,
+                        clear_snooze=clear_snooze,
+                        config_path=backends.user_config_path(),
+                    )
+                    cfg_after = backends.load_user_config()
+                    st_after = update_check.check_update_status(
+                        running_version=RUNNING_VERSION,
+                        launch_root=LAUNCH_ROOT,
+                        state_dir=state_dir,
+                        config=cfg_after,
+                        trigger_async=None,
+                        consume_notice=False,
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "update_check": pref_res["update_check"],
+                            "update": st_after,
+                        },
+                    )
+                except (ValueError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 

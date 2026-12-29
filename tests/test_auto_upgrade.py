@@ -878,6 +878,244 @@ class AutoUpgradeTests(unittest.TestCase):
         self.assertEqual(res_off["status"], "failed")
         self.assertEqual(res_off["reason"], "network_error")
 
+    def test_remote_plugin_auto_upgrade_privilege_guard_and_combined_notice(self) -> None:
+        import plugin_registry
+
+        now = 1_767_000_000.0
+        p_cfg = self.tmp / "p_cfg"
+        p_state = self.tmp / "p_state"
+        p_cfg.mkdir()
+        p_state.mkdir()
+
+        def _write_role_plugin(target_dir: pathlib.Path, pid: str, version: str, *, writes_workspace: bool = False) -> str:
+            target_dir.mkdir(parents=True, exist_ok=True)
+            short = pid.split("/")[-1]
+            manifest = {
+                "schema_version": 1,
+                "api_version": "2.0",
+                "id": pid,
+                "version": version,
+                "kind": "role",
+                "subtype": "reviewer",
+                "license": "MIT",
+                "name": {"en": short, "zh": short},
+                "summary": {"en": f"Test plugin {pid} v{version}", "zh": f"测试插件 {pid} v{version}"},
+                "provides": [f"role:{short}"],
+                "trust_tier": "scoped-write" if writes_workspace else "read",
+                "billing_hint": "local-free",
+                "compatibility": {"min_ao_version": "2.0.0", "os": ["macos", "linux", "windows"]},
+                "transport": {"type": "declarative-role", "entry": "role.md"},
+                "trust": {
+                    "access": "write" if writes_workspace else "read",
+                    "trust": "scoped-write" if writes_workspace else "read",
+                    "writes_workspace": writes_workspace,
+                },
+            }
+            (target_dir / "ao-plugin.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+            (target_dir / "role.md").write_text(
+                f"---\nname: {short}\naccess: read\ntrust: read\n---\nRole v{version}\n",
+                encoding="utf-8",
+            )
+            return plugin_registry.compute_tree_sha256(target_dir)
+
+        pid = "official/test-auto-role"
+        v1_dir = self.tmp / "plug_v100"
+        v1_sha = _write_role_plugin(v1_dir, pid, "1.0.0")
+        v2_dir = self.tmp / "plug_v110"
+        v2_sha = _write_role_plugin(v2_dir, pid, "1.1.0")
+        v3_esc_dir = self.tmp / "plug_v120_esc"
+        v3_sha = _write_role_plugin(v3_esc_dir, pid, "1.2.0", writes_workspace=True)
+
+        # Also install a dev plugin that MUST be skipped by background auto-upgrade
+        dev_pid = "local/dev-role"
+        dev_dir = self.tmp / "plug_dev"
+        _write_role_plugin(dev_dir, dev_pid, "0.1.0")
+        plugin_registry.install_plugin(str(dev_dir), config_dir=p_cfg, state_root=p_state, dev=True)
+
+        # Seed registry_cache.json with v1.0.0 and install official plugin via registry id
+        cache_path = plugin_registry.registry_cache_path(p_state)
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+
+        def _write_cache(ver: str, local_dir: pathlib.Path, tree_sha: str, status: str = "verified") -> None:
+            cache_path.write_text(
+                json.dumps(
+                    {
+                        "schema_version": 1,
+                        "fetched_at": "2026-12-29T00:00:00Z",
+                        "source_url": "https://agentoffload.dev/registry/index.json",
+                        "plugins": [
+                            {
+                                "id": pid,
+                                "name": "test-auto-role",
+                                "version": ver,
+                                "kind": "role",
+                                "subtype": "review-role",
+                                "status": status,
+                                "local_source": str(local_dir),
+                                "tree_sha256": tree_sha,
+                            }
+                        ],
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+        _write_cache("1.0.0", v1_dir, v1_sha)
+        plugin_registry.install_plugin(pid, config_dir=p_cfg, state_root=p_state)
+        # Simulate remote URL recorded in lockfile (as tarball installs do)
+        lk = plugin_registry.load_lockfile(p_cfg)
+        lk["plugins"][pid]["source"] = "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/test.tar.gz"
+        plugin_registry.lockfile_path(p_cfg).write_text(json.dumps(lk, indent=2), encoding="utf-8")
+
+        # 1) Advance registry cache to v1.1.0 -> run_auto_upgrade(plugins_only=True) upgrades cleanly & skips dev plugin
+        _write_cache("1.1.0", v2_dir, v2_sha)
+        inst_root = self.tmp / "core_inst"
+        _seed_install_dir(inst_root, "2.3.0")
+        res_p = auto_upgrade.run_auto_upgrade(
+            launch_root=inst_root,
+            state_dir=self.state_dir,
+            config={"update_check": {"mode": "auto", "plugins_auto_update": True}},
+            env={},
+            now=now,
+            plugins_only=True,
+            plugin_config_dir=p_cfg,
+            plugin_state_root=p_state,
+            refresh_plugin_registry=False,
+        )
+        self.assertTrue(res_p["ok"], res_p)
+        self.assertEqual(res_p["status"], "upgraded")
+        self.assertEqual(len(res_p["plugins"]["upgraded"]), 1)
+        self.assertEqual(res_p["plugins"]["upgraded"][0]["to_version"], "1.1.0")
+        self.assertTrue(any(s["id"] == dev_pid and s["reason"] == "dev_plugin" for s in res_p["plugins"]["skipped"]))
+
+        # One-time plugins-only notice surfaces once in EN/ZH and consumes cleanly
+        st_plug_zh = update_check.check_update_status(
+            running_version="2.3.0",
+            launch_root=inst_root,
+            state_dir=self.state_dir,
+            config={"update_check": {"mode": "auto"}},
+            env={},
+            consume_notice=False,
+            lang="zh",
+            now=now + 1,
+        )
+        self.assertEqual(st_plug_zh["status"], "just_upgraded")
+        self.assertEqual(st_plug_zh["receipt_segment"], "✨ Upgraded 1 plugin")
+        self.assertIn("已自动更新 1 个关联插件", st_plug_zh["action_hint"])
+        st_plug_en = update_check.check_update_status(
+            running_version="2.3.0",
+            launch_root=inst_root,
+            state_dir=self.state_dir,
+            config={"update_check": {"mode": "auto"}},
+            env={},
+            consume_notice=True,
+            lang="en",
+            now=now + 2,
+        )
+        self.assertEqual(st_plug_en["status"], "just_upgraded")
+        self.assertEqual(
+            update_check.check_update_status(
+                running_version="2.3.0",
+                launch_root=inst_root,
+                state_dir=self.state_dir,
+                config={"update_check": {"mode": "auto"}},
+                env={},
+                consume_notice=True,
+                now=now + 3,
+            )["status"],
+            "up_to_date",
+        )
+
+        # 2) Privilege-escalating v1.2.0 (writes_workspace=True) MUST be blocked, never silently auto-upgraded
+        _write_cache("1.2.0", v3_esc_dir, v3_sha)
+        res_esc = auto_upgrade.run_auto_upgrade(
+            launch_root=inst_root,
+            state_dir=self.state_dir,
+            config={"update_check": {"mode": "auto", "plugins_auto_update": True}},
+            env={},
+            now=now + 10,
+            plugins_only=True,
+            plugin_config_dir=p_cfg,
+            plugin_state_root=p_state,
+            refresh_plugin_registry=False,
+        )
+        self.assertEqual(res_esc["plugins"]["upgraded"], [])
+        self.assertEqual(len(res_esc["plugins"]["escalations_blocked"]), 1)
+        self.assertEqual(res_esc["plugins"]["escalations_blocked"][0]["id"], pid)
+        self.assertEqual(plugin_registry.load_lockfile(p_cfg)["plugins"][pid]["version"], "1.1.0")
+
+        # 3) CLI trailing --lang zh and --no-plugins-auto / --plugins-auto work cleanly
+        env = os.environ.copy()
+        env["AGENT_OFFLOAD_STATE_DIR"] = str(self.state_dir)
+        env["AGENT_OFFLOAD_CONFIG"] = str(self.cfg_path)
+        for v in ("AGENT_OFFLOAD_NO_UPDATE_CHECK", "AGENT_OFFLOAD_AUTO_UPDATE", "AGENT_OFFLOAD_PLUGINS_AUTO_UPDATE", "CI", "GITHUB_ACTIONS", "DO_NOT_TRACK", "PYTEST_CURRENT_TEST"):
+            env.pop(v, None)
+        proc_no = subprocess.run(
+            [sys.executable, str(OFFLOAD_SCRIPT), "update", "--no-plugins-auto", "--json"],
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=15, check=True,
+        )
+        self.assertFalse(json.loads(proc_no.stdout)["update_check"]["plugins_auto_update"])
+        proc_lang = subprocess.run(
+            [sys.executable, str(OFFLOAD_SCRIPT), "update", "--lang", "zh"],
+            capture_output=True, text=True, encoding="utf-8", env=env, timeout=15, check=True,
+        )
+        self.assertIn("agent-offload", proc_lang.stdout)
+
+        # 4) Unnotified core upgrade notice (2.2.1->2.3.0) + subsequent plugins-only update preserves BOTH
+        #    AND a core failure's next_retry_after does NOT block plugins_only updates!
+        merge_state_dir = self.tmp / "merge_state"
+        merge_state_dir.mkdir()
+        update_check.save_upgrade_state(
+            {
+                "schema_version": 1,
+                "next_retry_after": now + 36000,  # core in 10h backoff
+                "plugins_next_retry_after": 0.0,
+                "pending_notice": {
+                    "from_version": "2.2.1",
+                    "to_version": "2.3.0",
+                    "upgraded_at": now - 5,
+                    "install_mode": "tarball",
+                    "plugins": [],
+                    "escalations_blocked": [],
+                    "notified": False,
+                    "notified_at": None,
+                },
+            },
+            state_dir=merge_state_dir,
+            preserve_notified=False,
+        )
+        # Re-seed plugin back to v1.0.0 so plugins_only upgrades to v1.1.0 despite core backoff
+        _write_cache("1.0.0", v1_dir, v1_sha)
+        plugin_registry.install_plugin(pid, config_dir=p_cfg, state_root=p_state)
+        _write_cache("1.1.0", v2_dir, v2_sha)
+        res_m = auto_upgrade.run_auto_upgrade(
+            launch_root=inst_root,
+            state_dir=merge_state_dir,
+            config={"update_check": {"mode": "auto", "plugins_auto_update": True}},
+            env={},
+            now=now,
+            plugins_only=True,
+            plugin_config_dir=p_cfg,
+            plugin_state_root=p_state,
+            refresh_plugin_registry=False,
+        )
+        self.assertTrue(res_m["ok"], res_m)
+        self.assertEqual(res_m["status"], "upgraded")
+        st_merged = update_check.check_update_status(
+            running_version="2.3.0",
+            launch_root=inst_root,
+            state_dir=merge_state_dir,
+            config={"update_check": {"mode": "auto"}},
+            env={},
+            consume_notice=True,
+            lang="en",
+            now=now + 1,
+        )
+        self.assertEqual(st_merged["status"], "just_upgraded")
+        self.assertEqual(st_merged["receipt_segment"], "✨ Upgraded v2.2.1→v2.3.0 + 1 plugin")
+        self.assertEqual(st_merged["upgraded_from"], "2.2.1")
+        self.assertEqual(len(st_merged["upgraded_plugins"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()

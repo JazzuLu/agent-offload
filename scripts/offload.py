@@ -360,15 +360,20 @@ def _cli() -> int:
 
     pupd = sub.add_parser(
         "update",
-        help="Check release update status, configure auto/notify/off mode, snooze, or apply upgrade",
+        help="Check release update status, configure auto/notify/off mode, plugin auto-update, snooze, or apply upgrade",
     )
     pupd.add_argument("--check", action="store_true", help="Force a live redirect check against GitHub releases/latest")
     pupd.add_argument("--mode", choices=["auto", "notify", "off"], default=None, help="Set update mode in config.json: auto | notify | off")
-    pupd.add_argument("--apply", action="store_true", help="Run a safe lock-protected upgrade immediately")
+    pupd_plg = pupd.add_mutually_exclusive_group()
+    pupd_plg.add_argument("--plugins-auto", action="store_true", dest="plugins_auto", default=None, help="Enable automatic upgrades for installed non-dev plugins")
+    pupd_plg.add_argument("--no-plugins-auto", action="store_false", dest="plugins_auto", help="Disable automatic upgrades for installed plugins")
+    pupd.add_argument("--apply", action="store_true", help="Run a safe lock-protected core + plugin upgrade immediately")
+    pupd.add_argument("--no-plugins", action="store_true", help="With --apply, skip upgrading installed plugins")
     pupd.add_argument("--snooze", default=None, metavar="X.Y.Z", help="Snooze update reminder for a specific SemVer version")
     pupd.add_argument("--clear-snooze", action="store_true", help="Clear any snoozed version")
     pupd.add_argument("--disable", action="store_true", help="Disable automatic update checks in config.json")
     pupd.add_argument("--enable", action="store_true", help="Re-enable automatic update checks in config.json")
+    pupd.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Output language: en|zh")
     pupd.add_argument("--json", action="store_true")
 
     pun = sub.add_parser(
@@ -593,7 +598,14 @@ def _cli() -> int:
                             print(f"WARNING: {w}", file=sys.stderr)
                     return 0
                 if act == "update":
-                    res = _pr.update_plugin(args.plugin_id, approve_escalation=bool(args.yes))
+                    ucfg = load_user_config()
+                    custom_regs = ucfg.get("plugin_registries") if isinstance(ucfg, dict) else None
+                    res = _pr.update_plugin(
+                        args.plugin_id,
+                        approve_escalation=bool(args.yes),
+                        refresh_remote=True,
+                        custom_registries=custom_regs if isinstance(custom_regs, list) else None,
+                    )
                     if args.json:
                         print(json.dumps(res, ensure_ascii=False, indent=2))
                     else:
@@ -858,12 +870,13 @@ def _cli() -> int:
                     print("Tune apply rejected:\n- " + "\n- ".join(app.get("errors") or []), file=sys.stderr)
             return 0 if app["ok"] else 1
         if args.cmd == "update":
-            if args.disable or args.enable or args.mode or args.snooze or args.clear_snooze:
+            if args.disable or args.enable or args.mode or args.plugins_auto is not None or args.snooze or args.clear_snooze:
                 enabled_arg = False if args.disable else (True if args.enable else None)
                 try:
                     pref_res = _update_check.update_config_prefs(
                         enabled=enabled_arg,
                         mode=args.mode,
+                        plugins_auto_update=args.plugins_auto,
                         snooze_version=args.snooze,
                         clear_snooze=args.clear_snooze,
                     )
@@ -880,16 +893,22 @@ def _cli() -> int:
                 apply_res = _auto_upgrade.run_auto_upgrade(
                     state_dir=job_store.STATE_DIR,
                     force=True,
+                    include_plugins=False if args.no_plugins else None,
                 )
                 if args.json:
                     print(json.dumps(apply_res, ensure_ascii=False, indent=2))
                 else:
                     st_name = apply_res.get("status")
+                    plug_up = list((apply_res.get("plugins") or {}).get("upgraded") or [])
+                    plug_suffix = f" + {len(plug_up)} plugin(s)" if plug_up else ""
                     if st_name == "upgraded":
-                        print(
-                            f"✨ Upgraded v{apply_res.get('from_version')} → v{apply_res.get('to_version')} "
-                            f"({apply_res.get('install_mode')})"
-                        )
+                        if apply_res.get("install_mode") == "plugins":
+                            print(f"✨ Upgraded {len(plug_up)} plugin(s)")
+                        else:
+                            print(
+                                f"✨ Upgraded v{apply_res.get('from_version')} → v{apply_res.get('to_version')} "
+                                f"({apply_res.get('install_mode')}){plug_suffix}"
+                            )
                     elif st_name == "noop":
                         print(f"agent-offload v{apply_res.get('from_version')} is already up to date.")
                     else:
