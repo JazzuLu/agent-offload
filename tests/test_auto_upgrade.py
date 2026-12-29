@@ -808,17 +808,17 @@ class AutoUpgradeTests(unittest.TestCase):
         except OSError:
             live_sym = None
         if live_sym is not None:
-            orig_replace = platform_io.atomic_replace
+            orig_replace = auto_upgrade._replace_symlink
             replace_calls = {"n": 0}
 
-            def _fail_rollback_replace(src, dst, **kwargs):
+            def _fail_rollback_replace(src, dst):
                 replace_calls["n"] += 1
                 if replace_calls["n"] == 2:
                     raise PermissionError("simulated Windows rollback lock")
-                return orig_replace(src, dst, **kwargs)
+                return orig_replace(src, dst)
 
             with mock.patch.object(auto_upgrade, "verify_staged_installation", side_effect=auto_upgrade.AutoUpgradeError("stage_version_mismatch", "lock")), \
-                 mock.patch.object(platform_io, "atomic_replace", side_effect=_fail_rollback_replace):
+                 mock.patch.object(auto_upgrade, "_replace_symlink", side_effect=_fail_rollback_replace):
                 with self.assertRaises(auto_upgrade.AutoUpgradeError) as ctx_sym:
                     auto_upgrade._swap_symlink_install(live_sym, stage_230, target_version="2.3.0")
             self.assertEqual(ctx_sym.exception.reason, "rollback_incomplete")

@@ -606,6 +606,39 @@ def _is_safe_install_target(launch_root: pathlib.Path) -> bool:
     return True
 
 
+def _norm_link_target(target: str) -> str:
+    if platform_io.is_windows():
+        s = target[4:] if target.startswith("\\\\?\\") else target
+        return os.path.normcase(os.path.normpath(s))
+    return target
+
+
+def _replace_symlink(new_link: pathlib.Path, dst_link: pathlib.Path) -> None:
+    """Replace ``dst_link`` with ``new_link`` (atomic rename on POSIX; backup-rename swap on Windows)."""
+    if not platform_io.is_windows():
+        platform_io.atomic_replace(new_link, dst_link)
+        return
+    backup_link = dst_link.parent / f".ao-link-bak-{secrets.token_hex(4)}"
+    moved_old = False
+    try:
+        if dst_link.is_symlink() or dst_link.exists():
+            _rename_with_retry(dst_link, backup_link)
+            moved_old = True
+        _rename_with_retry(new_link, dst_link)
+    except Exception:
+        if moved_old and not dst_link.is_symlink() and not dst_link.exists():
+            try:
+                _rename_with_retry(backup_link, dst_link)
+            except OSError:
+                pass
+        raise
+    if moved_old:
+        try:
+            backup_link.unlink()
+        except OSError:
+            pass
+
+
 def _swap_symlink_install(
     launch_root: pathlib.Path,
     stage_dir: pathlib.Path,
@@ -614,6 +647,7 @@ def _swap_symlink_install(
 ) -> None:
     """Atomically switch a symlink install to ``stage_dir`` with rollback on error."""
     old_target = os.readlink(launch_root)
+    norm_old = _norm_link_target(old_target)
     parent = launch_root.parent
     nonce = secrets.token_hex(4)
     # Place materialized version directory next to resolved old target (same filesystem)
@@ -632,7 +666,7 @@ def _swap_symlink_install(
         _rename_with_retry(stage_dir, final_dir)
         moved_final = True
         os.symlink(str(final_dir), str(tmp_link), target_is_directory=True)
-        platform_io.atomic_replace(tmp_link, launch_root)
+        _replace_symlink(tmp_link, launch_root)
         verify_staged_installation(launch_root, target_version)
     except Exception as exc:
         # Roll back symlink to original target if it changed; NEVER delete final_dir
@@ -645,13 +679,14 @@ def _swap_symlink_install(
         rollback_ok = False
         try:
             cur_target = os.readlink(launch_root) if launch_root.is_symlink() else None
-            if cur_target == old_target:
+            if cur_target is not None and _norm_link_target(cur_target) == norm_old:
                 rollback_ok = True
             else:
                 rollback_link = parent / f".ao-rollback-{secrets.token_hex(4)}"
                 os.symlink(old_target, str(rollback_link), target_is_directory=True)
-                platform_io.atomic_replace(rollback_link, launch_root)
-                rollback_ok = launch_root.is_symlink() and os.readlink(launch_root) == old_target
+                _replace_symlink(rollback_link, launch_root)
+                after_target = os.readlink(launch_root) if launch_root.is_symlink() else None
+                rollback_ok = after_target is not None and _norm_link_target(after_target) == norm_old
         except OSError:
             rollback_ok = False
         if moved_final and rollback_ok:
