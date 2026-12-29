@@ -332,6 +332,11 @@ def _cli() -> int:
         help="Repeatable per-scene cheap model override (e.g. research=claude-haiku-5-5-thinking-high)",
     )
     pinit.add_argument("--include-plan", action="store_true", help="Also compile optional read-only ao-plan agent")
+    pinit.add_argument(
+        "--include-exec",
+        action="store_true",
+        help="Opt-in: also compile scoped-write ao-exec agent (requires --hook-profile full; not supported on antigravity)",
+    )
     pinit.add_argument("--no-hooks", action="store_true", help="Compile agents/manifest without editing host hook config")
     pinit.add_argument(
         "--hook-profile",
@@ -1003,6 +1008,7 @@ def _cli() -> int:
                         mode=args.mode,
                         model=args.cheap_model,
                         include_plan=args.include_plan,
+                        include_exec=args.include_exec,
                         scene_models=args.scene_model,
                     )
                 except ValueError as exc:
@@ -1034,6 +1040,7 @@ def _cli() -> int:
                     cheap_model=args.cheap_model,
                     scene_models=args.scene_model,
                     include_plan=args.include_plan,
+                    include_exec=args.include_exec,
                     wire_hooks=not args.no_hooks,
                     hook_profile=args.hook_profile,
                     dry_run=args.dry_run,

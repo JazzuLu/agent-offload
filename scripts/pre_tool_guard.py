@@ -104,12 +104,89 @@ ALLOWED_SUBAGENT_MODELS = set(guard_policy.ALLOWED_SUBAGENT_MODELS)
 EXPLORE_SUBAGENT_TYPES = {"research", "explore", "search", "explorer"}
 _EXPLORE_SUBAGENT_RE = re.compile(r"\b(?:research|researcher|explore|explorer|search)\b", re.IGNORECASE)
 CURSOR_TOOLS = {"Shell", "StrReplace"}
-CURSOR_EVENTS = {"preToolUse", "subagentStart", "subagentStop", "beforeReadFile", "beforeShellExecution"}
+CURSOR_EVENTS = {"preToolUse", "subagentStart", "subagentStop", "beforeReadFile", "beforeShellExecution", "postToolUse", "afterFileEdit"}
 SUBAGENT_START_EVENTS = {"subagentStart", "SubagentStart"}
 SUBAGENT_STOP_EVENTS = {"subagentStop", "SubagentStop"}
+POST_TOOL_EVENTS = {"PostToolUse", "postToolUse", "afterFileEdit"}
 SUBAGENT_LEASE_TTL_SEC = 1800
+EXEC_PENDING_TTL_SEC = 60.0
 NATIVE_REVIEW_MAX_ROUNDS = 2
 NATIVE_ROUNDS_WINDOW_SEC = 7200
+
+_EXEC_SCOPE_HEADER_RE = re.compile(
+    r"^\s*(?:[-*]\s*|\#{1,3}\s*)?(?:\*\*)?(?:owned|allowed|target|scope)\s+files(?:\*\*)?\s*[:：]\s*(.*)$",
+    re.IGNORECASE,
+)
+_EXEC_SECTION_STOP_RE = re.compile(
+    r"^\s*(?:\#{1,3}\s+|\*\*)?(?:goal|constraints?|rules?|verify|verification|acceptance|notes?|context|instructions?)\b.*[:：]",
+    re.IGNORECASE,
+)
+_EXEC_DANGEROUS_SHELL_RE = re.compile(
+    r"(?:<<|\$\(|`|\r|\n|<\(|>\(|"
+    r"(?:^|[\s;|&])(?:rm|mv|cp|chmod|chown|ln|dd|truncate|install|tee|curl|wget|brew)\b|"
+    r"(?:^|[\s;|&])(?:sed|perl)\s+[^\n]*-i\b|"
+    r"(?:^|[\s;|&])git\s+(?:-[A-Za-z]\s+\S+\s+)*(?:push|commit|reset|checkout|clean|apply|rebase|merge|cherry-pick|revert|am|add|rm|mv)\b|"
+    r"(?:^|[\s;|&])(?:npm|pnpm|yarn)\s+(?:publish|install|add|remove|uninstall)\b|"
+    r"(?:^|[\s;|&])gh\s+pr\s+merge\b|"
+    r"(?:^|[\s;|&])(?:pip|pip3|uv\s+pip)\s+(?:install|uninstall)\b|"
+    r"(?:^|[\s;|&])(?:node|deno|bun)\s+[^\n]*(?:-e|--eval)\b)",
+    re.IGNORECASE,
+)
+_EXEC_REDIRECT_RE = re.compile(
+    r"(?:&>>?|1>>?|(?<![12&])>>?)(?!&\s*[12]\b)(?!\s*/dev/null\b)"
+)
+_EXEC_SENSITIVE_PARTS = frozenset({
+    ".git",
+    ".ssh",
+    ".aws",
+    ".gnupg",
+    ".kube",
+    ".docker",
+})
+_EXEC_SENSITIVE_BASENAMES = frozenset({
+    ".env",
+    ".netrc",
+    ".npmrc",
+    ".pypirc",
+    "id_rsa",
+    "id_ed25519",
+    "credentials",
+    "credentials.json",
+})
+_EXEC_FORBIDDEN_VERIFY_FLAGS = frozenset({
+    "-c",
+    "-e",
+    "--eval",
+    "--fix",
+    "--fix-only",
+    "--unsafe-fixes",
+    "--write",
+    "-i",
+    "--in-place",
+    "-o",
+    "--output",
+    "--output-file",
+    "--junitxml",
+    "--html",
+    "--cache-file",
+})
+_EXEC_SHELL_WRAPPERS = frozenset({"bash", "sh", "zsh", "dash", "pwsh", "powershell", "cmd"})
+_EXEC_DANGEROUS_ENV_VARS = frozenset({
+    "ld_preload",
+    "ld_library_path",
+    "dyld_insert_libraries",
+    "node_options",
+    "pythonstartup",
+    "pythonpath",
+    "bash_env",
+    "env",
+    "rubyopt",
+    "perl5opt",
+    "git_ssh_command",
+    "git_editor",
+    "git_pager",
+    "core_editor",
+})
 
 # Cheap & flagship model regexes delegated to unified single-source `guard_policy.py` (#173).
 _CHEAP_MODEL_TOKEN_RE = guard_policy._CHEAP_SUBAGENT_TOKEN_RE
@@ -124,6 +201,48 @@ def _extract_patch_paths(patch_text: str) -> list[str]:
         if p and p not in seen:
             seen.add(p)
             paths.append(p)
+    return paths
+
+
+def _extract_declared_files_list(raw_input: dict[str, Any], payload: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for container in (raw_input, payload):
+        if not isinstance(container, dict):
+            continue
+        for key in ("files", "allowed_files", "owned_files"):
+            val = container.get(key)
+            if isinstance(val, list):
+                for item in val:
+                    s = str(item or "").strip()
+                    if s and s not in out:
+                        out.append(s)
+            elif isinstance(val, str) and val.strip():
+                for part in re.split(r"[,;\n]+", val):
+                    s = part.strip().strip("`\"'")
+                    if s and s not in out:
+                        out.append(s)
+    return out
+
+
+def _extract_multiedit_paths(raw_input: dict[str, Any]) -> list[str]:
+    paths: list[str] = []
+    seen: set[str] = set()
+    for top_key in ("file_path", "path", "target_file", "TargetFile", "Path"):
+        top_val = str(raw_input.get(top_key) or "").strip()
+        if top_val and top_val not in seen:
+            seen.add(top_val)
+            paths.append(top_val)
+    edits = raw_input.get("edits")
+    if isinstance(edits, list):
+        for item in edits:
+            if not isinstance(item, dict):
+                continue
+            for k in ("file_path", "path", "target_file", "TargetFile", "Path"):
+                v = str(item.get(k) or "").strip()
+                if v and v not in seen:
+                    seen.add(v)
+                    paths.append(v)
+                    break
     return paths
 
 
@@ -317,6 +436,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
                 or ""
             ),
             "Role": str(raw_input.get("role") or raw_input.get("Role") or payload.get("role") or payload.get("Role") or ""),
+            "_declared_files": _extract_declared_files_list(raw_input, payload),
         }
         return host, "_subagent_start", _attach_cwd(canon, payload), session_key
 
@@ -329,14 +449,45 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         )
         return host, "_subagent_stop", _attach_cwd({"_agent_id": str(agent_id_raw or "")}, payload), session_key
 
+    if hook_event in POST_TOOL_EVENTS:
+        agent_id_raw = (
+            payload.get("agent_id")
+            or payload.get("subagent_id")
+            or raw_input.get("agent_id")
+            or raw_input.get("subagent_id")
+        )
+        post_paths = _extract_multiedit_paths(raw_input)
+        if not post_paths:
+            for k in ("file_path", "path", "target_file"):
+                v = str(payload.get(k) or "").strip()
+                if v:
+                    post_paths.append(v)
+                    break
+        if raw_name == "apply_patch":
+            patch_text = str(raw_input.get("patch") or raw_input.get("input") or raw_input.get("content") or "")
+            for p in _extract_patch_paths(patch_text):
+                if p not in post_paths:
+                    post_paths.append(p)
+        canon_post = {
+            "_agent_id": str(agent_id_raw or ""),
+            "_tool_name": str(raw_name or ""),
+            "Path": post_paths[0] if post_paths else "",
+            "_paths": post_paths,
+        }
+        return host, "_post_tool_audit", _attach_cwd(canon_post, payload), session_key
+
     if raw_name == "Read":
         canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
         _apply_slice_fields(canon, raw_input, prefer_end_line=False)
         return host, "read_file", _attach_cwd(canon, payload), session_key
 
     if raw_name in ("Edit", "MultiEdit", "StrReplace"):
-        canon = {"Path": str(raw_input.get("file_path") or raw_input.get("path") or raw_input.get("target_file") or "")}
-        canon["_changed_lines"] = _estimate_edit_changed_lines(raw_input)
+        edit_paths = _extract_multiedit_paths(raw_input)
+        canon = {
+            "Path": edit_paths[0] if edit_paths else "",
+            "_paths": edit_paths,
+            "_changed_lines": _estimate_edit_changed_lines(raw_input),
+        }
         return host, "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "Write":
@@ -371,6 +522,7 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
                 or ""
             ),
             "Role": str(raw_input.get("role") or raw_input.get("Role") or raw_input.get("description") or ""),
+            "_declared_files": _extract_declared_files_list(raw_input, payload),
         }
         return host, "invoke_subagent", _attach_cwd(canon, payload), session_key
 
@@ -381,7 +533,8 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
         if explicit_path and explicit_path not in paths:
             paths.insert(0, explicit_path)
         canon = {"Path": paths[0] if paths else "", "_paths": paths, "_changed_lines": _count_patch_changed_lines(patch_text)}
-        return "codex", "edit_file", _attach_cwd(canon, payload), session_key
+        patch_host = host if host in ("cursor", "claude-code", "codex") else "codex"
+        return patch_host, "edit_file", _attach_cwd(canon, payload), session_key
 
     if raw_name == "read_file":
         canon = {
@@ -393,14 +546,18 @@ def normalize_payload(payload: dict[str, Any]) -> tuple[str, str, dict[str, Any]
     return host, raw_name, _attach_cwd(raw_input, payload), session_key
 
 
-def format_response(host: str, decision: str, reason: str = "") -> dict[str, Any]:
-    """Render host-appropriate PreToolUse JSON output."""
+def format_response(host: str, decision: str, reason: str = "", *, event_name: str = "PreToolUse") -> dict[str, Any]:
+    """Render host-appropriate hook JSON output (PreToolUse, SubagentStop, PostToolUse)."""
     allow = decision == "allow"
     if host == "cursor":
         if allow:
             return {"permission": "allow"}
         return {"permission": "deny", "agent_message": reason, "user_message": reason}
     if host == "claude-code":
+        if event_name in ("SubagentStop", "PostToolUse"):
+            if allow:
+                return {"decision": "approve"} if event_name == "SubagentStop" else {"continue": True}
+            return {"decision": "block", "reason": reason}
         inner: dict[str, Any] = {
             "hookEventName": "PreToolUse",
             "permissionDecision": "allow" if allow else "deny",
@@ -1385,7 +1542,13 @@ def _lease_file(agent_id: str, host: str, conv_id: str) -> pathlib.Path:
     return STATE_DIR / f"subagent_lease_{scope_digest}.json"
 
 
-def _write_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
+def _write_subagent_lease(
+    agent_id: str,
+    host: str,
+    conv_id: str,
+    *,
+    extra: dict[str, Any] | None = None,
+) -> None:
     """Persist a host+session+agent_id scoped subagent lease (Tier-2 recursion isolation) atomically."""
     safe_id = _sanitize_agent_id(agent_id)
     if not safe_id:
@@ -1393,13 +1556,44 @@ def _write_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
     try:
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         target = _lease_file(safe_id, host, conv_id)
-        _save_atomic(target, {"agent_id": safe_id, "host": host, "conv_id": conv_id, "ts": time.time()})
+        payload: dict[str, Any] = {"agent_id": safe_id, "host": host, "conv_id": conv_id, "ts": time.time()}
+        if isinstance(extra, dict):
+            payload.update(extra)
+        _save_atomic(target, payload)
         try:
             os.chmod(target, 0o600)
         except OSError:
             pass
     except OSError:
         pass
+
+
+def _load_subagent_lease(agent_id: str, host: str, conv_id: str, now: float) -> dict[str, Any] | None:
+    safe_id = _sanitize_agent_id(agent_id)
+    if not safe_id:
+        return None
+    lf = _lease_file(safe_id, host, conv_id)
+    try:
+        data = json.loads(lf.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return None
+        if (
+            data.get("agent_id") != safe_id
+            or data.get("host") != host
+            or data.get("conv_id") != conv_id
+        ):
+            return None
+        ts = float(data.get("ts") or 0)
+        age = now - ts
+        if -60.0 <= age < SUBAGENT_LEASE_TTL_SEC:
+            return data
+        try:
+            lf.unlink()
+        except (FileNotFoundError, OSError):
+            pass
+    except (FileNotFoundError, OSError, ValueError, TypeError, AttributeError):
+        pass
+    return None
 
 
 def _clear_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
@@ -1413,31 +1607,666 @@ def _clear_subagent_lease(agent_id: str, host: str, conv_id: str) -> None:
 
 
 def _has_active_subagent_lease(agent_id: str, host: str, conv_id: str, now: float) -> bool:
-    safe_id = _sanitize_agent_id(agent_id)
-    if not safe_id:
-        return False
-    lf = _lease_file(safe_id, host, conv_id)
-    try:
-        data = json.loads(lf.read_text(encoding="utf-8"))
-        if not isinstance(data, dict):
-            return False
-        if (
-            data.get("agent_id") != safe_id
-            or data.get("host") != host
-            or data.get("conv_id") != conv_id
-        ):
-            return False
-        ts = float(data.get("ts") or 0)
-        age = now - ts
-        if -60.0 <= age < SUBAGENT_LEASE_TTL_SEC:
-            return True
+    return _load_subagent_lease(agent_id, host, conv_id, now) is not None
+
+
+# ---------------------------------------------------------------------------
+# Opt-In Native `ao-exec` Scoped-Write Enforcement (#80)
+# ---------------------------------------------------------------------------
+
+
+def _safe_realpath(raw_path: str | pathlib.Path, cwd: str | pathlib.Path) -> pathlib.Path:
+    """Resolve ``raw_path`` walking up existing ancestors via ``os.path.realpath`` (symlink-escape safe)."""
+    base_dir = pathlib.Path(os.path.realpath(str(pathlib.Path(cwd).expanduser())))
+    p = pathlib.Path(str(raw_path)).expanduser()
+    if not p.is_absolute():
+        p = base_dir / p
+    cur = p
+    tail: list[str] = []
+    while True:
         try:
-            lf.unlink()
-        except (FileNotFoundError, OSError):
-            pass
-    except (FileNotFoundError, OSError, ValueError, TypeError, AttributeError):
+            exists_or_link = cur.exists() or cur.is_symlink()
+        except OSError:
+            exists_or_link = False
+        if exists_or_link:
+            break
+        parent = cur.parent
+        if parent == cur:
+            break
+        tail.append(cur.name)
+        cur = parent
+    resolved = pathlib.Path(os.path.realpath(str(cur)))
+    for seg in reversed(tail):
+        if seg in ("", "."):
+            continue
+        if seg == "..":
+            resolved = resolved.parent
+        else:
+            resolved = resolved / seg
+    return resolved
+
+
+def _norm_scope_key(path: pathlib.Path | str) -> str:
+    s = str(path)
+    if platform_io.is_windows():
+        return os.path.normcase(os.path.normpath(s))
+    return os.path.normpath(s)
+
+
+def _is_within_root(target: pathlib.Path, root: pathlib.Path) -> bool:
+    t_key = _norm_scope_key(target)
+    r_key = _norm_scope_key(root)
+    if t_key == r_key:
+        return True
+    sep = os.sep
+    prefix = r_key if r_key.endswith(sep) else (r_key + sep)
+    return t_key.startswith(prefix)
+
+
+def _is_sensitive_exec_path(resolved: pathlib.Path, cwd_resolved: pathlib.Path) -> bool:
+    low_name = resolved.name.lower()
+    if low_name in _EXEC_SENSITIVE_BASENAMES or low_name.startswith(".env."):
+        return True
+    for part in resolved.parts:
+        if part.lower() in _EXEC_SENSITIVE_PARTS:
+            return True
+    try:
+        home = pathlib.Path(os.path.realpath(str(pathlib.Path.home())))
+        for protected_rel in (
+            (".config", "agent-offload"),
+            (".cursor",),
+            (".claude",),
+            (".codex",),
+            (".gemini",),
+        ):
+            prot = home.joinpath(*protected_rel)
+            if _is_within_root(resolved, prot) and not _is_within_root(cwd_resolved, prot):
+                return True
+    except OSError:
         pass
     return False
+
+
+def _extract_exec_declared_files(args: dict[str, Any]) -> list[str]:
+    """Extract declared file allowlist from structured args or `Owned files:` prompt section."""
+    found: list[str] = []
+    seen: set[str] = set()
+
+    def _add_token(tok: str) -> None:
+        cleaned = tok.strip().strip("`\"'()[]")
+        cleaned = cleaned.rstrip(".;:,")
+        if not cleaned or cleaned in seen:
+            return
+        seen.add(cleaned)
+        found.append(cleaned)
+
+    raw_struct = args.get("_declared_files")
+    if isinstance(raw_struct, list):
+        for item in raw_struct:
+            _add_token(str(item or ""))
+
+    prompt = str(args.get("Prompt") or "")
+    lines = prompt.splitlines()
+    idx = 0
+    while idx < len(lines):
+        m = _EXEC_SCOPE_HEADER_RE.match(lines[idx])
+        if not m:
+            idx += 1
+            continue
+        inline = (m.group(1) or "").strip()
+        if inline:
+            for part in re.split(r"[,;]+", inline):
+                part_s = part.strip()
+                if part_s:
+                    _add_token(part_s)
+        idx += 1
+        while idx < len(lines):
+            ln = lines[idx]
+            if not ln.strip() or _EXEC_SECTION_STOP_RE.match(ln):
+                break
+            bm = re.match(r"^\s*[-*]\s+(.+)$", ln)
+            if not bm:
+                break
+            item_text = bm.group(1).strip()
+            # Take first path token before explanatory separator (` - `, ` — `, ` (`)
+            item_path = re.split(r"\s+(?:—|--|-)\s+|\s+\(", item_text, maxsplit=1)[0].strip()
+            if item_path:
+                _add_token(item_path)
+            idx += 1
+    return found
+
+
+def _validate_exec_scope(raw_files: list[str], cwd: str) -> tuple[bool, str, list[str]]:
+    """Validate and resolve declared `ao-exec` file allowlist (fail-closed)."""
+    if not raw_files:
+        return (
+            False,
+            "[SCOPED_WRITE_REQUIRED] Native `ao-exec` requires an explicit `Owned files:` allowlist "
+            "in the dispatch prompt (e.g. `Owned files: scripts/foo.py, tests/test_foo.py`).",
+            [],
+        )
+    cwd_real = _safe_realpath(".", cwd)
+    allowed: list[str] = []
+    seen: set[str] = set()
+    for raw in raw_files:
+        s = str(raw or "").strip()
+        if not s or s in (".", "./", "/", "\\") or any(ch in s for ch in ("*", "?", "[", "]", "\x00")):
+            return (
+                False,
+                f"[SCOPED_WRITE_REQUIRED] Invalid or wildcard path {raw!r} in native `ao-exec` scope; "
+                "declare explicit workspace file paths.",
+                [],
+            )
+        resolved = _safe_realpath(s, cwd_real)
+        if resolved == cwd_real or not _is_within_root(resolved, cwd_real):
+            return (
+                False,
+                f"[SCOPED_WRITE_VIOLATION] Declared `ao-exec` path {raw!r} escapes workspace root ({cwd_real}).",
+                [],
+            )
+        if _is_sensitive_exec_path(resolved, cwd_real):
+            return (
+                False,
+                f"[SCOPED_WRITE_VIOLATION] Declared `ao-exec` path {raw!r} targets protected/sensitive path.",
+                [],
+            )
+        norm_str = str(resolved)
+        key = _norm_scope_key(resolved)
+        if key not in seen:
+            seen.add(key)
+            allowed.append(norm_str)
+    if not allowed:
+        return (
+            False,
+            "[SCOPED_WRITE_REQUIRED] Native `ao-exec` requires at least one valid workspace file in `Owned files:`.",
+            [],
+        )
+    return True, "", allowed
+
+
+def _paths_overlap(paths_a: list[str], paths_b: list[str]) -> list[str]:
+    overlaps: list[str] = []
+    for pa in paths_a:
+        p_a = pathlib.Path(pa)
+        for pb in paths_b:
+            p_b = pathlib.Path(pb)
+            if _is_within_root(p_a, p_b) or _is_within_root(p_b, p_a):
+                if pa not in overlaps:
+                    overlaps.append(pa)
+    return overlaps
+
+
+def _exec_scopes_lock():
+    STATE_DIR.mkdir(parents=True, exist_ok=True)
+    return platform_io.file_lock(STATE_DIR / "exec_scopes.lock", fail_open=False)
+
+
+def _exec_pending_file(host: str, conv_id: str) -> pathlib.Path:
+    digest = hashlib.sha256(f"{host}\0{conv_id}".encode("utf-8")).hexdigest()[:24]
+    return STATE_DIR / f"exec_pending_{digest}.json"
+
+
+def _load_active_exec_leases(now: float, *, exclude_agent_id: str = "", host: str = "", conv_id: str = "") -> list[dict[str, Any]]:
+    active: list[dict[str, Any]] = []
+    if not STATE_DIR.is_dir():
+        return active
+    for lf in STATE_DIR.glob("subagent_lease_*.json"):
+        try:
+            data = json.loads(lf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict) or data.get("scoped_write") is not True:
+            continue
+        try:
+            age = now - float(data.get("ts") or 0.0)
+        except (TypeError, ValueError):
+            continue
+        if not (-60.0 <= age < SUBAGENT_LEASE_TTL_SEC):
+            continue
+        if (
+            exclude_agent_id
+            and data.get("agent_id") == exclude_agent_id
+            and data.get("host") == host
+            and data.get("conv_id") == conv_id
+        ):
+            continue
+        active.append(data)
+    return active
+
+
+def _register_native_exec_scope(
+    *,
+    host: str,
+    conv_id: str,
+    cwd: str,
+    allowed_paths: list[str],
+    source: str,
+    agent_id: str = "",
+    now: float | None = None,
+) -> tuple[bool, str, dict[str, Any] | None]:
+    """Validate non-overlap, capture Layer-3 pre-run snapshot, and enqueue or bind scoped-write lease."""
+    ts = float(now if now is not None else time.time())
+    cwd_real = str(_safe_realpath(".", cwd))
+    norm_new = sorted(_norm_scope_key(p) for p in allowed_paths)
+    pfile = _exec_pending_file(host, conv_id)
+
+    try:
+        with _exec_scopes_lock():
+            pending_list: list[dict[str, Any]] = []
+            if pfile.is_file():
+                try:
+                    raw = json.loads(pfile.read_text(encoding="utf-8"))
+                    if isinstance(raw, list):
+                        pending_list = [
+                            item
+                            for item in raw
+                            if isinstance(item, dict) and (ts - float(item.get("ts") or 0.0)) <= EXEC_PENDING_TTL_SEC
+                        ]
+                except Exception:
+                    pending_list = []
+
+            # Paired preToolUse(Task) -> subagentStart with identical scope: pop pending & reuse before_snapshot
+            if source == "subagent_start" and pending_list:
+                for idx, item in enumerate(pending_list):
+                    item_norm = sorted(_norm_scope_key(p) for p in (item.get("allowed_paths") or []))
+                    if item_norm == norm_new and item.get("cwd") == cwd_real:
+                        claimed = pending_list.pop(idx)
+                        _save_atomic(pfile, pending_list)
+                        if agent_id:
+                            _write_subagent_lease(
+                                agent_id,
+                                host,
+                                conv_id,
+                                extra={
+                                    "agent_name": "ao-exec",
+                                    "scoped_write": True,
+                                    "cwd": cwd_real,
+                                    "allowed_paths": list(claimed.get("allowed_paths") or allowed_paths),
+                                    "before_snapshot": claimed.get("before_snapshot") or {},
+                                    "started_at": ts,
+                                },
+                            )
+                        return True, "", claimed
+
+            # Enforce zero overlap with all active ao-exec leases AND other pending scopes
+            for lease in _load_active_exec_leases(ts, exclude_agent_id=agent_id, host=host, conv_id=conv_id):
+                ov = _paths_overlap(allowed_paths, list(lease.get("allowed_paths") or []))
+                if ov:
+                    return (
+                        False,
+                        f"[PARALLEL_WRITE_OVERLAP] Native `ao-exec` scope overlaps active subagent write scope: {', '.join(ov[:4])}.",
+                        None,
+                    )
+            for item in pending_list:
+                ov = _paths_overlap(allowed_paths, list(item.get("allowed_paths") or []))
+                if ov:
+                    return (
+                        False,
+                        f"[PARALLEL_WRITE_OVERLAP] Native `ao-exec` scope overlaps pending subagent write scope: {', '.join(ov[:4])}.",
+                        None,
+                    )
+
+            # Lazy-import snapshot ONLY when ao-exec actually runs (zero startup penalty on hot path)
+            import snapshot as _snapshot
+
+            before_snap = _snapshot.snapshot_workspace(cwd_real)
+            record: dict[str, Any] = {
+                "host": host,
+                "conv_id": conv_id,
+                "agent_name": "ao-exec",
+                "scoped_write": True,
+                "cwd": cwd_real,
+                "allowed_paths": list(allowed_paths),
+                "before_snapshot": before_snap,
+                "ts": ts,
+            }
+            if source == "subagent_start" and agent_id:
+                _write_subagent_lease(agent_id, host, conv_id, extra=record)
+            else:
+                pending_list.append(record)
+                _save_atomic(pfile, pending_list[-16:])
+            return True, "", record
+    except Exception as exc:
+        return (
+            False,
+            f"[SCOPED_WRITE_REQUIRED] Unable to acquire scoped-write lock for native `ao-exec`: {type(exc).__name__}.",
+            None,
+        )
+
+
+def _claim_pending_exec_scope(agent_id: str, host: str, conv_id: str, now: float) -> dict[str, Any] | None:
+    """Bind the oldest fresh pending `ao-exec` scope to ``agent_id`` (for bare SubagentStart or PreToolUse-only hosts)."""
+    pfile = _exec_pending_file(host, conv_id)
+    if not pfile.is_file():
+        return None
+    try:
+        with _exec_scopes_lock():
+            raw = json.loads(pfile.read_text(encoding="utf-8"))
+            if not isinstance(raw, list):
+                return None
+            fresh = [
+                item
+                for item in raw
+                if isinstance(item, dict) and (now - float(item.get("ts") or 0.0)) <= EXEC_PENDING_TTL_SEC
+            ]
+            if not fresh:
+                _save_atomic(pfile, [])
+                return None
+            claimed = fresh.pop(0)
+            _save_atomic(pfile, fresh)
+            if agent_id:
+                _write_subagent_lease(
+                    agent_id,
+                    host,
+                    conv_id,
+                    extra={
+                        "agent_name": "ao-exec",
+                        "scoped_write": True,
+                        "cwd": str(claimed.get("cwd") or ""),
+                        "allowed_paths": list(claimed.get("allowed_paths") or []),
+                        "before_snapshot": claimed.get("before_snapshot") or {},
+                        "started_at": now,
+                    },
+                )
+            return claimed
+    except Exception:
+        return None
+
+
+def _get_active_exec_lease(payload: dict[str, Any], host: str, conv_id: str, now: float) -> dict[str, Any] | None:
+    """Return active scoped-write lease for this subagent call, claiming a pending Codex/bare scope if present."""
+    agent_id = _extract_subagent_id(payload)
+    if agent_id:
+        lease = _load_subagent_lease(agent_id, host, conv_id, now)
+        if isinstance(lease, dict):
+            return lease if lease.get("scoped_write") is True else None
+        # Only claim a pending ao-exec scope if no read-only lease exists for this agent_id
+        claimed = _claim_pending_exec_scope(agent_id, host, conv_id, now)
+        if isinstance(claimed, dict) and claimed.get("scoped_write") is True:
+            return claimed
+        return None
+    # If host marked subagent context without an agent_id, still fail-closed against active ao-exec leases in this session
+    if _is_subagent_context(payload, host, conv_id):
+        matches = [
+            le
+            for le in _load_active_exec_leases(now)
+            if le.get("host") == host and le.get("conv_id") == conv_id
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            return {
+                "scoped_write": True,
+                "ambiguous_parallel_leases": True,
+                "cwd": str(matches[0].get("cwd") or ""),
+                "allowed_paths": [],
+            }
+    return None
+
+
+def _is_safe_exec_verify_segment(seg: str) -> bool:
+    """Allow ONLY read-only inspection or explicit targeted test/lint verification commands inside `ao-exec`."""
+    s = seg.strip()
+    if not s:
+        return False
+    if _EXEC_REDIRECT_RE.search(s) or _EXEC_DANGEROUS_SHELL_RE.search(s):
+        return False
+    if (
+        STRICT_FORBIDDEN_CMD_RE.search(s)
+        or STRICT_FORBIDDEN_FIND_RE.search(s)
+        or STRICT_FORBIDDEN_GIT_BRANCH_RE.search(s)
+    ):
+        return False
+    # Never allow nested `offload.py` or strict flag tampering inside a delegated `ao-exec` worker
+    if _is_safe_offload_invocation(s) or _is_safe_strict_flag_cmd(s):
+        return False
+    if not STRICT_FORBIDDEN_ARG_RE.search(s) and STRICT_SAFE_CMD_RE.search(s):
+        return True
+    try:
+        toks = _split_guard_command(s)
+    except ValueError:
+        return False
+    if not toks:
+        return False
+    # Reject dangerous environment variable overrides (LD_PRELOAD, PYTHONPATH, NODE_OPTIONS, etc.)
+    for raw_tok in toks:
+        if _ENV_ASSIGN_RE.match(raw_tok):
+            env_name = raw_tok.split("=", 1)[0].strip().lower()
+            if env_name in _EXEC_DANGEROUS_ENV_VARS:
+                return False
+    # Never allow shell wrappers (`bash -c`, `sh -c`, `pwsh -c`, `cmd /c`) inside ao-exec verification:
+    # quoted inner pipelines would evade segment-level verification.
+    raw_exe = toks[0].replace("\\", "/").rsplit("/", 1)[-1].lower()
+    raw_exe_base = raw_exe[:-4] if raw_exe.endswith(".exe") else raw_exe
+    if raw_exe_base in _EXEC_SHELL_WRAPPERS:
+        return False
+    # Only allow safe non-shell prefix wrappers (`env`, `time`, `uv run`) with no shell meta chars in args.
+    toks = _unwrap_shell_tokens(toks, depth=0)
+    if not toks:
+        return False
+    low_toks = [t.lower() for t in toks]
+    exe = low_toks[0].replace("\\", "/").rsplit("/", 1)[-1]
+    exe_base = exe[:-4] if exe.endswith(".exe") else exe
+    if exe_base in _EXEC_SHELL_WRAPPERS:
+        return False
+    for tok in low_toks[1:]:
+        if any(ch in tok for ch in (";", "&", "|", ">", "<", "`", "$")):
+            return False
+        if tok in _EXEC_FORBIDDEN_VERIFY_FLAGS or tok.startswith(
+            ("--fix=", "--output=", "--output-file=", "--junitxml=", "--html=", "--cache-file=", "-o")
+        ):
+            return False
+        if _PYTHON_BIN_NAME_RE.match(exe) and tok.startswith("-c"):
+            return False
+
+    if _PYTHON_BIN_NAME_RE.match(exe):
+        idx = 1
+        if exe_base == "py" and idx < len(low_toks) and _PY_LAUNCHER_VER_RE.match(low_toks[idx]):
+            idx += 1
+        if idx + 1 < len(low_toks) and low_toks[idx] == "-m":
+            mod = low_toks[idx + 1]
+            if mod in ("unittest", "pytest", "py_compile", "compileall", "mypy", "flake8"):
+                return True
+            if mod == "ruff" and idx + 2 < len(low_toks) and low_toks[idx + 2] == "check":
+                return True
+        return False
+
+    if exe_base in ("pytest", "mypy", "flake8"):
+        return True
+    if exe_base == "ruff" and len(low_toks) >= 2 and low_toks[1] == "check":
+        return True
+    if exe_base == "cargo" and len(low_toks) >= 2 and low_toks[1] in ("test", "check", "clippy"):
+        return True
+    if exe_base == "go" and len(low_toks) >= 2 and low_toks[1] in ("test", "vet"):
+        return True
+    if exe_base in ("npm", "pnpm", "yarn"):
+        if len(low_toks) >= 2 and low_toks[1] == "test":
+            return True
+        if len(low_toks) >= 3 and low_toks[1] == "run" and low_toks[2] in ("test", "lint", "typecheck", "check"):
+            return True
+        return False
+    if exe_base == "npx" and len(low_toks) >= 2:
+        tool = low_toks[1]
+        if tool == "tsc" and "--noemit" in low_toks[2:]:
+            return True
+        if tool in ("vitest", "jest", "eslint"):
+            return True
+        return False
+    return False
+
+
+def _is_safe_exec_shell_command(cmd: str) -> bool:
+    if not cmd or not cmd.strip():
+        return False
+    if _EXEC_REDIRECT_RE.search(cmd) or _EXEC_DANGEROUS_SHELL_RE.search(cmd):
+        return False
+    segments = _split_shell_segments(cmd)
+    if not segments:
+        return False
+    return all(_is_safe_exec_verify_segment(seg) for seg in segments)
+
+
+def _extract_target_paths(args: dict[str, Any]) -> list[str]:
+    paths: list[str] = []
+    seen: set[str] = set()
+    raw_list = args.get("_paths")
+    if isinstance(raw_list, list):
+        for item in raw_list:
+            s = str(item or "").strip()
+            if s and s not in seen:
+                seen.add(s)
+                paths.append(s)
+    for k in ("Path", "TargetFile", "file_path", "path", "target_file"):
+        v = str(args.get(k) or "").strip()
+        if v and v not in seen:
+            seen.add(v)
+            paths.append(v)
+    return paths
+
+
+def _enforce_native_exec_mutating(
+    tool_name: str,
+    args: dict[str, Any],
+    lease: dict[str, Any],
+    *,
+    host: str,
+    conv_id: str,
+) -> dict[str, Any]:
+    """Mechanically enforce declared `allowed_paths` & verification-only shell inside native `ao-exec`."""
+    lease_cwd = str(lease.get("cwd") or args.get("_cwd") or os.getcwd())
+    if lease.get("ambiguous_parallel_leases"):
+        reason = (
+            "[SCOPED_WRITE_VIOLATION] Multiple parallel native `ao-exec` scopes are active in this session "
+            "without a host-injected `agent_id`; denying fail-closed to prevent cross-scope writes."
+        )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="scoped_write_violation",
+                scene="exec",
+                backend=f"native:{host}",
+                message=reason,
+                cwd=lease_cwd,
+            )
+        )
+        return {"decision": "deny", "reason": reason}
+    cwd_real = _safe_realpath(".", lease_cwd)
+    allowed_list = [str(p) for p in (lease.get("allowed_paths") or []) if str(p).strip()]
+    allowed_keys = {_norm_scope_key(p) for p in allowed_list}
+
+    if tool_name == "run_command":
+        cmd = str(args.get("CommandLine") or "")
+        if _is_safe_exec_shell_command(cmd):
+            return {"decision": "allow"}
+        reason = (
+            "[SCOPED_WRITE_VIOLATION] Native `ao-exec` blocked mutating/unsafe shell command. "
+            "Shell inside `ao-exec` is restricted to read-only inspection and targeted test/lint verification; "
+            "use file-edit tools strictly for declared `Owned files:`."
+        )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="scoped_write_violation",
+                scene="exec",
+                backend=f"native:{host}",
+                message=reason,
+                cwd=lease_cwd,
+            )
+        )
+        return {"decision": "deny", "reason": reason}
+
+    raw_paths = _extract_target_paths(args)
+    if not raw_paths:
+        reason = (
+            "[SCOPED_WRITE_VIOLATION] Native `ao-exec` blocked edit with unresolvable/missing target path."
+        )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="scoped_write_violation",
+                scene="exec",
+                backend=f"native:{host}",
+                message=reason,
+                cwd=lease_cwd,
+            )
+        )
+        return {"decision": "deny", "reason": reason}
+
+    out_of_scope: list[str] = []
+    for raw in raw_paths:
+        resolved = _safe_realpath(raw, cwd_real)
+        if _is_sensitive_exec_path(resolved, cwd_real) or _norm_scope_key(resolved) not in allowed_keys:
+            try:
+                rel = str(resolved.relative_to(cwd_real))
+            except ValueError:
+                rel = str(resolved)
+            out_of_scope.append(rel)
+
+    if out_of_scope:
+        scope_preview = ", ".join(
+            str(pathlib.Path(p).relative_to(cwd_real)) if _is_within_root(pathlib.Path(p), cwd_real) else p
+            for p in allowed_list[:6]
+        )
+        reason = (
+            f"[SCOPED_WRITE_VIOLATION] Native `ao-exec` blocked out-of-scope write to "
+            f"{', '.join(out_of_scope[:6])}. Declared `Owned files:` scope: [{scope_preview}]."
+        )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="scoped_write_violation",
+                scene="exec",
+                backend=f"native:{host}",
+                message=reason,
+                cwd=lease_cwd,
+            )
+        )
+        return {"decision": "deny", "reason": reason}
+
+    return {"decision": "allow"}
+
+
+def _audit_native_exec_stop(lease: dict[str, Any], *, host: str) -> tuple[bool, str]:
+    """Layer-3 SubagentStop snapshot diff audit for native `ao-exec`."""
+    before_snap = lease.get("before_snapshot")
+    lease_cwd = str(lease.get("cwd") or "")
+    allowed_list = [str(p) for p in (lease.get("allowed_paths") or []) if str(p).strip()]
+    if not isinstance(before_snap, dict) or not lease_cwd or not allowed_list:
+        return True, ""
+
+    import snapshot as _snapshot
+
+    cwd_real = _safe_realpath(".", lease_cwd)
+    after_snap = _snapshot.snapshot_workspace(str(cwd_real))
+    changed = _snapshot.diff_workspace_snapshots(before_snap, after_snap)
+    if not changed:
+        return True, ""
+
+    snap_base = cwd_real
+    if after_snap.get("kind") == "git" and after_snap.get("repo_root"):
+        snap_base = _safe_realpath(".", str(after_snap["repo_root"]))
+    elif before_snap.get("kind") == "git" and before_snap.get("repo_root"):
+        snap_base = _safe_realpath(".", str(before_snap["repo_root"]))
+
+    allowed_keys = {_norm_scope_key(p) for p in allowed_list}
+    out_of_scope: list[str] = []
+    for rel in changed:
+        resolved = _safe_realpath(rel, snap_base)
+        if _norm_scope_key(resolved) not in allowed_keys:
+            out_of_scope.append(rel)
+
+    if out_of_scope:
+        reason = (
+            f"[SCOPED_WRITE_VIOLATION] Post-run Layer-3 snapshot detected out-of-scope modification(s) "
+            f"by native `ao-exec`: {', '.join(out_of_scope[:8])}. Review and revert unintended changes."
+        )
+        _record_guard_telemetry(
+            audit.build_guardrail_event(
+                reason="scoped_write_violation",
+                scene="exec",
+                backend=f"native:{host}",
+                message=reason,
+                cwd=str(cwd_real),
+            )
+        )
+        return False, reason
+    return True, ""
 
 
 def _is_subagent_context(payload: dict[str, Any], host: str = "", conv_id: str = "") -> bool:
@@ -1563,6 +2392,62 @@ def _handle_invoke_subagent(
             return {"decision": "deny", "reason": bad_reason}
         rec_scene = str((rec or {}).get("scene") or ao_candidate.removeprefix("ao-"))
         rec_model = model or str((rec or {}).get("model") or "cheap")
+        if rec_scene == "exec" or ao_candidate == "ao-exec":
+            raw_files = _extract_exec_declared_files(args)
+            if not raw_files and round_source == "subagent_start":
+                # Paired PreToolUse(Agent/Task) -> SubagentStart where host sends agent_id + agent_type="ao-exec"
+                # without repeating the original prompt text: claim the validated pending scope atomically.
+                claimed_pending = _claim_pending_exec_scope(
+                    str(args.get("_agent_id") or ""),
+                    host,
+                    conv_id,
+                    time.time(),
+                )
+                if claimed_pending is not None:
+                    return {"decision": "allow", "_exec_lease_bound": True}
+            ok_scope, scope_err, allowed_paths = _validate_exec_scope(raw_files, effective_cwd)
+            if not ok_scope:
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="scoped_write_required",
+                        scene="exec",
+                        backend=f"native:{host}",
+                        model=rec_model,
+                        message=scope_err,
+                        cwd=effective_cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": scope_err}
+            ok_reg, reg_err, _reg_rec = _register_native_exec_scope(
+                host=host,
+                conv_id=conv_id,
+                cwd=effective_cwd,
+                allowed_paths=allowed_paths,
+                source=round_source,
+                agent_id=str(args.get("_agent_id") or ""),
+            )
+            if not ok_reg:
+                _record_guard_telemetry(
+                    audit.build_guardrail_event(
+                        reason="parallel_write_overlap" if "PARALLEL_WRITE_OVERLAP" in reg_err else "scoped_write_required",
+                        scene="exec",
+                        backend=f"native:{host}",
+                        model=rec_model,
+                        message=reg_err,
+                        cwd=effective_cwd,
+                    )
+                )
+                return {"decision": "deny", "reason": reg_err}
+            _record_guard_telemetry(
+                audit.build_native_dispatch_event(
+                    host=host,
+                    scene="exec",
+                    agent_name=ao_candidate,
+                    model=rec_model,
+                    cwd=effective_cwd,
+                )
+            )
+            return {"decision": "allow", "_exec_lease_bound": round_source == "subagent_start"}
         if rec_scene == "review-diff" or ao_candidate == "ao-review-diff":
             allowed_round, round_num = _check_and_increment_native_review_round(
                 host,
@@ -2096,24 +2981,44 @@ def _handle_read_file(args: dict[str, Any], conv_id: str, host: str = "antigravi
 def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
     """Evaluate a normalized hook payload and return host-formatted response dict."""
     host, name, args, conv_id = normalize_payload(payload)
+    now = time.time()
     if name == "_subagent_stop":
-        if args.get("_agent_id"):
-            _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
-        return format_response(host, "allow")
+        agent_id = str(args.get("_agent_id") or "")
+        if agent_id:
+            lease = _load_subagent_lease(agent_id, host, conv_id, now)
+            _clear_subagent_lease(agent_id, host, conv_id)
+            if isinstance(lease, dict) and lease.get("scoped_write") is True:
+                ok_stop, stop_reason = _audit_native_exec_stop(lease, host=host)
+                if not ok_stop:
+                    return format_response(host, "deny", stop_reason, event_name="SubagentStop")
+        return format_response(host, "allow", event_name="SubagentStop")
+    if name == "_post_tool_audit":
+        exec_lease = _get_active_exec_lease(payload, host, conv_id, now)
+        if exec_lease is not None and _extract_target_paths(args):
+            res_post = _enforce_native_exec_mutating("edit_file", args, exec_lease, host=host, conv_id=conv_id)
+            if res_post.get("decision") == "deny":
+                return format_response(host, "deny", str(res_post.get("reason") or ""), event_name="PostToolUse")
+        return format_response(host, "allow", event_name="PostToolUse")
     if name == "_subagent_start":
         has_gate_fields = any(
             str(args.get(k) or "").strip() for k in ("Model", "Prompt", "SubagentType", "Role")
         )
+        exec_lease_bound = False
         if has_gate_fields:
             # Paired preToolUse(Task) + subagentStart deduplicates via pending_starts,
-            # while standalone subagentStart (e.g. direct @ao-review-diff) is still capped.
+            # while standalone subagentStart (e.g. direct @ao-review-diff / @ao-exec) is still capped.
             res = _handle_invoke_subagent(args, host=host, conv_id=conv_id, round_source="subagent_start")
             if res.get("decision") == "deny":
                 if args.get("_agent_id"):
                     _clear_subagent_lease(str(args["_agent_id"]), host, conv_id)
                 return format_response(host, "deny", str(res.get("reason") or ""))
-        if args.get("_agent_id"):
-            _write_subagent_lease(str(args["_agent_id"]), host, conv_id)
+            exec_lease_bound = bool(res.get("_exec_lease_bound"))
+        if args.get("_agent_id") and not exec_lease_bound:
+            # ONLY claim a pending ao-exec scope on a genuinely bare SubagentStart (no SubagentType/Role/Prompt);
+            # never let a parallel read-only subagent (e.g. ao-research) steal ao-exec's pending scope!
+            claimed = None if has_gate_fields else _claim_pending_exec_scope(str(args["_agent_id"]), host, conv_id, now)
+            if claimed is None:
+                _write_subagent_lease(str(args["_agent_id"]), host, conv_id)
         return format_response(host, "allow")
     if name == "invoke_subagent":
         # NEVER exempt invoke_subagent via _is_subagent_context: nested subagent spawns
@@ -2124,11 +3029,16 @@ def evaluate_payload(payload: dict[str, Any]) -> dict[str, Any]:
             return format_response(host, "allow")
         res = _handle_read_file(args, conv_id, host=host)
     elif name in ("edit_file", "write_file", "run_command"):
-        # Exempt subagent contexts from Balanced Brain burst nudges ONLY;
-        # NEVER bypass STRICT LEAD MODE hard blocks on writes/edits/mutating shell.
-        if not _is_strict_mode(conv_id) and _is_subagent_context(payload, host, conv_id):
+        # Opt-in native `ao-exec` scoped-write enforcement (#80) runs BEFORE any subagent exemption!
+        exec_lease = _get_active_exec_lease(payload, host, conv_id, now)
+        if exec_lease is not None:
+            res = _enforce_native_exec_mutating(name, args, exec_lease, host=host, conv_id=conv_id)
+        elif not _is_strict_mode(conv_id) and _is_subagent_context(payload, host, conv_id):
+            # Exempt read-only subagent contexts from Balanced Brain burst nudges ONLY;
+            # NEVER bypass STRICT LEAD MODE hard blocks on writes/edits/mutating shell.
             return format_response(host, "allow")
-        res = _handle_mutating(name, args, conv_id, host=host)
+        else:
+            res = _handle_mutating(name, args, conv_id, host=host)
     else:
         res = {"decision": "allow"}
     return format_response(host, str(res.get("decision") or "allow"), str(res.get("reason") or ""))
