@@ -42,17 +42,25 @@ RELEASE_TAG_PREFIX = "https://github.com/JazzuLu/agent-offload/releases/tag/"
 SEMVER_RE = re.compile(r"^v?([0-9]+)\.([0-9]+)\.([0-9]+)$")
 
 CACHE_SCHEMA_VERSION = 1
+UPGRADE_STATE_SCHEMA_VERSION = 1
 CACHE_FILENAME = "update_check.json"
 LOCK_FILENAME = "update_check.lock"
 DEBOUNCE_FILENAME = "update_check.debounce"
+UPGRADE_STATE_FILENAME = "auto_upgrade.json"
+UPGRADE_LOCK_FILENAME = "auto_upgrade.lock"
+UPGRADE_DEBOUNCE_FILENAME = "auto_upgrade.debounce"
 
 SUCCESS_TTL_SEC = 12 * 3600
 ERROR_BACKOFF_SEC = 3600
 REFRESH_DEBOUNCE_SEC = 60
+UPGRADE_DEBOUNCE_SEC = 120
 HTTP_TIMEOUT_SEC = 3.0
 
 EXPLICIT_OPT_OUT_VARS = ("AGENT_OFFLOAD_NO_UPDATE_CHECK",)
+AUTO_UPDATE_ENV_VAR = "AGENT_OFFLOAD_AUTO_UPDATE"
 AUTO_NO_NETWORK_VARS = ("DO_NOT_TRACK", "CI", "GITHUB_ACTIONS", "PYTEST_CURRENT_TEST")
+VALID_UPDATE_MODES = ("auto", "notify", "off")
+CHANGELOG_TAG_URL_TEMPLATE = "https://github.com/JazzuLu/agent-offload/releases/tag/v{version}"
 
 _THREAD_LOCK = threading.Lock()
 _LAST_THREAD_SPAWN: dict[str, float] = {}
@@ -133,20 +141,55 @@ def _load_config_safe(config: dict[str, Any] | None = None) -> dict[str, Any]:
         return {}
 
 
+def resolve_update_mode(
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> str:
+    """Resolve effective update mode: ``'auto'`` | ``'notify'`` | ``'off'`` (default ``'notify'``).
+
+    Precedence:
+    1. ``AGENT_OFFLOAD_NO_UPDATE_CHECK`` truthy -> ``'off'``.
+    2. ``config.update_check.enabled is False`` or ``mode == 'off'`` -> ``'off'``.
+    3. ``AGENT_OFFLOAD_AUTO_UPDATE`` env override (truthy -> ``'auto'``, falsey -> ``'notify'``).
+    4. ``config.update_check.mode`` if valid, else ``'notify'``.
+    """
+    e = env if env is not None else os.environ
+    for var in EXPLICIT_OPT_OUT_VARS:
+        if _is_truthy(e.get(var)):
+            return "off"
+    cfg = _load_config_safe(config)
+    uc = cfg.get("update_check")
+    mode = "notify"
+    if isinstance(uc, dict):
+        if uc.get("enabled") is False:
+            return "off"
+        raw_mode = str(uc.get("mode") or "").strip().lower()
+        if raw_mode in VALID_UPDATE_MODES:
+            if raw_mode == "off":
+                return "off"
+            mode = raw_mode
+    raw_env = e.get(AUTO_UPDATE_ENV_VAR)
+    if raw_env is not None and raw_env.strip() != "":
+        return "auto" if _is_truthy(raw_env) else "notify"
+    return mode
+
+
 def is_explicitly_disabled(
     config: dict[str, Any] | None = None,
     env: Mapping[str, str] | None = None,
 ) -> bool:
     """True when user explicitly disabled update reminders via env var or config.json."""
-    e = env if env is not None else os.environ
-    for var in EXPLICIT_OPT_OUT_VARS:
-        if _is_truthy(e.get(var)):
-            return True
-    cfg = _load_config_safe(config)
-    uc = cfg.get("update_check")
-    if isinstance(uc, dict) and uc.get("enabled") is False:
-        return True
-    return False
+    return resolve_update_mode(config=config, env=env) == "off"
+
+
+def is_auto_upgrade_enabled(
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """True when seamless background auto-upgrade is enabled and network checks are allowed."""
+    return resolve_update_mode(config=config, env=env) == "auto" and not is_remote_check_disabled(
+        config=config, env=env
+    )
 
 
 def is_remote_check_disabled(
@@ -233,6 +276,96 @@ def save_cache(
     with platform_io.file_lock(lock_path, fail_open=True):
         _atomic_write_json(cache_path, payload)
     return cache_path
+
+
+def load_upgrade_state(state_dir: str | pathlib.Path | None = None) -> dict[str, Any] | None:
+    """Read local ``auto_upgrade.json`` state/notice file (<1ms, zero network)."""
+    st_dir = resolve_state_dir(state_dir)
+    path = st_dir / UPGRADE_STATE_FILENAME
+    if not path.is_file():
+        return None
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(raw, dict):
+            return None
+        return raw
+    except Exception:
+        return None
+
+
+def save_upgrade_state(
+    payload: dict[str, Any],
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    preserve_notified: bool = True,
+) -> pathlib.Path:
+    """Atomically persist ``auto_upgrade.json`` under an exclusive metadata lock.
+
+    When ``preserve_notified=True``, re-reads the latest on-disk ``pending_notice``
+    inside the lock so a concurrent ``mark_upgrade_notified()`` from CLI/MCP is
+    never clobbered by a stale snapshot unless a brand-new upgrade version replaces it.
+    """
+    st_dir = resolve_state_dir(state_dir)
+    st_dir.mkdir(parents=True, exist_ok=True)
+    lock_path = st_dir / LOCK_FILENAME
+    state_path = st_dir / UPGRADE_STATE_FILENAME
+    with platform_io.file_lock(lock_path, fail_open=False):
+        merged = dict(payload)
+        if preserve_notified and state_path.is_file():
+            try:
+                disk_raw = json.loads(state_path.read_text(encoding="utf-8"))
+            except Exception:
+                disk_raw = None
+            if isinstance(disk_raw, dict):
+                disk_pn = disk_raw.get("pending_notice")
+                new_pn = merged.get("pending_notice")
+                if isinstance(disk_pn, dict):
+                    disk_to = normalize_semver(str(disk_pn.get("to_version") or ""))
+                    new_to = normalize_semver(str(new_pn.get("to_version") or "")) if isinstance(new_pn, dict) else None
+                    # Preserve concurrent notified=True when targeting the same version or when
+                    # this write isn't introducing a strictly newer upgrade notice.
+                    if new_pn is None or (disk_to and new_to == disk_to and disk_pn.get("notified") is True):
+                        merged["pending_notice"] = disk_pn
+                    elif disk_to and new_to and is_newer(disk_to, new_to):
+                        merged["pending_notice"] = disk_pn
+        _atomic_write_json(state_path, merged)
+    return state_path
+
+
+def mark_upgrade_notified(
+    to_version: str,
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> bool:
+    """Mark the pending post-upgrade notice for ``to_version`` as notified (idempotent, atomic)."""
+    norm_to = normalize_semver(to_version)
+    if not norm_to:
+        return False
+    ts = float(now if now is not None else time.time())
+    st_dir = resolve_state_dir(state_dir)
+    state_path = st_dir / UPGRADE_STATE_FILENAME
+    if not state_path.is_file():
+        return False
+    lock_path = st_dir / LOCK_FILENAME
+    try:
+        with platform_io.file_lock(lock_path, fail_open=False):
+            raw = json.loads(state_path.read_text(encoding="utf-8"))
+            if not isinstance(raw, dict):
+                return False
+            pn = raw.get("pending_notice")
+            if not isinstance(pn, dict):
+                return False
+            if normalize_semver(str(pn.get("to_version") or "")) != norm_to:
+                return False
+            if pn.get("notified") is True:
+                return False
+            pn["notified"] = True
+            pn["notified_at"] = round(ts, 3)
+            _atomic_write_json(state_path, raw)
+            return True
+    except Exception:
+        return False
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -374,7 +507,84 @@ def _claim_refresh_debounce_ts(state_dir: pathlib.Path, *, now: float) -> bool:
         return False
 
 
-def _trigger_async_refresh(mode: str, state_dir: pathlib.Path, *, now: float) -> bool:
+def _claim_upgrade_debounce_ts(state_dir: pathlib.Path, *, now: float) -> bool:
+    """File-locked debounce returning True iff we should spawn a background auto-upgrade now."""
+    try:
+        state_dir.mkdir(parents=True, exist_ok=True)
+        lock_path = state_dir / LOCK_FILENAME
+        stamp_path = state_dir / UPGRADE_DEBOUNCE_FILENAME
+        with platform_io.file_lock(lock_path, fail_open=True):
+            if stamp_path.is_file():
+                try:
+                    raw = json.loads(stamp_path.read_text(encoding="utf-8"))
+                    prev = float(raw.get("ts") or 0.0) if isinstance(raw, dict) else 0.0
+                    if (now - prev) < UPGRADE_DEBOUNCE_SEC:
+                        return False
+                except Exception:
+                    pass
+            _atomic_write_json(stamp_path, {"ts": round(now, 3)})
+            return True
+    except Exception:
+        return False
+
+
+def _trigger_async_upgrade(
+    *,
+    target_version: str,
+    launch_root: pathlib.Path,
+    state_dir: pathlib.Path,
+    now: float,
+    upg_state: dict[str, Any] | None = None,
+) -> bool:
+    """Spawn a detached one-shot ``auto_upgrade.py --apply --background`` child process."""
+    norm_ver = normalize_semver(target_version)
+    if not norm_ver:
+        return False
+    if isinstance(upg_state, dict):
+        try:
+            next_retry = float(upg_state.get("next_retry_after") or 0.0)
+        except (TypeError, ValueError):
+            next_retry = 0.0
+        if next_retry > now:
+            return False
+    auto_script = pathlib.Path(__file__).resolve().parent / "auto_upgrade.py"
+    if not auto_script.is_file():
+        return False
+    if not _claim_upgrade_debounce_ts(state_dir, now=now):
+        return False
+    try:
+        cmd = [
+            sys.executable,
+            str(auto_script),
+            "--apply",
+            "--background",
+            "--target-version",
+            norm_ver,
+            "--launch-root",
+            str(launch_root),
+            "--state-dir",
+            str(state_dir),
+        ]
+        platform_io.spawn_detached_worker(
+            cmd,
+            cwd=str(state_dir),
+            env=os.environ.copy(),
+            timeout=5.0,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _trigger_async_refresh(
+    mode: str,
+    state_dir: pathlib.Path,
+    *,
+    now: float,
+    launch_root: pathlib.Path | None = None,
+    auto_upgrade: bool = False,
+) -> bool:
+    root = launch_root if launch_root is not None else DEFAULT_LAUNCH_ROOT
     if mode == "thread":
         key = str(state_dir)
         mono = time.monotonic()
@@ -386,7 +596,23 @@ def _trigger_async_refresh(mode: str, state_dir: pathlib.Path, *, now: float) ->
 
         def _worker() -> None:
             try:
-                refresh_cache(state_dir=state_dir)
+                res = refresh_cache(state_dir=state_dir)
+                latest = normalize_semver(str(res.get("latest_version") or ""))
+                disk_v = read_disk_plugin_version(root)
+                if (
+                    auto_upgrade
+                    and latest
+                    and disk_v
+                    and is_newer(latest, disk_v)
+                    and not is_version_snoozed(latest)
+                ):
+                    _trigger_async_upgrade(
+                        target_version=latest,
+                        launch_root=root,
+                        state_dir=state_dir,
+                        now=time.time(),
+                        upg_state=load_upgrade_state(state_dir),
+                    )
             except Exception:
                 pass
 
@@ -404,6 +630,8 @@ def _trigger_async_refresh(mode: str, state_dir: pathlib.Path, *, now: float) ->
                 "--refresh",
                 "--state-dir",
                 str(state_dir),
+                "--launch-root",
+                str(root),
             ]
             platform_io.spawn_detached_worker(
                 cmd,
@@ -441,16 +669,21 @@ def check_update_status(
     config: dict[str, Any] | None = None,
     env: Mapping[str, str] | None = None,
     trigger_async: str | None = None,
+    consume_notice: bool = False,
     lang: str = "en",
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Cache-only (<2ms) update & restart status check.
+    """Cache-only (<2ms) update, auto-upgrade & restart status check.
 
     Precedence:
-    1. Explicit opt-out (``AGENT_OFFLOAD_NO_UPDATE_CHECK=1`` or ``config.update_check.enabled=false``) -> ``disabled``.
-    2. Local disk ``plugin.json`` version > ``running_version`` -> ``restart_required`` (highest priority).
-    3. Cached remote ``latest_version`` > ``running_version`` (not snoozed) -> ``update_available``.
-    4. Otherwise -> ``up_to_date`` (or ``snoozed``).
+    1. Explicit opt-out (``AGENT_OFFLOAD_NO_UPDATE_CHECK=1`` or ``mode='off'``/``enabled=false``) -> ``disabled``.
+    2. Local disk ``plugin.json`` version > ``running_version`` -> ``restart_required`` (highest priority;
+       combines with pending auto-upgrade metadata without consuming the one-time notice).
+    3. Unnotified ``pending_notice`` matching active ``running_version`` -> ``just_upgraded`` (one-time;
+       marked notified when ``consume_notice=True``).
+    4. Cached remote ``latest_version`` > ``running_version`` (not snoozed) -> ``update_available``
+       (triggers detached ``auto_upgrade.py`` when ``mode='auto'`` and ``trigger_async`` is active).
+    5. Otherwise -> ``up_to_date`` (or ``snoozed``).
     """
     ts = float(now if now is not None else time.time())
     root = pathlib.Path(launch_root) if launch_root is not None else DEFAULT_LAUNCH_ROOT
@@ -458,28 +691,61 @@ def check_update_status(
     disk_ver = read_disk_plugin_version(root)
     cur_ver = normalize_semver(running_version) or disk_ver or "0.0.0"
 
+    cfg = _load_config_safe(config)
+    mode = resolve_update_mode(config=cfg, env=env)
+
     base: dict[str, Any] = {
         "status": "up_to_date",
+        "mode": mode,
         "running_version": cur_ver,
         "disk_version": disk_ver,
         "latest_version": None,
         "receipt_segment": None,
         "action_hint": "",
         "refresh_triggered": False,
+        "upgrade_triggered": False,
+        "upgraded_from": None,
+        "changelog_url": None,
         "checked_at": None,
         "remote_disabled": False,
     }
 
-    cfg = _load_config_safe(config)
-    if is_explicitly_disabled(config=cfg, env=env):
+    if mode == "off":
         base["status"] = "disabled"
         base["remote_disabled"] = True
         return base
+
+    upg_state = load_upgrade_state(st_dir)
+    pending = upg_state.get("pending_notice") if isinstance(upg_state, dict) else None
+    if not isinstance(pending, dict):
+        pending = None
 
     # 1) Restart required (local disk plugin.json newer than running process; zero network)
     if disk_ver and is_newer(disk_ver, cur_ver):
         base["status"] = "restart_required"
         base["latest_version"] = disk_ver
+        if (
+            pending
+            and not pending.get("notified")
+            and normalize_semver(str(pending.get("to_version") or "")) == disk_ver
+        ):
+            from_v = normalize_semver(str(pending.get("from_version") or "")) or cur_ver
+            cl_url = CHANGELOG_TAG_URL_TEMPLATE.format(version=disk_ver)
+            base["upgraded_from"] = from_v
+            base["changelog_url"] = cl_url
+            base["receipt_segment"] = f"↻ Upgraded v{from_v}→v{disk_ver} on disk (restart MCP)"
+            if lang == "zh":
+                base["action_hint"] = (
+                    f"已在后台自动升级到 v{disk_ver}（当前进程仍运行 v{cur_ver}），重启宿主 / MCP Server 后生效。"
+                    f"更新日志: {cl_url}"
+                )
+            else:
+                base["action_hint"] = (
+                    f"Auto-upgraded to v{disk_ver} on disk (running v{cur_ver}); restart your host / MCP server to activate. "
+                    f"Changelog: {cl_url}"
+                )
+            return base
+
         base["receipt_segment"] = f"↻ v{disk_ver} on disk (restart MCP)"
         if lang == "zh":
             base["action_hint"] = (
@@ -491,7 +757,26 @@ def check_update_status(
             )
         return base
 
-    # 2) Remote release check (cache-only on hot path; optional async refresh if stale)
+    # 2) One-time post-upgrade notice once the upgraded version is active
+    if pending and not pending.get("notified"):
+        to_v = normalize_semver(str(pending.get("to_version") or ""))
+        from_v = normalize_semver(str(pending.get("from_version") or ""))
+        if to_v and from_v and to_v == cur_ver and is_newer(to_v, from_v):
+            cl_url = CHANGELOG_TAG_URL_TEMPLATE.format(version=to_v)
+            base["status"] = "just_upgraded"
+            base["latest_version"] = to_v
+            base["upgraded_from"] = from_v
+            base["changelog_url"] = cl_url
+            base["receipt_segment"] = f"✨ Upgraded v{from_v}→v{to_v}"
+            if lang == "zh":
+                base["action_hint"] = f"agent-offload 已自动升级 v{from_v} → v{to_v}。更新日志: {cl_url}"
+            else:
+                base["action_hint"] = f"agent-offload auto-upgraded v{from_v} → v{to_v}. Changelog: {cl_url}"
+            if consume_notice:
+                mark_upgrade_notified(to_v, state_dir=st_dir, now=ts)
+            return base
+
+    # 3) Remote release check (cache-only on hot path; optional async refresh & auto-upgrade)
     remote_off = is_remote_check_disabled(config=cfg, env=env)
     base["remote_disabled"] = remote_off
     cache = load_cache(st_dir)
@@ -499,7 +784,13 @@ def check_update_status(
         base["checked_at"] = cache.get("checked_at")
 
     if not remote_off and trigger_async in ("thread", "subprocess") and not _is_cache_fresh(cache, now=ts):
-        base["refresh_triggered"] = _trigger_async_refresh(trigger_async, st_dir, now=ts)
+        base["refresh_triggered"] = _trigger_async_refresh(
+            trigger_async,
+            st_dir,
+            now=ts,
+            launch_root=root,
+            auto_upgrade=(mode == "auto"),
+        )
 
     cached_ver = normalize_semver(str(cache.get("latest_version") or "")) if isinstance(cache, dict) else None
     if cached_ver:
@@ -508,10 +799,23 @@ def check_update_status(
             if is_version_snoozed(cached_ver, config=cfg):
                 base["status"] = "snoozed"
                 return base
+            if mode == "auto" and not remote_off and trigger_async in ("thread", "subprocess"):
+                base["upgrade_triggered"] = _trigger_async_upgrade(
+                    target_version=cached_ver,
+                    launch_root=root,
+                    state_dir=st_dir,
+                    now=ts,
+                    upg_state=upg_state,
+                )
             base["status"] = "update_available"
             base["receipt_segment"] = f"⬆ v{cached_ver} available"
             hint = _upgrade_hint(root, lang=lang)
-            if lang == "zh":
+            if base["upgrade_triggered"]:
+                if lang == "zh":
+                    base["action_hint"] = f"发现新版本 v{cached_ver}（当前 v{cur_ver}），已启动后台自动升级。"
+                else:
+                    base["action_hint"] = f"Update available: v{cached_ver} (current v{cur_ver}); background auto-upgrade started."
+            elif lang == "zh":
                 base["action_hint"] = f"发现新版本 v{cached_ver}（当前 v{cur_ver}）：{hint}。"
             else:
                 base["action_hint"] = f"Update available: v{cached_ver} (current v{cur_ver}). {hint}."
@@ -523,11 +827,23 @@ def check_update_status(
 def update_config_prefs(
     *,
     enabled: bool | None = None,
+    mode: str | None = None,
     snooze_version: str | None = None,
     clear_snooze: bool = False,
     config_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Persist ``update_check`` preferences in user ``config.json`` atomically."""
+    norm_mode: str | None = None
+    if mode is not None:
+        norm_mode = str(mode).strip().lower()
+        if norm_mode not in VALID_UPDATE_MODES:
+            raise ValueError(
+                f"Invalid update_check mode: {mode!r} (expected one of {', '.join(VALID_UPDATE_MODES)})"
+            )
+        if enabled is not None:
+            if (norm_mode == "off" and enabled is True) or (norm_mode != "off" and enabled is False):
+                raise ValueError(f"Conflicting update_check preferences: mode={norm_mode!r}, enabled={enabled!r}")
+
     cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
     data: dict[str, Any] = {}
     if cfg_p.is_file():
@@ -541,8 +857,15 @@ def update_config_prefs(
     if not isinstance(uc, dict):
         uc = {}
         data["update_check"] = uc
-    if enabled is not None:
+    if norm_mode is not None:
+        uc["mode"] = norm_mode
+        uc["enabled"] = norm_mode != "off"
+    elif enabled is not None:
         uc["enabled"] = bool(enabled)
+        if not enabled:
+            uc["mode"] = "off"
+        elif str(uc.get("mode") or "").strip().lower() == "off":
+            uc["mode"] = "notify"
     if clear_snooze:
         uc.pop("snooze_version", None)
         uc.pop("snoozed_versions", None)
@@ -558,11 +881,7 @@ def update_config_prefs(
 def format_update_notice_line(status: dict[str, Any], *, lang: str = "en") -> str:
     """Render a concise 1-line human notice for CLI/show/update views (empty when none)."""
     st = status.get("status")
-    if st == "restart_required":
-        seg = status.get("receipt_segment") or ""
-        hint = status.get("action_hint") or ""
-        return f"⚡ Update: {seg} — {hint}" if hint else f"⚡ Update: {seg}"
-    if st == "update_available":
+    if st in ("restart_required", "just_upgraded", "update_available"):
         seg = status.get("receipt_segment") or ""
         hint = status.get("action_hint") or ""
         return f"⚡ Update: {seg} — {hint}" if hint else f"⚡ Update: {seg}"
@@ -573,12 +892,31 @@ def _cli_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="agent-offload background update-check helper")
     parser.add_argument("--refresh", action="store_true", help="Probe GitHub latest release redirect and update cache")
     parser.add_argument("--state-dir", default=None, help="Override state directory")
+    parser.add_argument("--launch-root", default=None, help="Override installation root path")
     parser.add_argument("--timeout", type=float, default=HTTP_TIMEOUT_SEC)
     args = parser.parse_args(argv)
     if args.refresh:
         if is_remote_check_disabled():
             return 0
-        refresh_cache(state_dir=args.state_dir, timeout=args.timeout)
+        res = refresh_cache(state_dir=args.state_dir, timeout=args.timeout)
+        latest = normalize_semver(str(res.get("latest_version") or ""))
+        root = pathlib.Path(args.launch_root) if args.launch_root else DEFAULT_LAUNCH_ROOT
+        st_dir = resolve_state_dir(args.state_dir)
+        disk_v = read_disk_plugin_version(root)
+        if (
+            is_auto_upgrade_enabled()
+            and latest
+            and disk_v
+            and is_newer(latest, disk_v)
+            and not is_version_snoozed(latest)
+        ):
+            _trigger_async_upgrade(
+                target_version=latest,
+                launch_root=root,
+                state_dir=st_dir,
+                now=time.time(),
+                upg_state=load_upgrade_state(st_dir),
+            )
         return 0
     return 0
 

@@ -345,32 +345,47 @@ def _clamp_batch_tasks(tasks: list[dict[str, Any]], max_concurrency: int) -> lis
     return out
 
 
-def _current_update_status() -> dict[str, Any]:
+def _current_update_status(*, consume_notice: bool = False) -> dict[str, Any]:
     """Cache-only (<2ms) update/restart check; refreshes stale cache lazily on a daemon thread."""
     try:
         return update_check.check_update_status(
             running_version=SERVER_INFO["version"],
             launch_root=LAUNCH_ROOT,
             trigger_async="thread",
+            consume_notice=consume_notice,
         )
     except Exception:
         return {"status": "up_to_date", "receipt_segment": None}
 
 
+def _consume_emitted_upgrade_notice(upd: dict[str, Any]) -> None:
+    """Mark a one-time ``just_upgraded`` notice as notified only when actually returned to the caller."""
+    if upd.get("status") == "just_upgraded" and upd.get("latest_version"):
+        try:
+            update_check.mark_upgrade_notified(str(upd["latest_version"]))
+        except Exception:
+            pass
+
+
 def _attach_json_update_notice(payload: Any, upd: dict[str, Any]) -> Any:
-    """Attach structured update_notice to JSON dict payloads ONLY when an update/restart is active."""
+    """Attach structured update_notice to JSON dict payloads ONLY when an update/restart/upgrade notice is active."""
     if not isinstance(payload, dict):
         return payload
-    if upd.get("status") not in ("update_available", "restart_required"):
+    if upd.get("status") not in ("update_available", "restart_required", "just_upgraded"):
         return payload
     out = dict(payload)
-    out["update_notice"] = {
+    notice: dict[str, Any] = {
         "status": upd.get("status"),
         "running_version": upd.get("running_version"),
         "latest_version": upd.get("latest_version"),
         "receipt": upd.get("receipt_segment"),
         "action_hint": upd.get("action_hint"),
     }
+    if upd.get("upgraded_from"):
+        notice["upgraded_from"] = upd.get("upgraded_from")
+    if upd.get("changelog_url"):
+        notice["changelog_url"] = upd.get("changelog_url")
+    out["update_notice"] = notice
     return out
 
 
@@ -393,6 +408,7 @@ def _handle_tool_call(
                     caller="mcp",
                     is_tty=False,
                 )
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(info, upd), ensure_ascii=False)}],
                     "isError": False,
@@ -430,6 +446,7 @@ def _handle_tool_call(
                     worktree=bool(args.get("worktree", False)),
                     verify_cmd=args.get("verify_cmd"),
                 )
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(info, upd), ensure_ascii=False)}],
                     "isError": False,
@@ -465,6 +482,7 @@ def _handle_tool_call(
                         on_progress=emitter.update if progress_token is not None else None,
                         cancel_event=cancel_event,
                     )
+                    _consume_emitted_upgrade_notice(upd)
                     return {
                         "content": [{"type": "text", "text": cres.format_for_brain(update_notice=upd_seg)}],
                         "isError": not cres.ok,
@@ -500,6 +518,7 @@ def _handle_tool_call(
                 if cancel_event is not None:
                     run_kwargs["cancel_event"] = cancel_event
                 res = run_offload(**run_kwargs)
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": res.format_for_brain(update_notice=upd_seg)}],
                     "isError": not (res.ok or res.partial),
@@ -535,6 +554,7 @@ def _handle_tool_call(
                 items = run_batch(**batch_kwargs)
                 platform_io.touch_last_offload_marker(cwd=args.get("cwd"))
                 wall_ms = int(round((time.monotonic() - t0) * 1000))
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [
                         {
@@ -552,6 +572,7 @@ def _handle_tool_call(
             job_id = args.get("job_id")
             if action == "status":
                 view = jobs.job_status(str(job_id) if job_id else None)
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(view, upd), ensure_ascii=False)}],
                     "isError": False,
@@ -560,6 +581,7 @@ def _handle_tool_call(
                 if not job_id:
                     raise OffloadPolicyError("`job_id` is required for offload_job(action='result').")
                 payload = jobs.job_result(str(job_id))
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(payload, upd), ensure_ascii=False)}],
                     "isError": False,
@@ -568,6 +590,7 @@ def _handle_tool_call(
                 if not job_id:
                     raise OffloadPolicyError("`job_id` is required for offload_job(action='cancel').")
                 view = jobs.cancel_job(str(job_id))
+                _consume_emitted_upgrade_notice(upd)
                 return {
                     "content": [{"type": "text", "text": json.dumps(_attach_json_update_notice(view, upd), ensure_ascii=False)}],
                     "isError": False,

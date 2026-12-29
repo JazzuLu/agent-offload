@@ -1149,7 +1149,7 @@ function renderUpdateBadge() {
   const el = document.getElementById('updateBadge');
   if (!el) return;
   const upd = (snap && snap.update) || {};
-  if ((upd.status === 'update_available' || upd.status === 'restart_required') && upd.receipt_segment) {
+  if ((upd.status === 'update_available' || upd.status === 'restart_required' || upd.status === 'just_upgraded') && upd.receipt_segment) {
     el.textContent = upd.receipt_segment;
     el.title = upd.action_hint || '';
     el.style.display = 'inline-block';

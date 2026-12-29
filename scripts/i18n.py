@@ -239,7 +239,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.cmd_trust": "- Pin repo scenes / inspect UI: `python3 {script} trust-repo [<dir>]` | `python3 {script} ui`",
         "show.cmd_policy": "- Standalone guard policy: `python3 {script} policy show|set|clear`",
         "show.cmd_init_host": "- Host-native cheap subagents (zero external CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
-        "show.cmd_update": "- Check updates / snooze: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
+        "show.cmd_update": "- Check / configure updates: `python3 {script} update [--check|--mode auto|notify|off|--apply|--snooze <X.Y.Z>]`",
         # ---- uninstall ----------------------------------------------------
         "uninstall.header_dry": "# agent-offload `uninstall` (dry-run preview — no files modified)",
         "uninstall.header_done": "# agent-offload `uninstall` complete",
@@ -460,7 +460,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "show.cmd_trust": "- 信任项目场景 / 看板: `python3 {script} trust-repo [<dir>]` | `python3 {script} ui`",
         "show.cmd_policy": "- 独立护栏策略: `python3 {script} policy show|set|clear`",
         "show.cmd_init_host": "- 宿主原生便宜子代理 (零外部 CLI): `python3 {script} init-host <cursor|claude-code|codex|antigravity> --mode native`",
-        "show.cmd_update": "- 检查更新 / 静音提醒: `python3 {script} update [--check|--snooze <X.Y.Z>|--disable]`",
+        "show.cmd_update": "- 检查 / 配置更新: `python3 {script} update [--check|--mode auto|notify|off|--apply|--snooze <X.Y.Z>]`",
         # ---- uninstall ----------------------------------------------------
         "uninstall.header_dry": "# agent-offload `uninstall`（干跑预览 — 未修改任何文件）",
         "uninstall.header_done": "# agent-offload `uninstall` 已完成",

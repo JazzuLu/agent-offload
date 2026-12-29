@@ -26,6 +26,7 @@ LEAF_MODULES = frozenset({
     "acp_client.py",
     "api_client.py",
     "audit.py",
+    "auto_upgrade.py",
     "backends.py",
     "budget.py",
     "build_mcpb.py",
@@ -116,16 +117,20 @@ class ArchitectureGateTests(unittest.TestCase):
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_update_check_leaf_allowlist_and_pre_tool_guard_exclusion(self) -> None:
-        """Issue #82 invariants: update_check is a strict leaf and NEVER imported by pre_tool_guard."""
+        """Issue #82/#128 invariants: update_check & auto_upgrade are strict leaves and NEVER imported by pre_tool_guard."""
         allowed_local = {"backends", "platform_io"}
+        allowed_upgrade = {"platform_io", "update_check"}
         sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
         violations: list[str] = []
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "update_check.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/update_check.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "auto_upgrade.py"):
+            if mod in sibling_mods and mod not in allowed_upgrade:
+                violations.append(f"scripts/auto_upgrade.py:{lineno} imports disallowed sibling '{mod}'")
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
-            if mod == "update_check":
-                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'update_check'")
+            if mod in ("update_check", "auto_upgrade"):
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_catalog_sync_leaf_allowlist_and_pre_tool_guard_exclusion(self) -> None:
