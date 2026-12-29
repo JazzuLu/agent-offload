@@ -115,6 +115,7 @@ def ensure_private_dir(path: pathlib.Path) -> None:
 
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, threading.RLock] = {}
+_TRY_LOCKS: dict[str, threading.Lock] = {}
 
 
 def _get_thread_lock(lock_path: pathlib.Path) -> threading.RLock:
@@ -127,6 +128,19 @@ def _get_thread_lock(lock_path: pathlib.Path) -> threading.RLock:
         if lock is None:
             lock = threading.RLock()
             _THREAD_LOCKS[key] = lock
+        return lock
+
+
+def _get_nonblocking_thread_lock(lock_path: pathlib.Path) -> threading.Lock:
+    try:
+        key = str(lock_path.resolve())
+    except OSError:
+        key = str(lock_path)
+    with _THREAD_LOCKS_GUARD:
+        lock = _TRY_LOCKS.get(key)
+        if lock is None:
+            lock = threading.Lock()
+            _TRY_LOCKS[key] = lock
         return lock
 
 
@@ -211,6 +225,88 @@ def file_lock(
                         os.close(fd)
                     except OSError:
                         pass
+
+
+@contextlib.contextmanager
+def try_file_lock(lock_path: pathlib.Path) -> Iterator[bool]:
+    """Non-blocking exclusive cross-thread AND cross-process lock on ``lock_path``.
+
+    Yields ``True`` iff the lock was acquired immediately; yields ``False``
+    without blocking when another thread (including same-thread re-entry) or
+    process holds the lock, or if the lock file cannot be opened.
+    """
+    tlock = _get_nonblocking_thread_lock(lock_path)
+    if not tlock.acquire(blocking=False):
+        yield False
+        return
+    fd: int | None = None
+    locked_posix = False
+    locked_win = False
+    acquired = False
+    try:
+        ensure_private_dir(lock_path.parent)
+        open_flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(lock_path), open_flags, 0o600)
+        if not is_windows() and fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            locked_posix = True
+            acquired = True
+        elif is_windows() and msvcrt is not None:
+            try:
+                size = os.fstat(fd).st_size
+            except OSError:
+                size = 0
+            if size == 0:
+                try:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    os.write(fd, b"\0")
+                except OSError:
+                    pass
+            os.lseek(fd, 0, os.SEEK_SET)
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+            locked_win = True
+            acquired = True
+        else:
+            # Fail closed if no cross-process OS locking primitive is available.
+            acquired = False
+    except OSError:
+        acquired = False
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            fd = None
+
+    if not acquired:
+        if fd is not None:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            fd = None
+        tlock.release()
+        yield False
+        return
+
+    try:
+        yield True
+    finally:
+        if fd is not None:
+            try:
+                if locked_posix and fcntl is not None:
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+                elif locked_win and msvcrt is not None:
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+            except OSError:
+                pass
+            finally:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+        tlock.release()
 
 
 def _is_transient_replace_error(exc: OSError) -> bool:

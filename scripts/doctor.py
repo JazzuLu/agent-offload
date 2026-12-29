@@ -668,20 +668,29 @@ def check_update_availability(
     status = st.get("status")
     cur = st.get("running_version") or "unknown"
     latest = st.get("latest_version")
+    mode = st.get("mode") or "notify"
     if status == "restart_required":
         return _check(
             "release_update",
             "Release & update status",
             "WARN",
-            f"v{latest} is installed on disk while running v{cur}.",
+            f"v{latest} is installed on disk while running v{cur} (mode={mode}).",
             st.get("action_hint") or "Restart your host / MCP server to load the new version.",
+        )
+    if status == "just_upgraded":
+        upgraded_from = st.get("upgraded_from") or "previous"
+        return _check(
+            "release_update",
+            "Release & update status",
+            "PASS",
+            f"Auto-upgraded v{upgraded_from} → v{cur} (mode={mode}).",
         )
     if status == "update_available":
         return _check(
             "release_update",
             "Release & update status",
             "WARN",
-            f"New release v{latest} available (current v{cur}).",
+            f"New release v{latest} available (current v{cur}, mode={mode}).",
             st.get("action_hint") or "Pull latest changes or re-run installer, then restart your host/MCP session.",
         )
     if status == "disabled":
@@ -696,9 +705,9 @@ def check_update_availability(
             "release_update",
             "Release & update status",
             "PASS",
-            f"v{cur} (v{latest} snoozed in config.json).",
+            f"v{cur} (v{latest} snoozed in config.json, mode={mode}).",
         )
-    detail = f"v{cur} is up to date" + (f" (cached latest v{latest})." if latest else " (no cached remote check yet).")
+    detail = f"v{cur} is up to date [mode={mode}]" + (f" (cached latest v{latest})." if latest else " (no cached remote check yet).")
     return _check("release_update", "Release & update status", "PASS", detail)
 
 

@@ -360,9 +360,11 @@ def _cli() -> int:
 
     pupd = sub.add_parser(
         "update",
-        help="Check release update status or configure version snooze / opt-out preferences",
+        help="Check release update status, configure auto/notify/off mode, snooze, or apply upgrade",
     )
     pupd.add_argument("--check", action="store_true", help="Force a live redirect check against GitHub releases/latest")
+    pupd.add_argument("--mode", choices=["auto", "notify", "off"], default=None, help="Set update mode in config.json: auto | notify | off")
+    pupd.add_argument("--apply", action="store_true", help="Run a safe lock-protected upgrade immediately")
     pupd.add_argument("--snooze", default=None, metavar="X.Y.Z", help="Snooze update reminder for a specific SemVer version")
     pupd.add_argument("--clear-snooze", action="store_true", help="Clear any snoozed version")
     pupd.add_argument("--disable", action="store_true", help="Disable automatic update checks in config.json")
@@ -503,10 +505,11 @@ def _cli() -> int:
     lang = resolve_lang(getattr(args, "lang", None))
     import jobs
 
-    def _cli_update_status(*, allow_refresh: bool = True) -> dict[str, Any]:
+    def _cli_update_status(*, allow_refresh: bool = True, consume_notice: bool = False) -> dict[str, Any]:
         return _update_check.check_update_status(
             state_dir=job_store.STATE_DIR,
             trigger_async="subprocess" if allow_refresh else None,
+            consume_notice=consume_notice,
             lang=lang,
         )
 
@@ -855,11 +858,12 @@ def _cli() -> int:
                     print("Tune apply rejected:\n- " + "\n- ".join(app.get("errors") or []), file=sys.stderr)
             return 0 if app["ok"] else 1
         if args.cmd == "update":
-            if args.disable or args.enable or args.snooze or args.clear_snooze:
+            if args.disable or args.enable or args.mode or args.snooze or args.clear_snooze:
                 enabled_arg = False if args.disable else (True if args.enable else None)
                 try:
                     pref_res = _update_check.update_config_prefs(
                         enabled=enabled_arg,
+                        mode=args.mode,
                         snooze_version=args.snooze,
                         clear_snooze=args.clear_snooze,
                     )
@@ -870,11 +874,36 @@ def _cli() -> int:
                 else:
                     print(f"Updated update_check preferences in {pref_res['config_path']}: {pref_res['update_check']}")
                 return 0
+            if args.apply:
+                import auto_upgrade as _auto_upgrade
+
+                apply_res = _auto_upgrade.run_auto_upgrade(
+                    state_dir=job_store.STATE_DIR,
+                    force=True,
+                )
+                if args.json:
+                    print(json.dumps(apply_res, ensure_ascii=False, indent=2))
+                else:
+                    st_name = apply_res.get("status")
+                    if st_name == "upgraded":
+                        print(
+                            f"✨ Upgraded v{apply_res.get('from_version')} → v{apply_res.get('to_version')} "
+                            f"({apply_res.get('install_mode')})"
+                        )
+                    elif st_name == "noop":
+                        print(f"agent-offload v{apply_res.get('from_version')} is already up to date.")
+                    else:
+                        print(
+                            f"Auto-upgrade {st_name}: {apply_res.get('reason')} "
+                            f"(current v{apply_res.get('from_version')})"
+                        )
+                return 0 if apply_res.get("ok") else 1
             if args.check:
                 _update_check.refresh_cache(state_dir=job_store.STATE_DIR)
             st = _update_check.check_update_status(
                 state_dir=job_store.STATE_DIR,
                 trigger_async=None,
+                consume_notice=not args.json,
                 lang=lang,
             )
             if args.json:
@@ -886,8 +915,9 @@ def _cli() -> int:
                 else:
                     cur = st.get("running_version")
                     latest = st.get("latest_version")
+                    mode_str = st.get("mode") or "notify"
                     suffix = f" (latest cached: v{latest})" if latest else ""
-                    print(f"agent-offload v{cur} — {st.get('status')}{suffix}")
+                    print(f"agent-offload v{cur} — {st.get('status')} [mode={mode_str}]{suffix}")
             return 0
         if args.cmd == "discover":
             if args.json:
@@ -902,7 +932,7 @@ def _cli() -> int:
             if args.json:
                 print(json.dumps(build_show_payload(args.cwd), ensure_ascii=False, indent=2))
             else:
-                upd = _cli_update_status()
+                upd = _cli_update_status(consume_notice=True)
                 notice_line = _update_check.format_update_notice_line(upd, lang=lang) or None
                 print(format_show_report(args.cwd, lang=lang, update_notice_line=notice_line))
             return 0
@@ -1187,7 +1217,7 @@ def _cli() -> int:
                 if args.json:
                     print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2))
                 else:
-                    upd_seg = _cli_update_status().get("receipt_segment")
+                    upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
                     print(cres.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
                 return 0 if cres.ok else 1
             res = run_offload(
@@ -1218,7 +1248,7 @@ def _cli() -> int:
             if args.json:
                 print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
             else:
-                upd_seg = _cli_update_status().get("receipt_segment")
+                upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
                 print(res.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
             return 0 if res.ok else 1
         if args.cmd == "batch":
@@ -1228,7 +1258,7 @@ def _cli() -> int:
             if args.json:
                 print(json.dumps({lbl: r.to_dict() for lbl, r in items}, ensure_ascii=False, indent=2))
             else:
-                upd_seg = _cli_update_status().get("receipt_segment")
+                upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
                 print(format_batch_for_brain(items, update_notice=upd_seg, lang=getattr(args, "lang", None)))
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
@@ -1263,7 +1293,7 @@ def _cli() -> int:
                 print(json.dumps(summary, ensure_ascii=False, indent=2))
             else:
                 print(format_stats_report(summary, lang=lang, breakdown=bool(args.breakdown)))
-                notice_line = _update_check.format_update_notice_line(_cli_update_status(), lang=lang)
+                notice_line = _update_check.format_update_notice_line(_cli_update_status(consume_notice=True), lang=lang)
                 if notice_line:
                     print("\n" + notice_line)
             return 0
@@ -1333,7 +1363,7 @@ def _cli() -> int:
                     print(json.dumps(payload, ensure_ascii=False, indent=2))
                 else:
                     print(jobs.format_result(payload))
-                    notice_line = _update_check.format_update_notice_line(_cli_update_status(), lang=lang)
+                    notice_line = _update_check.format_update_notice_line(_cli_update_status(consume_notice=True), lang=lang)
                     if notice_line:
                         print("\n" + notice_line)
                 return 0 if payload.get("ready") else 3

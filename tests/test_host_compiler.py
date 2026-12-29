@@ -798,12 +798,12 @@ class HostNativeCompilerTests(unittest.TestCase):
         en_out = runner.format_show_report(str(self.repo), lang="en")
         self.assertIn("Dispatch mode:", en_out)
         self.assertIn("init-host <cursor|claude-code|codex|antigravity> --mode native", en_out)
-        self.assertIn("update [--check|--snooze <X.Y.Z>|--disable]", en_out)
+        self.assertIn("update [--check|--mode auto|notify|off|--apply|--snooze <X.Y.Z>]", en_out)
 
         zh_out = runner.format_show_report(str(self.repo), lang="zh")
         self.assertIn("派工模式:", zh_out)
         self.assertIn("init-host <cursor|claude-code|codex|antigravity> --mode native", zh_out)
-        self.assertIn("update [--check|--snooze <X.Y.Z>|--disable]", zh_out)
+        self.assertIn("update [--check|--mode auto|notify|off|--apply|--snooze <X.Y.Z>]", zh_out)
 
         payload = runner.build_show_payload(str(self.repo))
         self.assertIn("init_host", payload["commands"])
