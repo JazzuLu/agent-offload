@@ -1715,6 +1715,7 @@ def install_plugin(
             dl_url = str(reg_entry.get("download_url") or "").strip()
             if local_src and pathlib.Path(local_src).expanduser().is_dir():
                 src_path = pathlib.Path(local_src).expanduser()
+                source_display = f"registry:{source}"
                 commit_sha = reg_entry.get("commit_sha")
                 expected_sha256 = expected_sha256 or reg_entry.get("tree_sha256")
             elif dl_url:
@@ -1934,36 +1935,161 @@ def update_plugin(
     config_dir: str | pathlib.Path | None = None,
     state_root: str | pathlib.Path | None = None,
     approve_escalation: bool = False,
+    refresh_remote: bool = False,
+    skip_dev: bool = False,
+    custom_registries: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Re-install/update one or all installed plugins from their recorded local source."""
+    """Safely update one or all installed plugins (local directory or remote registry tarball).
+
+    Security invariants:
+    - Never silently approves privilege escalations (``approve_escalation=False`` blocks via
+      ``PrivilegeEscalationError`` and records the plugin under ``escalations_blocked``).
+    - Respects ``yanked_security`` status in registry cache (skipped & reported).
+    - Skips ``dev`` plugins when ``skip_dev=True`` (used by background auto-upgrade).
+    - Remote updates verify dual SHA-256 (``archive_sha256`` + ``tree_sha256``) via ``install_plugin(pid)``.
+    """
     cfg_dir = default_config_dir(config_dir)
     lock_data = load_lockfile(cfg_dir)
     targets = [plugin_id] if plugin_id else sorted(lock_data["plugins"].keys())
     updated: list[dict[str, Any]] = []
+    upgraded_details: list[dict[str, Any]] = []
+    up_to_date: list[str] = []
+    skipped: list[dict[str, str]] = []
+    escalations_blocked: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
+
+    # Best-effort registry cache refresh when updating remote plugins
+    if refresh_remote:
+        has_remote_target = any(
+            isinstance(lock_data["plugins"].get(pid), dict)
+            and not (skip_dev and bool(lock_data["plugins"][pid].get("dev", False)))
+            and not (
+                str(lock_data["plugins"][pid].get("source", ""))
+                and pathlib.Path(str(lock_data["plugins"][pid].get("source", ""))).is_dir()
+            )
+            for pid in targets
+        )
+        if has_remote_target:
+            try:
+                refresh_registry_cache(
+                    state_root=state_root,
+                    custom_registries=custom_registries,
+                )
+            except Exception:
+                pass
+
+    reg_cache = load_registry_cache(state_root)
+    reg_entries = reg_cache.get("entries") if isinstance(reg_cache, dict) else {}
+    if not isinstance(reg_entries, dict):
+        reg_entries = {}
 
     for pid in targets:
         entry = lock_data["plugins"].get(pid)
         if not isinstance(entry, dict):
             errors.append({"id": pid, "error": f"Plugin not installed: {pid}"})
             continue
+        is_dev = bool(entry.get("dev", False))
+        if skip_dev and is_dev:
+            skipped.append({"id": pid, "reason": "dev_plugin"})
+            continue
+
+        old_version = str(entry.get("version") or "")
+        old_sha = str(entry.get("tree_sha256") or "")
         src = str(entry.get("source", ""))
-        if not src or not pathlib.Path(src).is_dir():
+        is_local_dir = bool(src) and not src.startswith(("http://", "https://")) and pathlib.Path(src).is_dir()
+
+        if is_local_dir:
+            try:
+                res = install_plugin(
+                    src,
+                    config_dir=cfg_dir,
+                    state_root=state_root,
+                    dev=is_dev,
+                    approve_escalation=approve_escalation,
+                )
+                plug = res["plugin"]
+                updated.append(plug)
+                if plug.get("version") != old_version or plug.get("tree_sha256") != old_sha:
+                    upgraded_details.append({
+                        "id": pid,
+                        "from_version": old_version,
+                        "to_version": str(plug.get("version") or ""),
+                    })
+                else:
+                    up_to_date.append(pid)
+            except PrivilegeEscalationError as exc:
+                escalations_blocked.append({
+                    "id": pid,
+                    "from_version": old_version,
+                    "to_version": old_version,
+                    "escalations": list(exc.escalations),
+                })
+                errors.append({"id": pid, "error": str(exc)})
+            except PluginYankedError as exc:
+                skipped.append({"id": pid, "reason": "yanked_security"})
+                errors.append({"id": pid, "error": str(exc)})
+            except PluginError as exc:
+                errors.append({"id": pid, "error": str(exc)})
+            continue
+
+        # Remote registry-backed plugin update
+        reg_entry = reg_entries.get(pid)
+        if not isinstance(reg_entry, dict):
             errors.append({"id": pid, "error": f"Recorded source unavailable: {src}"})
             continue
+        if reg_entry.get("status") == "yanked_security":
+            skipped.append({"id": pid, "reason": "yanked_security"})
+            errors.append({"id": pid, "error": f"[PLUGIN_YANKED_SECURITY] {pid}: {reg_entry.get('yank_reason') or 'security revocation'}"})
+            continue
+        if reg_entry.get("status") == "planned":
+            skipped.append({"id": pid, "reason": "planned"})
+            continue
+
+        reg_ver = str(reg_entry.get("version") or "")
+        reg_tree_sha = str(reg_entry.get("tree_sha256") or "")
+        # Already at latest pinned version & tree hash -> zero-download noop
+        if reg_ver and reg_ver == old_version and (not reg_tree_sha or reg_tree_sha == old_sha):
+            up_to_date.append(pid)
+            continue
+
         try:
             res = install_plugin(
-                src,
+                pid,
                 config_dir=cfg_dir,
                 state_root=state_root,
-                dev=bool(entry.get("dev", False)),
+                dev=is_dev,
                 approve_escalation=approve_escalation,
             )
-            updated.append(res["plugin"])
+            plug = res["plugin"]
+            updated.append(plug)
+            upgraded_details.append({
+                "id": pid,
+                "from_version": old_version,
+                "to_version": str(plug.get("version") or reg_ver),
+            })
+        except PrivilegeEscalationError as exc:
+            escalations_blocked.append({
+                "id": pid,
+                "from_version": old_version,
+                "to_version": reg_ver,
+                "escalations": list(exc.escalations),
+            })
+            errors.append({"id": pid, "error": str(exc)})
+        except PluginYankedError as exc:
+            skipped.append({"id": pid, "reason": "yanked_security"})
+            errors.append({"id": pid, "error": str(exc)})
         except PluginError as exc:
             errors.append({"id": pid, "error": str(exc)})
 
-    return {"ok": len(errors) == 0, "updated": updated, "errors": errors}
+    return {
+        "ok": len(errors) == 0,
+        "updated": updated,
+        "upgraded_details": upgraded_details,
+        "up_to_date": up_to_date,
+        "skipped": skipped,
+        "escalations_blocked": escalations_blocked,
+        "errors": errors,
+    }
 
 
 def _find_dangling_config_refs(plugin_id: str, user_config: dict[str, Any] | None) -> list[str]:

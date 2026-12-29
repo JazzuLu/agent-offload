@@ -119,7 +119,7 @@ class ArchitectureGateTests(unittest.TestCase):
     def test_update_check_leaf_allowlist_and_pre_tool_guard_exclusion(self) -> None:
         """Issue #82/#128 invariants: update_check & auto_upgrade are strict leaves and NEVER imported by pre_tool_guard."""
         allowed_local = {"backends", "platform_io"}
-        allowed_upgrade = {"platform_io", "update_check"}
+        allowed_upgrade = {"platform_io", "plugin_registry", "update_check"}
         sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
         violations: list[str] = []
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "update_check.py"):

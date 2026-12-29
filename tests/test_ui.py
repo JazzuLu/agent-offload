@@ -599,6 +599,7 @@ class PluginsCenterAndCspTests(unittest.TestCase):
 
     def test_per_request_nonce_csp_headers_and_plugins_api_mutations(self) -> None:
         import http.client
+        import os
         import plugin_registry as pr
 
         with tempfile.TemporaryDirectory() as td:
@@ -751,6 +752,63 @@ class PluginsCenterAndCspTests(unittest.TestCase):
                     conn.close()
                     self.assertEqual(resp.status, 403, blocked_path)
                     self.assertEqual(b["error"], "cli_only_mutation")
+
+                # 7) POST /api/update/prefs updates mode & plugins_auto_update with auth; GET returns 404; invalid returns 400
+                cfg_file = cdir / "config.json"
+                with mock.patch.dict(os.environ, {"AGENT_OFFLOAD_CONFIG": str(cfg_file)}, clear=False):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", "/api/update/prefs", headers={"X-Offload-Token": token})
+                    resp = conn.getresponse()
+                    resp.read()
+                    conn.close()
+                    self.assertEqual(resp.status, 404)
+
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        "/api/update/prefs",
+                        body=json.dumps({"mode": "auto", "plugins_auto_update": False}),
+                        headers={"Content-Type": "application/json"},
+                    )
+                    resp = conn.getresponse()
+                    resp.read()
+                    conn.close()
+                    self.assertEqual(resp.status, 403)
+
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        "/api/update/prefs",
+                        body=json.dumps({"mode": "auto", "plugins_auto_update": False}),
+                        headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                    )
+                    resp = conn.getresponse()
+                    ok_body = json.loads(resp.read().decode("utf-8"))
+                    conn.close()
+                    self.assertEqual(resp.status, 200, ok_body)
+                    self.assertTrue(ok_body["ok"])
+                    self.assertEqual(ok_body["update_check"]["mode"], "auto")
+                    self.assertFalse(ok_body["update_check"]["plugins_auto_update"])
+                    self.assertEqual(ok_body["update"]["mode"], "auto")
+                    self.assertFalse(ok_body["update"]["plugins_auto_update"])
+
+                    # Invalid mode / non-boolean plugins_auto_update rejected with 400
+                    for bad_payload in (
+                        {"mode": "bogus"},
+                        {"plugins_auto_update": "yes"},
+                        {},
+                    ):
+                        conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                        conn.request(
+                            "POST",
+                            "/api/update/prefs",
+                            body=json.dumps(bad_payload),
+                            headers={"X-Offload-Token": token, "Content-Type": "application/json"},
+                        )
+                        resp = conn.getresponse()
+                        resp.read()
+                        conn.close()
+                        self.assertEqual(resp.status, 400, bad_payload)
             finally:
                 server.shutdown()
                 server.server_close()

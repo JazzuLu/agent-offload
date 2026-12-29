@@ -58,6 +58,7 @@ HTTP_TIMEOUT_SEC = 3.0
 
 EXPLICIT_OPT_OUT_VARS = ("AGENT_OFFLOAD_NO_UPDATE_CHECK",)
 AUTO_UPDATE_ENV_VAR = "AGENT_OFFLOAD_AUTO_UPDATE"
+PLUGINS_AUTO_UPDATE_ENV_VAR = "AGENT_OFFLOAD_PLUGINS_AUTO_UPDATE"
 AUTO_NO_NETWORK_VARS = ("DO_NOT_TRACK", "CI", "GITHUB_ACTIONS", "PYTEST_CURRENT_TEST")
 VALID_UPDATE_MODES = ("auto", "notify", "off")
 CHANGELOG_TAG_URL_TEMPLATE = "https://github.com/JazzuLu/agent-offload/releases/tag/v{version}"
@@ -192,6 +193,22 @@ def is_auto_upgrade_enabled(
     )
 
 
+def resolve_plugins_auto_update(
+    config: dict[str, Any] | None = None,
+    env: Mapping[str, str] | None = None,
+) -> bool:
+    """Resolve whether installed non-dev plugins should also auto-upgrade (default ``True``)."""
+    e = env if env is not None else os.environ
+    raw_env = e.get(PLUGINS_AUTO_UPDATE_ENV_VAR)
+    if raw_env is not None and raw_env.strip() != "":
+        return _is_truthy(raw_env)
+    cfg = _load_config_safe(config)
+    uc = cfg.get("update_check")
+    if isinstance(uc, dict) and "plugins_auto_update" in uc:
+        return bool(uc.get("plugins_auto_update"))
+    return True
+
+
 def is_remote_check_disabled(
     config: dict[str, Any] | None = None,
     env: Mapping[str, str] | None = None,
@@ -321,13 +338,50 @@ def save_upgrade_state(
                 new_pn = merged.get("pending_notice")
                 if isinstance(disk_pn, dict):
                     disk_to = normalize_semver(str(disk_pn.get("to_version") or ""))
+                    disk_from = normalize_semver(str(disk_pn.get("from_version") or ""))
                     new_to = normalize_semver(str(new_pn.get("to_version") or "")) if isinstance(new_pn, dict) else None
-                    # Preserve concurrent notified=True when targeting the same version or when
-                    # this write isn't introducing a strictly newer upgrade notice.
-                    if new_pn is None or (disk_to and new_to == disk_to and disk_pn.get("notified") is True):
+                    new_from = normalize_semver(str(new_pn.get("from_version") or "")) if isinstance(new_pn, dict) else None
+                    try:
+                        disk_ts = float(disk_pn.get("upgraded_at") or 0.0)
+                        new_ts = float(new_pn.get("upgraded_at") or 0.0) if isinstance(new_pn, dict) else 0.0
+                    except (TypeError, ValueError):
+                        disk_ts, new_ts = 0.0, 0.0
+                    # Preserve concurrent notified=True when targeting the same notice event
+                    # or when this write isn't introducing a strictly newer upgrade notice.
+                    if new_pn is None:
+                        merged["pending_notice"] = disk_pn
+                    elif disk_pn.get("notified") is True and new_ts <= disk_ts and (not new_to or not disk_to or not is_newer(new_to, disk_to)):
                         merged["pending_notice"] = disk_pn
                     elif disk_to and new_to and is_newer(disk_to, new_to):
                         merged["pending_notice"] = disk_pn
+                    elif (
+                        isinstance(new_pn, dict)
+                        and not disk_pn.get("notified")
+                        and disk_to
+                        and disk_from
+                        and is_newer(disk_to, disk_from)
+                        and new_to == disk_to
+                        and (not new_from or not is_newer(new_to, new_from))
+                    ):
+                        # Plugins-only update while an unnotified core upgrade notice is still pending:
+                        # preserve the core from_version->to_version span and merge upgraded plugins.
+                        combined = dict(disk_pn)
+                        seen_plugs: dict[str, dict[str, Any]] = {}
+                        for p in (disk_pn.get("plugins") or []):
+                            if isinstance(p, dict) and p.get("id"):
+                                seen_plugs[str(p["id"])] = p
+                        for p in (new_pn.get("plugins") or []):
+                            if isinstance(p, dict) and p.get("id"):
+                                seen_plugs[str(p["id"])] = p
+                        combined["plugins"] = list(seen_plugs.values())
+                        seen_esc: dict[str, Any] = {}
+                        for item in (disk_pn.get("escalations_blocked") or []) + (new_pn.get("escalations_blocked") or []):
+                            key = str(item.get("id") if isinstance(item, dict) else item)
+                            if key:
+                                seen_esc[key] = item
+                        combined["escalations_blocked"] = list(seen_esc.values())
+                        combined["upgraded_at"] = max(disk_ts, new_ts)
+                        merged["pending_notice"] = combined
         _atomic_write_json(state_path, merged)
     return state_path
 
@@ -535,14 +589,16 @@ def _trigger_async_upgrade(
     state_dir: pathlib.Path,
     now: float,
     upg_state: dict[str, Any] | None = None,
+    plugins_only: bool = False,
 ) -> bool:
     """Spawn a detached one-shot ``auto_upgrade.py --apply --background`` child process."""
     norm_ver = normalize_semver(target_version)
     if not norm_ver:
         return False
     if isinstance(upg_state, dict):
+        retry_key = "plugins_next_retry_after" if plugins_only else "next_retry_after"
         try:
-            next_retry = float(upg_state.get("next_retry_after") or 0.0)
+            next_retry = float(upg_state.get(retry_key) or 0.0)
         except (TypeError, ValueError):
             next_retry = 0.0
         if next_retry > now:
@@ -565,6 +621,8 @@ def _trigger_async_upgrade(
             "--state-dir",
             str(state_dir),
         ]
+        if plugins_only:
+            cmd.append("--plugins-only")
         platform_io.spawn_detached_worker(
             cmd,
             cwd=str(state_dir),
@@ -583,6 +641,7 @@ def _trigger_async_refresh(
     now: float,
     launch_root: pathlib.Path | None = None,
     auto_upgrade: bool = False,
+    plugins_auto_update: bool = True,
 ) -> bool:
     root = launch_root if launch_root is not None else DEFAULT_LAUNCH_ROOT
     if mode == "thread":
@@ -599,20 +658,24 @@ def _trigger_async_refresh(
                 res = refresh_cache(state_dir=state_dir)
                 latest = normalize_semver(str(res.get("latest_version") or ""))
                 disk_v = read_disk_plugin_version(root)
-                if (
-                    auto_upgrade
-                    and latest
-                    and disk_v
-                    and is_newer(latest, disk_v)
-                    and not is_version_snoozed(latest)
-                ):
-                    _trigger_async_upgrade(
-                        target_version=latest,
-                        launch_root=root,
-                        state_dir=state_dir,
-                        now=time.time(),
-                        upg_state=load_upgrade_state(state_dir),
-                    )
+                if auto_upgrade and disk_v:
+                    if latest and is_newer(latest, disk_v) and not is_version_snoozed(latest):
+                        _trigger_async_upgrade(
+                            target_version=latest,
+                            launch_root=root,
+                            state_dir=state_dir,
+                            now=time.time(),
+                            upg_state=load_upgrade_state(state_dir),
+                        )
+                    elif plugins_auto_update:
+                        _trigger_async_upgrade(
+                            target_version=disk_v,
+                            launch_root=root,
+                            state_dir=state_dir,
+                            now=time.time(),
+                            upg_state=load_upgrade_state(state_dir),
+                            plugins_only=True,
+                        )
             except Exception:
                 pass
 
@@ -693,10 +756,12 @@ def check_update_status(
 
     cfg = _load_config_safe(config)
     mode = resolve_update_mode(config=cfg, env=env)
+    plugins_auto = resolve_plugins_auto_update(config=cfg, env=env)
 
     base: dict[str, Any] = {
         "status": "up_to_date",
         "mode": mode,
+        "plugins_auto_update": plugins_auto,
         "running_version": cur_ver,
         "disk_version": disk_ver,
         "latest_version": None,
@@ -705,9 +770,12 @@ def check_update_status(
         "refresh_triggered": False,
         "upgrade_triggered": False,
         "upgraded_from": None,
+        "upgraded_plugins": [],
+        "escalation_blocked_plugins": [],
         "changelog_url": None,
         "checked_at": None,
         "remote_disabled": False,
+        "last_upgrade": None,
     }
 
     if mode == "off":
@@ -716,6 +784,13 @@ def check_update_status(
         return base
 
     upg_state = load_upgrade_state(st_dir)
+    if isinstance(upg_state, dict):
+        base["last_upgrade"] = {
+            "status": upg_state.get("last_status"),
+            "reason": upg_state.get("last_reason"),
+            "install_mode": upg_state.get("install_mode"),
+            "attempt_at": upg_state.get("last_attempt_at"),
+        }
     pending = upg_state.get("pending_notice") if isinstance(upg_state, dict) else None
     if not isinstance(pending, dict):
         pending = None
@@ -757,21 +832,67 @@ def check_update_status(
             )
         return base
 
-    # 2) One-time post-upgrade notice once the upgraded version is active
+    # 2) One-time post-upgrade notice once the upgraded version (or plugin wave) is active
     if pending and not pending.get("notified"):
         to_v = normalize_semver(str(pending.get("to_version") or ""))
         from_v = normalize_semver(str(pending.get("from_version") or ""))
-        if to_v and from_v and to_v == cur_ver and is_newer(to_v, from_v):
-            cl_url = CHANGELOG_TAG_URL_TEMPLATE.format(version=to_v)
+        raw_plugs = pending.get("plugins")
+        plugs: list[dict[str, str]] = []
+        if isinstance(raw_plugs, list):
+            for p in raw_plugs:
+                if isinstance(p, dict) and isinstance(p.get("id"), str):
+                    plugs.append({
+                        "id": str(p["id"]),
+                        "from_version": str(p.get("from_version") or ""),
+                        "to_version": str(p.get("to_version") or ""),
+                    })
+        raw_esc = pending.get("escalations_blocked")
+        esc_ids = [
+            str(item.get("id") or item)
+            for item in (raw_esc if isinstance(raw_esc, list) else [])
+            if (isinstance(item, dict) and item.get("id")) or isinstance(item, str)
+        ]
+        core_upgraded = bool(to_v and from_v and to_v == cur_ver and is_newer(to_v, from_v))
+        plugins_only_upgraded = bool(to_v == cur_ver and len(plugs) > 0 and not core_upgraded)
+
+        if core_upgraded or plugins_only_upgraded:
             base["status"] = "just_upgraded"
             base["latest_version"] = to_v
-            base["upgraded_from"] = from_v
-            base["changelog_url"] = cl_url
-            base["receipt_segment"] = f"✨ Upgraded v{from_v}→v{to_v}"
-            if lang == "zh":
-                base["action_hint"] = f"agent-offload 已自动升级 v{from_v} → v{to_v}。更新日志: {cl_url}"
+            base["upgraded_plugins"] = plugs
+            base["escalation_blocked_plugins"] = esc_ids
+            n_plug = len(plugs)
+            plug_noun = "plugin" if n_plug == 1 else "plugins"
+            plug_list_txt = ", ".join(f"{p['id']}@{p['to_version']}" if p["to_version"] else p["id"] for p in plugs[:4])
+            if n_plug > 4:
+                plug_list_txt += f" (+{n_plug - 4})"
+
+            if core_upgraded:
+                cl_url = CHANGELOG_TAG_URL_TEMPLATE.format(version=to_v)
+                base["upgraded_from"] = from_v
+                base["changelog_url"] = cl_url
+                plug_seg = f" + {n_plug} {plug_noun}" if n_plug > 0 else ""
+                base["receipt_segment"] = f"✨ Upgraded v{from_v}→v{to_v}{plug_seg}"
+                if lang == "zh":
+                    p_note = f"（并同步更新 {n_plug} 个插件：{plug_list_txt}）" if n_plug > 0 else ""
+                    base["action_hint"] = f"agent-offload 已自动升级 v{from_v} → v{to_v}{p_note}。更新日志: {cl_url}"
+                else:
+                    p_note = f" (+ {n_plug} {plug_noun}: {plug_list_txt})" if n_plug > 0 else ""
+                    base["action_hint"] = f"agent-offload auto-upgraded v{from_v} → v{to_v}{p_note}. Changelog: {cl_url}"
             else:
-                base["action_hint"] = f"agent-offload auto-upgraded v{from_v} → v{to_v}. Changelog: {cl_url}"
+                base["upgraded_from"] = cur_ver
+                base["receipt_segment"] = f"✨ Upgraded {n_plug} {plug_noun}"
+                if lang == "zh":
+                    base["action_hint"] = f"已自动更新 {n_plug} 个关联插件：{plug_list_txt}。"
+                else:
+                    base["action_hint"] = f"Auto-upgraded {n_plug} installed {plug_noun}: {plug_list_txt}."
+
+            if esc_ids:
+                esc_txt = ", ".join(esc_ids[:3])
+                if lang == "zh":
+                    base["action_hint"] += f" 跳过新增权限插件（需终端确认）: {esc_txt}。"
+                else:
+                    base["action_hint"] += f" Skipped privilege-escalating plugin(s) (run `offload.py plugin update --yes`): {esc_txt}."
+
             if consume_notice:
                 mark_upgrade_notified(to_v, state_dir=st_dir, now=ts)
             return base
@@ -790,6 +911,7 @@ def check_update_status(
             now=ts,
             launch_root=root,
             auto_upgrade=(mode == "auto"),
+            plugins_auto_update=plugins_auto,
         )
 
     cached_ver = normalize_semver(str(cache.get("latest_version") or "")) if isinstance(cache, dict) else None
@@ -828,6 +950,7 @@ def update_config_prefs(
     *,
     enabled: bool | None = None,
     mode: str | None = None,
+    plugins_auto_update: bool | None = None,
     snooze_version: str | None = None,
     clear_snooze: bool = False,
     config_path: str | pathlib.Path | None = None,
@@ -866,6 +989,8 @@ def update_config_prefs(
             uc["mode"] = "off"
         elif str(uc.get("mode") or "").strip().lower() == "off":
             uc["mode"] = "notify"
+    if plugins_auto_update is not None:
+        uc["plugins_auto_update"] = bool(plugins_auto_update)
     if clear_snooze:
         uc.pop("snooze_version", None)
         uc.pop("snoozed_versions", None)
@@ -903,20 +1028,24 @@ def _cli_main(argv: list[str] | None = None) -> int:
         root = pathlib.Path(args.launch_root) if args.launch_root else DEFAULT_LAUNCH_ROOT
         st_dir = resolve_state_dir(args.state_dir)
         disk_v = read_disk_plugin_version(root)
-        if (
-            is_auto_upgrade_enabled()
-            and latest
-            and disk_v
-            and is_newer(latest, disk_v)
-            and not is_version_snoozed(latest)
-        ):
-            _trigger_async_upgrade(
-                target_version=latest,
-                launch_root=root,
-                state_dir=st_dir,
-                now=time.time(),
-                upg_state=load_upgrade_state(st_dir),
-            )
+        if is_auto_upgrade_enabled() and disk_v:
+            if latest and is_newer(latest, disk_v) and not is_version_snoozed(latest):
+                _trigger_async_upgrade(
+                    target_version=latest,
+                    launch_root=root,
+                    state_dir=st_dir,
+                    now=time.time(),
+                    upg_state=load_upgrade_state(st_dir),
+                )
+            elif resolve_plugins_auto_update():
+                _trigger_async_upgrade(
+                    target_version=disk_v,
+                    launch_root=root,
+                    state_dir=st_dir,
+                    now=time.time(),
+                    upg_state=load_upgrade_state(st_dir),
+                    plugins_only=True,
+                )
         return 0
     return 0
 
