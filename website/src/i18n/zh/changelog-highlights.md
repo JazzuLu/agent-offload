@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.3.0 — 2026-12-29
+
+**次版本：无感后台自动升级、远端插件安全跟进、低噪音一次性升级提示与本地看板开关（`#128`，核心 100% 纯标准库）**
+
+- **无感后台自动升级引擎（`#128`，PR #241）**：新增严格叶模块 `scripts/auto_upgrade.py` 与跨平台非阻塞锁 `platform_io.try_file_lock`（AST 禁止被 `pre_tool_guard.py` 导入，`runner.py` 0 字节增长）；Git 仓仅在干净默认分支且禁 hooks/rebase 下执行 `git pull --ff-only`，独立/符号链接安装校验 `SHA256SUMS.txt`、连接层对端 IP 防 DNS 重绑定（兼容 Fake-IP TUN）、原子替换 + 回滚 + 中断备份自愈。
+- **一次性升级提示与三态模式（`#128`，PR #241）**：新增 `update_check.mode`（`auto|notify|off`，默认 `notify` 完全向后兼容）与 `offload.py update --mode / --apply / --lang`；长驻 MCP 未重启时先合显 `↻ Upgraded vX→vY on disk (restart MCP)` 且不消费，新版本生效后仅提示一次 `✨ Upgraded vX→vY` 并附 changelog 链接。
+- **远端关联插件安全自动升级与 Web 看板开关（PR #242）**：扩展 `plugin_registry.update_plugin()` 支持远端官方插件双 SHA-256 更新，遇权限升级（`PrivilegeEscalationError`）或安全撤回（`yanked_security`）严格跳过绝不静默提权；`ui.py` 新增纯 DOM / 严格 nonce CSP 自动升级策略卡（`Auto / Notify / Off` + 关联插件开关 + 终端 `--apply` 一键复制），通过 CSRF/Token 保护的 `POST /api/update/prefs` 持久化配置。
+
 ## v2.2.1 — 2026-12-29
 
 **补丁：DNS SSRF 防护与 Fake-IP TUN 兼容、Tarball 路径冲突拦截与评分聚合确定性加固**
