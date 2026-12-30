@@ -2,6 +2,12 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.4.1 — 2026-12-30
+
+**补丁版本：`independent-plan` 场景新增 `Implicit Decisions` 隐性决策清单要求（`#247`）**
+
+- **隐性决策清单与双语门户同步（`#247`，PR #246）**：在 `scenes/independent-plan.md` 中要求独立规划者列出提示词未明说但自行拍板的设计/默认选择及被否备选项（无则写 `None`，整体仍计入 4000 字符上限），同步更新中文文档门户 `website/src/i18n/zh/scenes.json`，并在 `tests/test_trust.py` 补充回归断言。
+
 ## v2.4.0 — 2026-12-29
 
 **次版本：可选原生 `ao-exec` 限域写护栏（`--include-exec`、Layer-2 `PreToolUse` 路径/验证 Shell 硬约束与 Layer-3 `SubagentStop` 快照审计，`#80`，核心 100% 纯标准库）**

@@ -3,6 +3,13 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.4.1] — 2026-12-30
+
+**Patch Release — `Implicit Decisions` Output Requirement for `independent-plan`**
+
+### Changed
+- **`Implicit Decisions` Contract in `independent-plan` (`scenes/independent-plan.md`, `website/src/i18n/zh/scenes.json`, `tests/test_trust.py`, #247, PR #246)**: require independent planners to surface unspecified taste, design, and default choices (along with considered alternatives, or `None` if every choice was specified) under an `Implicit Decisions` section within the existing 4,000-character budget, synced into the Chinese docs portal summary and locked by regression assertions in `tests/test_trust.py`.
+
 ## [2.4.0] — 2026-12-29
 
 **Minor Release — Opt-In Native `ao-exec` Scoped-Write Enforcement (`--include-exec`, Layer-2 `PreToolUse` Path/Shell Gate & Layer-3 `SubagentStop` Snapshot Audit, #80, 100% Stdlib Core)**
