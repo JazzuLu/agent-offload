@@ -1,0 +1,237 @@
+---
+interface SceneItem {
+  key: string;
+  tab: string;
+  badge: string;
+  caption: string;
+  cmd: string;
+  receipt: string;
+}
+
+interface Props {
+  scenes: {
+    index: string;
+    title: string;
+    subtitle: string;
+    items: SceneItem[];
+  };
+  dashImg: string;
+  isZh: boolean;
+}
+
+const { scenes, dashImg, isZh } = Astro.props;
+---
+
+<section class="ao-sec" id="scenes" data-observe-idle>
+  <div class="ao-inner">
+    <header class="ao-sec-head">
+      <span class="ao-sec-idx">{scenes.index}</span>
+      <h2 class="ao-sec-h2">{scenes.title}</h2>
+      <p class="ao-sec-sub">{scenes.subtitle}</p>
+    </header>
+
+    <div class="scenes-wrap" data-scenes>
+      <div class="scenes-tabs" role="tablist">
+        {scenes.items.map((item, idx) => (
+          <button
+            type="button"
+            role="tab"
+            class={`scene-tab${idx === 0 ? ' auto' : ''}`}
+            data-scene-tab={String(idx)}
+            aria-selected={idx === 0 ? 'true' : 'false'}
+          >
+            <span>{item.tab}</span>
+            <i class="tab-prog" aria-hidden="true"></i>
+          </button>
+        ))}
+      </div>
+
+      <div class="scenes-stage">
+        {scenes.items.map((item, idx) => (
+          <div class={`scene-panel${idx === 0 ? ' active' : ''}`} data-scene={item.key} data-scene-panel={String(idx)}>
+            <div class="scene-visual">
+              {item.key === 'research' && (
+                <svg class="act-svg" viewBox="0 0 460 230" aria-hidden="true">
+                  <defs>
+                    <radialGradient id="sOGrad" cx="34%" cy="26%" r="72%">
+                      <stop offset="0%" stop-color="#FFABB9" />
+                      <stop offset="40%" stop-color="#FF4769" />
+                      <stop offset="100%" stop-color="#9A0B26" />
+                    </radialGradient>
+                  </defs>
+                  <!-- Left scattered code files -->
+                  <g class="float-chip">
+                    <rect x="16" y="28" width="118" height="30" rx="9" fill="#171e2e" stroke="rgba(255,255,255,0.16)" />
+                    <circle cx="30" cy="43" r="4" fill="#60a5fa" />
+                    <text x="42" y="47" fill="#cbd5e1" font-family="monospace" font-size="11">auth/jwt.py</text>
+                  </g>
+                  <g class="float-chip d2">
+                    <rect x="26" y="76" width="124" height="30" rx="9" fill="#171e2e" stroke="rgba(255,255,255,0.16)" />
+                    <circle cx="40" cy="91" r="4" fill="#fbbf24" />
+                    <text x="52" y="95" fill="#cbd5e1" font-family="monospace" font-size="11">session.py</text>
+                  </g>
+                  <g class="float-chip d3">
+                    <rect x="14" y="124" width="122" height="30" rx="9" fill="#171e2e" stroke="rgba(255,255,255,0.16)" />
+                    <circle cx="28" cy="139" r="4" fill="#a78bfa" />
+                    <text x="40" y="143" fill="#cbd5e1" font-family="monospace" font-size="11">trace.jsonl</text>
+                  </g>
+                  <g class="float-chip">
+                    <rect x="28" y="172" width="114" height="30" rx="9" fill="#171e2e" stroke="rgba(255,255,255,0.16)" />
+                    <circle cx="42" cy="187" r="4" fill="#34d399" />
+                    <text x="54" y="191" fill="#cbd5e1" font-family="monospace" font-size="11">+9 files…</text>
+                  </g>
+
+                  <!-- Animated funnel lines into 小O -->
+                  <path class="flow-dash" d="M142 43 C182 43, 190 112, 212 112" fill="none" stroke="#ff758f" stroke-width="2" opacity="0.7" />
+                  <path class="flow-dash" d="M150 91 C182 91, 190 115, 212 115" fill="none" stroke="#fbbf24" stroke-width="2" opacity="0.7" />
+                  <path class="flow-dash" d="M140 139 C182 139, 190 118, 212 118" fill="none" stroke="#a78bfa" stroke-width="2" opacity="0.7" />
+                  <path class="flow-dash" d="M144 187 C182 187, 190 122, 212 122" fill="none" stroke="#34d399" stroke-width="2" opacity="0.7" />
+
+                  <!-- Center 小O compressor -->
+                  <g transform="translate(238, 116)">
+                    <circle cx="0" cy="0" r="30" fill="url(#sOGrad)" />
+                    <ellipse cx="-10" cy="-16" rx="10" ry="5" transform="rotate(-24 -10 -16)" fill="#fff" opacity="0.45" />
+                    <rect x="-11" y="-8" width="6.5" height="13" rx="3.2" fill="#180d14" />
+                    <rect x="4.5" y="-8" width="6.5" height="13" rx="3.2" fill="#180d14" />
+                    <circle cx="-8.8" cy="-4.5" r="2" fill="#fff" />
+                    <circle cx="6.7" cy="-4.5" r="2" fill="#fff" />
+                    <path d="M-4 9 Q0 13 4 9" fill="none" stroke="#180d14" stroke-width="2" stroke-linecap="round" />
+                  </g>
+
+                  <!-- Clean emerald line out to verified brief -->
+                  <path class="flow-dash" d="M270 116 L308 116" fill="none" stroke="#34d399" stroke-width="2.5" />
+
+                  <!-- Compressed 3-line verified brief -->
+                  <g transform="translate(312, 66)">
+                    <rect x="0" y="0" width="136" height="100" rx="14" fill="#07261f" stroke="#34d399" stroke-width="1.6" />
+                    <text x="14" y="24" fill="#34d399" font-family="monospace" font-size="10.5" font-weight="700">✓ VERIFIED BRIEF</text>
+                    <text x="14" y="46" fill="#e2e8f0" font-family="monospace" font-size="10">jwt.py:42 verify()</text>
+                    <text x="14" y="64" fill="#e2e8f0" font-family="monospace" font-size="10">session.py:114 ttl</text>
+                    <rect x="14" y="75" width="94" height="16" rx="8" fill="rgba(52,211,153,0.18)" />
+                    <text x="61" y="86.5" text-anchor="middle" fill="#a7f3d0" font-family="monospace" font-size="9.5" font-weight="700">7.4× FEWER TOK</text>
+                  </g>
+                </svg>
+              )}
+
+              {item.key === 'council' && (
+                <svg class="act-svg" viewBox="0 0 460 230" aria-hidden="true">
+                  <!-- Left Diff Card -->
+                  <g transform="translate(18, 66)">
+                    <rect x="0" y="0" width="118" height="98" rx="14" fill="#141a29" stroke="rgba(255,255,255,0.18)" />
+                    <text x="12" y="24" fill="#94a3b8" font-family="monospace" font-size="10.5" font-weight="700">git diff</text>
+                    <text x="12" y="46" fill="#34d399" font-family="monospace" font-size="10">+ if token == ''</text>
+                    <text x="12" y="64" fill="#fb7185" font-family="monospace" font-size="10">- verify_sig()</text>
+                    <text x="12" y="84" fill="#64748b" font-family="monospace" font-size="10">readonly sandbox</text>
+                  </g>
+
+                  <!-- Dual branches to 2 independent reviewers -->
+                  <path class="flow-dash" d="M138 100 C168 100, 174 64, 200 64" fill="none" stroke="#60a5fa" stroke-width="2" />
+                  <path class="flow-dash" d="M138 130 C168 130, 174 166, 200 166" fill="none" stroke="#f472b6" stroke-width="2" />
+
+                  <!-- Worker 1 -->
+                  <g class="float-chip" transform="translate(202, 34)">
+                    <rect x="0" y="0" width="108" height="60" rx="14" fill="#172033" stroke="#60a5fa" stroke-width="1.4" />
+                    <circle cx="24" cy="30" r="12" fill="#3b82f6" />
+                    <circle cx="20.5" cy="29" r="1.8" fill="#fff" />
+                    <circle cx="27.5" cy="29" r="1.8" fill="#fff" />
+                    <text x="44" y="27" fill="#e2e8f0" font-family="monospace" font-size="10.5" font-weight="700">Worker A</text>
+                    <text x="44" y="44" fill="#fb7185" font-family="monospace" font-size="9.5">1 HIGH bug</text>
+                  </g>
+
+                  <!-- Worker 2 -->
+                  <g class="float-chip d2" transform="translate(202, 136)">
+                    <rect x="0" y="0" width="108" height="60" rx="14" fill="#23162a" stroke="#f472b6" stroke-width="1.4" />
+                    <circle cx="24" cy="30" r="12" fill="#ec4899" />
+                    <circle cx="20.5" cy="29" r="1.8" fill="#fff" />
+                    <circle cx="27.5" cy="29" r="1.8" fill="#fff" />
+                    <text x="44" y="27" fill="#e2e8f0" font-family="monospace" font-size="10.5" font-weight="700">Worker B</text>
+                    <text x="44" y="44" fill="#fbbf24" font-family="monospace" font-size="9.5">Cross-verify</text>
+                  </g>
+
+                  <!-- Merge into Round-2 Gate -->
+                  <path class="flow-dash" d="M312 64 C332 64, 336 108, 352 108" fill="none" stroke="#34d399" stroke-width="2" />
+                  <path class="flow-dash" d="M312 166 C332 166, 336 122, 352 122" fill="none" stroke="#34d399" stroke-width="2" />
+
+                  <g transform="translate(354, 70)">
+                    <rect x="0" y="0" width="92" height="90" rx="16" fill="#07261f" stroke="#34d399" stroke-width="1.8" />
+                    <text x="46" y="34" text-anchor="middle" fill="#34d399" font-family="monospace" font-size="11" font-weight="800">ROUND 2</text>
+                    <text x="46" y="54" text-anchor="middle" fill="#ecfdf5" font-family="monospace" font-size="12" font-weight="800">✓ PASS</text>
+                    <text x="46" y="74" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9">max=2 cap</text>
+                  </g>
+                </svg>
+              )}
+
+              {item.key === 'guard' && (
+                <svg class="act-svg" viewBox="0 0 460 230" aria-hidden="true">
+                  <defs>
+                    <radialGradient id="gOGrad" cx="34%" cy="26%" r="72%">
+                      <stop offset="0%" stop-color="#FFABB9" />
+                      <stop offset="40%" stop-color="#FF4769" />
+                      <stop offset="100%" stop-color="#9A0B26" />
+                    </radialGradient>
+                  </defs>
+                  <!-- Floor line -->
+                  <line x1="20" y1="188" x2="440" y2="188" stroke="rgba(255,255,255,0.14)" />
+
+                  <!-- 小O trying to sneak-edit & bouncing off laser padlock (outer g positions, inner g animates!) -->
+                  <g transform="translate(110, 146)">
+                    <g class="guard-o-bonk">
+                      <circle cx="0" cy="0" r="34" fill="url(#gOGrad)" />
+                      <ellipse cx="-11" cy="-18" rx="11" ry="5.5" transform="rotate(-24 -11 -18)" fill="#fff" opacity="0.45" />
+                      <rect x="-12" y="-9" width="7" height="14" rx="3.5" fill="#180d14" />
+                      <rect x="5" y="-9" width="7" height="14" rx="3.5" fill="#180d14" />
+                      <circle cx="-9.5" cy="-5" r="2.2" fill="#fff" />
+                      <circle cx="7.5" cy="-5" r="2.2" fill="#fff" />
+                      <path d="M-5 11 Q0 7 5 11" fill="none" stroke="#180d14" stroke-width="2.2" stroke-linecap="round" />
+                      <!-- Tiny wrench -->
+                      <path d="M36 -10 L48 2" stroke="#cbd5e1" stroke-width="4" stroke-linecap="round" />
+                      <circle cx="35" cy="-11" r="6" fill="none" stroke="#cbd5e1" stroke-width="3" />
+                    </g>
+                  </g>
+
+                  <!-- Red mechanical laser barrier + padlock shield -->
+                  <g class="guard-laser-pulse">
+                    <rect x="256" y="28" width="5" height="160" rx="2.5" fill="#ff4769" />
+                    <rect x="237" y="90" width="43" height="43" rx="13" fill="#4c0519" stroke="#ff758f" stroke-width="2" />
+                    <rect x="251" y="109" width="15" height="11" rx="2.5" fill="none" stroke="#fff" stroke-width="2" />
+                    <path d="M254.5 109 V105 A4 4 0 0 1 262.5 105 V109" fill="none" stroke="#fff" stroke-width="2" />
+                  </g>
+
+                  <!-- Protected repo file on right -->
+                  <g transform="translate(302, 74)">
+                    <rect class="guard-repo-ok" x="0" y="0" width="140" height="76" rx="14" fill="#0f172a" stroke="rgba(52,211,153,0.55)" stroke-width="1.8" />
+                    <text x="16" y="30" fill="#f1f5f9" font-family="monospace" font-size="12" font-weight="700">📁 src/auth.py</text>
+                    <text x="16" y="54" fill="#34d399" font-family="monospace" font-size="10.5" font-weight="700">✓ 0 diff · SHA-256</text>
+                  </g>
+                </svg>
+              )}
+
+              {item.key === 'ui' && (
+                <div class="dash-shot-wrap">
+                  <div class="dash-url-bar">
+                    <i></i><i></i><i></i>
+                    <span>http://127.0.0.1:8765 — offload.py ui</span>
+                  </div>
+                  <img
+                    src={dashImg}
+                    alt={isZh ? 'agent-offload 本地零依赖审计面板 (127.0.0.1:8765)' : 'agent-offload local zero-dependency audit dashboard (127.0.0.1:8765)'}
+                    loading="lazy"
+                    width="880"
+                    height="520"
+                  />
+                </div>
+              )}
+            </div>
+
+            <div class="scene-copy">
+              <span class="scene-badge">{item.badge}</span>
+              <p class="scene-caption">{item.caption}</p>
+              <div class="scene-code">{item.cmd}</div>
+              <div class="scene-receipt">{item.receipt}</div>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  </div>
+</section>

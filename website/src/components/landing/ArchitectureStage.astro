@@ -1,0 +1,133 @@
+---
+import type { MatrixNodeCopy } from '../../data/landing-copy';
+
+interface Props {
+  routing: {
+    index: string;
+    title: string;
+    subtitle: string;
+    hotBadge: string;
+    archLink: string;
+    matrixLink: string;
+    xHigh: string;
+    xLow: string;
+    yHigh: string;
+    yLow: string;
+    qTopLeft: string;
+    qBottomLeft: string;
+    qBottomRight: string;
+    betaLabel: string;
+    trustedLabel: string;
+    splitLabel: string;
+    nodes: Record<string, MatrixNodeCopy>;
+  };
+  archDocsHref: string;
+  matrixDocsHref: string;
+}
+
+const { routing, archDocsHref, matrixDocsHref } = Astro.props;
+const safeNodes = JSON.stringify(routing.nodes).replace(/</g, '\\u003c');
+const safeMeta = JSON.stringify({
+  trustedLabel: routing.trustedLabel,
+  splitLabel: routing.splitLabel,
+}).replace(/</g, '\\u003c');
+const initial = routing.nodes.l1;
+---
+
+<section class="ao-sec" id="architecture" data-observe-idle>
+  <div class="ao-inner">
+    <header class="ao-sec-head">
+      <span class="ao-sec-idx">{routing.index}</span>
+      <h2 class="ao-sec-h2">{routing.title}</h2>
+      <p class="ao-sec-sub">{routing.subtitle}</p>
+    </header>
+
+    <div class="routing-meta-bar">
+      <span class="hot-badge">{routing.hotBadge}</span>
+      <a class="routing-arch-link" href={archDocsHref}>{routing.archLink}</a>
+    </div>
+
+    <div class="matrix-grid" data-matrix data-nodes={safeNodes} data-meta={safeMeta}>
+      <div class="matrix-canvas-box">
+        <svg class="matrix-svg" viewBox="0 0 640 420" role="img" aria-label={routing.title}>
+          <defs>
+            <pattern id="grayHatchV3" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(251,191,36,0.22)" stroke-width="2" />
+            </pattern>
+            <pattern id="trustedHatchV3" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(52,211,153,0.22)" stroke-width="2" />
+            </pattern>
+          </defs>
+
+          <rect x="40" y="34" width="280" height="176" rx="10" fill="rgba(148,163,184,0.06)" />
+          <rect id="grayQuad" x="320" y="34" width="280" height="176" rx="10" fill="url(#grayHatchV3)" stroke="rgba(251,191,36,0.34)" stroke-dasharray="5 5" />
+          <rect x="40" y="210" width="280" height="176" rx="10" fill="rgba(148,163,184,0.035)" />
+          <rect x="320" y="210" width="280" height="176" rx="10" fill="rgba(52,211,153,0.09)" stroke="rgba(52,211,153,0.32)" />
+
+          <line x1="40" y1="210" x2="600" y2="210" stroke="var(--line-strong)" stroke-width="1.5" />
+          <line x1="320" y1="34" x2="320" y2="386" stroke="var(--line-strong)" stroke-width="1.5" />
+
+          <text x="320" y="20" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11">{routing.yHigh}</text>
+          <text x="320" y="408" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11">{routing.yLow}</text>
+          <text x="48" y="202" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.xLow}</text>
+          <text x="592" y="202" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="600">{routing.xHigh}</text>
+
+          <text x="54" y="56" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.qTopLeft}</text>
+          <text x="54" y="372" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.qBottomLeft}</text>
+          <text x="586" y="372" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="700">{routing.qBottomRight}</text>
+
+          <g class="coord-node" data-node="l3" tabindex="0" role="button" aria-label="L3-arch">
+            <circle class="halo" cx="176" cy="112" r="24" fill="#a78bfa" />
+            <circle class="core" cx="176" cy="112" r="10" fill="#a78bfa" stroke="var(--bg)" stroke-width="2" />
+            <text x="176" y="148" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L3-arch</text>
+          </g>
+
+          <g class="coord-node" data-node="l0" tabindex="0" role="button" aria-label="L0-tiny">
+            <circle class="halo" cx="176" cy="296" r="22" fill="#94a3b8" />
+            <circle class="core" cx="176" cy="296" r="9.5" fill="#94a3b8" stroke="var(--bg)" stroke-width="2" />
+            <text x="176" y="330" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L0-tiny</text>
+          </g>
+
+          <g class="coord-node active" data-node="l1" tabindex="0" role="button" aria-label="L1-noise">
+            <circle class="halo" cx="410" cy="276" r="26" fill="#34d399" />
+            <circle class="core" cx="410" cy="276" r="11" fill="#34d399" stroke="var(--bg)" stroke-width="2" />
+            <text x="410" y="314" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L1-noise</text>
+          </g>
+
+          <g class="coord-node" data-node="l2" tabindex="0" role="button" aria-label="L2-exec">
+            <circle class="halo" cx="520" cy="316" r="24" fill="#ff4769" />
+            <circle class="core" cx="520" cy="316" r="10.5" fill="#ff4769" stroke="var(--bg)" stroke-width="2" />
+            <text x="520" y="352" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L2-exec</text>
+          </g>
+
+          <g class="coord-node" data-node="gray" id="grayNode" tabindex="0" role="button" aria-label="Gray zone">
+            <circle class="halo" id="grayHalo" cx="468" cy="112" r="26" fill="#fbbf24" />
+            <circle class="core" id="grayCore" cx="468" cy="112" r="11" fill="#fbbf24" stroke="var(--bg)" stroke-width="2" />
+            <text id="grayNodeLabel" x="468" y="150" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">G-split (Beta 72)</text>
+          </g>
+        </svg>
+
+        <div class="beta-bar">
+          <span>{routing.betaLabel}:</span>
+          <input type="range" id="betaSlider" min="45" max="92" value="72" aria-label={routing.betaLabel} />
+          <strong id="betaScore">72 / 100</strong>
+          <span class="beta-pill" id="betaBadge">{routing.splitLabel}</span>
+        </div>
+      </div>
+
+      <div class="matrix-inspector" id="matrixInspector">
+        <span class="mi-code" id="miCode">{initial.code}</span>
+        <h3 class="mi-title" id="miTitle">{initial.title}</h3>
+        <p class="mi-desc" id="miDesc">{initial.desc}</p>
+        <div class="mi-pre" id="miCmd">$ {initial.cmd}</div>
+        <div class="mi-pre receipt" id="miReceipt">{initial.receipt}</div>
+        <div class="mi-guards" id="miGuards">
+          {initial.guards.map((g) => <span>{g}</span>)}
+        </div>
+        <div>
+          <a class="ao-btn ghost" href={matrixDocsHref}>{routing.matrixLink}</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>

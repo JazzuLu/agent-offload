@@ -1,0 +1,149 @@
+---
+interface InstallTab {
+  key: string;
+  label: string;
+  code: string;
+}
+
+interface Props {
+  closing: {
+    title: string;
+    sub: string;
+    wakeHint: string;
+    tabs: InstallTab[];
+    ctaDocs: string;
+    ctaPlugins: string;
+  };
+  quickstartHref: string;
+  pluginsHref: string;
+  copyAria: string;
+  copyDone: string;
+}
+
+const { closing, quickstartHref, pluginsHref, copyAria, copyDone } = Astro.props;
+const safeTabs = JSON.stringify(closing.tabs).replace(/</g, '\\u003c');
+const first = closing.tabs[0];
+---
+
+<section class="ao-cta" id="start" data-observe-idle>
+  <div class="ao-inner">
+    <button
+      type="button"
+      class="sleep-mascot-btn"
+      id="sleepMascotBtn"
+      aria-label={closing.wakeHint}
+      title={closing.wakeHint}
+    >
+      <svg viewBox="0 0 250 132" aria-hidden="true">
+        <defs>
+          <radialGradient id="slAGrad" cx="32%" cy="22%" r="76%">
+            <stop offset="0%" stop-color="#FFFFFF" />
+            <stop offset="52%" stop-color="#F2EFE8" />
+            <stop offset="100%" stop-color="#C8C2B4" />
+          </radialGradient>
+          <radialGradient id="slOGrad" cx="32%" cy="24%" r="74%">
+            <stop offset="0%" stop-color="#FFABB9" />
+            <stop offset="36%" stop-color="#FF4769" />
+            <stop offset="100%" stop-color="#9A0B26" />
+          </radialGradient>
+          <linearGradient id="slKvGrad" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#5EEAD4" stop-opacity="0.72" />
+            <stop offset="100%" stop-color="#0F766E" stop-opacity="0.9" />
+          </linearGradient>
+        </defs>
+
+        <!-- Tucked teal KV nightlight blocks -->
+        <g opacity="0.75">
+          <rect x="26" y="66" width="16" height="9" rx="3" fill="url(#slKvGrad)" />
+          <rect x="26" y="78" width="16" height="9" rx="3" fill="url(#slKvGrad)" />
+          <rect x="26" y="90" width="16" height="9" rx="3" fill="url(#slKvGrad)" />
+          <rect x="26" y="102" width="16" height="9" rx="3" fill="url(#slKvGrad)" />
+        </g>
+
+        <!-- Floating ZZZ -->
+        <g class="zzz-wrap" fill="#34d399" font-family="monospace" font-weight="700">
+          <text class="zzz" x="128" y="48" font-size="12">z</text>
+          <text class="zzz z2" x="142" y="34" font-size="15">z</text>
+          <text class="zzz z3" x="158" y="18" font-size="19">Z</text>
+        </g>
+
+        <!-- Ground shadow -->
+        <ellipse cx="128" cy="117" rx="74" ry="8" fill="rgba(0,0,0,0.28)" />
+
+        <!-- Sleeping 小A -->
+        <g>
+          <path class="paper-safe-a" d="M116 44 C122.5 44, 127 48.5, 127 55 L127 100 C127 106.5, 122 111, 115.5 111 C109.8 111, 105.5 107.2, 104.8 102 C99.2 108.2, 91 112, 81.5 112 C64 112, 51 98.5, 51 79.5 C51 60.5, 64.4 46.5, 82 46.5 C91.2 46.5, 99.2 50.4, 104.8 56.5 L104.8 55.5 C104.8 49.5, 109.5 44, 116 44 Z" fill="url(#slAGrad)" />
+          <ellipse cx="67" cy="87" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.38" />
+          <ellipse cx="97" cy="87" rx="5.5" ry="3.2" fill="#FDA4AF" opacity="0.38" />
+          <g class="sleep-eyes">
+            <path d="M70 79 Q74 83 78 79" fill="none" stroke="#171923" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M86 79 Q90 83 94 79" fill="none" stroke="#171923" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+          <g class="awake-eyes" opacity="0">
+            <path d="M70 80 Q74 73 78 80" fill="none" stroke="#171923" stroke-width="2.6" stroke-linecap="round" />
+            <path d="M86 80 Q90 73 94 80" fill="none" stroke="#171923" stroke-width="2.6" stroke-linecap="round" />
+          </g>
+          <path d="M79 89 Q82 92 85 89" fill="none" stroke="#171923" stroke-width="2.1" stroke-linecap="round" />
+        </g>
+
+        <!-- Snuggled Sleeping 小O -->
+        <g class="sleep-o">
+          <path d="M162 55 C164 48, 169 44, 174 42 C171 48, 172 50, 176 50 C171 53, 167 55, 165 57 Z" fill="#FDE047" />
+          <circle cx="159" cy="84" r="30" fill="url(#slOGrad)" />
+          <ellipse cx="148" cy="67" rx="11" ry="6" transform="rotate(-24 148 67)" fill="#fff" opacity="0.44" />
+          <ellipse cx="142" cy="91" rx="4.8" ry="2.8" fill="#FFF1F2" opacity="0.42" />
+          <ellipse cx="176" cy="91" rx="4.8" ry="2.8" fill="#FFF1F2" opacity="0.42" />
+          <g class="sleep-eyes">
+            <path d="M147 83 Q151 87 155 83" fill="none" stroke="#180d14" stroke-width="2.4" stroke-linecap="round" />
+            <path d="M163 83 Q167 87 171 83" fill="none" stroke="#180d14" stroke-width="2.4" stroke-linecap="round" />
+          </g>
+          <g class="awake-eyes" opacity="0">
+            <rect x="147.5" y="75" width="6.8" height="14" rx="3.4" fill="#180d14" />
+            <rect x="163.5" y="75" width="6.8" height="14" rx="3.4" fill="#180d14" />
+            <circle cx="149.8" cy="78.5" r="2.1" fill="#fff" />
+            <circle cx="165.8" cy="78.5" r="2.1" fill="#fff" />
+          </g>
+          <path d="M156 93 Q159 96 162 93" fill="none" stroke="#180d14" stroke-width="2.1" stroke-linecap="round" />
+        </g>
+      </svg>
+    </button>
+    <p class="sleep-hint">{closing.wakeHint}</p>
+
+    <h2>{closing.title}</h2>
+    <p class="ao-cta-sub">{closing.sub}</p>
+
+    <div class="install-box" data-install data-install-tabs={safeTabs}>
+      <div class="install-tabs" role="tablist">
+        {closing.tabs.map((tab, i) => (
+          <button
+            type="button"
+            role="tab"
+            class="install-tab"
+            data-install-tab={String(i)}
+            aria-selected={i === 0 ? 'true' : 'false'}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+      <div class="install-code-row">
+        <pre id="installCodePre">{first.code}</pre>
+        <button
+          type="button"
+          class="ao-copy-btn"
+          id="installCopyBtn"
+          data-copy={first.code}
+          data-done={copyDone}
+          aria-label={copyAria}
+        >
+          {copyAria}
+        </button>
+      </div>
+    </div>
+
+    <div class="cta-links">
+      <a class="ao-btn primary" href={quickstartHref}>{closing.ctaDocs} →</a>
+      <a class="ao-btn ghost" href={pluginsHref}>{closing.ctaPlugins}</a>
+    </div>
+  </div>
+</section>

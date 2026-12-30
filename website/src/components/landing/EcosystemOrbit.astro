@@ -1,0 +1,136 @@
+---
+interface OrbitTab {
+  key: string;
+  label: string;
+  desc: string;
+  cmd: string;
+  moreLabel: string;
+  moreHref: string;
+  chips: string[];
+}
+
+interface Props {
+  ecosystem: {
+    index: string;
+    title: string;
+    subtitle: string;
+    tabs: OrbitTab[];
+  };
+  copyAria: string;
+  copyDone: string;
+}
+
+const { ecosystem, copyAria, copyDone } = Astro.props;
+const safeTabs = JSON.stringify(ecosystem.tabs).replace(/</g, '\\u003c');
+const first = ecosystem.tabs[0];
+
+// Precomputed symmetrical orbital positions (rx=330, ry=116) for 9 chips
+const coords = [
+  [-260, -96],
+  [0, -118],
+  [260, -96],
+  [-338, 0],
+  [338, 0],
+  [-260, 96],
+  [-92, 118],
+  [92, 118],
+  [260, 96],
+];
+---
+
+<section class="ao-sec" id="ecosystem" data-observe-idle>
+  <div class="ao-inner">
+    <header class="ao-sec-head">
+      <span class="ao-sec-idx">{ecosystem.index}</span>
+      <h2 class="ao-sec-h2">{ecosystem.title}</h2>
+      <p class="ao-sec-sub">{ecosystem.subtitle}</p>
+    </header>
+
+    <div data-orbit data-orbit-tabs={safeTabs}>
+      <div class="orbit-tabs" role="tablist">
+        {ecosystem.tabs.map((tab, i) => (
+          <button
+            type="button"
+            role="tab"
+            class="orbit-tab"
+            data-orbit-tab={String(i)}
+            aria-selected={i === 0 ? 'true' : 'false'}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
+      <div class="orbit-stage">
+        <div class="orbit-ring" aria-hidden="true"></div>
+        <div class="orbit-ring inner" aria-hidden="true"></div>
+
+        <!-- Living 小A & 小O core emblem (paper-safe in light mode!) -->
+        <div class="orbit-core" aria-hidden="true">
+          <svg viewBox="0 0 210 120" width="164" height="94">
+            <defs>
+              <radialGradient id="orbAGrad" cx="32%" cy="22%" r="76%">
+                <stop offset="0%" stop-color="#FFFFFF" />
+                <stop offset="55%" stop-color="#F2EFE8" />
+                <stop offset="100%" stop-color="#CFCAC0" />
+              </radialGradient>
+              <radialGradient id="orbOGrad" cx="32%" cy="24%" r="74%">
+                <stop offset="0%" stop-color="#FFABB9" />
+                <stop offset="36%" stop-color="#FF4769" />
+                <stop offset="100%" stop-color="#9A0B26" />
+              </radialGradient>
+            </defs>
+            <path class="paper-safe-a" d="M90 28 C96.5 28, 101 32.5, 101 39 L101 84 C101 90.5, 96 95, 89.5 95 C83.8 95, 79.5 91.2, 78.8 86 C73.2 92.2, 65 96, 55.5 96 C38 96, 25 82.5, 25 63.5 C25 44.5, 38.4 30.5, 56 30.5 C65.2 30.5, 73.2 34.4, 78.8 40.5 L78.8 39.5 C78.8 33.5, 83.5 28, 90 28 Z" fill="url(#orbAGrad)" />
+            <rect x="46" y="55" width="6.6" height="13.5" rx="3.3" fill="#171923" />
+            <rect x="61.5" y="55" width="6.6" height="13.5" rx="3.3" fill="#171923" />
+            <circle cx="48.2" cy="58.6" r="2" fill="#fff" />
+            <circle cx="63.7" cy="58.6" r="2" fill="#fff" />
+            <path d="M53.5 73 Q57 76.5 60.5 73" fill="none" stroke="#171923" stroke-width="2.1" stroke-linecap="round" />
+
+            <circle cx="152" cy="64" r="32" fill="url(#orbOGrad)" />
+            <ellipse cx="140" cy="45" rx="12" ry="6.5" transform="rotate(-24 140 45)" fill="#fff" opacity="0.45" />
+            <rect x="139" y="55" width="7.4" height="15" rx="3.7" fill="#180d14" />
+            <rect x="157" y="55" width="7.4" height="15" rx="3.7" fill="#180d14" />
+            <circle cx="141.4" cy="58.8" r="2.2" fill="#fff" />
+            <circle cx="159.4" cy="58.8" r="2.2" fill="#fff" />
+            <path d="M148 74 Q152 78 156 74" fill="none" stroke="#180d14" stroke-width="2.2" stroke-linecap="round" />
+          </svg>
+        </div>
+
+        <div class="orbit-chips-wrap" id="orbitChipsWrap">
+          {first.chips.map((chip, idx) => (
+            <span
+              class={`orbit-chip${idx < 4 ? ' hi' : ''}`}
+              data-orbit-chip={String(idx)}
+              style={`--ox:${coords[idx][0]}px;--oy:${coords[idx][1]}px`}
+            >
+              {chip}
+            </span>
+          ))}
+        </div>
+      </div>
+
+      <div class="orbit-footer">
+        <p class="orbit-desc" id="orbitDesc">{first.desc}</p>
+        <div class="orbit-actions">
+          <div class="ao-copy-pill">
+            <code><span class="sigil">$</span><span id="orbitCmdText">{first.cmd}</span></code>
+            <button
+              type="button"
+              class="ao-copy-btn"
+              id="orbitCopyBtn"
+              data-copy={first.cmd}
+              data-done={copyDone}
+              aria-label={copyAria}
+            >
+              {copyAria}
+            </button>
+          </div>
+          <a class="ao-hero-sublink" id="orbitMoreLink" href={first.moreHref}>
+            <span>{first.moreLabel}</span> →
+          </a>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
