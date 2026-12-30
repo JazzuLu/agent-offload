@@ -435,6 +435,7 @@ def reset_guardrail_state(
 I18N: dict[str, dict[str, str]] = {
     "en": {
         "app.title": "agent-offload",
+        "app.pageTitle": "agent-offload · Local Audit Dashboard",
         "app.badge": f"v{_UI_VERSION} · local-only",
         "nav.overview": "Overview",
         "nav.activity": "Activity",
@@ -731,9 +732,23 @@ I18N: dict[str, dict[str, str]] = {
         "toast.presetApplied": "Preset applied",
         "toast.refreshFailed": "Refresh failed",
         "toast.actionFailed": "Action failed",
+        "guardReason.edit_burst": "edit burst",
+        "guardReason.shell_explore_burst": "explore burst",
+        "guardReason.context_rot_nudge": "large read nudge",
+        "guardReason.read_only_violation": "read-only violation",
+        "guardReason.max_rounds_exceeded": "max rounds",
+        "guardReason.stall_detected": "stalled",
+        "guardReason.inherit_subagent_blocked": "bare inherit blocked",
+        "guardReason.l0_drift": "tiny-task nudge",
+        "guardReason.policy_error": "policy error",
+        "guardReason.headless_mcp_permission_blocked": "headless MCP blocked",
+        "guardReason.circuit_breaker_tripped": "breaker tripped",
+        "guardReason.config_error": "config error",
+        "guardReason.flagship_leak_detected": "flagship leak blocked",
     },
     "zh": {
         "app.title": "agent-offload",
+        "app.pageTitle": "agent-offload · 本地审计看板",
         "app.badge": f"v{_UI_VERSION} · 仅本机",
         "nav.overview": "概览",
         "nav.activity": "任务与流水",
@@ -1030,18 +1045,45 @@ I18N: dict[str, dict[str, str]] = {
         "toast.presetApplied": "内置预设已应用",
         "toast.refreshFailed": "数据刷新失败",
         "toast.actionFailed": "操作失败",
+        "guardReason.edit_burst": "连续编辑提醒",
+        "guardReason.shell_explore_burst": "高频探索提醒",
+        "guardReason.context_rot_nudge": "大文件读提醒",
+        "guardReason.read_only_violation": "只读越界拦截",
+        "guardReason.max_rounds_exceeded": "超出审查轮次",
+        "guardReason.stall_detected": "卡顿转回主脑",
+        "guardReason.inherit_subagent_blocked": "拦裸子代理",
+        "guardReason.l0_drift": "极小任务提醒",
+        "guardReason.policy_error": "策略配置错误",
+        "guardReason.headless_mcp_permission_blocked": "无头权限拦截",
+        "guardReason.circuit_breaker_tripped": "熔断触发",
+        "guardReason.config_error": "配置错误拦截",
+        "guardReason.flagship_leak_detected": "拦截旗舰误派",
     },
 }
+
+_FAVICON_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">'
+    '<rect x="1" y="1" width="62" height="62" rx="14" fill="#131314" stroke="#C8102E" stroke-opacity="0.55" stroke-width="2"/>'
+    '<circle cx="21" cy="34" r="9.5" stroke="#EAE8E1" stroke-width="4.8"/>'
+    '<path d="M30.5 23V43.5" stroke="#EAE8E1" stroke-width="4.8" stroke-linecap="round"/>'
+    '<circle cx="45" cy="34" r="9.5" stroke="#C8102E" stroke-width="4.8"/>'
+    '<circle cx="45" cy="34" r="2.6" fill="#B2AFA5"/>'
+    '</svg>'
+)
 
 _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en" data-theme="dark">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1" />
+<meta name="theme-color" id="ao-theme-color" content="#131314" />
+<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 <title>agent-offload · Local Audit Dashboard</title>
 <style>
   :root, [data-theme="dark"] {
+    color-scheme: dark;
     --bg: #131314; --panel: #1a1a1c; --panel2: #222225; --panel3: #2a2a2e;
+    --header-bg: rgba(19, 19, 20, 0.84);
     --border: rgba(234, 232, 225, 0.12); --border-strong: rgba(234, 232, 225, 0.22);
     --text: #eae8e1; --muted: #9a9890; --accent: #c8102e; --accent-fg: #ff6b7a; --accent-soft: rgba(200, 16, 46, 0.16);
     --ok: #4ade80; --ok-soft: rgba(74, 222, 128, 0.14);
@@ -1055,7 +1097,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     --ctrl-h: 32px;
   }
   [data-theme="light"] {
+    color-scheme: light;
     --bg: #f6f5f0; --panel: #ffffff; --panel2: #eeede6; --panel3: #e4e2d9;
+    --header-bg: rgba(246, 245, 240, 0.86);
     --border: rgba(22, 22, 24, 0.12); --border-strong: rgba(22, 22, 24, 0.24);
     --text: #161618; --muted: #5f5e58; --accent: #b30e29; --accent-fg: #b30e29; --accent-soft: rgba(179, 14, 41, 0.10);
     --ok: #15803d; --ok-soft: rgba(21, 128, 61, 0.12);
@@ -1066,16 +1110,18 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     --hover: rgba(22, 22, 24, .04);
     --grid-line: rgba(22, 22, 24, .032);
   }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
   html, body { height: 100%; overflow-x: clip; max-width: 100%; }
   body { margin: 0; font-family: Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg); background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px); background-size: 48px 48px; color: var(--text); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
   .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 25; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--header-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 25; }
   .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; min-width: 0; }
   .brand-title { display: inline-flex; align-items: center; gap: 8px; }
-  .ao-mark { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 26px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: -.02em; color: var(--text); }
-  .ao-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
+  .ao-mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; flex-shrink: 0; }
+  .ao-mark svg { width: 28px; height: 28px; display: block; }
+  .ao-dot { fill: var(--muted); }
   .badge { display: inline-flex; align-items: center; height: 24px; font-size: 11px; padding: 0 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ver-badge { background: var(--accent-soft); border-color: rgba(200, 16, 46, 0.34); color: var(--accent-fg); }
   .tab-nav { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px; height: var(--ctrl-h); padding: 2px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); }
   .tab-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 6px; padding: 0 11px; font-size: 12px; font-weight: 500; cursor: pointer; transition: color .14s ease, background .14s ease, border-color .14s ease; }
   .tab-btn:hover { color: var(--text); background: var(--hover); }
@@ -1151,8 +1197,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .switch-btn.is-on .switch-track { background: var(--ok); }
   .switch-btn.is-on .switch-knob { transform: translateX(12px); }
 
-  .auto { height: var(--ctrl-h); display: inline-flex; align-items: center; gap: 6px; padding: 0 9px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--border); font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; }
-  .auto input { cursor: pointer; accent-color: var(--accent); margin: 0; }
+  .auto { height: var(--ctrl-h); display: inline-flex; align-items: center; gap: 6px; padding: 0 10px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--border); font-size: 12px; color: var(--muted); cursor: pointer; user-select: none; transition: border-color .14s ease, color .14s ease; }
+  .auto:hover { border-color: var(--border-strong); color: var(--text); }
+  .auto:focus-within { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+  .auto input { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip: rect(0, 0, 0, 0); pointer-events: none; }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex-shrink: 0; transition: background .16s ease, box-shadow .16s ease; }
+  .auto:has(input:checked) { color: var(--text); border-color: rgba(74, 222, 128, 0.32); }
+  .auto:has(input:checked) .live-dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); }
   main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
   .view-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .tab-hidden { display: none !important; }
@@ -1172,15 +1223,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .table-scroll { width: 100%; overflow-x: auto; border-radius: 6px; }
   .table-scroll.tall { max-height: 66vh; overflow-y: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .03em; white-space: nowrap; }
   .table-scroll thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
   tbody tr:hover { background: var(--hover); }
   tr.row-click { cursor: pointer; }
   td.num, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .nowrap { white-space: nowrap; }
-  .trunc-cell { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trunc-cell { max-width: 152px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg-cell { max-width: 182px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
   .pill-group.nowrap { flex-wrap: nowrap; }
   .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; line-height: 1.35; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; margin: 2px 4px 2px 0; vertical-align: middle; }
@@ -1290,8 +1341,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
 <header>
   <div class="brand">
-    <span class="brand-title"><span class="ao-mark" aria-hidden="true">ao<i class="ao-dot"></i></span><span data-i18n="app.title">agent-offload</span></span>
-    <span class="badge" data-i18n="app.badge">local-only</span>
+    <span class="brand-title"><span class="ao-mark" aria-hidden="true"><svg viewBox="0 0 64 64" width="28" height="28" fill="none"><rect x="2" y="2" width="60" height="60" rx="14" fill="var(--panel2)" stroke="var(--border-strong)" stroke-width="2"/><circle cx="21.5" cy="34" r="9" stroke="var(--text)" stroke-width="4.4"/><path d="M30.5 23.5V43" stroke="var(--text)" stroke-width="4.4" stroke-linecap="round"/><circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4"/><circle class="ao-dot" cx="44.5" cy="34" r="2.5"/></svg></span><span data-i18n="app.title">agent-offload</span></span>
+    <span class="badge ver-badge" data-i18n="app.badge">local-only</span>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
     <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
       <button id="tab-btn-overview" class="tab-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
@@ -1306,7 +1357,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
       <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
     </div>
-    <label class="auto"><input type="checkbox" id="autoPoll" checked /><span data-i18n="header.auto">Live 3s</span></label>
+    <label class="auto"><input type="checkbox" id="autoPoll" checked /><span class="live-dot" aria-hidden="true"></span><span data-i18n="header.auto">Live 3s</span></label>
     <button type="button" data-act="refresh" data-i18n="header.refresh">Refresh</button>
     <button id="theme-toggle" type="button" data-act="toggle-theme" data-i18n-title="header.theme">☾</button>
     <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
@@ -1506,6 +1557,11 @@ function billingLabel(b) {
   const d = I18N[lang] || I18N.en || {};
   return d[k] != null ? d[k] : String(b || '-');
 }
+function guardReasonLabel(r) {
+  const k = 'guardReason.' + String(r || '');
+  const d = I18N[lang] || I18N.en || {};
+  return d[k] != null ? d[k] : String(r || '-');
+}
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
     return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
@@ -1610,12 +1666,15 @@ function applyTheme(th) {
   theme = th === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', theme);
   lsSet('ao_theme', theme);
+  const mc = document.getElementById('ao-theme-color');
+  if (mc) mc.setAttribute('content', theme === 'light' ? '#f6f5f0' : '#131314');
   const btn = document.getElementById('theme-toggle');
   if (btn) btn.textContent = theme === 'dark' ? '☾' : '☀';
 }
 function toggleTheme() { applyTheme(theme === 'dark' ? 'light' : 'dark'); }
 function applyI18n() {
   document.documentElement.setAttribute('lang', lang === 'zh' ? 'zh-CN' : 'en');
+  document.title = t('app.pageTitle');
   document.querySelectorAll('[data-i18n]').forEach(function (el) { el.textContent = t(el.dataset.i18n); });
   document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) { el.placeholder = t(el.dataset.i18nPlaceholder); });
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
@@ -1781,7 +1840,7 @@ function renderKPIs(force) {
   const dailyCap = limits.daily_usd;
   const pct = dailyCap ? clampPct((Number(daily.usd || 0) / Number(dailyCap)) * 100) : 0;
   const barCls = pct >= 100 ? 'err' : (pct >= 80 ? 'warn' : 'accent');
-  const gTop2 = gEntries.slice(0, 2).map(function (kv) { return '<span class="pill">' + esc(kv[0]) + ': ' + esc(kv[1]) + '</span>'; }).join('');
+  const gTop2 = gEntries.slice(0, 2).map(function (kv) { return '<span class="pill" title="' + esc(kv[0]) + '">' + esc(guardReasonLabel(kv[0])) + ': ' + esc(kv[1]) + '</span>'; }).join('');
   const gSubHtml = gCount > 0
     ? ('<div class="pill-group">' + gTop2 + '</div><button type="button" class="link-btn" data-act="view-guardrails">' + esc(t('kpi.viewGuardrails')) + '</button>')
     : esc(t('kpi.clean'));
@@ -3639,6 +3698,18 @@ def create_dashboard_server(
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
+
+            if path in ("/favicon.svg", "/favicon.ico"):
+                fav_bytes = _FAVICON_SVG.encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "image/svg+xml; charset=utf-8")
+                self.send_header("Cache-Control", "public, max-age=86400")
+                self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Content-Length", str(len(fav_bytes)))
+                self.end_headers()
+                self.wfile.write(fav_bytes)
+                return
 
             if path in ("/", "/index.html"):
                 q_token = (qs.get("token") or [""])[0]
