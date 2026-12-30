@@ -224,6 +224,61 @@ class PortalSSOTSyncTests(unittest.TestCase):
         self.assertIn("isPlanned ?", market_src)
         self.assertIn("data-copy-cli", market_src)
 
+    def test_issue_250_portal_align_live_catalog_and_theme_sync(self) -> None:
+        """Issue #250: docs nav reaches the marketplace, catalog copy is live,
+        portal themes share starlight-theme/ao-theme, and ratings docs match GitHub Discussions."""
+        header_path = ROOT / "website" / "src" / "components" / "starlight" / "CustomHeader.astro"
+        self.assertTrue(header_path.is_file())
+        header = header_path.read_text(encoding="utf-8")
+        self.assertIn("/plugins/", header)
+        self.assertIn("/zh/plugins/", header)
+        self.assertIn('class="ao-portal-link ao-portal-link-accent md:sl-hidden"', header)
+
+        astro_cfg = (ROOT / "website" / "astro.config.mjs").read_text(encoding="utf-8")
+        self.assertIn("Header:", astro_cfg)
+        self.assertIn("CustomHeader.astro", astro_cfg)
+
+        market = (ROOT / "website" / "src" / "components" / "MarketplacePage.astro").read_text(encoding="utf-8")
+        self.assertNotIn("即将上线", market)
+        self.assertNotIn("Official Planned", market)
+        self.assertNotIn("by_status?.planned", market)
+        self.assertIn("by_origin?.official", market)
+        self.assertIn("isPlanned ?", market)
+        self.assertIn("data-copy-cli", market)
+        self.assertIn("starlight-theme", market)
+        self.assertIn("ao-theme", market)
+
+        submit = (ROOT / "website" / "src" / "components" / "PluginSubmitPage.astro").read_text(encoding="utf-8")
+        self.assertNotIn("M3+", submit)
+        self.assertIn("starlight-theme", submit)
+        self.assertIn("ao-theme", submit)
+
+        detail = (ROOT / "website" / "src" / "components" / "PluginDetailPage.astro").read_text(encoding="utf-8")
+        head = (ROOT / "website" / "src" / "components" / "starlight" / "CustomHead.astro").read_text(encoding="utf-8")
+        motion = (ROOT / "website" / "src" / "scripts" / "landing-motion.ts").read_text(encoding="utf-8")
+        for src in (detail, head, motion):
+            self.assertIn("starlight-theme", src)
+            self.assertIn("ao-theme", src)
+        self.assertIn("star === null", head)
+        self.assertIn("querySelectorAll('starlight-theme-select select')", head)
+        self.assertNotIn("16.6", motion)
+
+        landing = (ROOT / "website" / "src" / "components" / "LandingPage.astro").read_text(encoding="utf-8")
+        self.assertEqual(landing.count("07 / PLUGIN MICRO-KERNEL & ROLES"), 2)
+        self.assertIn("127.0.0.1:8765", landing)
+        self.assertIn("01 / 07", landing)
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = pathlib.Path(td) / "web"
+            sync_docs_ssot.sync_docs_ssot(out_dir, ROOT)
+            for rel in (
+                "src/content/docs/docs/plugins/marketplace-rules.md",
+                "src/content/docs/zh/docs/plugins/marketplace-rules.md",
+            ):
+                text = (out_dir / rel).read_text(encoding="utf-8")
+                self.assertIn("github-discussions", text)
+                self.assertNotIn('provider: "none"', text)
+
     def test_cli_reference_and_scene_sidebar_match_runtime_ssot(self) -> None:
         """Issue #249: prevent drift between scripts/offload.py CLI, scenes/*.md,
         website/astro.config.mjs sidebar, READMEs, and generated EN/ZH CLI reference."""

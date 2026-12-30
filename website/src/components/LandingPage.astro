@@ -17,6 +17,8 @@ const matrixDocsHref = isZh ? `${base}/zh/docs/matrix/` : `${base}/docs/matrix/`
 const changelogHref = isZh ? `${base}/zh/docs/changelog/` : `${base}/docs/changelog/`;
 const dashImg = isZh ? `${base}/assets/dashboard-zh.png` : `${base}/assets/dashboard.png`;
 const ogImage = `${origin}${base}/og-card.png`;
+const pluginTotal = ssot.plugin_counts?.total ?? 33;
+const roleCount = ssot.plugin_counts?.by_kind?.role ?? 12;
 
 const copy = isZh
   ? {
@@ -342,10 +344,17 @@ const hCards = isZh
       {
         num: '06 / LOCAL AUDIT DASHBOARD',
         title: '零依赖本地审计与省钱面板 (offload.py ui)',
-        desc: '按需拉起 127.0.0.1 标准库本地面板：订阅额度 KPI、场景归因漏斗 SVG、任务链、异步任务板与右侧详情抽屉。',
-        chips: ['127.0.0.1', '零云端遥测', '中英切换'],
+        desc: '按需拉起 127.0.0.1:8765 标准库本地面板：订阅额度 KPI、场景归因漏斗 SVG、任务链、异步任务板、插件中心与自动升级策略卡。',
+        chips: ['127.0.0.1:8765', '插件中心', '自动升级策略'],
         img: dashImg,
         wide: true,
+      },
+      {
+        num: '07 / PLUGIN MICRO-KERNEL & ROLES',
+        title: `v2.x 插件微内核 · ${pluginTotal} 个插件`,
+        desc: `已上线插件生态：${pluginTotal} 个插件、${roleCount} 个专家角色（含 8 个内置角色与 UX/UI 审查官）、Personal Agent 支持 resume --confirmed 人在回路确认，以及零摩擦自动升级。`,
+        chips: [`${pluginTotal} 插件`, `${roleCount} 角色`, 'resume --confirmed'],
+        code: 'offload.py plugin on builtin/ux-ui-reviewer\nresume --confirmed · 零摩擦自动升级',
       },
     ]
   : [
@@ -387,10 +396,17 @@ const hCards = isZh
       {
         num: '06 / LOCAL AUDIT DASHBOARD',
         title: 'Zero-Dep Local Audit UI (offload.py ui)',
-        desc: 'On-demand 127.0.0.1 stdlib viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, async job board, and trace inspector.',
-        chips: ['127.0.0.1', 'Zero Telemetry', 'EN / 中文'],
+        desc: 'On-demand 127.0.0.1:8765 stdlib viewer with Subscription Quota KPIs, Scene Attribution Funnel SVG, Task Chains, async job board, Plugins Center, and auto-upgrade policy card.',
+        chips: ['127.0.0.1:8765', 'Plugins Center', 'Auto-Upgrade Policy'],
         img: dashImg,
         wide: true,
+      },
+      {
+        num: '07 / PLUGIN MICRO-KERNEL & ROLES',
+        title: `v2.x Plugin Ecosystem · ${pluginTotal} Plugins`,
+        desc: `Live micro-kernel: ${pluginTotal} plugins, ${roleCount} specialist roles (including 8 built-in roles & UX/UI Reviewer), Personal Agents with resume --confirmed human-in-the-loop, and zero-friction auto-upgrade.`,
+        chips: [`${pluginTotal} Plugins`, `${roleCount} Roles`, 'resume --confirmed'],
+        code: 'offload.py plugin on builtin/ux-ui-reviewer\nresume --confirmed · zero-friction auto-upgrade',
       },
     ];
 
@@ -697,7 +713,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
             </div>
             <div class="hscroll-controls">
               <div class="hscroll-progress-wrap">
-                <span id="hscrollCounter">01 / 06</span>
+                <span id="hscrollCounter">01 / 07</span>
                 <div class="hscroll-bar-track">
                   <div class="hscroll-bar-fill" id="hscrollFill"></div>
                 </div>

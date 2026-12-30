@@ -1326,7 +1326,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         "2. **Immutable Pinning**: Installable `official` and `community` plugins MUST pin a 40-char Git `commit_sha` and 64-char `tree_sha256` (floating `main`/`latest` refs and symlinks/hardlinks are rejected fail-closed).\n"
         "3. **SPDX License & Least Privilege**: Every entry must declare a valid SPDX license, accurate `trust_tier`, and explicit permissions. Privilege escalation on upgrade blocks until explicit user approval.\n"
         "4. **Cache-Backed `yanked_security`**: Revoked versions are refused at launch with `[PLUGIN_YANKED_SECURITY]` when present in local `registry_cache.json` (`offload.py plugin refresh`).\n"
-        "5. **Dual-Layer Rating Reservation**: Local empirical Beta scoring tracks reliability per `(plugin, role)` via `routing_scores.py`, while every registry entry reserves a `ratings` schema slot (`provider: \"none\"`) for future zero-ops community ratings.\n"
+        "5. **Live Dual-Layer Ratings**: Layer-1 local Beta posterior tracks reliability per `(plugin, role)` via `routing_scores.py`; Layer-2 live GitHub Discussions ratings are published on every registry entry (`provider: \"github-discussions\"`).\n"
     )
     zh_market_rules = (
         "## 插件市场治理规则、信任分层与评分接口\n\n"
@@ -1336,7 +1336,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         "2. **不可变哈希锁定**：可安装的外部插件必须锁定 40 位 Git `commit_sha` 与 64 位全树 `tree_sha256`，拒绝 `main`/`latest` 浮动引用、符号链接与 POSIX 硬链接。\n"
         "3. **SPDX 许可证与最小权限**：所有条目必须填写合法 SPDX 许可证并如实声明 `trust_tier` 与权限清单；版本升级若扩大权限或跨升至 Tier-2，默认拦截直至人工明确批准。\n"
         "4. **安全撤回（`yanked_security`）**：本地通过 `offload.py plugin refresh` 刷新缓存，一旦命中已撤回版本，执行前复核即刻以 `[PLUGIN_YANKED_SECURITY]` 阻断启动。\n"
-        "5. **双层评分接口预留**：第一层为本机实测 Beta 后验评分（按插件与角色自动统计可靠性与省 Token 表现）；第二层在每个索引条目预留 `ratings` 槽位（一期 `provider: \"none\"`），未来无需迁移 schema 即可无缝亮灯社区评分。\n"
+        "5. **双层实时评分**：第一层为本机实测 Beta 后验（`routing_scores.py` 按插件与角色统计可靠性）；第二层通过 GitHub Discussions 实时社区评分接入每个索引条目（`provider: \"github-discussions\"`）。\n"
     )
 
     en_authoring = (

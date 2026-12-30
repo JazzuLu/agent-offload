@@ -10,7 +10,16 @@ export function initLandingExperience() {
   const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // 1. Theme persistence
-  const savedTheme = localStorage.getItem('ao-theme');
+  const star = localStorage.getItem('starlight-theme');
+  let savedTheme: string | null = null;
+  if (star === 'light' || star === 'dark') {
+    savedTheme = star;
+  } else if (star === '') {
+    savedTheme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+  } else {
+    const ao = localStorage.getItem('ao-theme');
+    if (ao === 'light' || ao === 'dark') savedTheme = ao;
+  }
   if (savedTheme === 'light' || savedTheme === 'dark') {
     root.dataset.theme = savedTheme;
   }
@@ -19,6 +28,7 @@ export function initLandingExperience() {
     const next = root.dataset.theme === 'light' ? 'dark' : 'light';
     root.dataset.theme = next;
     localStorage.setItem('ao-theme', next);
+    localStorage.setItem('starlight-theme', next);
   });
 
   // 2. Toast helper
@@ -167,7 +177,7 @@ export function initLandingExperience() {
     const totalCards = cards.length;
     const updateProgressUI = (progress: number) => {
       const p = Math.min(1, Math.max(0, progress));
-      if (fill) fill.style.width = `${Math.max(16.6, Math.round(p * 100))}%`;
+      if (fill) fill.style.width = `${Math.max(100 / Math.max(1, totalCards), Math.round(p * 100))}%`;
       if (counter) {
         const cur = Math.min(totalCards, Math.max(1, Math.round(p * (totalCards - 1)) + 1));
         counter.textContent = `${String(cur).padStart(2, '0')} / ${String(totalCards).padStart(2, '0')}`;

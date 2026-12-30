@@ -1,0 +1,131 @@
+---
+import config from 'virtual:starlight/user-config';
+
+import LanguageSelect from 'virtual:starlight/components/LanguageSelect';
+import Search from 'virtual:starlight/components/Search';
+import SiteTitle from 'virtual:starlight/components/SiteTitle';
+import SocialIcons from 'virtual:starlight/components/SocialIcons';
+import ThemeSelect from 'virtual:starlight/components/ThemeSelect';
+
+const shouldRenderSearch =
+  config.pagefind || config.components.Search !== '@astrojs/starlight/components/Search.astro';
+
+const isZh =
+  Astro.locals.starlightRoute?.locale === 'zh' ||
+  Astro.locals.starlightRoute?.lang === 'zh-CN' ||
+  Astro.url.pathname.startsWith('/zh/');
+
+const homeHref = isZh ? '/zh/' : '/';
+const pluginsHref = isZh ? '/zh/plugins/' : '/plugins/';
+const homeLabel = isZh ? '首页' : 'Home';
+const pluginsLabel = isZh ? '插件市场' : 'Plugins';
+---
+
+<div class="header sl-flex">
+  <div class="title-wrapper sl-flex">
+    <SiteTitle />
+  </div>
+  <div class="sl-flex print:hidden">
+    {shouldRenderSearch && <Search />}
+    <a class="ao-portal-link ao-portal-link-accent md:sl-hidden" href={pluginsHref}>{pluginsLabel}</a>
+  </div>
+  <div class="sl-hidden md:sl-flex print:hidden right-group">
+    <nav class="ao-portal-nav sl-flex" aria-label={isZh ? '站内导航' : 'Portal navigation'}>
+      <a class="ao-portal-link" href={homeHref}>{homeLabel}</a>
+      <a class="ao-portal-link ao-portal-link-accent" href={pluginsHref}>{pluginsLabel}</a>
+    </nav>
+    <div class="sl-flex social-icons">
+      <SocialIcons />
+    </div>
+    <ThemeSelect />
+    <LanguageSelect />
+  </div>
+</div>
+
+<style>
+  .header {
+    gap: var(--sl-nav-gap);
+    justify-content: space-between;
+    align-items: center;
+    height: 100%;
+  }
+
+  .title-wrapper {
+    overflow: clip;
+    padding: 0.25rem;
+    margin: -0.25rem;
+    min-width: 0;
+  }
+
+  .right-group,
+  .social-icons {
+    gap: 1rem;
+    align-items: center;
+  }
+
+  .ao-portal-nav {
+    gap: 0.75rem;
+    align-items: center;
+    padding-inline-end: 0.75rem;
+    border-inline-end: 1px solid var(--sl-color-gray-5);
+  }
+
+  .ao-portal-link {
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: var(--sl-color-gray-2);
+    text-decoration: none;
+    white-space: nowrap;
+    padding: 0.22rem 0.5rem;
+    border-radius: 6px;
+    transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+  }
+
+  .ao-portal-link:hover {
+    color: var(--sl-color-white);
+    background: var(--sl-color-gray-6);
+  }
+
+  .ao-portal-link-accent {
+    border: 1px solid color-mix(in srgb, var(--sl-color-accent) 55%, var(--sl-color-gray-5));
+    color: var(--sl-color-white);
+  }
+
+  .ao-portal-link-accent:hover {
+    border-color: var(--sl-color-accent);
+  }
+
+  .social-icons::after {
+    content: '';
+    height: 2rem;
+    border-inline-end: 1px solid var(--sl-color-gray-5);
+  }
+
+  @media (min-width: 50rem) {
+    :global(:root[data-has-sidebar]) {
+      --__sidebar-pad: calc(2 * var(--sl-nav-pad-x));
+    }
+    :global(:root:not([data-has-toc])) {
+      --__toc-width: 0rem;
+    }
+    .header {
+      --__sidebar-width: max(0rem, var(--sl-content-inline-start, 0rem) - var(--sl-nav-pad-x));
+      --__main-column-fr: calc(
+        (
+          100% + var(--__sidebar-pad, 0rem) - var(--__toc-width, var(--sl-sidebar-width)) -
+            (2 * var(--__toc-width, var(--sl-nav-pad-x))) - var(--sl-content-inline-start, 0rem) -
+            var(--sl-content-width)
+        ) / 2
+      );
+      display: grid;
+      grid-template-columns:
+        minmax(
+          calc(var(--__sidebar-width) + max(0rem, var(--__main-column-fr) - var(--sl-nav-gap))),
+          auto
+        )
+        1fr
+        auto;
+      align-content: center;
+    }
+  }
+</style>

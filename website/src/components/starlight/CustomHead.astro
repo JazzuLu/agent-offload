@@ -83,3 +83,28 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 <meta name="twitter:image" content={ogImage} />
 <script type="application/ld+json" set:html={safeJson(articleLd)} />
 <script type="application/ld+json" set:html={safeJson(breadcrumbLd)} />
+<script is:inline>
+  (() => {
+    try {
+      const star = localStorage.getItem('starlight-theme');
+      const ao = localStorage.getItem('ao-theme');
+      if (star === null && (ao === 'light' || ao === 'dark')) {
+        localStorage.setItem('starlight-theme', ao);
+        document.documentElement.dataset.theme = ao;
+      } else if (star === '') {
+        localStorage.removeItem('ao-theme');
+      } else if (star === 'light' || star === 'dark') {
+        localStorage.setItem('ao-theme', star);
+      }
+      document.addEventListener('DOMContentLoaded', () => {
+        document.querySelectorAll('starlight-theme-select select').forEach((sel) => {
+          sel.addEventListener('change', () => {
+            const v = sel.value;
+            if (v === 'light' || v === 'dark') localStorage.setItem('ao-theme', v);
+            else localStorage.removeItem('ao-theme');
+          });
+        });
+      });
+    } catch (_) {}
+  })();
+</script>

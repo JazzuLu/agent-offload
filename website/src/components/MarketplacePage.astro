@@ -21,6 +21,7 @@ const ogImage = 'https://agentoffload.dev/og-card.png';
 
 const plugins: any[] = Array.isArray((ssot as any).plugins) ? (ssot as any).plugins : [];
 const counts: any = (ssot as any).plugin_counts || { total: plugins.length, by_origin: {}, featured_series: 0 };
+const roleCount = counts.by_kind?.role ?? 12;
 const byId = new Map(plugins.map((p) => [p.id, p]));
 const seriesList = ((ssot as any).featured_series || [])
   .map((id: string) => byId.get(id))
@@ -129,10 +130,10 @@ const copy = isZh
       metaDesc: '浏览 agent-offload 官方内置与社区插件：Personal Agent 免费额度连接器、专家角色包与宿主桥接。',
       eyebrow: 'PLUGIN MARKETPLACE · 零依赖微内核生态',
       h1: '把你的 Personal Agent 与专家角色装进任意主脑 CLI',
-      lead: '统一发现内置连接器、专家角色（含 UX/UI 审查官）与即将上线的 Personal Agent 免费/订阅额度桥接。所有条目均由静态注册表与 SHA-256 校验驱动。',
+      lead: `统一发现内置连接器、${roleCount} 个专家角色（含 8 个内置角色与 UX/UI 审查官）与已上线的 Personal Agent 免费/订阅额度桥接。所有条目均由静态注册表与 SHA-256 校验驱动。`,
       statTotal: '总插件数',
       statBuiltin: '内置可开关',
-      statPlanned: '官方路线图',
+      statOfficial: '官方认证',
       statSeries: '策划系列',
       ctaFree: '筛选免费/订阅额度',
       ctaSubmit: '提交插件 →',
@@ -174,10 +175,10 @@ const copy = isZh
       metaDesc: 'Browse agent-offload built-in and official plugins: Personal Agent quota connectors, specialist roles, host bridges, and curated series.',
       eyebrow: 'PLUGIN MARKETPLACE · ZERO-DEP MICRO-KERNEL',
       h1: 'Plug Personal Agents & Specialist Roles into any Brain CLI',
-      lead: 'Discover toggleable built-in connectors, specialist roles (including UX/UI Reviewer), and upcoming Personal Agent free/subscription quota connectors — all backed by a deterministic registry and SHA-256 pinning.',
+      lead: `Discover toggleable built-in connectors, ${roleCount} specialist roles (including 8 built-in roles & UX/UI Reviewer), and live Personal Agent free/subscription quota connectors — all backed by a deterministic registry and SHA-256 pinning.`,
       statTotal: 'Total Plugins',
       statBuiltin: 'Built-in Toggleable',
-      statPlanned: 'Official Planned',
+      statOfficial: 'Official Verified',
       statSeries: 'Curated Series',
       ctaFree: 'Explore Free / Sub Quota',
       ctaSubmit: 'Submit a Plugin →',
@@ -227,7 +228,7 @@ const catalogLd = {
 ---
 
 <!doctype html>
-<html lang={isZh ? 'zh-CN' : 'en'}>
+<html lang={isZh ? 'zh-CN' : 'en'} data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -292,7 +293,7 @@ const catalogLd = {
             <div class="mp-stats">
               <span><strong>{counts.total ?? plugins.length}</strong> {copy.statTotal}</span>
               <span><strong>{counts.by_origin?.builtin ?? 0}</strong> {copy.statBuiltin}</span>
-              <span><strong>{counts.by_status?.planned ?? 0}</strong> {copy.statPlanned}</span>
+              <span><strong>{counts.by_origin?.official ?? 0}</strong> {copy.statOfficial}</span>
               <span><strong>{counts.featured_series ?? seriesList.length}</strong> {copy.statSeries}</span>
             </div>
             <div class="mp-cta-row">
@@ -478,12 +479,22 @@ const catalogLd = {
     <script define:vars={{ copyCliText: copy.copyCli, copiedText: copy.copied, showingFmt: copy.showingFmt, totalCount: plugins.length }}>
       (() => {
         const html = document.documentElement;
-        const saved = localStorage.getItem('ao-theme');
-        if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+        const star = localStorage.getItem('starlight-theme');
+        let theme = null;
+        if (star === 'light' || star === 'dark') {
+          theme = star;
+        } else if (star === '') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        } else {
+          const ao = localStorage.getItem('ao-theme');
+          if (ao === 'light' || ao === 'dark') theme = ao;
+        }
+        if (theme === 'light' || theme === 'dark') html.setAttribute('data-theme', theme);
         document.getElementById('themeToggle')?.addEventListener('click', () => {
           const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
           html.setAttribute('data-theme', next);
           localStorage.setItem('ao-theme', next);
+          localStorage.setItem('starlight-theme', next);
         });
 
         const params = new URLSearchParams(window.location.search);
