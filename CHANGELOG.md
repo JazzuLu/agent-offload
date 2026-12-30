@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] — 2026-12-30
+
+**Minor Release — Local Web Dashboard v2 Redesign (4-Tab IA, Real 15/Page Pagination, Diff-Only 3s Polling, Pill/JSON Layout Fixes & Full EN/ZH Parity, #256, 100% Stdlib Core)**
+
+### Added
+- **4-Tab Local Dashboard Information Architecture (`scripts/ui.py`, `tests/test_ui.py`, `docs/assets/dashboard*.png`, #256, PR #257)**: replaced the 8.5-screen single-page dump and developer spec prefixes (`2.`, `2b.`, `3.`, `4a.`, `4b.`) with four focused views — **Overview** (conditional active/needs-input alert strip, 5 balanced `min-height` KPI cards with billing-aware savings/quota toggle and Top-2 guardrail link to filtered Activity, Scene Attribution Funnel, and Recent 5 Activity), **Activity** (`Events` | `Task Chains` | `Async Jobs` with 6-state status buckets, `#jobsPauseList`, and preserved Trace Picker), **Plugins** (`/` search, kind filter, inline-confirmed presets, semantic emerald/gray Toggle Switches, paginated built-ins below externals, fully localized Plugin Audit Drawer), and **System** (Backends health table with localized billing, structured `worker_pool`/`review_pool`/`fast_pool` cards with collapsible raw JSON, neutral Auto-Upgrade Policy controls, inline 2-click confirmed guardrail resets, and poll-preserved Host MCP/Hook snippets).
+- **Real Pagination, Diff-Only Polling, Pill Spacing & A11y (`scripts/ui.py`, `tests/test_ui.py`, #256, PR #257)**: bumped `collect_dashboard_snapshot` default `limit_events` to `500` with pre-slice `total_events` and removed silent `slice(0, 80)`/`slice(0, 30)` cuts in favor of 15/page client pagination with global row indexing and URL state sync (`events_page`/`chains_page`/`jobs_page`/`plugins_page`); added `.pill-group` / `.chain-flow` vertical spacing (eliminating all 0.5px chip collisions) and `.grid-2 > * { min-width: 0 }` (eliminating horizontal JSON overflow); implemented fine-grained diff-only 3s polling, `#ao-toast` feedback, `copy-text` original-label restoration, and `role="dialog"` / dynamic `aria-modal` / Tab focus-trap drawer accessibility.
+
 ## [2.5.0] — 2026-12-30
 
 **Minor Release — Local Dashboard 13-PorscheChalk Visual Alignment, Drawer Overflow Fix, Portal Marketplace/Theme Sync & SSOT CLI Drift Guard (#249, #250, #251, 100% Stdlib Core)**

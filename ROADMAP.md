@@ -234,6 +234,12 @@
 - [x] **Portal Marketplace KPI/Copy Alignment, Landing v2.4+ Highlights & Cross-Page Nav/Theme Sync (`#250`, PR #254)**: live official plugin count (10) & dynamic SSOT role count (12), cleared stale `M3+` / `provider: "none"` copy, landing card `07`, desktop+mobile Plugins nav, and unified `starlight-theme` ↔ `ao-theme`
 - [x] **CLI Reference Parity, `offload.py ui` Port `8765` Docs, 8-Scene Sidebar & Mechanical Drift Guard (`#249`, PR #252)**: documented `http://127.0.0.1:8765` and `--host`/`--port`/`--cwd`/`--no-open`, removed hallucinated flags, synced Starlight sidebar & bilingual READMEs to all 8 scenes, and added AST/loader drift-guard tests
 
+---
+
+## Shipped · v2.6.0 — "Local Web Dashboard v2 Redesign" ✅
+
+- [x] **4-Tab IA, Real Pagination, Diff-Only Polling & A11y (`#256`, PR #257)**: split the local `127.0.0.1:8765` dashboard into `Overview / Activity / Plugins / System` with zero dev-spec numbers, 15/page pagination over 500-event snapshots, `.pill-group` vertical spacing, structured Role Pool cards, semantic Toggle Switches, inline 2-click confirm resets + Toast, Drawer focus trap, full EN/ZH i18n parity, and refreshed v2.6 screenshots
+
 ## Next · Deferred Backlog
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 
