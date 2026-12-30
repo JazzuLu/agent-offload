@@ -271,7 +271,7 @@ def collect_dashboard_snapshot(
     log_dir: pathlib.Path | None = None,
     config_dir: pathlib.Path | None = None,
     cwd: str | None = None,
-    limit_events: int = 200,
+    limit_events: int = 500,
 ) -> dict[str, Any]:
     """Build complete JSON snapshot for all dashboard views (including local Plugins Center)."""
     import job_store
@@ -376,6 +376,7 @@ def collect_dashboard_snapshot(
         "budget": b_summary,
         "jobs": all_jobs,
         "events": recent_events,
+        "total_events": len(windowed_events),
         "traces": _list_trace_files(ldir),
         "backends": discovered,
         "role_pool": pools,
@@ -435,6 +436,10 @@ I18N: dict[str, dict[str, str]] = {
     "en": {
         "app.title": "agent-offload",
         "app.badge": f"v{_UI_VERSION} · local-only",
+        "nav.overview": "Overview",
+        "nav.activity": "Activity",
+        "nav.plugins": "Plugins",
+        "nav.system": "System",
         "header.today": "Today",
         "header.7d": "7d",
         "header.all": "All",
@@ -450,6 +455,7 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.billing": "billing",
         "kpi.cache": "Avg KV Cache Hit",
         "kpi.guardrails": "Guardrail Catches",
+        "kpi.viewGuardrails": "View details →",
         "kpi.spend": "Cross-CLI Today Spend",
         "kpi.runs": "runs",
         "kpi.workerSpent": "Worker spent",
@@ -460,8 +466,13 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.clean": "clean",
         "kpi.tokens": "tok",
         "kpi.cap": "cap",
-        "kpi.unlimited": "unlimited",
-        "jobs.title": "2. Live Async Job Board (6-State)",
+        "kpi.unlimited": "no cap",
+        "overview.runningTitle": "Active Background Jobs",
+        "overview.openActivity": "Open Activity →",
+        "overview.recentTitle": "Recent Activity",
+        "overview.viewAll": "View all",
+        "overview.recentEmpty": "No offload runs recorded in this time range yet.",
+        "jobs.title": "Async Jobs",
         "jobs.jobId": "Job ID",
         "jobs.status": "Status",
         "jobs.scene": "Scene",
@@ -469,11 +480,16 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.note": "Note",
         "jobs.actions": "Actions",
         "jobs.count": "jobs",
-        "jobs.empty": "No async jobs yet. Dispatch one via offload_start.",
+        "jobs.empty": "No async jobs yet. Dispatch one via `offload.py start` or `offload_start`.",
         "jobs.brief": "Brief",
         "jobs.cancel": "Cancel",
         "jobs.partial": "partial harvested",
         "jobs.detail": "Job detail",
+        "jobs.filterAll": "All",
+        "jobs.filterActive": "Active & Needs Input",
+        "jobs.filterCompleted": "Completed",
+        "jobs.filterFailed": "Failed & Stopped",
+        "jobs.searchPlaceholder": "Search jobs…",
         "jobs.pause.title": "Paused — Action Required",
         "jobs.pause.clarification": "Clarification",
         "jobs.pause.authLogin": "Auth Login",
@@ -489,22 +505,14 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.pause.resumedBy": "Resumed by",
         "jobs.pause.copyCmd": "Copy CLI Command",
         "jobs.pause.copyUrl": "Copy URL",
-        "audit.title": "3. Audit Timeline & Trace Inspector",
+        "audit.title": "Activity & Traces",
         "audit.viewEvents": "Events",
         "audit.viewChains": "Task Chains",
+        "audit.viewJobs": "Async Jobs",
         "audit.chainId": "Chain",
         "audit.chainStages": "Stages",
         "audit.chainSteps": "Steps",
         "audit.chainsEmpty": "No multi-step task chains yet (link phases with --session-id or --handoff-from).",
-        "funnel.title": "2b. Scene Attribution Funnel",
-        "funnel.scene": "Scene",
-        "funnel.duration": "Duration Share",
-        "funnel.tokens": "Token / Shielded Share",
-        "funnel.waste": "Waste / Fail Share",
-        "funnel.median": "med",
-        "funnel.empty": "No scene attribution data in this window.",
-        "drawer.chainDetail": "Task chain",
-        "drawer.chainStages": "Stage breakdown",
         "audit.time": "Time (Local)",
         "audit.repo": "Repo",
         "audit.scene": "Scene",
@@ -517,26 +525,57 @@ I18N: dict[str, dict[str, str]] = {
         "audit.empty": "No matching audit events.",
         "audit.tracePicker": "Recent traces",
         "audit.pickTrace": "Select a trace…",
+        "funnel.title": "Scene Attribution",
+        "funnel.scene": "Scene",
+        "funnel.scenesUnit": "scenes",
+        "funnel.duration": "Duration Share",
+        "funnel.tokens": "Token / Shielded Share",
+        "funnel.waste": "Waste / Fail Share",
+        "funnel.median": "med",
+        "funnel.ok": "ok",
+        "funnel.shielded": "shielded",
+        "funnel.stall": "stall",
+        "funnel.empty": "No scene attribution data in this window.",
         "filters.allRepos": "All repos",
         "filters.allScenes": "All scenes",
         "filters.allBackends": "All backends",
         "filters.allOutcomes": "All outcomes",
+        "filters.guardrailOnly": "Guardrail catches",
         "filters.search": "Search",
         "filters.searchPlaceholder": "Search events…",
         "filters.reset": "Reset filters",
-        "backends.title": "4a. Backends, Role Pools & Cold-Start",
+        "pager.showing": "Showing",
+        "pager.of": "of",
+        "pager.total": "total in window",
+        "pager.prev": "Prev",
+        "pager.next": "Next",
+        "pager.page": "Page",
+        "backends.title": "Backends & Role Pools",
         "backends.backend": "Backend",
         "backends.status": "Status",
         "backends.boundWorker": "Bound Worker",
         "backends.notes": "Cold-Start & Guard Notes",
+        "backends.poolsHeading": "Routing Role Pools",
         "backends.workerPool": "worker_pool",
         "backends.reviewPool": "review_pool",
-        "guard.title": "4b. Guardrails, Budget & MCP Snippets",
+        "backends.fastPool": "fast_pool",
+        "backends.poolEmpty": "Not configured",
+        "backends.rawPools": "Raw role_pool JSON",
+        "billing.api": "API",
+        "billing.subscription": "Subscription",
+        "billing.free": "Free",
+        "billing.unknown": "Unknown",
+        "guard.title": "Guardrails, Updates & Host Setup",
+        "guard.sectionGuardrails": "Guardrail State & Resets",
         "guard.resetBreaker": "Reset Breaker",
         "guard.resetRounds": "Reset Rounds",
         "guard.resetBudget": "Reset Today Budget",
-        "guard.stateDir": "state_dir",
-        "guard.snippets": "MCP snippets",
+        "guard.confirmAgain": "Confirm reset?",
+        "guard.breakerSummary": "Circuit breaker entries",
+        "guard.roundsSummary": "Tracked review loops",
+        "guard.rawState": "Raw breaker.json & rounds.json",
+        "guard.stateDir": "State directory",
+        "guard.snippets": "Host MCP & Hook Snippets",
         "guard.antigravity": "Antigravity MCP",
         "guard.claudeCode": "Claude Code MCP",
         "guard.codex": "Codex MCP",
@@ -547,6 +586,8 @@ I18N: dict[str, dict[str, str]] = {
         "drawer.close": "Close (Esc)",
         "drawer.eventDetail": "Audit event",
         "drawer.jobDetail": "Job detail",
+        "drawer.chainDetail": "Task chain",
+        "drawer.chainStages": "Stage breakdown",
         "drawer.timestamp": "Timestamp",
         "drawer.repo": "Repo",
         "drawer.scene": "Scene",
@@ -586,6 +627,11 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "unbound",
         "status.missing": "missing",
         "status.ok": "ok",
+        "status.error": "error",
+        "status.config_error": "config error",
+        "status.read_only_violation": "read-only violation",
+        "status.max_rounds_exceeded": "max rounds",
+        "status.circuit_breaker_tripped": "breaker tripped",
         "status.stall_detected": "stall escalated",
         "status.stall_escalated": "stall escalated",
         "status.guardrail": "guardrail",
@@ -597,10 +643,23 @@ I18N: dict[str, dict[str, str]] = {
         "status.quota_cooldown": "quota cooldown",
         "status.deprecated": "deprecated",
         "status.yanked": "yanked",
-        "nav.overview": "Overview",
-        "nav.plugins": "Plugins",
+        "status.up_to_date": "up to date",
+        "status.update_available": "update available",
+        "status.restart_required": "restart required",
+        "status.just_upgraded": "just upgraded",
         "plugins.title": "Plugins Center (Local-Only)",
         "plugins.preset": "Built-in Preset",
+        "plugins.preset.essentials": "Essentials",
+        "plugins.preset.minimal": "Minimal",
+        "plugins.preset.all": "All",
+        "plugins.presetConfirm": "Apply preset",
+        "plugins.presetCancel": "Cancel",
+        "plugins.searchPlaceholder": "Search plugins…",
+        "plugins.kindAll": "All kinds",
+        "plugins.kindConnector": "Connectors",
+        "plugins.kindRole": "Specialist Roles",
+        "plugins.kindPack": "Packs",
+        "plugins.kindHost": "Host Bridges",
         "plugins.browse": "Browse Marketplace ↗",
         "plugins.cliGuide": "Install via CLI",
         "plugins.colName": "Plugin & Kind",
@@ -610,6 +669,7 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.builtinGroup": "Built-in Plugins",
         "plugins.externalGroup": "Installed External Plugins",
         "plugins.noExternal": "No external plugins installed yet. Browse agentoffload.dev/plugins/ and install via CLI.",
+        "plugins.noMatch": "No plugins match the current search or kind filter.",
         "plugins.cacheMissing": "No local catalog cache. Run `offload.py plugin refresh` or browse agentoffload.dev/plugins/.",
         "plugins.cacheOffline": "Offline cache",
         "plugins.cacheBundled": "Bundled catalog (read-only · run `offload.py plugin refresh` to sync latest)",
@@ -622,6 +682,15 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.drawerNoScore": "No local runs recorded yet (`offload.py scores list`).",
         "plugins.drawerCliTitle": "CLI-Gated Install & Removal (Zero HTTP RCE)",
         "plugins.drawerCliNote": "Remote downloads, updates, and credential purges are strictly CLI/TTY-gated. Copy a command below to run in your terminal:",
+        "plugins.field.id": "Plugin ID",
+        "plugins.field.origin": "Origin",
+        "plugins.field.kind": "Kind / Subtype",
+        "plugins.field.version": "Version",
+        "plugins.field.health": "Health",
+        "plugins.field.trustTier": "Trust Tier",
+        "plugins.field.transport": "Transport",
+        "plugins.field.sha256": "Tree SHA-256",
+        "plugins.field.detail": "Diagnostic Detail",
         "plugins.copy": "Copy",
         "plugins.copied": "Copied ✓",
         "plugins.toggleBlocked": "Toggle refused",
@@ -636,10 +705,22 @@ I18N: dict[str, dict[str, str]] = {
         "update.saved": "Saved",
         "update.saveFailed": "Save failed",
         "update.lastStatus": "Status",
+        "toast.copied": "Copied to clipboard",
+        "toast.copyFailed": "Clipboard copy failed",
+        "toast.resetDone": "Guardrail state reset",
+        "toast.jobCancelled": "Job cancel signal sent",
+        "toast.pluginUpdated": "Plugin state updated",
+        "toast.presetApplied": "Preset applied",
+        "toast.refreshFailed": "Refresh failed",
+        "toast.actionFailed": "Action failed",
     },
     "zh": {
         "app.title": "agent-offload",
         "app.badge": f"v{_UI_VERSION} · 仅本机",
+        "nav.overview": "概览",
+        "nav.activity": "任务与流水",
+        "nav.plugins": "插件中心",
+        "nav.system": "系统与接入",
         "header.today": "今天",
         "header.7d": "7 天",
         "header.all": "全部",
@@ -655,6 +736,7 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.billing": "计费",
         "kpi.cache": "平均 KV 缓存命中",
         "kpi.guardrails": "护栏拦截",
+        "kpi.viewGuardrails": "查看明细 →",
         "kpi.spend": "今日跨 CLI 花费",
         "kpi.runs": "次运行",
         "kpi.workerSpent": "Worker 花费",
@@ -662,11 +744,16 @@ I18N: dict[str, dict[str, str]] = {
         "kpi.unmetered": "无遥测",
         "kpi.native": "原生子代理",
         "kpi.fallbacks": "回退次数",
-        "kpi.clean": "无",
+        "kpi.clean": "无拦截",
         "kpi.tokens": "token",
         "kpi.cap": "上限",
-        "kpi.unlimited": "不限",
-        "jobs.title": "2. 实时异步任务面板（6 状态）",
+        "kpi.unlimited": "未设上限",
+        "overview.runningTitle": "进行中 / 待处理任务",
+        "overview.openActivity": "进入任务面板 →",
+        "overview.recentTitle": "最近活动",
+        "overview.viewAll": "查看全部",
+        "overview.recentEmpty": "当前时间范围内暂无卸载运行记录。",
+        "jobs.title": "异步任务",
         "jobs.jobId": "任务 ID",
         "jobs.status": "状态",
         "jobs.scene": "场景",
@@ -674,11 +761,16 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.note": "备注",
         "jobs.actions": "操作",
         "jobs.count": "个任务",
-        "jobs.empty": "暂无异步任务。可通过 offload_start 派发。",
+        "jobs.empty": "暂无异步任务。可通过 `offload.py start` 或 `offload_start` 派发。",
         "jobs.brief": "简报",
         "jobs.cancel": "取消",
         "jobs.partial": "已收集部分结果",
         "jobs.detail": "任务详情",
+        "jobs.filterAll": "全部",
+        "jobs.filterActive": "进行中与待处理",
+        "jobs.filterCompleted": "已完成",
+        "jobs.filterFailed": "失败与已中止",
+        "jobs.searchPlaceholder": "搜索任务 ID、场景或备注…",
         "jobs.pause.title": "已暂停 — 等待处理",
         "jobs.pause.clarification": "补充澄清",
         "jobs.pause.authLogin": "登录认证",
@@ -694,22 +786,14 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.pause.resumedBy": "已恢复至子任务",
         "jobs.pause.copyCmd": "复制 CLI 命令",
         "jobs.pause.copyUrl": "复制链接",
-        "audit.title": "3. 审计时间线与 Trace 检查器",
-        "audit.viewEvents": "单次事件",
+        "audit.title": "任务与审计流水",
+        "audit.viewEvents": "审计流水",
         "audit.viewChains": "任务链",
+        "audit.viewJobs": "异步任务",
         "audit.chainId": "链路 ID",
         "audit.chainStages": "阶段流转",
         "audit.chainSteps": "步数",
         "audit.chainsEmpty": "暂无多阶段任务链（通过 --session-id 或 --handoff-from 可串联阶段）。",
-        "funnel.title": "2b. 场景耗时与 Token 归因漏斗",
-        "funnel.scene": "场景",
-        "funnel.duration": "耗时占比",
-        "funnel.tokens": "Token / 屏蔽占比",
-        "funnel.waste": "失败/损耗占比",
-        "funnel.median": "中位",
-        "funnel.empty": "当前窗口暂无场景归因数据。",
-        "drawer.chainDetail": "任务链详情",
-        "drawer.chainStages": "分阶段明细",
         "audit.time": "时间（本地）",
         "audit.repo": "仓库",
         "audit.scene": "场景",
@@ -722,26 +806,57 @@ I18N: dict[str, dict[str, str]] = {
         "audit.empty": "没有匹配的审计事件。",
         "audit.tracePicker": "最近 Trace",
         "audit.pickTrace": "选择 Trace…",
+        "funnel.title": "场景归因漏斗",
+        "funnel.scene": "场景",
+        "funnel.scenesUnit": "个场景",
+        "funnel.duration": "耗时占比",
+        "funnel.tokens": "Token / 屏蔽占比",
+        "funnel.waste": "失败 / 损耗占比",
+        "funnel.median": "中位",
+        "funnel.ok": "成功",
+        "funnel.shielded": "已屏蔽",
+        "funnel.stall": "空转",
+        "funnel.empty": "当前窗口暂无场景归因数据。",
         "filters.allRepos": "全部仓库",
         "filters.allScenes": "全部场景",
         "filters.allBackends": "全部后端",
         "filters.allOutcomes": "全部结果",
+        "filters.guardrailOnly": "仅护栏拦截",
         "filters.search": "搜索",
-        "filters.searchPlaceholder": "搜索事件…",
+        "filters.searchPlaceholder": "搜索仓库、场景、模型或消息…",
         "filters.reset": "重置筛选",
-        "backends.title": "4a. 后端、角色池与冷启动",
+        "pager.showing": "显示",
+        "pager.of": "共",
+        "pager.total": "窗口总记录",
+        "pager.prev": "上一页",
+        "pager.next": "下一页",
+        "pager.page": "第",
+        "backends.title": "后端与路由池",
         "backends.backend": "后端",
         "backends.status": "状态",
         "backends.boundWorker": "绑定 Worker",
         "backends.notes": "冷启动与护栏说明",
+        "backends.poolsHeading": "角色路由池",
         "backends.workerPool": "worker_pool",
         "backends.reviewPool": "review_pool",
-        "guard.title": "4b. 护栏、预算与 MCP 片段",
+        "backends.fastPool": "fast_pool",
+        "backends.poolEmpty": "未配置",
+        "backends.rawPools": "查看原始 role_pool JSON",
+        "billing.api": "按量 API",
+        "billing.subscription": "订阅额度",
+        "billing.free": "免费额度",
+        "billing.unknown": "未知",
+        "guard.title": "护栏、自动升级与宿主接入",
+        "guard.sectionGuardrails": "护栏状态与安全重置",
         "guard.resetBreaker": "重置熔断器",
         "guard.resetRounds": "重置轮次",
         "guard.resetBudget": "重置今日预算",
+        "guard.confirmAgain": "再次点击确认",
+        "guard.breakerSummary": "熔断记录条目",
+        "guard.roundsSummary": "审查轮次记录",
+        "guard.rawState": "查看原始 breaker.json / rounds.json",
         "guard.stateDir": "状态目录",
-        "guard.snippets": "MCP 片段",
+        "guard.snippets": "宿主 MCP / Hook 接入片段",
         "guard.antigravity": "Antigravity MCP",
         "guard.claudeCode": "Claude Code MCP",
         "guard.codex": "Codex MCP",
@@ -752,6 +867,8 @@ I18N: dict[str, dict[str, str]] = {
         "drawer.close": "关闭 (Esc)",
         "drawer.eventDetail": "审计事件",
         "drawer.jobDetail": "任务详情",
+        "drawer.chainDetail": "任务链详情",
+        "drawer.chainStages": "分阶段明细",
         "drawer.timestamp": "时间戳",
         "drawer.repo": "仓库",
         "drawer.scene": "场景",
@@ -775,8 +892,8 @@ I18N: dict[str, dict[str, str]] = {
         "drawer.noTrace": "该任务没有关联 Trace。",
         "drawer.traceCard": "Trace 卡片",
         "drawer.empty": "尚未选择任何内容。",
-        "hint.slash": "按 / 搜索",
-        "hint.esc": "按 Esc 关闭",
+        "hint.slash": "按 / 快捷搜索",
+        "hint.esc": "按 Esc 关闭抽屉或取消确认",
         "status.working": "运行中",
         "status.completed": "已完成",
         "status.needs_input": "需要输入",
@@ -791,6 +908,11 @@ I18N: dict[str, dict[str, str]] = {
         "status.unbound": "未绑定",
         "status.missing": "缺失",
         "status.ok": "正常",
+        "status.error": "错误",
+        "status.config_error": "配置错误",
+        "status.read_only_violation": "只读越界",
+        "status.max_rounds_exceeded": "达到轮次上限",
+        "status.circuit_breaker_tripped": "已触发熔断",
         "status.stall_detected": "空转升级",
         "status.stall_escalated": "空转升级",
         "status.guardrail": "护栏",
@@ -802,10 +924,23 @@ I18N: dict[str, dict[str, str]] = {
         "status.quota_cooldown": "额度冷却中",
         "status.deprecated": "已弃用",
         "status.yanked": "安全撤回",
-        "nav.overview": "总览",
-        "nav.plugins": "插件中心",
+        "status.up_to_date": "已是最新",
+        "status.update_available": "有新版本",
+        "status.restart_required": "待重启生效",
+        "status.just_upgraded": "刚完成升级",
         "plugins.title": "本地插件管理中心（仅本机）",
         "plugins.preset": "内置预设",
+        "plugins.preset.essentials": "精选（推荐）",
+        "plugins.preset.minimal": "精简",
+        "plugins.preset.all": "全部启用",
+        "plugins.presetConfirm": "确认切换预设",
+        "plugins.presetCancel": "取消",
+        "plugins.searchPlaceholder": "搜索插件名称、ID 或类型…",
+        "plugins.kindAll": "全部类型",
+        "plugins.kindConnector": "连接器",
+        "plugins.kindRole": "专家角色",
+        "plugins.kindPack": "组合包",
+        "plugins.kindHost": "宿主桥接",
         "plugins.browse": "浏览插件市场 ↗",
         "plugins.cliGuide": "CLI 安装引导",
         "plugins.colName": "插件与类型",
@@ -815,6 +950,7 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.builtinGroup": "内置官方插件",
         "plugins.externalGroup": "已装外部插件",
         "plugins.noExternal": "暂未安装外部插件。可浏览 agentoffload.dev/plugins/ 并通过 CLI 安装。",
+        "plugins.noMatch": "没有匹配当前搜索或类型筛选的插件。",
         "plugins.cacheMissing": "尚无本地目录缓存。请运行 `offload.py plugin refresh` 或浏览 agentoffload.dev/plugins/。",
         "plugins.cacheOffline": "离线目录缓存",
         "plugins.cacheBundled": "随仓内置只读目录（可运行 `offload.py plugin refresh` 同步最新远端目录）",
@@ -827,6 +963,15 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.drawerNoScore": "暂无本机实测记录（可查 `offload.py scores list`）。",
         "plugins.drawerCliTitle": "CLI 终端确认安装与卸载（零浏览器 RCE）",
         "plugins.drawerCliNote": "远程下载、权限升级与凭证清除仅允许在终端 CLI 执行。可一键复制命令后在终端运行：",
+        "plugins.field.id": "插件 ID",
+        "plugins.field.origin": "来源",
+        "plugins.field.kind": "类型 / 子类",
+        "plugins.field.version": "版本",
+        "plugins.field.health": "健康状态",
+        "plugins.field.trustTier": "信任级别",
+        "plugins.field.transport": "传输协议",
+        "plugins.field.sha256": "全树 SHA-256",
+        "plugins.field.detail": "诊断说明",
         "plugins.copy": "复制",
         "plugins.copied": "已复制 ✓",
         "plugins.toggleBlocked": "切换被拦截",
@@ -841,9 +986,16 @@ I18N: dict[str, dict[str, str]] = {
         "update.saved": "已保存",
         "update.saveFailed": "保存失败",
         "update.lastStatus": "当前状态",
+        "toast.copied": "已复制到剪贴板",
+        "toast.copyFailed": "复制失败，请手动选中复制",
+        "toast.resetDone": "护栏状态已重置",
+        "toast.jobCancelled": "已发送取消任务信号",
+        "toast.pluginUpdated": "插件状态已更新",
+        "toast.presetApplied": "内置预设已应用",
+        "toast.refreshFailed": "数据刷新失败",
+        "toast.actionFailed": "操作失败",
     },
 }
-
 
 _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <html lang="en" data-theme="dark">
@@ -853,18 +1005,24 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <title>agent-offload · Local Audit Dashboard</title>
 <style>
   :root, [data-theme="dark"] {
-    --bg: #131314; --panel: #1a1a1c; --panel2: #222225; --border: rgba(234, 232, 225, 0.12);
+    --bg: #131314; --panel: #1a1a1c; --panel2: #222225; --panel3: #2a2a2e;
+    --border: rgba(234, 232, 225, 0.12); --border-strong: rgba(234, 232, 225, 0.22);
     --text: #eae8e1; --muted: #9a9890; --accent: #c8102e; --accent-fg: #ff6b7a; --accent-soft: rgba(200, 16, 46, 0.16);
-    --ok: #4ade80; --warn: #f5b942; --err: #f87171;
+    --ok: #4ade80; --ok-soft: rgba(74, 222, 128, 0.14);
+    --warn: #f5b942; --warn-soft: rgba(245, 185, 66, 0.12);
+    --err: #f87171; --err-soft: rgba(248, 113, 113, 0.14);
     --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
     --shadow: 0 22px 54px rgba(0, 0, 0, .62);
-    --hover: rgba(234, 232, 225, .04);
+    --hover: rgba(234, 232, 225, .045);
     --grid-line: rgba(234, 232, 225, .028);
   }
   [data-theme="light"] {
-    --bg: #f6f5f0; --panel: #ffffff; --panel2: #eeede6; --border: rgba(22, 22, 24, 0.12);
+    --bg: #f6f5f0; --panel: #ffffff; --panel2: #eeede6; --panel3: #e4e2d9;
+    --border: rgba(22, 22, 24, 0.12); --border-strong: rgba(22, 22, 24, 0.24);
     --text: #161618; --muted: #5f5e58; --accent: #b30e29; --accent-fg: #b30e29; --accent-soft: rgba(179, 14, 41, 0.10);
-    --ok: #15803d; --warn: #b45309; --err: #c8102e;
+    --ok: #15803d; --ok-soft: rgba(21, 128, 61, 0.12);
+    --warn: #b45309; --warn-soft: rgba(180, 83, 9, 0.09);
+    --err: #c8102e; --err-soft: rgba(200, 16, 46, 0.10);
     --shadow: 0 18px 48px rgba(15, 15, 18, .12);
     --hover: rgba(22, 22, 24, .035);
     --grid-line: rgba(22, 22, 24, .032);
@@ -872,69 +1030,113 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   * { box-sizing: border-box; }
   html, body { height: 100%; overflow-x: clip; max-width: 100%; }
   body { margin: 0; font-family: Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg); background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px); background-size: 48px 48px; color: var(--text); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 20; }
-  .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px 16px; padding: 10px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 25; }
+  .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; min-width: 0; }
   .brand-title { display: inline-flex; align-items: center; gap: 8px; }
   .ao-mark { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 26px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: -.02em; color: var(--text); }
   .ao-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
-  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
-  .upd-policy { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
-  .upd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .upd-seg { display: inline-flex; gap: 4px; }
-  .upd-msg { font-size: 11px; color: var(--muted); }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tab-nav { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 3px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); }
+  .tab-btn { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 6px; padding: 5px 11px; font-size: 12px; font-weight: 500; cursor: pointer; transition: color .14s ease, background .14s ease, border-color .14s ease; }
+  .tab-btn:hover { color: var(--text); background: var(--hover); }
+  .tab-btn.active { background: var(--panel); color: var(--text); border-color: var(--border-strong); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.18); }
+  .tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 16px; padding: 0 5px; border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700; background: var(--accent); color: #fff; font-variant-numeric: tabular-nums; }
   .controls { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-  button, select, input[type="search"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease; }
-  button:hover, select:hover, input[type="search"]:focus { border-color: var(--accent); outline: none; }
-  button.active { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .seg-group { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--border); }
+  .seg-btn { background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 5px; padding: 4px 9px; font-size: 12px; font-weight: 500; cursor: pointer; transition: all .14s ease; }
+  .seg-btn:hover { color: var(--text); }
+  .seg-btn.active { background: var(--panel); color: var(--text); border-color: var(--border-strong); font-weight: 600; }
+  button, select, input[type="search"] { background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; font-family: inherit; cursor: pointer; transition: border-color .15s ease, background .15s ease, opacity .15s ease; }
+  input[type="search"] { cursor: text; min-width: 180px; }
+  button:hover:not(:disabled), select:hover:not(:disabled), input[type="search"]:focus { border-color: var(--accent); outline: none; }
+  button:focus-visible, select:focus-visible, input:focus-visible, tr.row-click:focus-visible, a:focus-visible { outline: 2px solid var(--accent-fg); outline-offset: 2px; }
+  button:disabled { opacity: .52; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.primary:hover:not(:disabled) { opacity: .92; }
+  button.active { background: var(--panel3); border-color: var(--border-strong); color: var(--text); font-weight: 600; }
   button.danger { color: var(--err); border-color: var(--border); }
-  button.danger:hover { border-color: var(--err); }
-  .auto { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
+  button.danger:hover:not(:disabled) { border-color: var(--err); background: var(--err-soft); }
+  button.danger.armed { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .link-btn { background: transparent; border: none; padding: 2px 4px; color: var(--accent-fg); font-size: 12px; font-weight: 500; cursor: pointer; }
+  .link-btn:hover { text-decoration: underline; border-color: transparent; }
+  .switch-btn { display: inline-flex; align-items: center; gap: 7px; padding: 4px 9px 4px 6px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-size: 11.5px; font-weight: 500; cursor: pointer; }
+  .switch-btn:hover:not(:disabled) { border-color: var(--border-strong); color: var(--text); }
+  .switch-track { position: relative; display: inline-block; width: 28px; height: 16px; border-radius: 999px; background: var(--border-strong); transition: background .16s ease; flex-shrink: 0; }
+  .switch-knob { position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%; background: #fff; transition: transform .16s ease; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  .switch-btn.is-on { border-color: rgba(74, 222, 128, 0.35); background: var(--ok-soft); color: var(--ok); }
+  .switch-btn.is-on .switch-track { background: var(--ok); }
+  .switch-btn.is-on .switch-knob { transform: translateX(12px); }
+  .auto { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
   .auto input { cursor: pointer; accent-color: var(--accent); }
   main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
-  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 10px; }
-  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 13px 14px; }
+  .view-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  .tab-hidden { display: none !important; }
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px 15px; min-height: 112px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
   .kpi .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
-  .kpi .val { font-size: 21px; font-weight: 650; margin-top: 5px; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-  .kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
+  .kpi .val { font-size: 22px; font-weight: 700; line-height: 1.15; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+  .kpi .sub { color: var(--muted); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent-fg); }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 15px; }
-  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
-  .card h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
-  .card h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 14px; }
-  .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 16px; min-width: 0; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 14px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card h2 { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; }
+  .card h3 { margin: 16px 0 8px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 16px; }
+  .grid-2 > * { min-width: 0; }
+  .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+  .table-scroll { width: 100%; overflow-x: auto; border-radius: 6px; }
+  .table-scroll.tall { max-height: 66vh; overflow-y: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
-  th { color: var(--muted); font-weight: 500; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; }
+  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th { color: var(--muted); font-weight: 600; font-size: 10.5px; text-transform: uppercase; letter-spacing: .05em; white-space: nowrap; }
+  .table-scroll thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
   tbody tr:hover { background: var(--hover); }
   tr.row-click { cursor: pointer; }
   td.num, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
-  .msg-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); }
+  .msg-cell { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pill-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
+  .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 10.5px; line-height: 1.35; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); white-space: nowrap; margin: 2px 4px 2px 0; vertical-align: middle; }
+  .pill-group .pill { margin: 0; }
   .st-working { color: var(--accent-fg); border-color: var(--accent); }
   .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
   .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered, .st-needs_login, .st-deprecated, .st-quota_cooldown { color: var(--warn); border-color: var(--warn); }
-  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated, .st-hash_mismatch, .st-yanked, .st-quarantined, .st-runtime_missing { color: var(--err); border-color: var(--err); }
+  .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated, .st-hash_mismatch, .st-yanked, .st-quarantined, .st-runtime_missing, .st-error, .st-config_error, .st-read_only_violation, .st-max_rounds_exceeded, .st-circuit_breaker_tripped { color: var(--err); border-color: var(--err); }
   .st-disabled { color: var(--muted); border-color: var(--border); }
-  .tab-hidden { display: none !important; }
-  .plugin-banner { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); font-size: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .chain-flow { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 5px; }
+  .chain-arrow { color: var(--muted); font-family: var(--mono); font-size: 11px; }
+  .pager { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .pager-controls { display: inline-flex; align-items: center; gap: 8px; }
+  .alert-strip { background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; }
+  .alert-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .plugin-banner { padding: 9px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); font-size: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .preset-confirm { padding: 9px 12px; border-radius: 6px; border: 1px solid var(--warn); background: var(--warn-soft); color: var(--text); font-size: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .plugin-err { color: var(--err); font-size: 12px; margin-bottom: 8px; }
-  .ext-link { color: var(--accent-fg); text-decoration: none; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+  .ext-link { color: var(--accent-fg); text-decoration: none; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); white-space: nowrap; }
   .ext-link:hover { border-color: var(--accent); }
-  .funnel-svg { display: block; width: 100%; max-width: 180px; height: 10px; }
-  .funnel-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
-  .chain-arrow { color: var(--muted); margin: 0 3px; }
-  .bar-wrap { background: var(--panel2); border-radius: 6px; height: 6px; overflow: hidden; margin-top: 6px; }
+  .funnel-svg { display: block; width: 100%; max-width: 240px; height: 8px; }
+  .funnel-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .bar-wrap { background: var(--panel2); border-radius: 6px; height: 6px; overflow: hidden; margin-top: 4px; }
   .bar-fill { height: 100%; background: var(--accent); transition: width .25s ease; }
   .bar-fill.warn { background: var(--warn); }
   .bar-fill.err { background: var(--err); }
-  pre { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-height: 360px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+  .pool-grid { display: flex; flex-direction: column; gap: 10px; margin-top: 8px; }
+  .pool-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; min-width: 0; }
+  .pool-card-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  .pool-title { font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--text); }
+  .summary-list { display: flex; flex-wrap: wrap; gap: 8px 16px; padding: 10px 12px; border-radius: 7px; background: var(--panel2); border: 1px solid var(--border); font-size: 12px; margin-bottom: 10px; }
+  details.raw-details { margin-top: 10px; }
+  details.raw-details summary { cursor: pointer; font-size: 11.5px; color: var(--muted); user-select: none; }
+  details.raw-details summary:hover { color: var(--text); }
+  pre { background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 10px; overflow: auto; max-width: 100%; max-height: 320px; font-family: var(--mono); font-size: 11.5px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; margin: 8px 0 0; font-variant-numeric: tabular-nums; }
+  .upd-policy { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .upd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .upd-msg { font-size: 11.5px; color: var(--muted); overflow-wrap: anywhere; }
   .turn-bars { display: flex; gap: 3px; align-items: flex-end; height: 48px; margin: 10px 0; }
   .tbar { background: var(--accent); min-width: 12px; border-radius: 2px 2px 0 0; }
   .muted { color: var(--muted); }
-  .empty { color: var(--muted); padding: 16px 0; text-align: center; }
-  .hints { display: flex; gap: 16px; color: var(--muted); font-size: 11px; }
-  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 40; }
+  .empty { color: var(--muted); padding: 20px 0; text-align: center; }
+  .hints { display: flex; gap: 16px; color: var(--muted); font-size: 11px; flex-wrap: wrap; }
+  .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.46); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 40; }
   .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
   .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(600px, 94vw); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(102%); visibility: hidden; pointer-events: none; transition: transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear .22s; z-index: 50; display: flex; flex-direction: column; }
   .drawer.open { transform: translateX(0); visibility: visible; pointer-events: auto; transition: transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear 0s; }
@@ -943,15 +1145,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .drawer-body { padding: 14px 18px 40px; overflow: auto; }
   .drawer-sub { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; margin-bottom: 8px; }
   .kv-list { display: flex; flex-direction: column; }
-  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .kv { display: grid; grid-template-columns: 150px 1fr; gap: 10px; padding: 6px 0; border-bottom: 1px solid var(--border); }
   .kv .k { color: var(--muted); font-size: 11px; }
-  .kv .v { font-family: var(--mono); font-variant-numeric: tabular-nums; word-break: break-word; }
-  .guard-block { border: 1px solid var(--err); border-radius: 6px; padding: 10px 12px; margin: 4px 0 14px; }
+  .kv .v { font-family: var(--mono); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; word-break: break-word; }
+  .guard-block { border: 1px solid var(--err); border-radius: 6px; padding: 10px 12px; margin: 4px 0 14px; background: var(--err-soft); }
   .guard-title { font-size: 11px; text-transform: uppercase; letter-spacing: .05em; color: var(--err); margin-bottom: 4px; }
   .guard-msg { font-family: var(--mono); font-size: 12px; white-space: pre-wrap; }
   .pause-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 12px; }
-  .pause-card { border: 1px solid var(--warn); background: rgba(245, 158, 11, 0.08); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
-  .pause-card.expired { border-color: var(--err); background: rgba(239, 68, 68, 0.08); opacity: .88; }
+  .pause-card { border: 1px solid var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .pause-card.expired { border-color: var(--err); background: var(--err-soft); opacity: .88; }
   .pause-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
   .pause-kind { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--warn); color: var(--warn); }
   .pause-expiry { font-family: var(--mono); font-size: 11px; color: var(--warn); }
@@ -959,123 +1161,174 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .pause-prompt { font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
   .pause-choices { display: flex; flex-wrap: wrap; gap: 6px; }
   .choice-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
-  .choice-chip.active { border-color: var(--accent); color: var(--accent-fg); }
+  .choice-chip.active { border-color: var(--accent); color: var(--accent-fg); background: var(--accent-soft); }
   .pause-cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .pause-cmd { font-family: var(--mono); font-size: 11.5px; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; word-break: break-all; flex: 1 1 260px; }
   .pause-warn { font-size: 11.5px; color: var(--warn); }
   .pause-note { font-size: 11.5px; color: var(--muted); }
+  .toast { position: fixed; right: 20px; bottom: 20px; z-index: 70; max-width: 360px; padding: 10px 14px; border-radius: 8px; background: var(--panel); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: 12.5px; opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .18s ease, transform .18s ease; }
+  .toast.show { opacity: 1; transform: translateY(0); }
+  .toast.ok { border-color: var(--ok); }
+  .toast.err { border-color: var(--err); }
 </style>
 </head>
 <body>
 <div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
-<aside id="detail-drawer" class="drawer" aria-hidden="true">
+<aside id="detail-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" aria-hidden="true">
   <div class="drawer-head">
     <h2 id="drawer-title" data-i18n="drawer.title">Details</h2>
-    <button id="drawer-close" data-i18n-title="drawer.close" data-act="close-drawer">✕</button>
+    <button id="drawer-close" type="button" data-i18n-title="drawer.close" aria-label="Close" data-act="close-drawer">✕</button>
   </div>
   <div class="drawer-body" id="drawer-body"></div>
 </aside>
+<div id="ao-toast" class="toast" role="status" aria-live="polite"></div>
+
 <header>
   <div class="brand">
     <span class="brand-title"><span class="ao-mark" aria-hidden="true">ao<i class="ao-dot"></i></span><span data-i18n="app.title">agent-offload</span></span>
     <span class="badge" data-i18n="app.badge">local-only</span>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
-    <div class="controls" style="margin-left:8px;">
-      <button id="tab-btn-overview" class="active" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
-      <button id="tab-btn-plugins" data-act="set-tab" data-tab="plugins" data-i18n="nav.plugins">Plugins</button>
-    </div>
+    <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
+      <button id="tab-btn-overview" class="tab-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
+      <button id="tab-btn-activity" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity"><span data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count" style="display:none;">0</span></button>
+      <button id="tab-btn-plugins" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n="nav.plugins">Plugins</button>
+      <button id="tab-btn-system" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system" data-i18n="nav.system">System</button>
+    </nav>
   </div>
   <div class="controls">
-    <button data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
-    <button data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
-    <button data-win="all" class="active" data-act="set-win" data-i18n="header.all">All</button>
+    <div id="winControls" class="seg-group">
+      <button class="seg-btn" type="button" data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
+      <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
+      <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
+    </div>
     <label class="auto"><input type="checkbox" id="autoPoll" checked /><span data-i18n="header.auto">Auto 3s</span></label>
-    <button data-act="refresh" data-i18n="header.refresh">Refresh</button>
-    <button id="theme-toggle" data-act="toggle-theme" data-i18n-title="header.theme">☾</button>
-    <button id="lang-toggle" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
+    <button type="button" data-act="refresh" data-i18n="header.refresh">Refresh</button>
+    <button id="theme-toggle" type="button" data-act="toggle-theme" data-i18n-title="header.theme">☾</button>
+    <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
   </div>
 </header>
+
 <main>
-  <div id="tab-overview" style="display:flex;flex-direction:column;gap:16px;">
-  <section class="strip" id="kpiStrip"></section>
+  <!-- TAB 1: OVERVIEW -->
+  <div id="tab-overview" class="view-panel">
+    <div id="overviewAlertSlot" class="tab-hidden"></div>
+    <section class="strip" id="kpiStrip"></section>
 
-  <section class="card">
-    <div class="card-head">
-      <h2 data-i18n="jobs.title">2. Live Async Job Board (6-State)</h2>
-      <span class="muted mono num" id="jobCount"></span>
-    </div>
-    <div id="jobsPauseList" class="pause-list"></div>
-    <div id="jobsBody"></div>
-  </section>
-
-  <section class="card" id="funnelCard">
-    <div class="card-head">
-      <h2 data-i18n="funnel.title">2b. Scene Attribution Funnel</h2>
-      <span class="muted mono num" id="funnelCount"></span>
-    </div>
-    <div id="funnelBody"></div>
-  </section>
-
-  <section class="card">
-    <div class="card-head">
-      <h2 data-i18n="audit.title">3. Audit Timeline &amp; Trace Inspector</h2>
-      <div class="filters">
-        <button id="view-events" class="active" data-act="set-timeline" data-mode="events" data-i18n="audit.viewEvents">Events</button>
-        <button id="view-chains" data-act="set-timeline" data-mode="chains" data-i18n="audit.viewChains">Task Chains</button>
-        <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" />
-        <select id="fRepo"><option value="" data-i18n="filters.allRepos">All repos</option></select>
-        <select id="fScene"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
-        <select id="fBackend"><option value="" data-i18n="filters.allBackends">All backends</option></select>
-        <select id="fOutcome"><option value="" data-i18n="filters.allOutcomes">All outcomes</option></select>
-        <button data-act="reset-filters" data-i18n="filters.reset">Reset filters</button>
-        <select id="trace-picker" data-i18n-title="audit.tracePicker"></select>
-      </div>
-    </div>
-    <div id="eventsBody"></div>
-  </section>
-
-  <section class="grid-2">
-    <div class="card">
+    <section class="card" id="funnelCard">
       <div class="card-head">
-        <h2 data-i18n="backends.title">4a. Backends, Role Pools &amp; Cold-Start</h2>
+        <h2 data-i18n="funnel.title">Scene Attribution</h2>
+        <span class="muted mono num" id="funnelCount"></span>
       </div>
-      <div id="backendsBody"></div>
-    </div>
-    <div class="card">
+      <div id="funnelBody" class="table-scroll"></div>
+    </section>
+
+    <section class="card" id="recentCard">
       <div class="card-head">
-        <h2 data-i18n="guard.title">4b. Guardrails, Budget &amp; MCP Snippets</h2>
-        <div class="controls">
-          <button class="danger" data-act="reset-guardrail" data-target="breaker" data-i18n="guard.resetBreaker">Reset Breaker</button>
-          <button class="danger" data-act="reset-guardrail" data-target="rounds" data-i18n="guard.resetRounds">Reset Rounds</button>
-          <button class="danger" data-act="reset-guardrail" data-target="budget" data-i18n="guard.resetBudget">Reset Today Budget</button>
-        </div>
+        <h2 data-i18n="overview.recentTitle">Recent Activity</h2>
+        <button id="recentViewAllBtn" type="button" class="link-btn" data-act="goto-activity" data-i18n="overview.viewAll">View all</button>
       </div>
-      <div id="updatePolicyBody"></div>
-      <div id="guardrailsBody"></div>
-      <div id="snippetsBody" style="margin-top:12px;"></div>
-    </div>
-  </section>
+      <div id="recentBody" class="table-scroll"></div>
+    </section>
   </div>
 
-  <section id="tab-plugins" class="card tab-hidden">
+  <!-- TAB 2: ACTIVITY (EVENTS / CHAINS / ASYNC JOBS) -->
+  <section id="tab-activity" class="card view-panel tab-hidden">
+    <div class="card-head">
+      <div class="controls">
+        <h2 data-i18n="audit.title">Activity &amp; Traces</h2>
+        <div class="seg-group" role="tablist">
+          <button id="view-events" class="seg-btn active" type="button" data-act="set-timeline" data-mode="events" data-i18n="audit.viewEvents">Events</button>
+          <button id="view-chains" class="seg-btn" type="button" data-act="set-timeline" data-mode="chains" data-i18n="audit.viewChains">Task Chains</button>
+          <button id="view-jobs" class="seg-btn" type="button" data-act="set-timeline" data-mode="jobs"><span data-i18n="audit.viewJobs">Async Jobs</span> <span id="jobCount" class="mono muted"></span></button>
+        </div>
+      </div>
+    </div>
+
+    <div id="eventsFilterBar" class="filters">
+      <input id="filter-search" type="search" data-i18n-placeholder="filters.searchPlaceholder" placeholder="Search events…" />
+      <select id="fRepo"><option value="" data-i18n="filters.allRepos">All repos</option></select>
+      <select id="fScene"><option value="" data-i18n="filters.allScenes">All scenes</option></select>
+      <select id="fBackend"><option value="" data-i18n="filters.allBackends">All backends</option></select>
+      <select id="fOutcome"><option value="" data-i18n="filters.allOutcomes">All outcomes</option></select>
+      <button type="button" data-act="reset-filters" data-i18n="filters.reset">Reset filters</button>
+      <select id="trace-picker" data-i18n-title="audit.tracePicker"></select>
+    </div>
+
+    <div id="jobsFilterBar" class="filters tab-hidden">
+      <input id="jobs-search" type="search" data-i18n-placeholder="jobs.searchPlaceholder" placeholder="Search jobs…" />
+      <div class="seg-group">
+        <button class="seg-btn active" type="button" data-act="set-job-filter" data-jfilter="all" data-i18n="jobs.filterAll">All</button>
+        <button class="seg-btn" type="button" data-act="set-job-filter" data-jfilter="active" data-i18n="jobs.filterActive">Active &amp; Needs Input</button>
+        <button class="seg-btn" type="button" data-act="set-job-filter" data-jfilter="completed" data-i18n="jobs.filterCompleted">Completed</button>
+        <button class="seg-btn" type="button" data-act="set-job-filter" data-jfilter="failed" data-i18n="jobs.filterFailed">Failed &amp; Stopped</button>
+      </div>
+    </div>
+
+    <div id="jobsPauseList" class="pause-list tab-hidden"></div>
+    <div id="eventsBody" class="table-scroll tall"></div>
+    <div id="jobsBody" class="table-scroll tall tab-hidden"></div>
+    <div id="activityPager" class="pager tab-hidden"></div>
+  </section>
+
+  <!-- TAB 3: PLUGINS CENTER -->
+  <section id="tab-plugins" class="card view-panel tab-hidden">
     <div class="card-head">
       <h2 data-i18n="plugins.title">Plugins Center (Local-Only)</h2>
       <div class="controls">
         <label class="auto"><span data-i18n="plugins.preset">Built-in Preset</span>
           <select id="pluginPreset">
-            <option value="essentials">essentials</option>
-            <option value="minimal">minimal</option>
-            <option value="all">all</option>
+            <option value="essentials" data-i18n="plugins.preset.essentials">Essentials</option>
+            <option value="minimal" data-i18n="plugins.preset.minimal">Minimal</option>
+            <option value="all" data-i18n="plugins.preset.all">All</option>
           </select>
         </label>
-        <button data-act="open-cli-guide" data-i18n="plugins.cliGuide">Install via CLI</button>
+        <button type="button" data-act="open-cli-guide" data-i18n="plugins.cliGuide">Install via CLI</button>
         <a class="ext-link" href="https://agentoffload.dev/plugins/" target="_blank" rel="noopener noreferrer" data-i18n="plugins.browse">Browse Marketplace ↗</a>
       </div>
+    </div>
+    <div id="presetConfirmBar" class="preset-confirm tab-hidden"></div>
+    <div class="filters">
+      <input id="plugins-search" type="search" data-i18n-placeholder="plugins.searchPlaceholder" placeholder="Search plugins…" />
+      <select id="plugins-kind">
+        <option value="" data-i18n="plugins.kindAll">All kinds</option>
+        <option value="connector" data-i18n="plugins.kindConnector">Connectors</option>
+        <option value="role" data-i18n="plugins.kindRole">Specialist Roles</option>
+        <option value="pack" data-i18n="plugins.kindPack">Packs</option>
+        <option value="host" data-i18n="plugins.kindHost">Host Bridges</option>
+      </select>
     </div>
     <div id="pluginsBanner" class="plugin-banner"></div>
     <div id="pluginsError" class="plugin-err" style="display:none;"></div>
     <div id="pluginsBody"></div>
+    <div id="pluginsPager" class="pager tab-hidden"></div>
   </section>
+
+  <!-- TAB 4: SYSTEM & HOST SETUP -->
+  <div id="tab-system" class="view-panel tab-hidden">
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head">
+          <h2 data-i18n="backends.title">Backends &amp; Role Pools</h2>
+        </div>
+        <div id="backendsBody"></div>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2 data-i18n="guard.title">Guardrails, Updates &amp; Host Setup</h2>
+        </div>
+        <div id="updatePolicyBody"></div>
+        <h3 data-i18n="guard.sectionGuardrails">Guardrail State &amp; Resets</h3>
+        <div class="controls" style="margin-bottom:10px;">
+          <button class="danger" type="button" data-act="reset-guardrail" data-target="breaker" data-i18n="guard.resetBreaker">Reset Breaker</button>
+          <button class="danger" type="button" data-act="reset-guardrail" data-target="rounds" data-i18n="guard.resetRounds">Reset Rounds</button>
+          <button class="danger" type="button" data-act="reset-guardrail" data-target="budget" data-i18n="guard.resetBudget">Reset Today Budget</button>
+        </div>
+        <div id="guardrailsBody"></div>
+        <h3 data-i18n="guard.snippets">Host MCP &amp; Hook Snippets</h3>
+        <div id="snippetsBody"></div>
+      </div>
+    </section>
+  </div>
 
   <footer class="hints">
     <span data-i18n="hint.slash">Press / to search</span>
@@ -1093,15 +1346,28 @@ if (window.history && window.location && window.location.search.indexOf('token='
     window.history.replaceState(null, '', _cleanUrl.pathname + (_cleanUrl.search || '') + (_cleanUrl.hash || ''));
   } catch (e) {}
 }
-const state = { repo: '', scene: '', backend: '', outcome: '', q: '' };
+
+const PAGE_SIZE = 15;
+const state = { repo: '', scene: '', backend: '', outcome: '', q: '', jobsQ: '', jobFilter: 'all', pluginsQ: '', pluginsKind: '' };
+const pages = { events: 1, chains: 1, jobs: 1, plugins: 1 };
 let curWin = 'all';
+let curTab = 'overview';
+let timelineMode = 'events';
+let activeSnipKey = 'antigravity';
+let selectedTraceName = '';
 let snap = null;
 let filteredEvents = [];
 let filteredChains = [];
-let timelineMode = 'events';
+let filteredJobs = [];
 let drawerState = null;
+let lastFocusedEl = null;
+let armedResetTarget = '';
+let armedResetTimer = null;
+let pendingPreset = '';
+let toastTimer = null;
 let lang = 'en';
 let theme = 'dark';
+const _sigs = {};
 
 function readLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -1115,6 +1381,11 @@ function statusLabel(s) {
   const d = I18N[lang] || I18N.en || {};
   const k = 'status.' + String(s || '');
   return d[k] != null ? d[k] : String(s || '-');
+}
+function billingLabel(b) {
+  const k = 'billing.' + String(b || 'unknown').toLowerCase();
+  const d = I18N[lang] || I18N.en || {};
+  return d[k] != null ? d[k] : String(b || '-');
 }
 function esc(s) {
   return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1132,6 +1403,34 @@ function fmtTok(n) {
 function fmtMs(ms) { ms = Number(ms || 0); if (!isFinite(ms) || ms <= 0) return '-'; return ms >= 1000 ? (ms / 1000).toFixed(1) + 's' : Math.round(ms) + 'ms'; }
 function fmtUsd(v) { return '$' + Number(v || 0).toFixed(4); }
 function trunc(s, n) { s = String(s || ''); return s.length > n ? s.slice(0, n) + '…' : s; }
+function fmtLocalTs(e) {
+  const dt = new Date(e.ts_iso || (e.ts ? e.ts * 1000 : 0));
+  if (!isFinite(dt.getTime())) return '-';
+  const p2 = function (n) { return String(n).padStart(2, '0'); };
+  return p2(dt.getMonth() + 1) + '-' + p2(dt.getDate()) + ' ' + p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ':' + p2(dt.getSeconds());
+}
+function _userInteracting() {
+  const ae = document.activeElement;
+  if (ae && ae !== document.body) {
+    const tag = String(ae.tagName || '').toLowerCase();
+    if (tag === 'input' || tag === 'select' || tag === 'textarea') return true;
+  }
+  try {
+    const sel = window.getSelection ? String(window.getSelection() || '').trim() : '';
+    if (sel.length > 0) return true;
+  } catch (e) {}
+  return false;
+}
+function _clearSigs() {
+  Object.keys(_sigs).forEach(function (k) { delete _sigs[k]; });
+}
+function _changed(key, val) {
+  let s = '';
+  try { s = JSON.stringify(val); } catch (e) { s = String(Date.now()); }
+  if (_sigs[key] === s) return false;
+  _sigs[key] = s;
+  return true;
+}
 
 function applyTheme(th) {
   theme = th === 'light' ? 'light' : 'dark';
@@ -1148,23 +1447,28 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
   const lb = document.getElementById('lang-toggle');
   if (lb) lb.title = t('header.lang');
-  if (snap) { renderKPIs(); renderJobs(); renderFunnel(); populateFilters(); renderEvents(); renderBackends(); renderUpdatePolicy(); renderGuardrails(); renderPlugins(); }
+  clearArmedReset();
+  _clearSigs();
+  if (snap) renderAll(true);
   if (drawerState) renderDrawer();
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
 
-let curTab = 'overview';
-function setMainTab(tab) {
-  curTab = tab === 'plugins' ? 'plugins' : 'overview';
-  const ov = document.getElementById('tab-overview');
-  const pl = document.getElementById('tab-plugins');
-  if (ov) ov.classList.toggle('tab-hidden', curTab !== 'overview');
-  if (pl) pl.classList.toggle('tab-hidden', curTab !== 'plugins');
-  const bo = document.getElementById('tab-btn-overview');
-  const bp = document.getElementById('tab-btn-plugins');
-  if (bo) bo.classList.toggle('active', curTab === 'overview');
-  if (bp) bp.classList.toggle('active', curTab === 'plugins');
-  syncUrl();
+function setMainTab(tab, skipSync) {
+  curTab = (tab === 'activity' || tab === 'plugins' || tab === 'system') ? tab : 'overview';
+  ['overview', 'activity', 'plugins', 'system'].forEach(function (name) {
+    const panel = document.getElementById('tab-' + name);
+    const btn = document.getElementById('tab-btn-' + name);
+    const active = curTab === name;
+    if (panel) panel.classList.toggle('tab-hidden', !active);
+    if (btn) {
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    }
+  });
+  const wc = document.getElementById('winControls');
+  if (wc) wc.classList.toggle('tab-hidden', curTab === 'plugins' || curTab === 'system');
+  if (!skipSync) syncUrl();
 }
 
 async function api(path, opts) {
@@ -1173,27 +1477,50 @@ async function api(path, opts) {
   const res = await fetch(path, Object.assign({}, opts, { headers: headers }));
   return res.json();
 }
-async function refresh() {
+function renderAll(force) {
+  renderUpdateBadge();
+  renderActivityBadge();
+  renderOverviewAlerts(force);
+  renderKPIs(force);
+  renderFunnel(force);
+  renderRecentActivity(force);
+  populateFilters(force);
+  renderActivityView(force);
+  renderBackends(force);
+  renderUpdatePolicy(force);
+  renderGuardrails(force);
+  renderPlugins(force);
+}
+async function refresh(isPoll) {
+  if (isPoll && _userInteracting()) return;
   try {
-    snap = await api('/api/overview?window=' + encodeURIComponent(curWin));
-    renderUpdateBadge();
-    renderKPIs();
-    renderJobs();
-    renderFunnel();
-    populateFilters();
-    renderEvents();
-    renderBackends();
-    renderUpdatePolicy();
-    renderGuardrails();
-    renderPlugins();
-    syncUrl();
-  } catch (err) { console.error(err); }
+    const nextSnap = await api('/api/overview?window=' + encodeURIComponent(curWin));
+    snap = nextSnap;
+    renderAll(!isPoll);
+    if (drawerState && drawerState.kind === 'job' && drawerState.data && drawerState.data.job_id) {
+      const updated = ((snap && snap.jobs) || []).find(function (j) { return j.job_id === drawerState.data.job_id; });
+      if (updated && (updated.status !== drawerState.data.status || updated.updated_at !== drawerState.data.updated_at)) {
+        const fresh = await api('/api/jobs/' + encodeURIComponent(updated.job_id));
+        if (fresh && drawerState && drawerState.kind === 'job' && drawerState.data.job_id === updated.job_id) {
+          drawerState.data = fresh;
+          renderDrawer();
+        }
+      }
+    }
+    if (!isPoll) syncUrl();
+  } catch (err) {
+    console.error(err);
+    if (!isPoll) showToast(t('toast.refreshFailed'), 'err');
+  }
 }
 function setWin(w) {
-  curWin = w;
-  document.querySelectorAll('button[data-win]').forEach(function (b) { b.classList.toggle('active', b.dataset.win === w); });
+  curWin = (w === 'today' || w === '7d' || w === 'all') ? w : 'all';
+  document.querySelectorAll('button[data-win]').forEach(function (b) { b.classList.toggle('active', b.dataset.win === curWin); });
+  pages.events = 1;
+  pages.chains = 1;
+  _clearSigs();
   syncUrl();
-  refresh();
+  refresh(false);
 }
 
 function renderUpdateBadge() {
@@ -1209,41 +1536,98 @@ function renderUpdateBadge() {
   }
 }
 
-function renderKPIs() {
+function renderActivityBadge() {
+  const list = (snap && snap.jobs) || [];
+  const activeCount = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; }).length;
+  const badge = document.getElementById('activityLiveBadge');
+  if (badge) {
+    badge.textContent = String(activeCount);
+    badge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+  }
+  const jcnt = document.getElementById('jobCount');
+  if (jcnt) jcnt.textContent = '(' + list.length + ')';
+}
+
+function renderOverviewAlerts(force) {
+  const host = document.getElementById('overviewAlertSlot');
+  if (!host) return;
+  const list = (snap && snap.jobs) || [];
+  const activeJobs = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; });
+  if (!_changed('ov_alerts', { lang: lang, jobs: activeJobs.map(function (j) { return [j.job_id, j.status, j.updated_at, j.resumed_by]; }) }) && !force) return;
+  host.textContent = '';
+  if (!activeJobs.length) {
+    host.classList.add('tab-hidden');
+    return;
+  }
+  host.classList.remove('tab-hidden');
+  const wrap = _el('div', 'alert-strip');
+  const head = _el('div', 'alert-head');
+  head.appendChild(_el('strong', '', t('overview.runningTitle') + ' (' + activeJobs.length + ')'));
+  const jump = _el('button', 'link-btn', t('overview.openActivity'));
+  jump.type = 'button';
+  jump.dataset.act = 'goto-jobs';
+  head.appendChild(jump);
+  wrap.appendChild(head);
+
+  const running = activeJobs.filter(function (j) { return j.status === 'working'; });
+  if (running.length) {
+    const row = _el('div', 'pill-group');
+    running.slice(0, 6).forEach(function (j) {
+      const btn = _el('button', '', j.job_id + ' · ' + (j.scene || '-'));
+      btn.type = 'button';
+      btn.dataset.act = 'open-job';
+      btn.dataset.jobId = j.job_id;
+      row.appendChild(btn);
+    });
+    wrap.appendChild(row);
+  }
+  activeJobs.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
+    wrap.appendChild(_buildNeedsInputPauseCard(j));
+  });
+  host.appendChild(wrap);
+}
+
+function renderKPIs(force) {
   const st = (snap && snap.stats) || {};
   const bud = (snap && snap.budget) || {};
+  const billingCfg = (snap && snap.billing) || {};
+  if (!_changed('kpi', { lang: lang, win: curWin, st: st, bud: bud, b: billingCfg.brain }) && !force) return;
+
   const daily = bud.daily || {};
   const limits = bud.limits || {};
   const gMap = st.guardrail_catches || {};
-  const gCount = Object.values(gMap).reduce(function (a, b) { return a + Number(b || 0); }, 0);
+  const gEntries = Object.entries(gMap).sort(function (a, b) { return Number(b[1] || 0) - Number(a[1] || 0); });
+  const gCount = gEntries.reduce(function (a, kv) { return a + Number(kv[1] || 0); }, 0);
   const dailyCap = limits.daily_usd;
   const pct = dailyCap ? clampPct((Number(daily.usd || 0) / Number(dailyCap)) * 100) : 0;
   const barCls = pct >= 100 ? 'err' : (pct >= 80 ? 'warn' : '');
-  const gSub = Object.entries(gMap).map(function (kv) { return kv[0] + ':' + kv[1]; }).join(', ') || t('kpi.clean');
+  const gTop2 = gEntries.slice(0, 2).map(function (kv) { return '<span class="pill">' + esc(kv[0]) + ': ' + esc(kv[1]) + '</span>'; }).join('');
+  const gSubHtml = gCount > 0
+    ? ('<div class="pill-group">' + gTop2 + '</div><button type="button" class="link-btn" data-act="view-guardrails">' + esc(t('kpi.viewGuardrails')) + '</button>')
+    : esc(t('kpi.clean'));
   const capTxt = dailyCap ? ('$' + dailyCap) : t('kpi.unlimited');
   const wastedUsd = Number(st.total_wasted_usd || 0);
-  const wastedSub = wastedUsd > 0 ? (' · <span class="warn">' + esc(t('kpi.wasted')) + ': ' + fmtUsd(wastedUsd) + '</span>') : '';
+  const wastedSub = wastedUsd > 0 ? ('<span class="warn">' + esc(t('kpi.wasted')) + ': ' + fmtUsd(wastedUsd) + '</span>') : '';
   const unmDaily = Number(daily.unmetered_runs || 0);
-  const unmSub = unmDaily > 0 ? (' · <span class="pill st-unmetered">' + unmDaily + ' ' + esc(t('kpi.unmetered')) + '</span>') : '';
+  const unmSub = unmDaily > 0 ? ('<span class="pill st-unmetered">' + unmDaily + ' ' + esc(t('kpi.unmetered')) + '</span>') : '';
   const nativeRuns = Number(st.native_runs || 0);
-  const nativeSub = nativeRuns > 0 ? (' · <span class="pill st-working">' + nativeRuns + ' ' + esc(t('kpi.native')) + '</span>') : '';
+  const nativeSub = nativeRuns > 0 ? ('<span class="pill st-working">' + nativeRuns + ' ' + esc(t('kpi.native')) + '</span>') : '';
   const lowRoiRuns = Number(st.low_roi_runs || 0);
-  const lowRoiSub = lowRoiRuns > 0 ? (' · <span class="pill st-partial_timeout">' + lowRoiRuns + ' ' + esc(t('kpi.lowRoi')) + '</span>') : '';
-  const billingCfg = (snap && snap.billing) || {};
+  const lowRoiSub = lowRoiRuns > 0 ? ('<span class="pill st-partial_timeout">' + lowRoiRuns + ' ' + esc(t('kpi.lowRoi')) + '</span>') : '';
   const brainBill = st.brain_billing || billingCfg.brain || 'api';
   const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
   const wbCounts = st.worker_billing_counts || {};
   const hasApiWorkers = Number(wbCounts.api || 0) > 0;
   const offloadedCalls = Number(st.flagship_calls_offloaded != null ? st.flagship_calls_offloaded : (st.runs_ok || 0));
   const card2Html = isQuotaFirst
-    ? ('<div class="kpi"><div class="lbl">' + esc(t('kpi.quotaProtected')) + '</div><div class="val ok">' + offloadedCalls + '</div><div class="sub">' + esc(t('kpi.billing')) + ': ' + esc(brainBill) + (hasApiWorkers && Number(st.total_est_saved_usd || 0) > 0 ? (' · ' + esc(t('kpi.refSaved')) + ' ' + fmtUsd(st.total_est_saved_usd)) : '') + wastedSub + '</div></div>')
-    : ('<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub">' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + wastedSub + '</div></div>');
+    ? ('<div class="kpi"><div class="lbl">' + esc(t('kpi.quotaProtected')) + '</div><div class="val ok">' + offloadedCalls + '</div><div class="sub"><span>' + esc(t('kpi.billing')) + ': ' + esc(billingLabel(brainBill)) + '</span>' + (hasApiWorkers && Number(st.total_est_saved_usd || 0) > 0 ? ('<span>· ' + esc(t('kpi.refSaved')) + ' ' + fmtUsd(st.total_est_saved_usd) + '</span>') : '') + wastedSub + '</div></div>')
+    : ('<div class="kpi"><div class="lbl">' + esc(t('kpi.saved')) + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub"><span>' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + '</span>' + wastedSub + '</div></div>');
   document.getElementById('kpiStrip').innerHTML =
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + ' (' + esc(curWin) + ')' + nativeSub + lowRoiSub + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.shielded')) + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub"><span>' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + '</span>' + nativeSub + lowRoiSub + '</div></div>' +
     card2Html +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub">' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</div></div>' +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + esc(gSub) + '</div></div>' +
-    '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub">' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + '</div><div class="val acc">' + clampPct(st.kv_cache_hit_rate_pct).toFixed(1) + '%</div><div class="sub"><span>' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</span></div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + gSubHtml + '</div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub"><span>' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + '</span>' + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
 }
 
 function _isSafeExternalHttpsUrl(raw) {
@@ -1294,7 +1678,7 @@ function _buildNeedsInputPauseCard(job) {
   card.dataset.jobId = jobId;
 
   const head = _el('div', 'pause-head');
-  const left = _el('div', 'controls');
+  const left = _el('div', 'pill-group');
   const kindMap = {
     clarification: t('jobs.pause.clarification'),
     auth_login: t('jobs.pause.authLogin'),
@@ -1325,6 +1709,7 @@ function _buildNeedsInputPauseCard(job) {
       const row = _el('div', 'pause-choices');
       choices.forEach(function (ch, idx) {
         const btn = _el('button', 'choice-chip' + (idx === 0 ? ' active' : ''), String(ch));
+        btn.type = 'button';
         btn.dataset.act = 'pick-pause-choice';
         btn.dataset.jobId = jobId;
         btn.dataset.choice = String(ch);
@@ -1334,11 +1719,12 @@ function _buildNeedsInputPauseCard(job) {
     }
     if (!exp.expired && !resumedBy) {
       const cmdRow = _el('div', 'pause-cmd-row');
-      const codeEl = _el('code', 'pause-cmd', defaultCmd);
+      cmdRow.appendChild(_el('code', 'pause-cmd', defaultCmd));
       const copyBtn = _el('button', '', t('jobs.pause.copyCmd'));
+      copyBtn.type = 'button';
       copyBtn.dataset.act = 'copy-text';
       copyBtn.dataset.copyText = defaultCmd;
-      cmdRow.appendChild(codeEl);
+      copyBtn.dataset.origLabel = t('jobs.pause.copyCmd');
       cmdRow.appendChild(copyBtn);
       card.appendChild(cmdRow);
       card.appendChild(_el('div', 'pause-note', t('jobs.pause.brainHint')));
@@ -1349,8 +1735,10 @@ function _buildNeedsInputPauseCard(job) {
       const urlRow = _el('div', 'pause-cmd-row');
       urlRow.appendChild(_el('code', 'pause-cmd', String(ir.action_url)));
       const copyUrlBtn = _el('button', '', t('jobs.pause.copyUrl'));
+      copyUrlBtn.type = 'button';
       copyUrlBtn.dataset.act = 'copy-text';
       copyUrlBtn.dataset.copyText = String(ir.action_url);
+      copyUrlBtn.dataset.origLabel = t('jobs.pause.copyUrl');
       urlRow.appendChild(copyUrlBtn);
       card.appendChild(urlRow);
     } else if (ir.action_url_blocked) {
@@ -1361,76 +1749,16 @@ function _buildNeedsInputPauseCard(job) {
       const cmdRow = _el('div', 'pause-cmd-row');
       cmdRow.appendChild(_el('code', 'pause-cmd', ttyCmd));
       const copyBtn = _el('button', '', t('jobs.pause.copyCmd'));
+      copyBtn.type = 'button';
       copyBtn.dataset.act = 'copy-text';
       copyBtn.dataset.copyText = ttyCmd;
+      copyBtn.dataset.origLabel = t('jobs.pause.copyCmd');
       cmdRow.appendChild(copyBtn);
       card.appendChild(cmdRow);
       card.appendChild(_el('div', 'pause-note', t('jobs.pause.ttyHint')));
     }
   }
   return card;
-}
-
-function renderJobs() {
-  const list = (snap && snap.jobs) || [];
-  document.getElementById('jobCount').textContent = list.length + ' ' + t('jobs.count');
-  const pauseHost = document.getElementById('jobsPauseList');
-  if (pauseHost) {
-    pauseHost.textContent = '';
-    list.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
-      pauseHost.appendChild(_buildNeedsInputPauseCard(j));
-    });
-  }
-  if (!list.length) {
-    document.getElementById('jobsBody').innerHTML = '<div class="empty">' + esc(t('jobs.empty')) + '</div>';
-    return;
-  }
-  const rows = list.slice(0, 30).map(function (j) {
-    const note = j.error || (j.partial ? t('jobs.partial') : '');
-    const cancelBtn = j.status === 'working'
-      ? '<button class="danger" data-act="cancel-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.cancel')) + '</button>'
-      : '';
-    return '<tr class="row-click" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' +
-      '<td class="mono">' + esc(j.job_id) + '</td>' +
-      '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span></td>' +
-      '<td>' + esc(j.scene || '-') + '</td>' +
-      '<td class="mono num">' + esc(j.pid || '-') + '</td>' +
-      '<td class="muted">' + esc(note) + '</td>' +
-      '<td><button data-act="open-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</td>' +
-      '</tr>';
-  }).join('');
-  document.getElementById('jobsBody').innerHTML = '<table><thead><tr><th>' + esc(t('jobs.jobId')) + '</th><th>' + esc(t('jobs.status')) + '</th><th>' + esc(t('jobs.scene')) + '</th><th>' + esc(t('jobs.pid')) + '</th><th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
-}
-
-async function cancelJob(id) {
-  await api('/api/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
-  refresh();
-}
-
-function populateFilters() {
-  const evs = (snap && snap.events) || [];
-  const spec = [
-    ['fRepo', 'filters.allRepos', 'repo', function (e) { return e.cwd_name; }],
-    ['fScene', 'filters.allScenes', 'scene', function (e) { return e.scene; }],
-    ['fBackend', 'filters.allBackends', 'backend', function (e) { return e.backend; }],
-    ['fOutcome', 'filters.allOutcomes', 'outcome', function (e) { return e.outcome; }]
-  ];
-  spec.forEach(function (row) {
-    const el = document.getElementById(row[0]);
-    if (!el) return;
-    const uniq = Array.from(new Set(evs.map(row[3]).filter(Boolean))).sort();
-    el.innerHTML = '<option value="">' + esc(t(row[1])) + '</option>' + uniq.map(function (v) {
-      return '<option value="' + esc(v) + '">' + esc(v) + '</option>';
-    }).join('');
-    el.value = state[row[2]] || '';
-  });
-  const tp = document.getElementById('trace-picker');
-  if (tp) {
-    const traces = (snap && snap.traces) || [];
-    tp.innerHTML = '<option value="">' + esc(t('audit.pickTrace')) + '</option>' + traces.map(function (tr) {
-      return '<option value="' + esc(tr.name) + '">' + esc(tr.name) + '</option>';
-    }).join('');
-  }
 }
 
 function svgBar(pct, fillVar) {
@@ -1441,13 +1769,14 @@ function svgBar(pct, fillVar) {
     '</svg>';
 }
 
-function renderFunnel() {
+function renderFunnel(force) {
   const body = document.getElementById('funnelBody');
   const cnt = document.getElementById('funnelCount');
   if (!body) return;
   const attr = (snap && snap.attribution) || {};
   const list = attr.scene_funnel || [];
-  if (cnt) cnt.textContent = list.length + ' ' + t('funnel.scene').toLowerCase();
+  if (!_changed('funnel', { lang: lang, list: list, brain: (snap && snap.billing && snap.billing.brain) || '' }) && !force) return;
+  if (cnt) cnt.textContent = list.length + ' ' + t('funnel.scenesUnit');
   if (!list.length) {
     body.innerHTML = '<div class="empty">' + esc(t('funnel.empty')) + '</div>';
     return;
@@ -1456,31 +1785,226 @@ function renderFunnel() {
   const brainBill = ((snap && snap.stats) || {}).brain_billing || billingCfg.brain || 'api';
   const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
   const rows = list.map(function (item) {
-    const badges = (item.stall_runs ? ' <span class="pill st-stall_detected">stall:' + item.stall_runs + '</span>' : '') +
-      (item.low_roi_runs ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ':' + item.low_roi_runs + '</span>' : '');
+    const badges = (item.stall_runs ? '<span class="pill st-stall_detected">' + esc(t('funnel.stall')) + ': ' + item.stall_runs + '</span>' : '') +
+      (item.low_roi_runs ? '<span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ': ' + item.low_roi_runs + '</span>' : '');
     const wasteMeta = isQuotaFirst
       ? (item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)')
       : (fmtUsd(item.wasted_usd) + ' · ' + item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)');
     return '<tr>' +
-      '<td><span class="pill">' + esc(item.scene) + '</span>' + badges + '<div class="funnel-meta">' + item.runs + ' ' + esc(t('kpi.runs')) + ' · ' + item.ok + ' ok</div></td>' +
+      '<td><div class="pill-group"><span class="pill">' + esc(item.scene) + '</span>' + badges + '</div><div class="funnel-meta">' + item.runs + ' ' + esc(t('kpi.runs')) + ' · ' + item.ok + ' ' + esc(t('funnel.ok')) + '</div></td>' +
       '<td>' + svgBar(item.duration_share_pct, '--accent') + '<div class="funnel-meta">' + fmtMs(item.duration_ms) + ' (' + clampPct(item.duration_share_pct).toFixed(1) + '%) · ' + esc(t('funnel.median')) + ' ' + fmtMs(item.median_duration_ms) + '</div></td>' +
-      '<td>' + svgBar(item.shielded_share_pct || item.token_share_pct, '--ok') + '<div class="funnel-meta">' + fmtTok(item.total_tokens) + ' tok (' + clampPct(item.token_share_pct).toFixed(1) + '%) · shielded ' + fmtTok(item.shielded_tokens) + ' (' + clampPct(item.shielded_share_pct).toFixed(1) + '%)</div></td>' +
+      '<td>' + svgBar(item.shielded_share_pct || item.token_share_pct, '--ok') + '<div class="funnel-meta">' + fmtTok(item.total_tokens) + ' ' + esc(t('kpi.tokens')) + ' (' + clampPct(item.token_share_pct).toFixed(1) + '%) · ' + esc(t('funnel.shielded')) + ' ' + fmtTok(item.shielded_tokens) + ' (' + clampPct(item.shielded_share_pct).toFixed(1) + '%)</div></td>' +
       '<td>' + svgBar(item.waste_share_pct, '--err') + '<div class="funnel-meta">' + esc(wasteMeta) + '</div></td>' +
       '</tr>';
   }).join('');
   body.innerHTML = '<table><thead><tr><th>' + esc(t('funnel.scene')) + '</th><th>' + esc(t('funnel.duration')) + '</th><th>' + esc(t('funnel.tokens')) + '</th><th>' + esc(t('funnel.waste')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
-function setTimelineMode(mode) {
-  timelineMode = mode === 'chains' ? 'chains' : 'events';
-  const be = document.getElementById('view-events');
-  const bc = document.getElementById('view-chains');
-  if (be) be.classList.toggle('active', timelineMode === 'events');
-  if (bc) bc.classList.toggle('active', timelineMode === 'chains');
-  renderEvents();
+function renderRecentActivity(force) {
+  const body = document.getElementById('recentBody');
+  const btn = document.getElementById('recentViewAllBtn');
+  if (!body) return;
+  const evs = (snap && snap.events) || [];
+  const totalCount = Number((snap && snap.total_events != null) ? snap.total_events : evs.length);
+  if (btn) btn.textContent = t('overview.viewAll') + ' (' + totalCount + ') →';
+  const top5 = evs.slice(0, 5);
+  if (!_changed('recent5', { lang: lang, total: totalCount, rows: top5.map(function (e) { return [e.ts, e.scene, e.outcome, e.duration_ms]; }) }) && !force) return;
+  if (!top5.length) {
+    body.innerHTML = '<div class="empty">' + esc(t('overview.recentEmpty')) + '</div>';
+    return;
+  }
+  const rows = top5.map(function (e, i) {
+    return '<tr class="row-click" tabindex="0" data-act="open-recent" data-ridx="' + i + '">' +
+      '<td class="mono num muted">' + esc(fmtLocalTs(e)) + '</td>' +
+      '<td>' + esc(e.cwd_name || '-') + '</td>' +
+      '<td><span class="pill">' + esc(e.scene || '-') + '</span></td>' +
+      '<td class="mono">' + esc(e.backend || '-') + ' / ' + esc(e.model || '-') + '</td>' +
+      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
+      '<td class="mono num">' + fmtMs(e.duration_ms) + '</td>' +
+      '<td class="mono num">' + fmtTok(e.shielded_tokens) + '</td>' +
+      '</tr>';
+  }).join('');
+  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
-function renderChains() {
+function populateFilters(force) {
+  const evs = (snap && snap.events) || [];
+  const traces = (snap && snap.traces) || [];
+  const keyObj = {
+    lang: lang,
+    repos: Array.from(new Set(evs.map(function (e) { return e.cwd_name; }).filter(Boolean))).sort(),
+    scenes: Array.from(new Set(evs.map(function (e) { return e.scene; }).filter(Boolean))).sort(),
+    backends: Array.from(new Set(evs.map(function (e) { return e.backend; }).filter(Boolean))).sort(),
+    outcomes: Array.from(new Set(evs.map(function (e) { return e.outcome; }).filter(Boolean))).sort(),
+    traces: traces.map(function (tr) { return tr.name; }),
+    st: [state.repo, state.scene, state.backend, state.outcome, selectedTraceName]
+  };
+  if (!_changed('filters', keyObj) && !force) return;
+
+  const spec = [
+    ['fRepo', 'filters.allRepos', 'repo', keyObj.repos],
+    ['fScene', 'filters.allScenes', 'scene', keyObj.scenes],
+    ['fBackend', 'filters.allBackends', 'backend', keyObj.backends],
+    ['fOutcome', 'filters.allOutcomes', 'outcome', keyObj.outcomes]
+  ];
+  spec.forEach(function (row) {
+    const el = document.getElementById(row[0]);
+    if (!el) return;
+    let extra = '';
+    if (row[0] === 'fOutcome') {
+      extra = '<option value="__guardrail__">' + esc(t('filters.guardrailOnly')) + '</option>';
+    }
+    el.innerHTML = '<option value="">' + esc(t(row[1])) + '</option>' + extra + row[3].map(function (v) {
+      return '<option value="' + esc(v) + '">' + esc(row[0] === 'fOutcome' ? statusLabel(v) : v) + '</option>';
+    }).join('');
+    el.value = state[row[2]] || '';
+  });
+  const tp = document.getElementById('trace-picker');
+  if (tp) {
+    tp.innerHTML = '<option value="">' + esc(t('audit.pickTrace')) + '</option>' + traces.map(function (tr) {
+      return '<option value="' + esc(tr.name) + '">' + esc(tr.name) + '</option>';
+    }).join('');
+    tp.value = selectedTraceName || '';
+  }
+}
+
+function setTimelineMode(mode, skipSync) {
+  timelineMode = (mode === 'chains' || mode === 'jobs') ? mode : 'events';
+  ['events', 'chains', 'jobs'].forEach(function (m) {
+    const b = document.getElementById('view-' + m);
+    if (b) b.classList.toggle('active', timelineMode === m);
+  });
+  const ef = document.getElementById('eventsFilterBar');
+  const jf = document.getElementById('jobsFilterBar');
+  const jp = document.getElementById('jobsPauseList');
+  const eb = document.getElementById('eventsBody');
+  const jb = document.getElementById('jobsBody');
+  const isJobs = timelineMode === 'jobs';
+  if (ef) ef.classList.toggle('tab-hidden', isJobs);
+  if (jf) jf.classList.toggle('tab-hidden', !isJobs);
+  if (jp) jp.classList.toggle('tab-hidden', !isJobs);
+  if (eb) eb.classList.toggle('tab-hidden', isJobs);
+  if (jb) jb.classList.toggle('tab-hidden', !isJobs);
+  if (!skipSync) syncUrl();
+  renderActivityView(true);
+}
+
+function renderActivityView(force) {
+  if (timelineMode === 'jobs') { renderJobs(force); return; }
+  if (timelineMode === 'chains') { renderChains(force); return; }
+  renderEvents(force);
+}
+
+function _renderPager(hostId, target, total, page, totalInWindow) {
+  const host = document.getElementById(hostId);
+  if (!host) return;
+  host.textContent = '';
+  if (total <= PAGE_SIZE && (!totalInWindow || totalInWindow <= total)) {
+    host.classList.add('tab-hidden');
+    return;
+  }
+  host.classList.remove('tab-hidden');
+  const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const start = total === 0 ? 0 : ((page - 1) * PAGE_SIZE + 1);
+  const end = Math.min(total, page * PAGE_SIZE);
+  let info = t('pager.showing') + ' ' + start + '–' + end + ' / ' + t('pager.of') + ' ' + total;
+  if (totalInWindow && totalInWindow > total) {
+    info += ' (' + totalInWindow + ' ' + t('pager.total') + ')';
+  }
+  host.appendChild(_el('span', 'mono num', info));
+  const ctrls = _el('div', 'pager-controls');
+  const prev = _el('button', '', t('pager.prev'));
+  prev.type = 'button';
+  prev.disabled = page <= 1;
+  prev.dataset.act = 'page-step';
+  prev.dataset.target = target;
+  prev.dataset.page = String(Math.max(1, page - 1));
+  const next = _el('button', '', t('pager.next'));
+  next.type = 'button';
+  next.disabled = page >= totalPages;
+  next.dataset.act = 'page-step';
+  next.dataset.target = target;
+  next.dataset.page = String(Math.min(totalPages, page + 1));
+  ctrls.appendChild(prev);
+  ctrls.appendChild(_el('span', 'mono num', t('pager.page') + ' ' + page + ' / ' + totalPages));
+  ctrls.appendChild(next);
+  host.appendChild(ctrls);
+}
+
+function renderJobs(force) {
+  const raw = (snap && snap.jobs) || [];
+  const pauseHost = document.getElementById('jobsPauseList');
+  const activePauses = raw.filter(function (j) { return j.status === 'needs_input' && j.input_request; });
+  if (pauseHost && (_changed('jobs_pause', { lang: lang, p: activePauses.map(function (j) { return [j.job_id, j.updated_at, j.resumed_by]; }) }) || force)) {
+    pauseHost.textContent = '';
+    activePauses.forEach(function (j) { pauseHost.appendChild(_buildNeedsInputPauseCard(j)); });
+  }
+
+  const q = (state.jobsQ || '').toLowerCase();
+  const f = state.jobFilter || 'all';
+  const list = raw.filter(function (j) {
+    const st = String(j.status || '');
+    if (f === 'active' && st !== 'working' && st !== 'needs_input') return false;
+    if (f === 'completed' && st !== 'completed') return false;
+    if (f === 'failed' && (st === 'working' || st === 'needs_input' || st === 'completed')) return false;
+    if (q) {
+      const hay = [j.job_id, j.status, j.scene, j.error, j.cwd].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  }).sort(function (a, b) {
+    const prio = function (j) { return (j.status === 'needs_input') ? 0 : (j.status === 'working' ? 1 : 2); };
+    const pa = prio(a), pb = prio(b);
+    if (pa !== pb) return pa - pb;
+    return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
+  });
+  filteredJobs = list;
+  const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
+  if (pages.jobs > totalPages) pages.jobs = totalPages;
+  if (pages.jobs < 1) pages.jobs = 1;
+
+  if (!_changed('jobs_tbl', { lang: lang, f: f, q: q, p: pages.jobs, ids: list.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) }) && !force) return;
+  const body = document.getElementById('jobsBody');
+  if (!list.length) {
+    body.innerHTML = '<div class="empty">' + esc(t('jobs.empty')) + '</div>';
+    _renderPager('activityPager', 'jobs', 0, 1, 0);
+    return;
+  }
+  const offset = (pages.jobs - 1) * PAGE_SIZE;
+  const slice = list.slice(offset, offset + PAGE_SIZE);
+  const rows = slice.map(function (j) {
+    const note = j.error || (j.partial ? t('jobs.partial') : '');
+    const cancelBtn = j.status === 'working'
+      ? '<button class="danger" type="button" data-act="cancel-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.cancel')) + '</button>'
+      : '';
+    return '<tr class="row-click" tabindex="0" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' +
+      '<td class="mono">' + esc(j.job_id) + '</td>' +
+      '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span></td>' +
+      '<td><span class="pill">' + esc(j.scene || '-') + '</span></td>' +
+      '<td class="mono num">' + esc(j.pid || '-') + '</td>' +
+      '<td class="muted">' + esc(note) + '</td>' +
+      '<td><div class="controls"><button type="button" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</div></td>' +
+      '</tr>';
+  }).join('');
+  body.innerHTML = '<table><thead><tr><th>' + esc(t('jobs.jobId')) + '</th><th>' + esc(t('jobs.status')) + '</th><th>' + esc(t('jobs.scene')) + '</th><th>' + esc(t('jobs.pid')) + '</th><th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  _renderPager('activityPager', 'jobs', list.length, pages.jobs, 0);
+}
+
+async function cancelJob(id, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/jobs/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
+    if (!res || res.error) { showToast(t('toast.actionFailed'), 'err'); }
+    else { showToast(t('toast.jobCancelled'), 'ok'); }
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function renderChains(force) {
   const body = document.getElementById('eventsBody');
   const q = (state.q || '').toLowerCase();
   const chains = (((snap && snap.attribution) || {}).task_chains || []).filter(function (c) {
@@ -1493,22 +2017,31 @@ function renderChains() {
     return true;
   });
   filteredChains = chains;
+  const totalPages = Math.max(1, Math.ceil(chains.length / PAGE_SIZE));
+  if (pages.chains > totalPages) pages.chains = totalPages;
+  if (pages.chains < 1) pages.chains = 1;
+  const offset = (pages.chains - 1) * PAGE_SIZE;
+  const pageChains = chains.slice(offset, offset + PAGE_SIZE);
+  const cSig = pageChains.map(function (c) { return [c.chain_id, c.steps_count, c.total_duration_ms, c.total_cost_usd]; });
+  if (!_changed('chains_tbl', { lang: lang, p: pages.chains, q: q, repo: state.repo, sc: state.scene, n: chains.length, rows: cSig }) && !force) return;
   if (!chains.length) {
     body.innerHTML = '<div class="empty">' + esc(t('audit.chainsEmpty')) + '</div>';
+    _renderPager('activityPager', 'chains', 0, 1, 0);
     return;
   }
   const billingCfg = (snap && snap.billing) || {};
   const brainBill = ((snap && snap.stats) || {}).brain_billing || billingCfg.brain || 'api';
   const isQuotaFirst = brainBill === 'subscription' || brainBill === 'free';
-  const rows = chains.map(function (c, i) {
+  const rows = pageChains.map(function (c, i) {
+    const gIdx = offset + i;
     const flow = (c.stages || []).map(function (s) { return '<span class="pill">' + esc(s) + '</span>'; }).join('<span class="chain-arrow">→</span>');
-    const flags = (c.stall_steps ? ' <span class="pill st-stall_detected">stall:' + c.stall_steps + '</span>' : '') +
-      (c.low_roi_steps ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ':' + c.low_roi_steps + '</span>' : '');
-    const costTxt = isQuotaFirst ? (fmtTok(c.total_shielded_tokens) + ' shielded') : fmtUsd(c.total_cost_usd);
-    return '<tr class="row-click" data-act="open-chain" data-cidx="' + i + '">' +
+    const flags = (c.stall_steps ? '<span class="pill st-stall_detected">' + esc(t('funnel.stall')) + ': ' + c.stall_steps + '</span>' : '') +
+      (c.low_roi_steps ? '<span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + ': ' + c.low_roi_steps + '</span>' : '');
+    const costTxt = isQuotaFirst ? (fmtTok(c.total_shielded_tokens) + ' ' + t('funnel.shielded')) : fmtUsd(c.total_cost_usd);
+    return '<tr class="row-click" tabindex="0" data-act="open-chain" data-cidx="' + gIdx + '">' +
       '<td class="mono">' + esc(c.chain_id) + '</td>' +
       '<td>' + esc(c.cwd_name || '-') + '</td>' +
-      '<td>' + flow + flags + '</td>' +
+      '<td><div class="chain-flow">' + flow + flags + '</div></td>' +
       '<td class="mono num">' + (c.steps_count || 0) + '</td>' +
       '<td class="mono num">' + fmtMs(c.total_duration_ms) + '</td>' +
       '<td class="mono num">' + fmtTok(c.total_tokens) + ' · ' + fmtTok(c.total_shielded_tokens) + '</td>' +
@@ -1516,6 +2049,7 @@ function renderChains() {
       '</tr>';
   }).join('');
   body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.chainId')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.chainStages')) + '</th><th>' + esc(t('audit.chainSteps')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  _renderPager('activityPager', 'chains', chains.length, pages.chains, 0);
 }
 
 function openChainRow(el) {
@@ -1526,34 +2060,46 @@ function openChainRow(el) {
   showDrawer();
 }
 
-function renderEvents() {
-  if (timelineMode === 'chains') { renderChains(); return; }
+function renderEvents(force) {
   const q = (state.q || '').toLowerCase();
-  const evs = ((snap && snap.events) || []).filter(function (e) {
+  const rawEvs = (snap && snap.events) || [];
+  const evs = rawEvs.filter(function (e) {
     if (state.repo && e.cwd_name !== state.repo) return false;
     if (state.scene && e.scene !== state.scene) return false;
     if (state.backend && e.backend !== state.backend) return false;
-    if (state.outcome && e.outcome !== state.outcome) return false;
+    if (state.outcome === '__guardrail__') {
+      if (e.event !== 'guardrail') return false;
+    } else if (state.outcome && e.outcome !== state.outcome) {
+      return false;
+    }
     if (q) {
       const hay = [e.cwd_name, e.scene, e.backend, e.model, e.outcome, e.event, e.message, e.error].join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
     return true;
   });
-  filteredEvents = evs.slice(0, 80);
+  filteredEvents = evs;
+  const totalPages = Math.max(1, Math.ceil(evs.length / PAGE_SIZE));
+  if (pages.events > totalPages) pages.events = totalPages;
+  if (pages.events < 1) pages.events = 1;
+
+  const offset = (pages.events - 1) * PAGE_SIZE;
+  const pageEvs = filteredEvents.slice(offset, offset + PAGE_SIZE);
+  const eSig = pageEvs.map(function (e) { return [e.ts, e.outcome, e.duration_ms, e.message || '']; });
+  if (!_changed('events_tbl', { lang: lang, p: pages.events, st: [state.repo, state.scene, state.backend, state.outcome, q], n: evs.length, rows: eSig }) && !force) return;
   const body = document.getElementById('eventsBody');
+  const totalWindow = Number((snap && snap.total_events != null) ? snap.total_events : rawEvs.length);
+  const hasFilters = !!(state.repo || state.scene || state.backend || state.outcome || q);
   if (!filteredEvents.length) {
     body.innerHTML = '<div class="empty">' + esc(t('audit.empty')) + '</div>';
+    _renderPager('activityPager', 'events', 0, 1, 0);
     return;
   }
-  const rows = filteredEvents.map(function (e, i) {
+  const rows = pageEvs.map(function (e, i) {
+    const gIdx = offset + i;
     const tok = e.worker_tokens || {};
     const denom = (tok.input || 0) + (tok.cache_read || 0) + (tok.cache_write || 0);
     const cachePct = clampPct(e.cache_hit_pct != null ? e.cache_hit_pct : (denom ? ((tok.cache_read || 0) / denom) * 100 : 0));
-    const dt = new Date(e.ts_iso || (e.ts ? e.ts * 1000 : 0));
-    const p2 = function (n) { return String(n).padStart(2, '0'); };
-    const okDate = !isFinite(dt.getTime()) ? false : true;
-    const localTs = okDate ? (p2(dt.getMonth() + 1) + '-' + p2(dt.getDate()) + ' ' + p2(dt.getHours()) + ':' + p2(dt.getMinutes()) + ':' + p2(dt.getSeconds())) : '-';
     const msg = e.message || '';
     const isGuard = e.event === 'guardrail' || !!msg;
     const msgCell = msg
@@ -1564,30 +2110,39 @@ function renderEvents() {
     const wastedRow = Number(e.wasted_usd || 0);
     const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
     const wBill = e.worker_billing || (isNative ? 'subscription' : '');
-    const billTag = (wBill === 'subscription' || wBill === 'free') ? ('<span class="pill">' + esc(wBill) + '</span> ') : '';
-    const costCell = isUnmetered
+    const billTag = (wBill === 'subscription' || wBill === 'free') ? ('<span class="pill">' + esc(billingLabel(wBill)) + '</span>') : '';
+    const costInner = isUnmetered
       ? (billTag + '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>')
-      : (billTag + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : ''));
-    const nativePill = isNative ? ' <span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
-    const lowRoiPill = e.low_roi ? ' <span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
-    return '<tr class="row-click" data-act="open-event" data-idx="' + i + '">' +
-      '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(localTs) + '</td>' +
+      : (billTag + '<span>' + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : '') + '</span>');
+    const nativePill = isNative ? '<span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
+    const lowRoiPill = e.low_roi ? '<span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
+    return '<tr class="row-click" tabindex="0" data-act="open-event" data-idx="' + gIdx + '">' +
+      '<td class="mono num muted" title="' + esc(e.ts_iso || '') + '">' + esc(fmtLocalTs(e)) + '</td>' +
       '<td>' + esc(e.cwd_name || '-') + '</td>' +
-      '<td><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</td>' +
+      '<td><div class="pill-group"><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</div></td>' +
       '<td class="mono">' + esc(e.backend || '-') + ' / ' + esc(e.model || '-') + '</td>' +
-      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + '</td>' +
+      '<td><div class="pill-group"><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + '</div></td>' +
       '<td class="mono num">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
       '<td class="mono num">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
-      '<td class="mono num">' + costCell + '</td>' +
+      '<td class="mono num"><div class="pill-group">' + costInner + '</div></td>' +
       msgCell +
       '</tr>';
   }).join('');
   body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th><th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  _renderPager('activityPager', 'events', filteredEvents.length, pages.events, hasFilters ? 0 : totalWindow);
 }
 
 function openEventRow(el) {
   const i = Number(el.dataset.idx);
   const e = filteredEvents[i];
+  if (!e) return;
+  drawerState = { kind: 'event', data: e };
+  showDrawer();
+}
+
+function openRecentRow(el) {
+  const i = Number(el.dataset.ridx);
+  const e = ((snap && snap.events) || [])[i];
   if (!e) return;
   drawerState = { kind: 'event', data: e };
   showDrawer();
@@ -1602,6 +2157,7 @@ async function openJobDetail(id) {
 
 async function openTrace(name) {
   if (!name) return;
+  selectedTraceName = name;
   let data = null;
   try { data = await api('/api/trace?name=' + encodeURIComponent(name)); } catch (err) { data = { name: name, error: String(err) }; }
   drawerState = { kind: 'trace', data: data || {} };
@@ -1610,15 +2166,27 @@ async function openTrace(name) {
 function onTracePick(name) { if (name) openTrace(name); }
 
 function showDrawer() {
-  document.getElementById('detail-drawer').classList.add('open');
-  document.getElementById('detail-drawer').setAttribute('aria-hidden', 'false');
+  lastFocusedEl = document.activeElement;
+  const dr = document.getElementById('detail-drawer');
+  dr.classList.add('open');
+  dr.setAttribute('aria-hidden', 'false');
+  dr.setAttribute('aria-modal', 'true');
   document.getElementById('drawer-backdrop').classList.add('open');
   renderDrawer();
+  const cb = document.getElementById('drawer-close');
+  if (cb && cb.focus) cb.focus();
 }
 function closeDrawer() {
-  document.getElementById('detail-drawer').classList.remove('open');
-  document.getElementById('detail-drawer').setAttribute('aria-hidden', 'true');
+  const dr = document.getElementById('detail-drawer');
+  if (!dr || !dr.classList.contains('open')) return;
+  dr.classList.remove('open');
+  dr.setAttribute('aria-hidden', 'true');
+  dr.setAttribute('aria-modal', 'false');
   document.getElementById('drawer-backdrop').classList.remove('open');
+  if (lastFocusedEl && typeof lastFocusedEl.focus === 'function') {
+    try { lastFocusedEl.focus(); } catch (e) {}
+  }
+  lastFocusedEl = null;
 }
 
 function kv(k, v) {
@@ -1665,9 +2233,9 @@ function jobDetailHtml(d) {
   const bars = turnBars(durs.map(function (ms, i) { return { turn: 'T' + (i + 1), ms: ms }; }));
   const traceName = d.trace_path ? String(d.trace_path).split(/[\\/]/).pop() : '';
   const traceBtn = traceName
-    ? '<button data-act="open-trace" data-trace="' + esc(traceName) + '">' + esc(t('drawer.loadTrace')) + '</button>'
+    ? '<button type="button" data-act="open-trace" data-trace="' + esc(traceName) + '">' + esc(t('drawer.loadTrace')) + '</button>'
     : '<div class="muted">' + esc(t('drawer.noTrace')) + '</div>';
-  return '<div class="drawer-sub mono muted">' + esc(t('drawer.jobDetail')) + ' · ' + esc(d.status || '-') + '</div>' +
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.jobDetail')) + ' · ' + esc(statusLabel(d.status || '-')) + '</div>' +
     '<h3>' + esc(t('drawer.brief')) + '</h3><pre class="mono">' + esc(text || '-') + '</pre>' +
     '<h3>' + esc(t('drawer.turnDurations')) + '</h3>' + (bars || '<div class="muted">-</div>') + traceBtn;
 }
@@ -1696,11 +2264,35 @@ function chainDetailHtml(c) {
     '</div><h3>' + esc(t('drawer.chainStages')) + '</h3>' +
     '<table><thead><tr><th>#</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
+
 function _el(tag, cls, text) {
   const n = document.createElement(tag);
   if (cls) n.className = cls;
   if (text !== undefined && text !== null) n.textContent = String(text);
   return n;
+}
+
+function showToast(msg, kind) {
+  const el = document.getElementById('ao-toast');
+  if (!el) return;
+  el.textContent = String(msg || '');
+  el.className = 'toast show' + (kind === 'ok' ? ' ok' : (kind === 'err' ? ' err' : ''));
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+}
+
+function _buildSwitchBtn(enabled, act, datasetMap) {
+  const btn = _el('button', 'switch-btn' + (enabled ? ' is-on' : ''));
+  btn.type = 'button';
+  btn.setAttribute('role', 'switch');
+  btn.setAttribute('aria-checked', enabled ? 'true' : 'false');
+  btn.dataset.act = act;
+  Object.keys(datasetMap || {}).forEach(function (k) { btn.dataset[k] = datasetMap[k]; });
+  const track = _el('span', 'switch-track');
+  track.appendChild(_el('span', 'switch-knob'));
+  btn.appendChild(track);
+  btn.appendChild(_el('span', '', enabled ? t('plugins.enable') : t('plugins.disable')));
+  return btn;
 }
 
 function _pluginDisplayName(p) {
@@ -1726,16 +2318,16 @@ function renderPluginDrawer(box, p) {
   box.appendChild(_el('div', 'drawer-sub mono muted', t('plugins.drawerTitle') + ' · ' + (p.id || '-')));
   const kvWrap = _el('div', 'kv-list');
   const pairs = [
-    ['id', p.id || '-'],
-    ['origin', p.origin || '-'],
-    ['kind / subtype', (p.kind || '-') + ' / ' + (p.subtype || '-')],
-    ['version', p.version || '-'],
-    ['health', statusLabel(p.health || 'ready')],
-    ['trust_tier', p.trust_tier || '-'],
-    ['transport', p.transport_type || '-'],
-    ['tree_sha256', p.tree_sha256 || 'builtin'],
+    [t('plugins.field.id'), p.id || '-'],
+    [t('plugins.field.origin'), p.origin || '-'],
+    [t('plugins.field.kind'), (p.kind || '-') + ' / ' + (p.subtype || '-')],
+    [t('plugins.field.version'), p.version || '-'],
+    [t('plugins.field.health'), statusLabel(p.health || 'ready')],
+    [t('plugins.field.trustTier'), p.trust_tier || '-'],
+    [t('plugins.field.transport'), p.transport_type || '-'],
+    [t('plugins.field.sha256'), p.tree_sha256 || 'builtin'],
   ];
-  if (p.health_detail) pairs.push(['detail', p.health_detail]);
+  if (p.health_detail) pairs.push([t('plugins.field.detail'), p.health_detail]);
   pairs.forEach(function (pair) {
     const row = _el('div', 'kv');
     row.appendChild(_el('div', 'k', pair[0]));
@@ -1750,8 +2342,7 @@ function renderPluginDrawer(box, p) {
   }
 
   box.appendChild(_el('h3', '', t('plugins.drawerPermissions')));
-  const permsPre = _el('pre', 'mono', JSON.stringify(p.permissions || {}, null, 2));
-  box.appendChild(permsPre);
+  box.appendChild(_el('pre', 'mono', JSON.stringify(p.permissions || {}, null, 2)));
 
   box.appendChild(_el('h3', '', t('plugins.drawerTelemetry')));
   if (p.local_score && p.local_score.score != null) {
@@ -1764,12 +2355,13 @@ function renderPluginDrawer(box, p) {
   box.appendChild(_el('div', 'muted', t('plugins.drawerCliNote')));
   const cliLines = [p.cli_manage_cmd || ('offload.py plugin info ' + p.id)];
   if (p.cli_remove_cmd) cliLines.push(p.cli_remove_cmd, p.cli_remove_cmd + ' --purge-data');
-  const cmdBlock = _el('pre', 'mono', cliLines.join('\n'));
-  box.appendChild(cmdBlock);
+  box.appendChild(_el('pre', 'mono', cliLines.join('\n')));
   const cpBtn = _el('button', '', t('plugins.copy'));
+  cpBtn.type = 'button';
   cpBtn.style.marginTop = '8px';
   cpBtn.dataset.act = 'copy-text';
   cpBtn.dataset.copyText = cliLines[0];
+  cpBtn.dataset.origLabel = t('plugins.copy');
   box.appendChild(cpBtn);
 }
 
@@ -1800,43 +2392,100 @@ function openCliGuide() {
   showDrawer();
 }
 
-async function togglePluginState(pid, nextEnabled) {
+async function togglePluginState(pid, nextEnabled, btn) {
   const errEl = document.getElementById('pluginsError');
   if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  const res = await api('/api/plugins/toggle', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id: pid, enabled: !!nextEnabled }),
-  });
-  if (!res || !res.ok) {
-    if (errEl) {
-      errEl.textContent = t('plugins.toggleBlocked') + ': ' + ((res && res.error) || 'error');
-      errEl.style.display = 'block';
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/plugins/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: pid, enabled: !!nextEnabled }),
+    });
+    if (!res || !res.ok) {
+      const msg = t('plugins.toggleBlocked') + ': ' + ((res && res.error) || 'error');
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+      showToast(msg, 'err');
+      return;
     }
-    return;
+    showToast(t('toast.pluginUpdated'), 'ok');
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
   }
-  refresh();
 }
 
-async function changePluginPreset(presetName) {
-  const errEl = document.getElementById('pluginsError');
-  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
-  const res = await api('/api/plugins/preset', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ preset: presetName }),
-  });
-  if (!res || !res.ok) {
-    if (errEl) {
-      errEl.textContent = ((res && res.error) || 'error');
-      errEl.style.display = 'block';
-    }
+function requestPluginPreset(presetName) {
+  const pc = (snap && snap.plugins_center) || {};
+  if (!presetName || presetName === pc.preset) {
+    cancelPluginPreset();
     return;
   }
-  refresh();
+  pendingPreset = presetName;
+  const bar = document.getElementById('presetConfirmBar');
+  if (!bar) return;
+  bar.textContent = '';
+  bar.classList.remove('tab-hidden');
+  bar.appendChild(_el('span', '', t('plugins.presetConfirm') + ': ' + t('plugins.preset.' + presetName) + ' (' + presetName + ')'));
+  const ctrls = _el('div', 'controls');
+  const okBtn = _el('button', 'primary', t('plugins.presetConfirm'));
+  okBtn.type = 'button';
+  okBtn.dataset.act = 'confirm-preset';
+  const cancelBtn = _el('button', '', t('plugins.presetCancel'));
+  cancelBtn.type = 'button';
+  cancelBtn.dataset.act = 'cancel-preset';
+  ctrls.appendChild(okBtn);
+  ctrls.appendChild(cancelBtn);
+  bar.appendChild(ctrls);
+}
+
+function cancelPluginPreset() {
+  pendingPreset = '';
+  const bar = document.getElementById('presetConfirmBar');
+  if (bar) { bar.textContent = ''; bar.classList.add('tab-hidden'); }
+  const sel = document.getElementById('pluginPreset');
+  const pc = (snap && snap.plugins_center) || {};
+  if (sel && pc.preset) sel.value = pc.preset;
+}
+
+async function confirmPluginPreset(btn) {
+  const presetName = pendingPreset;
+  if (!presetName) return;
+  const errEl = document.getElementById('pluginsError');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/plugins/preset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ preset: presetName }),
+    });
+    if (!res || !res.ok) {
+      const msg = String((res && res.error) || 'error');
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+      showToast(msg, 'err');
+      cancelPluginPreset();
+      return;
+    }
+    pendingPreset = '';
+    const bar = document.getElementById('presetConfirmBar');
+    if (bar) { bar.textContent = ''; bar.classList.add('tab-hidden'); }
+    showToast(t('toast.presetApplied'), 'ok');
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+    cancelPluginPreset();
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function _buildPluginTable(items) {
+  const wrap = _el('div', 'table-scroll');
   const tbl = _el('table');
   const thead = _el('thead');
   const hr = _el('tr');
@@ -1855,11 +2504,7 @@ function _buildPluginTable(items) {
     tr.appendChild(tdName);
 
     const tdToggle = _el('td');
-    const tbtn = _el('button', p.enabled ? 'active' : '', p.enabled ? t('plugins.enable') : t('plugins.disable'));
-    tbtn.dataset.act = 'toggle-plugin';
-    tbtn.dataset.pluginId = p.id;
-    tbtn.dataset.nextEnabled = p.enabled ? '0' : '1';
-    tdToggle.appendChild(tbtn);
+    tdToggle.appendChild(_buildSwitchBtn(!!p.enabled, 'toggle-plugin', { pluginId: p.id, nextEnabled: p.enabled ? '0' : '1' }));
     tr.appendChild(tdToggle);
 
     const tdHealth = _el('td');
@@ -1871,6 +2516,7 @@ function _buildPluginTable(items) {
 
     const tdAct = _el('td');
     const ibtn = _el('button', '', t('plugins.inspect'));
+    ibtn.type = 'button';
     ibtn.dataset.act = 'open-plugin';
     ibtn.dataset.pluginId = p.id;
     tdAct.appendChild(ibtn);
@@ -1879,15 +2525,35 @@ function _buildPluginTable(items) {
     tbody.appendChild(tr);
   });
   tbl.appendChild(tbody);
-  return tbl;
+  wrap.appendChild(tbl);
+  return wrap;
 }
 
-function renderPlugins() {
+function renderPlugins(force) {
   const pc = (snap && snap.plugins_center) || {};
   const banner = document.getElementById('pluginsBanner');
   const body = document.getElementById('pluginsBody');
   const sel = document.getElementById('pluginPreset');
-  if (sel && pc.preset) sel.value = pc.preset;
+  if (sel && pc.preset && !pendingPreset) sel.value = pc.preset;
+
+  const q = (state.pluginsQ || '').toLowerCase();
+  const kindF = state.pluginsKind || '';
+  const allRaw = Array.isArray(pc.plugins) ? pc.plugins : [];
+  const all = allRaw.filter(function (p) {
+    if (kindF && p.kind !== kindF) return false;
+    if (q) {
+      const hay = [p.id, _pluginDisplayName(p), _pluginSummary(p), p.kind, p.subtype, p.origin].join(' ').toLowerCase();
+      if (hay.indexOf(q) < 0) return false;
+    }
+    return true;
+  });
+  const externals = all.filter(function (p) { return p.origin !== 'builtin'; });
+  const builtins = all.filter(function (p) { return p.origin === 'builtin'; });
+  const totalPages = Math.max(1, Math.ceil(builtins.length / PAGE_SIZE));
+  if (pages.plugins > totalPages) pages.plugins = totalPages;
+  if (pages.plugins < 1) pages.plugins = 1;
+
+  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, p: pages.plugins, rows: all.map(function (x) { return [x.id, x.enabled, x.health]; }) }) && !force) return;
 
   if (banner) {
     banner.textContent = '';
@@ -1903,28 +2569,31 @@ function renderPlugins() {
   if (!body) return;
   body.textContent = '';
 
-  const all = Array.isArray(pc.plugins) ? pc.plugins : [];
-  const builtins = all.filter(function (p) { return p.origin === 'builtin'; });
-  const externals = all.filter(function (p) { return p.origin !== 'builtin'; });
-
+  const hasFilter = !!(q || kindF);
   body.appendChild(_el('h3', '', t('plugins.externalGroup') + ' (' + externals.length + ')'));
   if (externals.length) {
     body.appendChild(_buildPluginTable(externals));
   } else {
-    body.appendChild(_el('div', 'empty', t('plugins.noExternal')));
+    body.appendChild(_el('div', 'empty', hasFilter ? t('plugins.noMatch') : t('plugins.noExternal')));
   }
 
   body.appendChild(_el('h3', '', t('plugins.builtinGroup') + ' (' + builtins.length + ')'));
   if (builtins.length) {
-    body.appendChild(_buildPluginTable(builtins));
+    const offset = (pages.plugins - 1) * PAGE_SIZE;
+    body.appendChild(_buildPluginTable(builtins.slice(offset, offset + PAGE_SIZE)));
+    _renderPager('pluginsPager', 'plugins', builtins.length, pages.plugins, 0);
+  } else {
+    body.appendChild(_el('div', 'empty', t('plugins.noMatch')));
+    _renderPager('pluginsPager', 'plugins', 0, 1, 0);
   }
 }
 
-function renderUpdatePolicy() {
+function renderUpdatePolicy(force) {
   const host = document.getElementById('updatePolicyBody');
   if (!host) return;
-  host.textContent = '';
   const upd = (snap && snap.update) || {};
+  if (!_changed('upd_pol', { lang: lang, mode: upd.mode, pa: upd.plugins_auto_update, st: upd.status, v: upd.running_version }) && !force) return;
+  host.textContent = '';
   const mode = upd.mode || 'notify';
   const pluginsAuto = upd.plugins_auto_update !== false;
 
@@ -1932,19 +2601,19 @@ function renderUpdatePolicy() {
 
   const head = _el('div', 'upd-row');
   head.appendChild(_el('strong', '', t('update.policyTitle')));
-  const statusPill = _el('span', 'badge', t('update.lastStatus') + ': ' + String(upd.status || 'up_to_date') + ' · v' + String(upd.running_version || ''));
+  const statusPill = _el('span', 'badge', t('update.lastStatus') + ': ' + statusLabel(upd.status || 'up_to_date') + ' · v' + String(upd.running_version || ''));
   head.appendChild(statusPill);
   box.appendChild(head);
 
   const modeRow = _el('div', 'upd-row');
   modeRow.appendChild(_el('span', 'muted', t('update.modeLabel')));
-  const seg = _el('div', 'upd-seg');
+  const seg = _el('div', 'seg-group');
   [
     { id: 'auto', key: 'update.modeAuto' },
     { id: 'notify', key: 'update.modeNotify' },
     { id: 'off', key: 'update.modeOff' },
   ].forEach(function (opt) {
-    const b = _el('button', mode === opt.id ? 'active' : '', t(opt.key));
+    const b = _el('button', 'seg-btn' + (mode === opt.id ? ' active' : ''), t(opt.key));
     b.type = 'button';
     b.dataset.act = 'set-update-mode';
     b.dataset.mode = opt.id;
@@ -1958,11 +2627,7 @@ function renderUpdatePolicy() {
   plugLeft.appendChild(_el('div', '', t('update.pluginsToggle')));
   plugLeft.appendChild(_el('div', 'upd-msg', t('update.pluginsHint')));
   plugRow.appendChild(plugLeft);
-  const pBtn = _el('button', pluginsAuto && mode === 'auto' ? 'active' : '', pluginsAuto ? t('plugins.enable') : t('plugins.disable'));
-  pBtn.type = 'button';
-  pBtn.dataset.act = 'toggle-plugins-auto';
-  pBtn.dataset.nextEnabled = pluginsAuto ? '0' : '1';
-  plugRow.appendChild(pBtn);
+  plugRow.appendChild(_buildSwitchBtn(pluginsAuto && mode === 'auto', 'toggle-plugins-auto', { nextEnabled: pluginsAuto ? '0' : '1' }));
   box.appendChild(plugRow);
 
   const cliRow = _el('div', 'upd-row');
@@ -1972,6 +2637,7 @@ function renderUpdatePolicy() {
   copyBtn.type = 'button';
   copyBtn.dataset.act = 'copy-text';
   copyBtn.dataset.copyText = cliCmd;
+  copyBtn.dataset.origLabel = t('plugins.copy');
   cliRow.appendChild(copyBtn);
   box.appendChild(cliRow);
 
@@ -1981,8 +2647,9 @@ function renderUpdatePolicy() {
   host.appendChild(box);
 }
 
-async function saveUpdatePrefs(patch) {
+async function saveUpdatePrefs(patch, btn) {
   const msgEl = document.getElementById('updatePolicyMsg');
+  if (btn) btn.disabled = true;
   try {
     const res = await api('/api/update/prefs', {
       method: 'POST',
@@ -1990,20 +2657,27 @@ async function saveUpdatePrefs(patch) {
       body: JSON.stringify(patch || {}),
     });
     if (!res || !res.ok) {
-      if (msgEl) msgEl.textContent = t('update.saveFailed') + ': ' + String((res && res.error) || 'error');
+      const em = t('update.saveFailed') + ': ' + String((res && res.error) || 'error');
+      if (msgEl) msgEl.textContent = em;
+      showToast(em, 'err');
       return;
     }
+    showToast(t('update.saved'), 'ok');
     if (snap && res.update) {
       snap.update = res.update;
       renderUpdateBadge();
-      renderUpdatePolicy();
+      renderUpdatePolicy(true);
     } else {
-      await refresh();
+      await refresh(false);
     }
     const msgAfter = document.getElementById('updatePolicyMsg');
     if (msgAfter) msgAfter.textContent = t('update.saved');
   } catch (err) {
-    if (msgEl) msgEl.textContent = t('update.saveFailed') + ': ' + String(err);
+    const em = t('update.saveFailed') + ': ' + String(err);
+    if (msgEl) msgEl.textContent = em;
+    showToast(em, 'err');
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
@@ -2024,43 +2698,115 @@ function renderDrawer() {
   else box.innerHTML = traceDetailHtml(drawerState.data || {});
 }
 
-function renderBackends() {
+function _formatPoolCard(titleKey, items) {
+  const list = Array.isArray(items) ? items : [];
+  let inner = '';
+  if (!list.length) {
+    inner = '<span class="muted">' + esc(t('backends.poolEmpty')) + '</span>';
+  } else {
+    inner = '<div class="pill-group">' + list.map(function (entry) {
+      if (typeof entry === 'string') return '<span class="pill">' + esc(entry) + '</span>';
+      const label = entry.group_id
+        ? ('group:' + entry.group_id + ' → ' + (entry.backend || '-') + '/' + (entry.model || '-'))
+        : ((entry.backend || '-') + '/' + (entry.model || '-'));
+      const band = entry.capability_band ? (' · ' + entry.capability_band) : '';
+      return '<span class="pill">' + esc(label + band) + '</span>';
+    }).join('') + '</div>';
+  }
+  return '<div class="pool-card"><div class="pool-card-head"><span class="pool-title">' + esc(t(titleKey)) + '</span><span class="badge">' + list.length + '</span></div>' + inner + '</div>';
+}
+
+function renderBackends(force) {
   const list = (snap && snap.backends) || [];
+  const pools = (snap && snap.role_pool) || {};
+  if (!_changed('backends', { lang: lang, list: list, pools: pools }) && !force) return;
   const rows = list.map(function (b) {
     const st = b.status || (b.available ? 'ready' : 'missing');
-    const billPill = (b.billing && b.billing !== 'api') ? (' <span class="pill">' + esc(b.billing) + '</span>') : '';
-    return '<tr><td class="mono">' + esc(b.name) + billPill + '</td>' +
+    const billPill = (b.billing && b.billing !== 'api') ? ('<span class="pill">' + esc(billingLabel(b.billing)) + '</span>') : '';
+    return '<tr><td><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
       '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
       '<td class="mono">' + esc(b.default_worker_model || '-') + '</td>' +
       '<td class="muted">' + esc(b.cold_start_note || '') + '</td></tr>';
   }).join('');
-  const pools = (snap && snap.role_pool) || {};
-  const poolHtml = '<div class="muted mono" style="margin-top:10px;">' + esc(t('backends.workerPool')) + ': ' + esc(JSON.stringify(pools.worker || [])) + '<br/>' + esc(t('backends.reviewPool')) + ': ' + esc(JSON.stringify(pools.review_pool || [])) + '</div>';
-  document.getElementById('backendsBody').innerHTML = '<table><thead><tr><th>' + esc(t('backends.backend')) + '</th><th>' + esc(t('backends.status')) + '</th><th>' + esc(t('backends.boundWorker')) + '</th><th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>' + poolHtml;
+  const poolCards = '<h3 style="margin-top:16px;">' + esc(t('backends.poolsHeading')) + '</h3><div class="pool-grid">' +
+    _formatPoolCard('backends.workerPool', pools.worker) +
+    _formatPoolCard('backends.reviewPool', pools.review_pool) +
+    _formatPoolCard('backends.fastPool', pools.fast) +
+    '</div><details class="raw-details"><summary>' + esc(t('backends.rawPools')) + '</summary><pre class="mono">' + esc(JSON.stringify(pools, null, 2)) + '</pre></details>';
+  document.getElementById('backendsBody').innerHTML = '<div class="table-scroll"><table><thead><tr><th>' + esc(t('backends.backend')) + '</th><th>' + esc(t('backends.status')) + '</th><th>' + esc(t('backends.boundWorker')) + '</th><th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + poolCards;
 }
 
-function renderGuardrails() {
+function renderGuardrails(force) {
   const g = (snap && snap.guardrails) || {};
   const sn = (snap && snap.snippets) || {};
+  if (!_changed('guardrails', { lang: lang, g: g, snip: activeSnipKey }) && !force) return;
+  clearArmedReset();
+  const breakerEntries = Object.keys((g.breaker && g.breaker.entries) || {}).length;
+  const roundsEntries = Object.keys(g.rounds || {}).length;
   document.getElementById('guardrailsBody').innerHTML =
-    '<div class="muted mono">' + esc(t('guard.stateDir')) + ': ' + esc(g.state_dir) + '</div>' +
-    '<pre>breaker.json: ' + esc(JSON.stringify(g.breaker || {}, null, 2)) + '\n\nrounds.json: ' + esc(JSON.stringify(g.rounds || {}, null, 2)) + '</pre>';
+    '<div class="summary-list">' +
+    '<span>' + esc(t('guard.breakerSummary')) + ': <strong class="mono num">' + breakerEntries + '</strong></span>' +
+    '<span>' + esc(t('guard.roundsSummary')) + ': <strong class="mono num">' + roundsEntries + '</strong></span>' +
+    '</div>' +
+    '<div class="muted mono" style="font-size:11px;overflow-wrap:anywhere;">' + esc(t('guard.stateDir')) + ': ' + esc(g.state_dir || '-') + '</div>' +
+    '<details class="raw-details"><summary>' + esc(t('guard.rawState')) + '</summary><pre class="mono">breaker.json: ' + esc(JSON.stringify(g.breaker || {}, null, 2)) + '\n\nrounds.json: ' + esc(JSON.stringify(g.rounds || {}, null, 2)) + '</pre></details>';
+
+  const snipKeys = [
+    ['antigravity', 'guard.antigravity'],
+    ['claude_code', 'guard.claudeCode'],
+    ['codex', 'guard.codex'],
+    ['claude_code_hook', 'guard.claudeHook'],
+    ['cursor', 'guard.cursor'],
+    ['cursor_hook', 'guard.cursorHook']
+  ];
+  const btns = snipKeys.map(function (pair) {
+    return '<button type="button" class="seg-btn' + (activeSnipKey === pair[0] ? ' active' : '') + '" data-act="show-snip" data-snip="' + pair[0] + '">' + esc(t(pair[1])) + '</button>';
+  }).join('');
+  const snipText = sn[activeSnipKey] || sn.antigravity || '';
   document.getElementById('snippetsBody').innerHTML =
-    '<div class="controls" style="margin-bottom:6px;">' +
-    '<button data-act="show-snip" data-snip="antigravity">' + esc(t('guard.antigravity')) + '</button>' +
-    '<button data-act="show-snip" data-snip="claude_code">' + esc(t('guard.claudeCode')) + '</button>' +
-    '<button data-act="show-snip" data-snip="codex">' + esc(t('guard.codex')) + '</button>' +
-    '<button data-act="show-snip" data-snip="claude_code_hook">' + esc(t('guard.claudeHook')) + '</button>' +
-    '<button data-act="show-snip" data-snip="cursor">' + esc(t('guard.cursor')) + '</button>' +
-    '<button data-act="show-snip" data-snip="cursor_hook">' + esc(t('guard.cursorHook')) + '</button>' +
-    '</div><pre id="snipCode" class="mono">' + esc(sn.antigravity || '') + '</pre>';
+    '<div class="controls" style="justify-content:space-between;margin-bottom:8px;">' +
+    '<div class="seg-group" style="flex-wrap:wrap;">' + btns + '</div>' +
+    '<button type="button" id="snipCopyBtn" data-act="copy-text" data-copy-text="' + esc(snipText) + '" data-orig-label="' + esc(t('plugins.copy')) + '">' + esc(t('plugins.copy')) + '</button>' +
+    '</div><pre id="snipCode" class="mono">' + esc(snipText) + '</pre>';
 }
 function showSnip(k) {
-  document.getElementById('snipCode').textContent = ((snap && snap.snippets) || {})[k] || '';
+  activeSnipKey = k || 'antigravity';
+  renderGuardrails(true);
 }
-async function resetGuardrail(target) {
-  await api('/api/reset/' + encodeURIComponent(target), { method: 'POST' });
-  refresh();
+
+function clearArmedReset() {
+  armedResetTarget = '';
+  if (armedResetTimer) { clearTimeout(armedResetTimer); armedResetTimer = null; }
+  document.querySelectorAll('button[data-act="reset-guardrail"]').forEach(function (b) {
+    b.classList.remove('armed');
+    if (b.dataset.i18n) b.textContent = t(b.dataset.i18n);
+  });
+}
+
+async function resetGuardrail(target, btn) {
+  if (armedResetTarget !== target) {
+    clearArmedReset();
+    armedResetTarget = target;
+    if (btn) {
+      btn.classList.add('armed');
+      btn.textContent = t('guard.confirmAgain');
+    }
+    armedResetTimer = setTimeout(clearArmedReset, 4000);
+    return;
+  }
+  clearArmedReset();
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/reset/' + encodeURIComponent(target), { method: 'POST' });
+    if (!res || res.error) { showToast(t('toast.actionFailed'), 'err'); }
+    else { showToast(t('toast.resetDone'), 'ok'); }
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function onFilterChange() {
@@ -2068,31 +2814,41 @@ function onFilterChange() {
   state.scene = document.getElementById('fScene').value;
   state.backend = document.getElementById('fBackend').value;
   state.outcome = document.getElementById('fOutcome').value;
+  pages.events = 1;
+  pages.chains = 1;
   syncUrl();
-  renderEvents();
+  renderActivityView(true);
 }
 function onSearch() {
   state.q = document.getElementById('filter-search').value;
+  pages.events = 1;
+  pages.chains = 1;
   syncUrl();
-  renderEvents();
+  renderActivityView(true);
 }
 function resetFilters() {
   state.repo = ''; state.scene = ''; state.backend = ''; state.outcome = ''; state.q = '';
+  pages.events = 1; pages.chains = 1;
   const s = document.getElementById('filter-search');
   if (s) s.value = '';
-  populateFilters();
+  populateFilters(true);
   syncUrl();
-  renderEvents();
+  renderActivityView(true);
 }
 function syncUrl() {
   const p = new URLSearchParams();
   p.append('window', curWin);
   if (curTab !== 'overview') p.append('tab', curTab);
+  if (curTab === 'activity' && timelineMode !== 'events') p.append('view', timelineMode);
   if (state.repo) p.append('repo', state.repo);
   if (state.scene) p.append('scene', state.scene);
   if (state.backend) p.append('backend', state.backend);
   if (state.outcome) p.append('outcome', state.outcome);
   if (state.q) p.append('q', state.q);
+  if (pages.events > 1) p.append('events_page', String(pages.events));
+  if (pages.chains > 1) p.append('chains_page', String(pages.chains));
+  if (pages.jobs > 1) p.append('jobs_page', String(pages.jobs));
+  if (pages.plugins > 1) p.append('plugins_page', String(pages.plugins));
   const qs = p.toString();
   try { history.replaceState(null, '', qs ? ('?' + qs) : location.pathname); } catch (e) {}
 }
@@ -2101,18 +2857,25 @@ function restoreFromUrl() {
   const w = p.getAll('window')[0];
   curWin = (w === 'today' || w === '7d' || w === 'all') ? w : 'all';
   const tb = p.getAll('tab')[0];
-  curTab = tb === 'plugins' ? 'plugins' : 'overview';
+  curTab = (tb === 'activity' || tb === 'plugins' || tb === 'system') ? tb : 'overview';
+  const vw = p.getAll('view')[0];
+  timelineMode = (vw === 'chains' || vw === 'jobs') ? vw : 'events';
   state.repo = p.getAll('repo')[0] || '';
   state.scene = p.getAll('scene')[0] || '';
   state.backend = p.getAll('backend')[0] || '';
   state.outcome = p.getAll('outcome')[0] || '';
   state.q = p.getAll('q')[0] || '';
+  pages.events = Math.max(1, parseInt(p.getAll('events_page')[0] || '1', 10) || 1);
+  pages.chains = Math.max(1, parseInt(p.getAll('chains_page')[0] || '1', 10) || 1);
+  pages.jobs = Math.max(1, parseInt(p.getAll('jobs_page')[0] || '1', 10) || 1);
+  pages.plugins = Math.max(1, parseInt(p.getAll('plugins_page')[0] || '1', 10) || 1);
   const s = document.getElementById('filter-search');
   if (s) s.value = state.q;
   document.querySelectorAll('button[data-win]').forEach(function (b) {
     b.classList.toggle('active', b.dataset.win === curWin);
   });
-  setMainTab(curTab);
+  setMainTab(curTab, true);
+  setTimelineMode(timelineMode, true);
 }
 
 // Delegated event listeners (zero inline on*= attributes; compatible with strict nonce CSP)
@@ -2123,21 +2886,57 @@ document.addEventListener('click', function (ev) {
   if (act === 'close-drawer') { closeDrawer(); return; }
   if (act === 'set-tab') { setMainTab(tEl.dataset.tab); return; }
   if (act === 'set-win') { setWin(tEl.dataset.win); return; }
-  if (act === 'refresh') { refresh(); return; }
+  if (act === 'refresh') { _clearSigs(); refresh(false); return; }
   if (act === 'toggle-theme') { toggleTheme(); return; }
   if (act === 'toggle-lang') { toggleLang(); return; }
   if (act === 'set-timeline') { setTimelineMode(tEl.dataset.mode); return; }
+  if (act === 'goto-activity') { setMainTab('activity'); setTimelineMode('events'); return; }
+  if (act === 'goto-jobs') { setMainTab('activity'); setTimelineMode('jobs'); return; }
+  if (act === 'view-guardrails') {
+    state.outcome = '__guardrail__';
+    pages.events = 1;
+    setMainTab('activity');
+    setTimelineMode('events');
+    populateFilters(true);
+    renderEvents(true);
+    syncUrl();
+    return;
+  }
+  if (act === 'set-job-filter') {
+    state.jobFilter = tEl.dataset.jfilter || 'all';
+    pages.jobs = 1;
+    document.querySelectorAll('button[data-act="set-job-filter"]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.jfilter === state.jobFilter);
+    });
+    syncUrl();
+    renderJobs(true);
+    return;
+  }
+  if (act === 'page-step') {
+    const tgt = tEl.dataset.target;
+    const nextP = Math.max(1, parseInt(tEl.dataset.page || '1', 10) || 1);
+    if (tgt && pages[tgt] != null) {
+      pages[tgt] = nextP;
+      syncUrl();
+      if (tgt === 'plugins') renderPlugins(true);
+      else renderActivityView(true);
+    }
+    return;
+  }
   if (act === 'reset-filters') { resetFilters(); return; }
-  if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target); return; }
-  if (act === 'set-update-mode') { saveUpdatePrefs({ mode: tEl.dataset.mode }); return; }
-  if (act === 'toggle-plugins-auto') { saveUpdatePrefs({ plugins_auto_update: tEl.dataset.nextEnabled === '1' }); return; }
-  if (act === 'cancel-job') { ev.stopPropagation(); cancelJob(tEl.dataset.jobId); return; }
+  if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target, tEl); return; }
+  if (act === 'set-update-mode') { saveUpdatePrefs({ mode: tEl.dataset.mode }, tEl); return; }
+  if (act === 'toggle-plugins-auto') { saveUpdatePrefs({ plugins_auto_update: tEl.dataset.nextEnabled === '1' }, tEl); return; }
+  if (act === 'cancel-job') { ev.stopPropagation(); cancelJob(tEl.dataset.jobId, tEl); return; }
   if (act === 'open-job') { ev.stopPropagation(); openJobDetail(tEl.dataset.jobId); return; }
   if (act === 'open-chain') { openChainRow(tEl); return; }
   if (act === 'open-event') { openEventRow(tEl); return; }
+  if (act === 'open-recent') { openRecentRow(tEl); return; }
   if (act === 'open-trace') { openTrace(tEl.dataset.trace); return; }
   if (act === 'show-snip') { showSnip(tEl.dataset.snip); return; }
-  if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1'); return; }
+  if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1', tEl); return; }
+  if (act === 'confirm-preset') { confirmPluginPreset(tEl); return; }
+  if (act === 'cancel-preset') { cancelPluginPreset(); return; }
   if (act === 'open-plugin') { openPluginDetail(tEl.dataset.pluginId); return; }
   if (act === 'open-cli-guide') { openCliGuide(); return; }
   if (act === 'pick-pause-choice') {
@@ -2159,11 +2958,18 @@ document.addEventListener('click', function (ev) {
   }
   if (act === 'copy-text') {
     const txt = tEl.dataset.copyText || '';
+    const orig = tEl.dataset.origLabel || tEl.textContent || t('plugins.copy');
+    tEl.dataset.origLabel = orig;
     if (navigator.clipboard && navigator.clipboard.writeText) {
       navigator.clipboard.writeText(txt).then(function () {
         tEl.textContent = t('plugins.copied');
-        setTimeout(function () { tEl.textContent = t('plugins.copy'); }, 1500);
-      }).catch(function () {});
+        showToast(t('toast.copied'), 'ok');
+        setTimeout(function () { tEl.textContent = tEl.dataset.origLabel || orig; }, 1400);
+      }).catch(function () {
+        showToast(t('toast.copyFailed'), 'err');
+      });
+    } else {
+      showToast(t('toast.copyFailed'), 'err');
     }
     return;
   }
@@ -2173,22 +2979,58 @@ document.addEventListener('change', function (ev) {
   const id = ev.target && ev.target.id;
   if (id === 'fRepo' || id === 'fScene' || id === 'fBackend' || id === 'fOutcome') { onFilterChange(); return; }
   if (id === 'trace-picker') { onTracePick(ev.target.value); return; }
-  if (id === 'pluginPreset') { changePluginPreset(ev.target.value); return; }
+  if (id === 'pluginPreset') { requestPluginPreset(ev.target.value); return; }
+  if (id === 'plugins-kind') { state.pluginsKind = ev.target.value || ''; pages.plugins = 1; syncUrl(); renderPlugins(true); return; }
 });
 
 document.addEventListener('input', function (ev) {
-  if (ev.target && ev.target.id === 'filter-search') onSearch();
+  const id = ev.target && ev.target.id;
+  if (id === 'filter-search') { onSearch(); return; }
+  if (id === 'jobs-search') { state.jobsQ = ev.target.value || ''; pages.jobs = 1; syncUrl(); renderJobs(true); return; }
+  if (id === 'plugins-search') { state.pluginsQ = ev.target.value || ''; pages.plugins = 1; syncUrl(); renderPlugins(true); return; }
 });
 
 document.addEventListener('keydown', function (ev) {
+  const dr = document.getElementById('detail-drawer');
+  if (ev.key === 'Tab' && dr && dr.classList.contains('open')) {
+    const focusables = Array.from(dr.querySelectorAll('button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])')).filter(function (n) { return n.offsetParent !== null; });
+    if (focusables.length) {
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); return; }
+      if (!ev.shiftKey && document.activeElement === last) { ev.preventDefault(); first.focus(); return; }
+      if (!dr.contains(document.activeElement)) { ev.preventDefault(); first.focus(); return; }
+    }
+  }
   const el = ev.target || {};
   const tag = String(el.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || el.isContentEditable === true;
-  if (ev.key === 'Escape') { closeDrawer(); return; }
+  if (ev.key === 'Escape') {
+    closeDrawer();
+    clearArmedReset();
+    cancelPluginPreset();
+    return;
+  }
+  if ((ev.key === 'Enter' || ev.key === ' ') && !typing && el.matches && el.matches('tr.row-click[data-act]')) {
+    ev.preventDefault();
+    el.click();
+    return;
+  }
   if (ev.key === '/' && !typing) {
     ev.preventDefault();
-    const s = document.getElementById('filter-search');
-    if (s) s.focus();
+    if (curTab === 'plugins') {
+      const ps = document.getElementById('plugins-search');
+      if (ps) ps.focus();
+      return;
+    }
+    if (curTab !== 'activity') setMainTab('activity');
+    if (timelineMode === 'jobs') {
+      const js = document.getElementById('jobs-search');
+      if (js) js.focus();
+    } else {
+      const s = document.getElementById('filter-search');
+      if (s) s.focus();
+    }
   }
 });
 
@@ -2197,16 +3039,15 @@ if (lang !== 'zh' && lang !== 'en') lang = 'en';
 applyTheme(readLs('ao_theme') || 'dark');
 restoreFromUrl();
 applyI18n();
-refresh();
+refresh(false);
 setInterval(function () {
   const box = document.getElementById('autoPoll');
-  if (box && box.checked) refresh();
+  if (box && box.checked) refresh(true);
 }, 3000);
 </script>
 </body>
 </html>
 """
-
 
 def render_dashboard_html(csrf_token: str, *, csp_nonce: str | None = None) -> str:
     """Return the self-contained single-file HTML/CSS/JS dashboard with nonce CSP."""

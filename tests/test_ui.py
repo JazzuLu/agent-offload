@@ -838,5 +838,63 @@ class PluginsCenterAndCspTests(unittest.TestCase):
             self.assertGreaterEqual(rc["entry_count"], 20)
 
 
+class DashboardV2RedesignTests(unittest.TestCase):
+    """Issue #256: 4-tab IA, real pagination, pill-group spacing, diff-only polling, a11y & i18n parity."""
+
+    def test_snapshot_includes_total_events_and_500_limit_default(self) -> None:
+        import inspect
+
+        sig = inspect.signature(ui.collect_dashboard_snapshot)
+        self.assertEqual(sig.parameters["limit_events"].default, 500)
+        with tempfile.TemporaryDirectory() as td:
+            st = pathlib.Path(td) / "state"
+            ld = pathlib.Path(td) / "logs"
+            st.mkdir()
+            ld.mkdir()
+            snap = ui.collect_dashboard_snapshot(state_dir=st, log_dir=ld, cwd=td)
+            self.assertIn("total_events", snap)
+            self.assertEqual(snap["total_events"], 0)
+
+    def test_no_developer_spec_numbering_in_titles(self) -> None:
+        for locale in ("en", "zh"):
+            for k, v in ui.I18N[locale].items():
+                if k.endswith(".title"):
+                    for bad in ("2. ", "2b.", "3. ", "4a.", "4b."):
+                        self.assertNotIn(bad, v, f"Spec prefix {bad!r} leaked in I18N[{locale!r}][{k!r}]={v!r}")
+
+    def test_four_tab_ia_pagination_pill_group_switch_toast_and_a11y(self) -> None:
+        html = ui.render_dashboard_html("tok-256", csp_nonce="nonce-256")
+        for token in (
+            'id="tab-btn-overview"',
+            'id="tab-btn-activity"',
+            'id="tab-btn-plugins"',
+            'id="tab-btn-system"',
+            'role="tablist"',
+            'role="dialog"',
+            "setAttribute('aria-modal', 'true')",
+            "setAttribute('aria-modal', 'false')",
+            'aria-labelledby="drawer-title"',
+            '.pill-group',
+            '.table-scroll',
+            '.switch-btn',
+            'id="ao-toast"',
+            'min-width: 0',
+            'const PAGE_SIZE = 15',
+            'chains_page',
+            'clearArmedReset()',
+            "ev.key === 'Tab'",
+            'dataset.origLabel',
+            "t('plugins.field.id')",
+        ):
+            self.assertIn(token, html, f"Missing Dashboard v2 contract token: {token}")
+
+        # Hard silent truncation slices must be gone
+        self.assertNotIn("evs.slice(0, 80)", html)
+        self.assertNotIn("list.slice(0, 30)", html)
+        # No hardcoded English plugin drawer keys
+        self.assertNotIn("['id', p.id", html)
+        self.assertNotIn("['tree_sha256'", html)
+
+
 if __name__ == "__main__":
     unittest.main()
