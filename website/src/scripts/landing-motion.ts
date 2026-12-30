@@ -31,6 +31,28 @@ export function initLandingExperience() {
     localStorage.setItem('starlight-theme', next);
   });
 
+  // 1b. Mobile navigation drawer
+  const mobileNavToggle = document.getElementById('mobileNavToggle');
+  const mobileNavDrawer = document.getElementById('mobileNavDrawer');
+  const closeMobileNav = () => {
+    if (!mobileNavDrawer || !mobileNavToggle) return;
+    mobileNavDrawer.classList.remove('open');
+    mobileNavToggle.setAttribute('aria-expanded', 'false');
+    mobileNavToggle.textContent = '☰';
+  };
+  mobileNavToggle?.addEventListener('click', () => {
+    if (!mobileNavDrawer) return;
+    const isOpen = mobileNavDrawer.classList.toggle('open');
+    mobileNavToggle.setAttribute('aria-expanded', String(isOpen));
+    mobileNavToggle.textContent = isOpen ? '✕' : '☰';
+  });
+  mobileNavDrawer?.querySelectorAll('a').forEach((link) => {
+    link.addEventListener('click', closeMobileNav);
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeMobileNav();
+  });
+
   // 2. Toast helper
   const toastEl = document.getElementById('aoToast');
   let toastTimer: number | undefined;
@@ -42,9 +64,10 @@ export function initLandingExperience() {
     toastTimer = window.setTimeout(() => toastEl.classList.remove('show'), 1900);
   };
 
-  // 3. GSAP Hero Typewriter Slogan (crawlable static H1 preserved via sr-only + progressive target)
+  // 3. GSAP Hero Typewriter Slogan (crawlable static H1 preserved + cursor tracks active line)
   const twLine1 = document.getElementById('twLine1');
   const twLine2 = document.getElementById('twLine2');
+  const twCursor = document.getElementById('twCursor');
   const line1Text = twLine1?.dataset.text || '';
   const line2Text = twLine2?.dataset.text || '';
 
@@ -52,13 +75,18 @@ export function initLandingExperience() {
     if (reduced) {
       twLine1.textContent = line1Text;
       twLine2.textContent = line2Text;
+      if (twCursor) twLine2.after(twCursor);
     } else {
       twLine1.textContent = '';
       twLine2.textContent = '';
+      if (twCursor) twLine1.after(twCursor);
       const heroTl = gsap.timeline({ defaults: { ease: 'none' } });
       heroTl
-        .to(twLine1, { duration: 0.75, text: line1Text })
-        .to(twLine2, { duration: 0.65, text: line2Text }, '+=0.08');
+        .to(twLine1, { duration: 0.42, text: line1Text })
+        .call(() => {
+          if (twCursor) twLine2.after(twCursor);
+        })
+        .to(twLine2, { duration: 0.38, text: line2Text }, '+=0.05');
     }
   }
 
@@ -96,25 +124,25 @@ export function initLandingExperience() {
       const archTl = gsap.timeline({
         scrollTrigger: {
           trigger: archTrigger,
-          start: 'top 82%',
-          end: 'center 32%',
-          scrub: 0.55,
+          start: 'top 84%',
+          end: 'center 58%',
+          scrub: 0.45,
         },
       });
       archTl
-        .to('.scrub-draw-hot', { strokeDashoffset: 0, stagger: 0.14, ease: 'none' }, 0)
+        .to('.scrub-draw-hot', { strokeDashoffset: 0, stagger: 0.12, ease: 'none' }, 0)
         .fromTo(
           '.scrub-node-hot',
           { opacity: 0.22, y: 12, scale: 0.95, transformOrigin: 'center center' },
-          { opacity: 1, y: 0, scale: 1, stagger: 0.14, ease: 'power2.out' },
-          0.05
+          { opacity: 1, y: 0, scale: 1, stagger: 0.12, ease: 'power2.out' },
+          0.04
         )
-        .to('.scrub-draw-cold', { strokeDashoffset: 0, stagger: 0.14, ease: 'none' }, 0.36)
+        .to('.scrub-draw-cold', { strokeDashoffset: 0, stagger: 0.12, ease: 'none' }, 0.28)
         .fromTo(
           '.scrub-node-cold',
           { opacity: 0.22, y: 12, scale: 0.95, transformOrigin: 'center center' },
-          { opacity: 1, y: 0, scale: 1, stagger: 0.14, ease: 'power2.out' },
-          0.42
+          { opacity: 1, y: 0, scale: 1, stagger: 0.12, ease: 'power2.out' },
+          0.32
         );
     }
 
@@ -182,6 +210,7 @@ export function initLandingExperience() {
         const cur = Math.min(totalCards, Math.max(1, Math.round(p * (totalCards - 1)) + 1));
         counter.textContent = `${String(cur).padStart(2, '0')} / ${String(totalCards).padStart(2, '0')}`;
       }
+      viewport.dataset.edge = p <= 0.02 ? 'start' : p >= 0.98 ? 'end' : 'mid';
     };
 
     const bindNativeCarousel = () => {
@@ -214,7 +243,7 @@ export function initLandingExperience() {
     } else {
       const mm = gsap.matchMedia();
 
-      // Desktop (>= 961px): Pinned horizontal scroll with 16% start/end dwell so Card 1 & Card 6 stay crisp & readable
+      // Desktop (>= 961px): Pinned horizontal scroll with 16% start/end dwell so Card 1 & Card 7 stay crisp & readable
       mm.add('(min-width: 961px)', () => {
         const getDistance = () => Math.max(0, track.scrollWidth - viewport.clientWidth);
         if (getDistance() <= 40) return;
@@ -353,7 +382,7 @@ export function initLandingExperience() {
     const core = document.getElementById('grayCore');
     const ring = document.getElementById('grayRing');
     const lbl = document.getElementById('grayLabel');
-    const color = trusted ? '#c8102e' : '#d69e4e';
+    const color = trusted ? 'var(--ok)' : 'var(--amber)';
 
     if (numEl) numEl.textContent = `${val} / 100`;
     if (badgeEl) {
