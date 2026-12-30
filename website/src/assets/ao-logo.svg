@@ -1,18 +1,39 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="ao logo">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="agent-offload 小A &amp; 小O logo">
   <defs>
-    <linearGradient id="aoBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#1C1C1E" />
-      <stop offset="100%" stop-color="#131314" />
+    <linearGradient id="aoLogoBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#171D2B" />
+      <stop offset="100%" stop-color="#0B0E16" />
     </linearGradient>
-    <linearGradient id="aoAccent" x1="34" y1="22" x2="56" y2="46" gradientUnits="userSpaceOnUse">
-      <stop offset="0%" stop-color="#C8102E" />
-      <stop offset="100%" stop-color="#B2AFA5" />
+    <linearGradient id="aoLogoStroke" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#34D399" stop-opacity="0.65" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#FF4769" stop-opacity="0.65" />
     </linearGradient>
+    <radialGradient id="aoLogoA" cx="32%" cy="22%" r="76%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F2EFE8" />
+      <stop offset="100%" stop-color="#C8C2B4" />
+    </radialGradient>
+    <radialGradient id="aoLogoO" cx="32%" cy="24%" r="74%">
+      <stop offset="0%" stop-color="#FFABB9" />
+      <stop offset="35%" stop-color="#FF4769" />
+      <stop offset="100%" stop-color="#9A0B26" />
+    </radialGradient>
   </defs>
-  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#aoBg)" stroke="rgba(234,232,225,0.2)" stroke-width="1.5" />
-  <path d="M10 12h4M12 10v4M50 52h4M52 50v4" stroke="rgba(200,16,46,0.6)" stroke-width="1.2" stroke-linecap="round" />
-  <circle cx="21.5" cy="34" r="9" stroke="#EAE8E1" stroke-width="4.2" />
-  <path d="M30.5 23.5V43" stroke="#EAE8E1" stroke-width="4.2" stroke-linecap="round" />
-  <circle cx="44.5" cy="34" r="9" stroke="url(#aoAccent)" stroke-width="4.2" />
-  <circle cx="44.5" cy="34" r="2.3" fill="#C8102E" />
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#aoLogoBg)" stroke="url(#aoLogoStroke)" stroke-width="1.6" />
+  <ellipse cx="21" cy="48" rx="13" ry="3.2" fill="#34D399" opacity="0.22" />
+  <ellipse cx="45" cy="48" rx="11" ry="3" fill="#FF4769" opacity="0.24" />
+  <path d="M29 21 C31.4 21, 33 22.6, 33 25 L33 41 C33 43.3, 31.3 45, 29 45 C26.9 45, 25.3 43.6, 25 41.8 C23 44, 20.1 45.4, 16.6 45.4 C10.3 45.4, 5.8 40.6, 5.8 33.9 C5.8 27.2, 10.4 22.2, 16.8 22.2 C20.1 22.2, 23 23.6, 25 25.8 L25 25.3 C25 23.1, 26.7 21, 29 21 Z" fill="url(#aoLogoA)" />
+  <path d="M9.8 30.2 C11 26, 14.5 24, 18.8 24.3" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" opacity="0.88" />
+  <rect x="13.2" y="30.6" width="2.7" height="5.4" rx="1.35" fill="#171923" />
+  <rect x="19.2" y="30.6" width="2.7" height="5.4" rx="1.35" fill="#171923" />
+  <circle cx="14.1" cy="32" r="0.85" fill="#FFFFFF" />
+  <circle cx="20.1" cy="32" r="0.85" fill="#FFFFFF" />
+  <path d="M44.5 21.8 C45.2 18.4, 47.6 16.5, 50.2 15.2 C48.8 18, 49.3 19.1, 51.2 18.9 C48.9 20.8, 47.1 22, 46 23.3 Z" fill="#FDE047" />
+  <circle cx="45" cy="34.2" r="12.2" fill="url(#aoLogoO)" />
+  <ellipse cx="40.5" cy="27.2" rx="4.6" ry="2.4" transform="rotate(-26 40.5 27.2)" fill="#FFFFFF" opacity="0.52" />
+  <rect x="39.8" y="30.8" width="2.9" height="5.8" rx="1.45" fill="#180D14" />
+  <rect x="46.6" y="30.8" width="2.9" height="5.8" rx="1.45" fill="#180D14" />
+  <circle cx="40.8" cy="32.2" r="0.9" fill="#FFFFFF" />
+  <circle cx="47.6" cy="32.2" r="0.9" fill="#FFFFFF" />
 </svg>

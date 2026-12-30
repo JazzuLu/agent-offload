@@ -51,6 +51,7 @@ export function getLandingCopy(lang: Lang, version: string, pluginTotal: number,
         copyDone: '已复制',
         copyAria: '复制',
         docsLink: '阅读完整文档',
+        scrollCue: '向下滑动 · 看小O跳进实战剧场',
         btnOffload: '⚡ 派活卸载',
         btnSwitch: '❄️ 试试中途切模型',
         soundOn: '关闭音效',
@@ -88,6 +89,7 @@ export function getLandingCopy(lang: Lang, version: string, pluginTotal: number,
         copyDone: 'Copied',
         copyAria: 'Copy',
         docsLink: 'Read docs',
+        scrollCue: 'Scroll · Watch O leap into action',
         btnOffload: '⚡ Offload noise',
         btnSwitch: '❄️ Switch model mid-chat',
         soundOn: 'Mute sound',
@@ -115,6 +117,21 @@ export function getLandingCopy(lang: Lang, version: string, pluginTotal: number,
         index: '01 / SCENES',
         title: '高噪音外包，确定性交付',
         subtitle: '每一幕都跑在独立廉价子进程里，带着机器验证过的回执回来。',
+        visual: {
+          briefTitle: '✓ 验真简报',
+          savedTag: '7.4× 省流',
+          kvSafeTag: 'KV 0 污染',
+          blindDivider: '隔离盲审沙箱 · 互不可见',
+          workerALabel: '小O-A · 盲审',
+          workerAFind: '抓出 1 HIGH 绕过',
+          workerBLabel: '小O-B · 交叉',
+          workerBFind: '二次交叉实锤',
+          roundLabel: '第 2 轮门禁',
+          roundCap: '硬限 2 轮',
+          guardTag: '机械拦回 · 0 误伤',
+          repoSafe: '✓ 0 diff · SHA-256 完整',
+          uiCallouts: ['7.4× 省流漏斗', '实时 Trace 链', `${pluginTotal} 插件 · ${roleCount} 角色`],
+        },
         items: [
           {
             key: 'research',
@@ -154,6 +171,21 @@ export function getLandingCopy(lang: Lang, version: string, pluginTotal: number,
         index: '01 / SCENES',
         title: 'Offload the noise. Keep the proof.',
         subtitle: 'Every high-noise task runs in an isolated cheap worker and returns a verified brief.',
+        visual: {
+          briefTitle: '✓ VERIFIED BRIEF',
+          savedTag: '7.4× FEWER TOK',
+          kvSafeTag: 'KV PURE',
+          blindDivider: 'ISOLATED BLIND SANDBOX',
+          workerALabel: 'O-A · Auditor',
+          workerAFind: '1 HIGH auth bypass',
+          workerBLabel: 'O-B · Verifier',
+          workerBFind: 'Confirmed sig skip',
+          roundLabel: 'ROUND 2 GATE',
+          roundCap: 'max=2 hard cap',
+          guardTag: 'HARD GATE · 0 DRIFT',
+          repoSafe: '✓ 0 diff · SHA-256 OK',
+          uiCallouts: ['7.4× Token Funnel', 'Live Trace Chain', `${pluginTotal} Plugins · ${roleCount} Roles`],
+        },
         items: [
           {
             key: 'research',
@@ -440,5 +472,17 @@ export function getLandingCopy(lang: Lang, version: string, pluginTotal: number,
         footerChangelog: 'Changelog',
       };
 
-  return { isZh, nav, hero, scenes, routing, ecosystem, closing };
+  const story = isZh
+    ? {
+        leapTag: '接单！我去扫噪音 →',
+        splitBrain: '小A 留守高判断',
+        splitWorker: '小O 接管高噪音',
+      }
+    : {
+        leapTag: 'On it! Isolating noise →',
+        splitBrain: 'A guards judgment',
+        splitWorker: 'O takes the noise',
+      };
+
+  return { isZh, nav, hero, story, scenes, routing, ecosystem, closing };
 }

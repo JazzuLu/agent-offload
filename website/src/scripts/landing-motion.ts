@@ -1,4 +1,8 @@
+import gsap from 'gsap';
+import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { initHeroPhysics } from './hero-physics';
+
+gsap.registerPlugin(ScrollTrigger);
 
 interface MatrixNode {
   code: string;
@@ -40,6 +44,20 @@ function initThemeToggle() {
   btn.addEventListener('click', () => {
     const cur = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
     apply(cur === 'light' ? 'dark' : 'light');
+  });
+}
+
+function initAnchorSmoothScroll() {
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]').forEach((link) => {
+    link.addEventListener('click', (e) => {
+      const href = link.getAttribute('href') || '';
+      if (href.length < 2) return;
+      const target = document.querySelector<HTMLElement>(href);
+      if (!target) return;
+      e.preventDefault();
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
+    });
   });
 }
 
@@ -171,6 +189,7 @@ function initScenesTheater() {
     tabs.forEach((t, i) => {
       const on = i === active;
       t.setAttribute('aria-selected', on ? 'true' : 'false');
+      t.setAttribute('tabindex', on ? '0' : '-1');
       t.classList.remove('auto');
       if (on && auto && !manualLocked) {
         void t.offsetWidth;
@@ -195,6 +214,15 @@ function initScenesTheater() {
       window.clearTimeout(timer);
       select(i, false);
     });
+    t.addEventListener('keydown', (e) => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      e.preventDefault();
+      manualLocked = true;
+      window.clearTimeout(timer);
+      const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : (i - 1 + tabs.length) % tabs.length;
+      select(next, false);
+      tabs[next]?.focus();
+    });
   });
 
   root.addEventListener('mouseenter', () => {
@@ -216,6 +244,21 @@ function initScenesTheater() {
     }
   }, { threshold: 0.2 });
   io.observe(root);
+
+  const dash = document.getElementById('dashShowcase');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (dash && !reduced) {
+    dash.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'mouse') return;
+      const r = dash.getBoundingClientRect();
+      const nx = (e.clientX - r.left) / r.width - 0.5;
+      const ny = (e.clientY - r.top) / r.height - 0.5;
+      dash.style.transform = `perspective(900px) rotateY(${(nx * 5).toFixed(2)}deg) rotateX(${(-ny * 4).toFixed(2)}deg)`;
+    });
+    dash.addEventListener('pointerleave', () => {
+      dash.style.transform = '';
+    });
+  }
 }
 
 function initMatrix() {
@@ -238,7 +281,88 @@ function initMatrix() {
   const grayHalo = document.getElementById('grayHalo');
   const grayLabel = document.getElementById('grayNodeLabel');
 
+  const mascotA = document.getElementById('archMascotA');
+  const mascotO = document.getElementById('archMascotO');
+  const splitBeam = document.getElementById('archSplitBeam');
+  const crown = document.getElementById('archCrown');
+  const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
   let currentKey = 'l1';
+
+  function moveMascotsFor(key: string, score: number) {
+    if (!mascotA || !mascotO) return;
+    const trusted = score >= 80;
+
+    let ax = 114;
+    let ay = 104;
+    let ox = 410;
+    let oy = 240;
+    let showSplit = false;
+    let showCrown = false;
+
+    if (key === 'l3') {
+      ax = 176;
+      ay = 72;
+      ox = 448;
+      oy = 266;
+    } else if (key === 'l0') {
+      ax = 176;
+      ay = 258;
+      ox = 448;
+      oy = 266;
+    } else if (key === 'l1') {
+      ax = 114;
+      ay = 104;
+      ox = 410;
+      oy = 240;
+    } else if (key === 'l2') {
+      ax = 114;
+      ay = 104;
+      ox = 520;
+      oy = 278;
+    } else if (key === 'gray') {
+      if (trusted) {
+        ax = 114;
+        ay = 104;
+        ox = 468;
+        oy = 74;
+        showCrown = true;
+      } else {
+        ax = 216;
+        ay = 112;
+        ox = 428;
+        oy = 112;
+        showSplit = true;
+      }
+    }
+
+    if (reduced) {
+      mascotA.setAttribute('transform', `translate(${ax}, ${ay})`);
+      mascotO.setAttribute('transform', `translate(${ox}, ${oy})`);
+      splitBeam?.setAttribute('opacity', showSplit ? '0.85' : '0');
+      crown?.setAttribute('opacity', showCrown ? '1' : '0');
+      return;
+    }
+
+    gsap.to(mascotA, {
+      attr: { transform: `translate(${ax}, ${ay})` },
+      duration: 0.58,
+      ease: 'back.out(1.5)',
+      overwrite: 'auto',
+    });
+    gsap.to(mascotO, {
+      attr: { transform: `translate(${ox}, ${oy})` },
+      duration: 0.62,
+      ease: 'back.out(1.7)',
+      overwrite: 'auto',
+    });
+    if (splitBeam) {
+      gsap.to(splitBeam, { attr: { opacity: showSplit ? 0.85 : 0 }, duration: 0.3, overwrite: 'auto' });
+    }
+    if (crown) {
+      gsap.to(crown, { attr: { opacity: showCrown ? 1 : 0 }, duration: 0.35, overwrite: 'auto' });
+    }
+  }
 
   function renderNode(key: string) {
     const n = nodes[key];
@@ -268,6 +392,7 @@ function initMatrix() {
         miGuards.appendChild(sp);
       });
     }
+    moveMascotsFor(key, score);
   }
 
   root.querySelectorAll<SVGGElement>('.coord-node').forEach((g) => {
@@ -291,7 +416,7 @@ function initMatrix() {
       betaBadge.classList.toggle('trusted', trusted);
     }
     if (grayQuad) {
-      grayQuad.setAttribute('fill', trusted ? 'url(#trustedHatchV3)' : 'url(#grayHatchV3)');
+      grayQuad.setAttribute('fill', trusted ? 'url(#arch-trustedHatch)' : 'url(#arch-grayHatch)');
       grayQuad.setAttribute('stroke', trusted ? 'rgba(52,211,153,0.48)' : 'rgba(251,191,36,0.34)');
     }
     const color = trusted ? '#34d399' : '#fbbf24';
@@ -306,6 +431,135 @@ function initMatrix() {
     updateBeta();
   });
   updateBeta();
+}
+
+function initStoryChoreography() {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+
+  const path12 = document.getElementById('conduitPath12') as SVGPathElement | null;
+  const dot12 = document.getElementById('conduitDot12');
+  if (path12) {
+    const len = path12.getTotalLength();
+    gsap.set(path12, { strokeDasharray: len, strokeDashoffset: len });
+    gsap.to(path12, {
+      strokeDashoffset: 0,
+      ease: 'none',
+      scrollTrigger: {
+        trigger: '#conduitHeroScenes',
+        start: 'top 92%',
+        end: 'bottom 45%',
+        scrub: 0.4,
+      },
+    });
+    if (dot12) {
+      gsap.fromTo(
+        dot12,
+        { attr: { cy: 6 } },
+        {
+          attr: { cy: 66 },
+          ease: 'none',
+          scrollTrigger: {
+            trigger: '#conduitHeroScenes',
+            start: 'top 92%',
+            end: 'bottom 45%',
+            scrub: 0.4,
+          },
+        },
+      );
+    }
+  }
+
+  const path23A = document.getElementById('conduitPath23A') as SVGPathElement | null;
+  const path23O = document.getElementById('conduitPath23O') as SVGPathElement | null;
+  [path23A, path23O].forEach((p) => {
+    if (!p) return;
+    const len = p.getTotalLength();
+    gsap.set(p, { strokeDasharray: len, strokeDashoffset: len });
+    gsap.to(p, {
+      strokeDashoffset: 0,
+      ease: 'none',
+      scrollTrigger: {
+        trigger: '#conduitScenesArch',
+        start: 'top 92%',
+        end: 'bottom 42%',
+        scrub: 0.45,
+      },
+    });
+  });
+
+  const actor = document.getElementById('travelerActor');
+  const ripple = document.getElementById('scenesLandingRipple');
+  const heroSec = document.getElementById('heroSection');
+  const scenesSec = document.getElementById('scenes');
+
+  if (actor && heroSec && scenesSec) {
+    const mm = gsap.matchMedia();
+    mm.add('(min-width: 1100px)', () => {
+      let landed = false;
+      const triggerRipple = () => {
+        if (!ripple) return;
+        ripple.classList.remove('ripple-hit');
+        void ripple.offsetWidth;
+        ripple.classList.add('ripple-hit');
+      };
+
+      const st = ScrollTrigger.create({
+        trigger: heroSec,
+        start: 'bottom 92%',
+        endTrigger: scenesSec,
+        end: 'top 24%',
+        scrub: true,
+        onUpdate: (self) => {
+          const p = self.progress;
+          if (p <= 0.02 || p >= 0.98) {
+            actor.style.opacity = '0';
+            if (p >= 0.95 && !landed) {
+              landed = true;
+              triggerRipple();
+            } else if (p < 0.25) {
+              landed = false;
+            }
+            return;
+          }
+
+          const vw = window.innerWidth;
+          const vh = window.innerHeight;
+          const startX = vw * 0.7;
+          const endX = vw * 0.44;
+          const x = startX + (endX - startX) * p + Math.sin(p * Math.PI) * 54;
+          const baseY = vh * 0.46 - p * (vh * 0.1);
+          const arcLift = -Math.sin(p * Math.PI) * Math.min(130, vh * 0.16);
+          const y = baseY + arcLift;
+
+          const stretch = Math.sin(p * Math.PI) * 0.14;
+          const sx = (1 - stretch * 0.65).toFixed(3);
+          const sy = (1 + stretch).toFixed(3);
+          const rot = (-18 + p * 34).toFixed(1);
+
+          const fadeIn = Math.min(1, p / 0.16);
+          const fadeOut = Math.min(1, (1 - p) / 0.18);
+          const alpha = Math.min(fadeIn, fadeOut);
+
+          actor.style.opacity = alpha.toFixed(3);
+          actor.style.transform = `translate3d(${(x - 38).toFixed(1)}px, ${(y - 44).toFixed(1)}px, 0) rotate(${rot}deg) scale(${sx}, ${sy})`;
+
+          if (p > 0.86 && !landed) {
+            landed = true;
+            triggerRipple();
+          }
+        },
+        onLeaveBack: () => {
+          actor.style.opacity = '0';
+          landed = false;
+        },
+      });
+
+      return () => {
+        st.kill();
+        actor.style.opacity = '0';
+      };
+    });
+  }
 }
 
 function initOrbit() {
@@ -422,10 +676,12 @@ function initOffscreenIdlePause() {
 
 function boot() {
   initThemeToggle();
+  initAnchorSmoothScroll();
   initRippleBackground();
   initHeroPhysics();
   initScenesTheater();
   initMatrix();
+  initStoryChoreography();
   initOrbit();
   initClosingInstallAndMascot();
   initCopyButtons();

@@ -364,6 +364,7 @@ export function initHeroPhysics() {
   const tether = document.getElementById('hTether')!;
   const kvHead = document.getElementById('hKvHead')!;
   const kvSub = document.getElementById('hKvSub')!;
+  const kvSubRect = document.getElementById('hKvSubRect');
   const kvEmpty = document.getElementById('hKvEmpty')!;
   const kvShieldArc = document.getElementById('hKvShieldArc')!;
   const kvLink = document.getElementById('hKvLink')!;
@@ -439,6 +440,7 @@ export function initHeroPhysics() {
     kvLink.setAttribute('opacity', '0.52');
     kvHead.setAttribute('fill', '#6ee7b7');
     kvSub.setAttribute('fill', '#6ee7b7');
+    kvSubRect?.setAttribute('stroke', 'rgba(110,231,183,0.38)');
     kvSub.textContent = '4/4 WARM';
     kvTiles.forEach((t) => {
       t.x.snap(t.bx);
@@ -577,6 +579,7 @@ export function initHeroPhysics() {
         kvTiles.forEach((t, i) => timers.push(window.setTimeout(() => t.scale.kick(2.8), 80 + i * 60)));
         kvSub.textContent = '5/5 +1 FACT!';
         kvSub.setAttribute('fill', '#fde047');
+        kvSubRect?.setAttribute('stroke', 'rgba(253,224,71,0.58)');
         hud.kvTarget = 97.8;
         setAtmosphere('boost');
         spawnSparkles(72, 200, 12, ['#FDE047', '#34D399', '#FFFFFF'], 140);
@@ -606,6 +609,7 @@ export function initHeroPhysics() {
         kvLink.setAttribute('opacity', '0.14');
         kvHead.setAttribute('fill', '#7dd3fc');
         kvSub.setAttribute('fill', '#fb7185');
+        kvSubRect?.setAttribute('stroke', 'rgba(251,113,133,0.62)');
         kvSub.textContent = '0/4 COLD!';
         kvTiles.forEach((t) => t.el.setAttribute('opacity', '0'));
 

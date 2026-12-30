@@ -51,16 +51,26 @@ const initial = routing.nodes.l1;
       <div class="matrix-canvas-box">
         <svg class="matrix-svg" viewBox="0 0 640 420" role="img" aria-label={routing.title}>
           <defs>
-            <pattern id="grayHatchV3" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="arch-grayHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(251,191,36,0.22)" stroke-width="2" />
             </pattern>
-            <pattern id="trustedHatchV3" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-              <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(52,211,153,0.22)" stroke-width="2" />
+            <pattern id="arch-trustedHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(52,211,153,0.24)" stroke-width="2" />
             </pattern>
+            <radialGradient id="arch-aGrad" cx="32%" cy="22%" r="76%">
+              <stop offset="0%" stop-color="#FFFFFF" />
+              <stop offset="56%" stop-color="#F2EFE8" />
+              <stop offset="100%" stop-color="#C8C2B4" />
+            </radialGradient>
+            <radialGradient id="arch-oGrad" cx="32%" cy="24%" r="74%">
+              <stop offset="0%" stop-color="#FFABB9" />
+              <stop offset="36%" stop-color="#FF4769" />
+              <stop offset="100%" stop-color="#9A0B26" />
+            </radialGradient>
           </defs>
 
           <rect x="40" y="34" width="280" height="176" rx="10" fill="rgba(148,163,184,0.06)" />
-          <rect id="grayQuad" x="320" y="34" width="280" height="176" rx="10" fill="url(#grayHatchV3)" stroke="rgba(251,191,36,0.34)" stroke-dasharray="5 5" />
+          <rect id="grayQuad" x="320" y="34" width="280" height="176" rx="10" fill="url(#arch-grayHatch)" stroke="rgba(251,191,36,0.34)" stroke-dasharray="5 5" />
           <rect x="40" y="210" width="280" height="176" rx="10" fill="rgba(148,163,184,0.035)" />
           <rect x="320" y="210" width="280" height="176" rx="10" fill="rgba(52,211,153,0.09)" stroke="rgba(52,211,153,0.32)" />
 
@@ -76,34 +86,69 @@ const initial = routing.nodes.l1;
           <text x="54" y="372" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.qBottomLeft}</text>
           <text x="586" y="372" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="700">{routing.qBottomRight}</text>
 
+          <!-- Dynamic collaborative split tether between 小A & 小O when inspecting G-split -->
+          <path id="archSplitBeam" d="M214 112 Q340 86 432 112" fill="none" stroke="#FBBF24" stroke-width="2" stroke-dasharray="5 6" opacity="0" />
+
           <g class="coord-node" data-node="l3" tabindex="0" role="button" aria-label="L3-arch">
-            <circle class="halo" cx="176" cy="112" r="24" fill="#a78bfa" />
+            <circle class="halo" cx="176" cy="112" r="26" fill="#a78bfa" />
             <circle class="core" cx="176" cy="112" r="10" fill="#a78bfa" stroke="var(--bg)" stroke-width="2" />
-            <text x="176" y="148" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L3-arch</text>
+            <text x="176" y="150" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L3-arch</text>
           </g>
 
           <g class="coord-node" data-node="l0" tabindex="0" role="button" aria-label="L0-tiny">
-            <circle class="halo" cx="176" cy="296" r="22" fill="#94a3b8" />
+            <circle class="halo" cx="176" cy="296" r="24" fill="#94a3b8" />
             <circle class="core" cx="176" cy="296" r="9.5" fill="#94a3b8" stroke="var(--bg)" stroke-width="2" />
-            <text x="176" y="330" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L0-tiny</text>
+            <text x="176" y="332" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L0-tiny</text>
           </g>
 
           <g class="coord-node active" data-node="l1" tabindex="0" role="button" aria-label="L1-noise">
-            <circle class="halo" cx="410" cy="276" r="26" fill="#34d399" />
+            <circle class="halo" cx="410" cy="276" r="28" fill="#34d399" />
             <circle class="core" cx="410" cy="276" r="11" fill="#34d399" stroke="var(--bg)" stroke-width="2" />
-            <text x="410" y="314" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L1-noise</text>
+            <text x="410" y="316" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L1-noise</text>
           </g>
 
           <g class="coord-node" data-node="l2" tabindex="0" role="button" aria-label="L2-exec">
-            <circle class="halo" cx="520" cy="316" r="24" fill="#ff4769" />
+            <circle class="halo" cx="520" cy="316" r="26" fill="#ff4769" />
             <circle class="core" cx="520" cy="316" r="10.5" fill="#ff4769" stroke="var(--bg)" stroke-width="2" />
-            <text x="520" y="352" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L2-exec</text>
+            <text x="520" y="354" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L2-exec</text>
           </g>
 
           <g class="coord-node" data-node="gray" id="grayNode" tabindex="0" role="button" aria-label="Gray zone">
-            <circle class="halo" id="grayHalo" cx="468" cy="112" r="26" fill="#fbbf24" />
+            <circle class="halo" id="grayHalo" cx="468" cy="112" r="28" fill="#fbbf24" />
             <circle class="core" id="grayCore" cx="468" cy="112" r="11" fill="#fbbf24" stroke="var(--bg)" stroke-width="2" />
-            <text id="grayNodeLabel" x="468" y="150" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">G-split (Beta 72)</text>
+            <text id="grayNodeLabel" x="468" y="152" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">G-split (Beta 72)</text>
+          </g>
+
+          <!-- Living Miniature 3D 小A Token (guards Brain quadrants Q2/Q3) -->
+          <g id="archMascotA" class="arch-mascot" transform="translate(114, 104)" style="pointer-events:none">
+            <g class="act-bob">
+              <circle cx="0" cy="0" r="21" fill="rgba(52,211,153,0.16)" stroke="rgba(52,211,153,0.45)" stroke-width="1.2" />
+              <path class="paper-safe-a" d="M11 -11 C13 -11, 14.5 -9.5, 14.5 -7.5 L14.5 7 C14.5 9, 13 10.5, 11 10.5 C9.2 10.5, 7.8 9.2, 7.5 7.5 C5.8 9.6, 3.2 10.8, 0.2 10.8 C-5.4 10.8, -9.8 6.4, -9.8 0.4 C-9.8 -5.6, -5.3 -10, 0.4 -10 C3.4 -10, 6 -8.8, 7.5 -6.8 L7.5 -7.1 C7.5 -9.2, 9 -11, 11 -11 Z" fill="url(#arch-aGrad)" />
+              <rect x="-3.4" y="-2.8" width="2.4" height="5" rx="1.2" fill="#171923" />
+              <rect x="2.2" y="-2.8" width="2.4" height="5" rx="1.2" fill="#171923" />
+              <circle cx="-2.6" cy="-1.6" r="0.75" fill="#FFFFFF" />
+              <circle cx="3" cy="-1.6" r="0.75" fill="#FFFFFF" />
+            </g>
+          </g>
+
+          <!-- Living Miniature 3D 小O Token (springs to active offload quadrant Q4 / Q1!) -->
+          <g id="archMascotO" class="arch-mascot" transform="translate(410, 240)" style="pointer-events:none">
+            <g class="act-bob d2">
+              <circle cx="0" cy="0" r="21" fill="rgba(255,71,105,0.18)" stroke="rgba(255,71,105,0.5)" stroke-width="1.2" />
+              <!-- Golden trusted halo & sparkles (visible when Beta >= 80 G-trusted!) -->
+              <g id="archCrown" opacity="0">
+                <circle cx="0" cy="1" r="24" fill="none" stroke="#FDE047" stroke-width="1.8" stroke-dasharray="4 4" />
+                <path d="M-15 -18 L-13.5 -14 L-9.5 -12.5 L-13.5 -11 L-15 -7 L-16.5 -11 L-20.5 -12.5 L-16.5 -14 Z" fill="#FDE047" />
+                <path d="M16 -16 L17.2 -13 L20.2 -11.8 L17.2 -10.6 L16 -7.6 L14.8 -10.6 L11.8 -11.8 L14.8 -13 Z" fill="#A7F3D0" />
+              </g>
+              <path d="M-1 -13 C0.5 -18.5, 4 -21.5, 8 -23 C6 -18.8, 6.6 -17.4, 9.2 -17.8 C5.8 -15.2, 3.6 -13.5, 1.8 -11.5 Z" fill="#FDE047" />
+              <circle cx="0" cy="1" r="13.5" fill="url(#arch-oGrad)" />
+              <ellipse cx="-4.5" cy="-6.8" rx="4.8" ry="2.6" transform="rotate(-25 -4.5 -6.8)" fill="#FFFFFF" opacity="0.52" />
+              <rect x="-5.2" y="-3" width="3" height="6" rx="1.5" fill="#180D14" />
+              <rect x="2.2" y="-3" width="3" height="6" rx="1.5" fill="#180D14" />
+              <circle cx="-4.2" cy="-1.6" r="0.9" fill="#FFFFFF" />
+              <circle cx="3.2" cy="-1.6" r="0.9" fill="#FFFFFF" />
+            </g>
           </g>
         </svg>
 

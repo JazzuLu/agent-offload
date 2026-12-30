@@ -178,8 +178,11 @@ const stageConfig = JSON.stringify({
 
       <!-- Pure Glass KV Cache Crystal Rack (x=72) -->
       <g id="hKvRack">
-        <text id="hKvHead" x="72" y="156" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10.5" font-weight="700">KV CACHE</text>
-        <text id="hKvSub" x="72" y="366" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10" font-weight="700" opacity="0.85">4/4 WARM</text>
+        <text id="hKvHead" x="72" y="152" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10.5" font-weight="700">KV CACHE</text>
+        <g id="hKvSubPill">
+          <rect id="hKvSubRect" x="31" y="160" width="82" height="19" rx="9.5" fill="#0d1422" fill-opacity="0.9" stroke="rgba(110,231,183,0.38)" stroke-width="1" />
+          <text id="hKvSub" x="72" y="173" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5" font-weight="700">4/4 WARM</text>
+        </g>
 
         <!-- Dashed empty slots (visible ONLY when shattered!) -->
         <g id="hKvEmpty" opacity="0" stroke="#7dd3fc" stroke-width="1.4" stroke-dasharray="4 4" fill="none">
