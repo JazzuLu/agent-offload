@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.7.2] — 2026-12-30
+
+**Patch Release — Portal Homepage Contrast, Mobile Nav/Overflow, 7-Card Guardrail Copy & Layout Polish (#263)**
+
+### Fixed
+- **Portal Homepage Light/Dark Readability & Layout (`website/src/components/LandingPage.astro`, `website/src/styles/landing-blueprint.css`, `website/src/scripts/landing-motion.ts`, #263, PR #266)**: added fixed dark-surface terminal tokens (`--term-fg`, `--term-muted`, `--term-ok`, `--term-warn`, `--term-bad`) and removed the inline `color:var(--fg)` override on `#insReceipt` so guardrail `.h-card-code`, 2×2 matrix receipts, and terminal text achieve >= 4.5:1 contrast in both themes; split `--accent-text` from solid-button `--accent`, raised `--fg-dim` contrast, aligned `.beta-pill.split` / `.beta-pill.trusted` and green `G-trusted` SVG node, and added a blocking `<head>` theme-init script to prevent light-mode FOUC.
+- **Mobile Navigation, Flexible Cards & 7-Card Sync (`#263`, PR #266)**: replaced fixed `.h-card` heights with stretchable `min-height` (zero card overflow on 390px), added an accessible mobile nav drawer (`<=880px`) with a single-line 390px header, updated ZH/EN guardrails headings from Six/六个 to Seven/七个 with a `1/7` initial progress bar and edge-aware desktop mask fade, fixed Fig. 4 benchmark row wrapping/gradients, tuned Fig. 1 ScrollTrigger end to complete the purple return bridge when centered, and polished hero typewriter cursor tracking, 721–960px carousel gutters, ruler breakpoint (`<=1320px`), and Safari FAQ markers.
+
 ## [2.7.1] — 2026-12-30
 
 **Patch Release — Local Dashboard Favicon Routes, Geometric `ao` SVG Brand Mark, Dark/Light `color-scheme` Scrollbars & Visual Alignment (#262)**
