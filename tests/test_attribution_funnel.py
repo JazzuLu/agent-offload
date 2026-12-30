@@ -154,7 +154,8 @@ class AttributionFunnelTests(unittest.TestCase):
             html = ui.render_dashboard_html("tok123")
             self.assertIn('id="funnelCard"', html)
             self.assertIn('id="view-chains"', html)
-            self.assertIn("svgBar(", html)
+            self.assertIn("progressBarHtml(", html)
+            self.assertIn("bar-track", html)
 
 
 if __name__ == "__main__":
