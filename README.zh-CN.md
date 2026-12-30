@@ -94,7 +94,7 @@ python3 scripts/offload.py ui
 
 ![agent-offload 本地 Web 看板](docs/assets/dashboard-zh.png)
 
-按需拉起的 stdlib HTTP 服务，只绑 `127.0.0.1`，无额外包，动作带 CSRF 防护。四块视图：
+按需拉起的 stdlib HTTP 服务，默认监听 `http://127.0.0.1:8765`（仅允许 `127.0.0.1` / `localhost` / `::1`，支持 `--port 8765`、`--host`、`--cwd`、`--no-open`），无额外包，动作带 CSRF 防护。四块视图：
 
 - **省钱与预算条：** ROI、相对旗舰模型的估算节省，以及跨 CLI 预算条。
 - **6 态异步任务板：** `working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`，支持一键取消和 brief 预览。
@@ -298,7 +298,7 @@ python3 scripts/offload.py run --scene review-diff --cwd /path/to/repo -p "Revie
 # Heterogeneous diff review (2 different cheap model families, shared max_rounds=2)
 python3 scripts/offload.py run --scene review-diff --council -p "Review git diff"
 
-# Local audit & savings dashboard (zero-dep, 127.0.0.1 only)
+# 本地审计与省钱看板（零依赖，默认 http://127.0.0.1:8765，支持 --port / --host / --no-open）
 python3 scripts/offload.py ui
 
 # 近 7 天省钱审计 & 中文 CLI 报告（--lang zh|en 或 AGENT_OFFLOAD_LANG=zh）
@@ -367,6 +367,7 @@ claude mcp add agent-offload -- python3 /abs/path/to/agent-offload/scripts/mcp_s
 | `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | 动手前盲评架构 / PM 第二意见 |
 | `check-plan` | `read` | `read` | `worker` | `medium` | `max_turns=10`，**`max_rounds=2`** | 写代码前对照仓库代码核查方案（含 `=== ROUND 2 ===`） |
 | `review-diff` | `read` | `read` | `worker` | `medium` | `max_turns=10`，**`max_rounds=2`** | 去权对抗式 diff 与 PR 审查（含 `=== ROUND 2 ===`） |
+| `ux-ui-review` | `read` | `read` | `worker` | `high` | `max_turns=10`，**`max_rounds=2`** | 专职 UX / UI 产品批判官（路径、信息层级、中英对齐与无障碍） |
 | `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | 逐条事实核对，并给出出处 |
 
 `trust: read | scoped-write | external`：`read` 自动放行；`scoped-write` 把改动限制在声明的 `files`；`external`（如 `fact-check`）默认拦住网络 / 发布，须显式授权。
