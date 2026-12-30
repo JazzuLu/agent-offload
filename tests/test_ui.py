@@ -927,6 +927,56 @@ class DashboardV2RedesignTests(unittest.TestCase):
         self.assertNotIn("漏斗", ui.I18N["zh"]["funnel.title"])
         self.assertNotIn("Funnel", ui.I18N["en"]["funnel.title"])
 
+    def test_favicon_routes_brand_svg_color_scheme_and_humanized_guard_reasons(self) -> None:
+        """Issue #262: serve /favicon.svg & /favicon.ico (200 image/svg+xml), match website ao SVG logo,
+        set dark/light color-scheme, localize document.title, and humanize guardrail reason pills."""
+        html = ui.render_dashboard_html("tok-262", csp_nonce="nonce-262")
+        for token in (
+            'rel="icon" type="image/svg+xml" href="/favicon.svg"',
+            'name="theme-color"',
+            "color-scheme: dark;",
+            "color-scheme: light;",
+            "backdrop-filter: blur(16px)",
+            "guardReasonLabel(",
+            "document.title = t('app.pageTitle')",
+            "live-dot",
+            ".auto:focus-within",
+            "guardReason.circuit_breaker_tripped",
+            "guardReason.config_error",
+            "guardReason.flagship_leak_detected",
+        ):
+            self.assertIn(token, html, f"Missing Issue #262 token: {token}")
+
+        with tempfile.TemporaryDirectory() as td:
+            st = pathlib.Path(td) / "state"
+            ld = pathlib.Path(td) / "logs"
+            st.mkdir()
+            ld.mkdir()
+            server, _token = ui.create_dashboard_server(host="127.0.0.1", port=0, state_dir=st, log_dir=ld, cwd=td)
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                for path in ("/favicon.svg", "/favicon.ico"):
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request("GET", path)
+                    resp = conn.getresponse()
+                    body = resp.read().decode("utf-8")
+                    ct = resp.getheader("Content-Type", "")
+                    nosniff = resp.getheader("X-Content-Type-Options", "")
+                    csp = resp.getheader("Content-Security-Policy", "")
+                    conn.close()
+                    self.assertEqual(resp.status, 200, path)
+                    self.assertIn("image/svg+xml", ct, path)
+                    self.assertEqual(nosniff, "nosniff", path)
+                    self.assertIn("default-src 'none'", csp, path)
+                    self.assertIn("sandbox", csp, path)
+                    self.assertIn("<svg", body, path)
+                    self.assertIn("#C8102E", body, path)
+            finally:
+                server.shutdown()
+                server.server_close()
+
 
 if __name__ == "__main__":
     unittest.main()
