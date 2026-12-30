@@ -895,6 +895,38 @@ class DashboardV2RedesignTests(unittest.TestCase):
         self.assertNotIn("['id', p.id", html)
         self.assertNotIn("['tree_sha256'", html)
 
+    def test_component_polish_css_bars_custom_menus_chips_and_tooltips(self) -> None:
+        """Issue #259: pure CSS distortion-free progress bars, custom popover select menus,
+        plugin category chips + segmented preset, unified 32px controls, inline code & global tooltips."""
+        html = ui.render_dashboard_html("tok-259", csp_nonce="nonce-259")
+        # No stretched SVG progress bars
+        self.assertNotIn("funnel-svg", html)
+        self.assertNotIn('preserveAspectRatio="none"', html)
+        for token in (
+            "--ctrl-h: 32px",
+            ".bar-track",
+            ".ao-select-trigger",
+            ".ao-select-caret",
+            ".ao-menu",
+            'id="pluginKindChips"',
+            'id="presetSeg"',
+            'id="ao-tooltip"',
+            ".tip-btn",
+            "tip.funnel",
+            "tip.kpiShielded",
+            ".inline-code",
+            "codeBoxHtml",
+            "aria-describedby",
+            "closeAllMenus(true)",
+            "pill-group nowrap",
+            "aria-pressed",
+        ):
+            self.assertIn(token, html, f"Missing Issue #259 component token: {token}")
+
+        # Plain-language ZH title replaces obscure '漏斗'
+        self.assertNotIn("漏斗", ui.I18N["zh"]["funnel.title"])
+        self.assertNotIn("Funnel", ui.I18N["en"]["funnel.title"])
+
 
 if __name__ == "__main__":
     unittest.main()
