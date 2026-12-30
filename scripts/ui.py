@@ -231,12 +231,28 @@ def _collect_plugins_snapshot(
             "cli_remove_cmd": cli_remove,
         })
 
+    reg_cache = dump.get("registry_cache") or {"exists": False, "entry_count": 0}
+    if not reg_cache.get("exists"):
+        bundled_idx = pathlib.Path(__file__).resolve().parent.parent / "registry" / "dist" / "index.json"
+        try:
+            if bundled_idx.is_file():
+                raw_idx = json.loads(bundled_idx.read_text(encoding="utf-8"))
+                if isinstance(raw_idx, dict) and isinstance(raw_idx.get("plugins"), list):
+                    reg_cache = {
+                        "exists": True,
+                        "source": "bundled",
+                        "fetched_at": str(raw_idx.get("generated_at") or "bundled"),
+                        "entry_count": len(raw_idx["plugins"]),
+                    }
+        except (OSError, ValueError):
+            pass
+
     return {
         "preset": dump.get("preset", "essentials"),
         "config_dir": dump.get("config_dir"),
         "lockfile": dump.get("lockfile"),
         "precedence": dump.get("precedence") or [],
-        "registry_cache": dump.get("registry_cache") or {"exists": False, "entry_count": 0},
+        "registry_cache": reg_cache,
         "marketplace_url": "https://agentoffload.dev/plugins/",
         "plugins": plugins,
     }
@@ -596,6 +612,7 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.noExternal": "No external plugins installed yet. Browse agentoffload.dev/plugins/ and install via CLI.",
         "plugins.cacheMissing": "No local catalog cache. Run `offload.py plugin refresh` or browse agentoffload.dev/plugins/.",
         "plugins.cacheOffline": "Offline cache",
+        "plugins.cacheBundled": "Bundled catalog (read-only · run `offload.py plugin refresh` to sync latest)",
         "plugins.inspect": "Audit",
         "plugins.enable": "On",
         "plugins.disable": "Off",
@@ -800,6 +817,7 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.noExternal": "暂未安装外部插件。可浏览 agentoffload.dev/plugins/ 并通过 CLI 安装。",
         "plugins.cacheMissing": "尚无本地目录缓存。请运行 `offload.py plugin refresh` 或浏览 agentoffload.dev/plugins/。",
         "plugins.cacheOffline": "离线目录缓存",
+        "plugins.cacheBundled": "随仓内置只读目录（可运行 `offload.py plugin refresh` 同步最新远端目录）",
         "plugins.inspect": "审计详情",
         "plugins.enable": "已启用",
         "plugins.disable": "已停用",
@@ -835,25 +853,30 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <title>agent-offload · Local Audit Dashboard</title>
 <style>
   :root, [data-theme="dark"] {
-    --bg: #0a0d13; --panel: #10151f; --panel2: #161c28; --border: #232b3a;
-    --text: #e7ecf5; --muted: #8b98ad; --accent: #6ea8fe;
-    --ok: #3ddc97; --warn: #f5c451; --err: #ff6b6b;
-    --mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
-    --shadow: 0 18px 48px rgba(0,0,0,.55);
-    --hover: rgba(110,168,254,.06);
+    --bg: #131314; --panel: #1a1a1c; --panel2: #222225; --border: rgba(234, 232, 225, 0.12);
+    --text: #eae8e1; --muted: #9a9890; --accent: #c8102e; --accent-fg: #ff6b7a; --accent-soft: rgba(200, 16, 46, 0.16);
+    --ok: #4ade80; --warn: #f5b942; --err: #f87171;
+    --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+    --shadow: 0 22px 54px rgba(0, 0, 0, .62);
+    --hover: rgba(234, 232, 225, .04);
+    --grid-line: rgba(234, 232, 225, .028);
   }
   [data-theme="light"] {
-    --bg: #fafafa; --panel: #ffffff; --panel2: #f4f4f5; --border: #e4e4e7;
-    --text: #18181b; --muted: #71717a; --accent: #2563eb;
-    --ok: #0f9d58; --warn: #b45309; --err: #dc2626;
-    --shadow: 0 18px 48px rgba(15,23,42,.14);
-    --hover: rgba(37,99,235,.05);
+    --bg: #f6f5f0; --panel: #ffffff; --panel2: #eeede6; --border: rgba(22, 22, 24, 0.12);
+    --text: #161618; --muted: #5f5e58; --accent: #b30e29; --accent-fg: #b30e29; --accent-soft: rgba(179, 14, 41, 0.10);
+    --ok: #15803d; --warn: #b45309; --err: #c8102e;
+    --shadow: 0 18px 48px rgba(15, 15, 18, .12);
+    --hover: rgba(22, 22, 24, .035);
+    --grid-line: rgba(22, 22, 24, .032);
   }
   * { box-sizing: border-box; }
-  html, body { height: 100%; }
-  body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
-  header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 20; }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+  html, body { height: 100%; overflow-x: clip; max-width: 100%; }
+  body { margin: 0; font-family: Inter, "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background-color: var(--bg); background-image: linear-gradient(to right, var(--grid-line) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px); background-size: 48px 48px; color: var(--text); font-size: 13px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
+  header { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px; padding: 12px 20px; border-bottom: 1px solid var(--border); background: var(--panel); position: sticky; top: 0; z-index: 20; }
+  .brand { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; font-weight: 600; font-size: 14px; letter-spacing: -.01em; }
+  .brand-title { display: inline-flex; align-items: center; gap: 8px; }
+  .ao-mark { display: inline-flex; align-items: center; justify-content: center; gap: 2px; min-width: 26px; height: 24px; padding: 0 6px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; font-weight: 700; letter-spacing: -.02em; color: var(--text); }
+  .ao-dot { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: var(--accent); }
   .badge { font-size: 11px; padding: 2px 8px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--border); color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .upd-policy { background: var(--panel2); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 8px; }
   .upd-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
@@ -866,19 +889,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   button.danger { color: var(--err); border-color: var(--border); }
   button.danger:hover { border-color: var(--err); }
   .auto { display: flex; align-items: center; gap: 5px; font-size: 12px; color: var(--muted); }
-  .auto input { cursor: pointer; }
+  .auto input { cursor: pointer; accent-color: var(--accent); }
   main { max-width: 1320px; margin: 0 auto; padding: 18px 20px 56px; display: flex; flex-direction: column; gap: 16px; }
   .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); gap: 10px; }
   .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 13px 14px; }
   .kpi .lbl { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
   .kpi .val { font-size: 21px; font-weight: 650; margin-top: 5px; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
   .kpi .sub { color: var(--muted); font-size: 11px; margin-top: 4px; font-variant-numeric: tabular-nums; }
-  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent-fg); }
   .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 15px; }
   .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; flex-wrap: wrap; }
   .card h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; }
   .card h3 { margin: 14px 0 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; }
-  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(400px, 1fr)); gap: 14px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 14px; }
   .filters { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 7px 9px; border-bottom: 1px solid var(--border); vertical-align: top; }
@@ -888,7 +911,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   td.num, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .msg-cell { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill { display: inline-block; padding: 1px 7px; border-radius: 999px; font-size: 10.5px; font-family: var(--mono); border: 1px solid var(--border); color: var(--muted); }
-  .st-working { color: var(--accent); border-color: var(--accent); }
+  .st-working { color: var(--accent-fg); border-color: var(--accent); }
   .st-completed, .st-ok, .st-ready { color: var(--ok); border-color: var(--ok); }
   .st-needs_input, .st-escalated, .st-partial_timeout, .st-unbound, .st-unmetered, .st-needs_login, .st-deprecated, .st-quota_cooldown { color: var(--warn); border-color: var(--warn); }
   .st-failed, .st-blocked, .st-interrupted, .st-stopped, .st-timeout, .st-missing, .st-guardrail, .st-stall_detected, .st-stall_escalated, .st-hash_mismatch, .st-yanked, .st-quarantined, .st-runtime_missing { color: var(--err); border-color: var(--err); }
@@ -896,7 +919,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .tab-hidden { display: none !important; }
   .plugin-banner { padding: 8px 12px; border-radius: 6px; border: 1px solid var(--border); background: var(--panel2); color: var(--muted); font-size: 12px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
   .plugin-err { color: var(--err); font-size: 12px; margin-bottom: 8px; }
-  .ext-link { color: var(--accent); text-decoration: none; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
+  .ext-link { color: var(--accent-fg); text-decoration: none; font-size: 12px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--panel2); }
   .ext-link:hover { border-color: var(--accent); }
   .funnel-svg { display: block; width: 100%; max-width: 180px; height: 10px; }
   .funnel-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 2px; }
@@ -913,8 +936,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .hints { display: flex; gap: 16px; color: var(--muted); font-size: 11px; }
   .drawer-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.42); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 40; }
   .drawer-backdrop.open { opacity: 1; pointer-events: auto; }
-  .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(600px, 94vw); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(102%); transition: transform .22s cubic-bezier(.2,.8,.2,1); z-index: 50; display: flex; flex-direction: column; }
-  .drawer.open { transform: translateX(0); }
+  .drawer { position: fixed; top: 0; right: 0; height: 100vh; width: min(600px, 94vw); background: var(--panel); border-left: 1px solid var(--border); box-shadow: var(--shadow); transform: translateX(102%); visibility: hidden; pointer-events: none; transition: transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear .22s; z-index: 50; display: flex; flex-direction: column; }
+  .drawer.open { transform: translateX(0); visibility: visible; pointer-events: auto; transition: transform .22s cubic-bezier(.2,.8,.2,1), visibility 0s linear 0s; }
   .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--border); }
   .drawer-head h2 { margin: 0; font-size: 14px; font-weight: 600; }
   .drawer-body { padding: 14px 18px 40px; overflow: auto; }
@@ -936,7 +959,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .pause-prompt { font-size: 13px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
   .pause-choices { display: flex; flex-wrap: wrap; gap: 6px; }
   .choice-chip { font-size: 12px; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel2); cursor: pointer; }
-  .choice-chip.active { border-color: var(--accent); color: var(--accent); }
+  .choice-chip.active { border-color: var(--accent); color: var(--accent-fg); }
   .pause-cmd-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .pause-cmd { font-family: var(--mono); font-size: 11.5px; background: var(--panel2); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; word-break: break-all; flex: 1 1 260px; }
   .pause-warn { font-size: 11.5px; color: var(--warn); }
@@ -954,7 +977,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 </aside>
 <header>
   <div class="brand">
-    <span>⚡ <span data-i18n="app.title">agent-offload</span></span>
+    <span class="brand-title"><span class="ao-mark" aria-hidden="true">ao<i class="ao-dot"></i></span><span data-i18n="app.title">agent-offload</span></span>
     <span class="badge" data-i18n="app.badge">local-only</span>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
     <div class="controls" style="margin-left:8px;">
@@ -1869,7 +1892,9 @@ function renderPlugins() {
   if (banner) {
     banner.textContent = '';
     const cache = pc.registry_cache || {};
-    if (cache.exists && cache.fetched_at) {
+    if (cache.exists && cache.source === 'bundled') {
+      banner.appendChild(_el('span', 'mono', t('plugins.cacheBundled') + ' (' + (cache.entry_count || 0) + ')'));
+    } else if (cache.exists && cache.fetched_at) {
       banner.appendChild(_el('span', 'mono', t('plugins.cacheOffline') + ': ' + cache.fetched_at + ' (' + (cache.entry_count || 0) + ')'));
     } else {
       banner.appendChild(_el('span', '', t('plugins.cacheMissing')));
