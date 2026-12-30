@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.5.0 — 2026-12-30
+
+**次版本：本地看板 13-PorscheChalk 视觉对齐、抽屉溢出修复、门户市场/主题同步与 SSOT CLI 漂移守卫（`#249`、`#250`、`#251`，核心 100% 纯标准库）**
+
+- **13-PorscheChalk 本地 Web 看板、抽屉溢出修复与内置目录回退（`scripts/ui.py`、`tests/test_ui.py`、`docs/assets/dashboard*.png`，`#251`，PR #253）**：对齐深/浅色板（`#131314`/`#eae8e1`/`#c8102e` + WCAG AA `--accent-fg: #ff6b7a`）、建筑网格、胭脂红复选框强调与 `ao•` 品牌标记至官方门户（100% 标准库、零外部资源、严格 nonce CSP）；消除 `#detail-drawer` 横向溢出（`overflow-x: clip` + `visibility: hidden`）；插件中心增加只读内置 `registry/dist/index.json` 回退；刷新脱敏中英看板截图。
+- **门户市场 KPI/文案对齐、Landing v2.4+ 亮点与跨页导航/主题同步（`website/`、`scripts/sync_docs_ssot.py`，`#250`，PR #254）**：用实时官方插件数（10）与动态 SSOT 角色数（12）替换过期的 `0` 计划 KPI，清除已上线 `github-discussions` 评分仍残留的 `M3+` 与 `provider: "none"` 文案，在 `LandingPage.astro` 增加卡片 `07`（插件微内核与角色），为桌面与移动 Starlight `CustomHeader.astro` 增加 Plugins 导航，并在全部门户页面统一 `starlight-theme`（保留 Auto `""`）↔ `ao-theme`。
+- **CLI 参考对齐、`offload.py ui` 端口 `8765` 文档、8 场景侧栏与机械漂移守卫（`scripts/sync_docs_ssot.py`、`website/astro.config.mjs`、`README*.md`、`tests/test_portal.py`，`#249`，PR #252）**：文档化 `http://127.0.0.1:8765` 与 `--host`/`--port`/`--cwd`/`--no-open`，移除臆造参数（`--30d`/`--daily-usd`/`--session-usd`），补齐 v2.x 子命令（`plugin`、`resume`、`catalog`、`update` 自动升级参数、显式 `start` 参数），将 Starlight 侧栏与双语 README 同步至全部 8 个场景（`ux-ui-review`），并新增 AST/loader 漂移守卫测试。
+
 ## v2.4.1 — 2026-12-30
 
 **补丁版本：`independent-plan` 场景新增 `Implicit Decisions` 隐性决策清单要求（`#247`）**
