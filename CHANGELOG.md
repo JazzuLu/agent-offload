@@ -3,6 +3,13 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.7.1] — 2026-12-30
+
+**Patch Release — Local Dashboard Favicon Routes, Geometric `ao` SVG Brand Mark, Dark/Light `color-scheme` Scrollbars & Visual Alignment (#262)**
+
+### Fixed
+- **Favicon & Brand Alignment (`scripts/ui.py`, `tests/test_ui.py`, #262, PR #264)**: added sandboxed `/favicon.svg` and `/favicon.ico` routes (`200 image/svg+xml`, `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; sandbox`, `X-Content-Type-Options: nosniff`) plus `<link rel="icon">` and dynamic `<meta name="theme-color">`; replaced the monospace text pill with the exact geometric `ao` SVG logo from `agentoffload.dev`; enabled `color-scheme: dark|light` with themed thin scrollbars, frosted glass sticky header (`backdrop-filter: blur(16px)`), crimson-tinted `.ver-badge`, localized browser tab `<title>`, humanized EN/ZH safety catch reason labels, accessible `.live-dot` polling pill (`:focus-within`), and tighter 1360px Events table widths (zero desktop horizontal scrollbar).
+
 ## [2.7.0] — 2026-12-30
 
 **Minor Release — Local Dashboard Component Craft & Plain-Language UX Polish (Pure CSS Bars, Custom Popover Select Menus, Plugin Category Chips, Unified 32px Controls & Global Tooltips, #259, 100% Stdlib Core)**

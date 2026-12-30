@@ -2,6 +2,12 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.7.1 — 2026-12-30
+
+**补丁版本：本地看板 Favicon 路由、官网同款几何 `ao` SVG 徽标、深浅色滚动条与细节对齐（`#262`）**
+
+- **Favicon 与品牌视觉细节补齐（`#262`，PR #264）**：新增带 `sandbox` CSP 的 `/favicon.svg` 与 `/favicon.ico` 路由及动态 `theme-color`；顶栏换上官网同款几何 `ao` SVG Logo、磨砂玻璃底栏（`backdrop-filter: blur(16px)`）与红调版本胶囊；启用 `color-scheme: dark|light` 及细滚动条、中英动态标签页 `<title>`、安全拦截原因人话化、绿点实时刷新指示与 1360px 流水表零横向滚动。
+
 ## v2.7.0 — 2026-12-30
 
 **次版本：本地看板组件级精修与全局去晦涩 + Tooltip 体系（纯 CSS 进度条、自定义 Popover 菜单、插件分类 Chips、统一 32px 控件与全局问号提示，`#259`，核心 100% 纯标准库）**
