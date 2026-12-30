@@ -813,6 +813,30 @@ class PluginsCenterAndCspTests(unittest.TestCase):
                 server.shutdown()
                 server.server_close()
 
+    def test_porsche_chalk_alignment_drawer_containment_and_bundled_catalog_fallback(self) -> None:
+        """Issue #251: align palette/badge to 13-PorscheChalk, prevent closed-drawer horizontal overflow,
+        and fall back read-only to bundled registry/dist/index.json when local cache is missing."""
+        html = ui.render_dashboard_html("tok-251", csp_nonce="nonce-251")
+        # 13-PorscheChalk dark & light palette tokens + ao brand badge
+        for token in ("#131314", "#eae8e1", "#c8102e", "#f6f5f0", "#b30e29", "ao-mark", "ao-dot"):
+            self.assertIn(token, html)
+        # Drawer overflow containment
+        self.assertIn("overflow-x: clip", html)
+        self.assertIn("visibility: hidden", html)
+        self.assertIn("visibility: visible", html)
+
+        # Read-only bundled registry/dist/index.json fallback when state cache is empty
+        with tempfile.TemporaryDirectory() as td:
+            cfg = pathlib.Path(td) / "cfg"
+            st = pathlib.Path(td) / "state"
+            cfg.mkdir()
+            st.mkdir()
+            snap = ui._collect_plugins_snapshot(config_dir=cfg, state_root=st)
+            rc = snap["registry_cache"]
+            self.assertTrue(rc["exists"])
+            self.assertEqual(rc.get("source"), "bundled")
+            self.assertGreaterEqual(rc["entry_count"], 20)
+
 
 if __name__ == "__main__":
     unittest.main()
