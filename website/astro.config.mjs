@@ -38,6 +38,7 @@ export default defineConfig({
       customCss: ['./src/styles/starlight-blueprint.css'],
       components: {
         Head: './src/components/starlight/CustomHead.astro',
+        Header: './src/components/starlight/CustomHeader.astro',
         PageTitle: './src/components/starlight/CustomPageTitle.astro',
       },
       editLink: {

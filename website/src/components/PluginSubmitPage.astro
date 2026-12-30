@@ -46,7 +46,7 @@ const copy = isZh
         ['1 · 专家角色', '约 10 分钟', '纯 Markdown + YAML Frontmatter（kind: role）', 'offload.py plugin validate'],
         ['2 · 策划系列 / Pack', '约 15 分钟', '组合已有插件 ID（kind: pack）', 'build_registry.py --check'],
         ['3 · 声明式 ACP / HTTP', '约 30 分钟', '新兴支持 ACP 或 OpenAI API 的 Agent', 'declarative-acp / http'],
-        ['4 · Personal Agent 桥接', '2–4 小时', '任意语言 Tier-2 stdio-rpc 瞬时子进程（M3+）', '5 个 JSON-RPC 2.0 方法'],
+        ['4 · Personal Agent 桥接', '2–4 小时', '任意语言 Tier-2 stdio-rpc 瞬时子进程', '5 个 JSON-RPC 2.0 方法'],
         ['5 · 宿主桥接', '主仓 PR', '新 IDE / 宿主的 Hook 归一化与模板', 'CONTRIBUTING.md 规范'],
         ['6 · 企业内部私有插件', '内网托管', '私有 Git + config.json plugin_registries', '零外网、独立命名空间'],
       ],
@@ -79,7 +79,7 @@ const copy = isZh
         ['1 · Specialist Role', '~10 min', 'Pure Markdown + YAML frontmatter (kind: role)', 'offload.py plugin validate'],
         ['2 · Curated Series / Pack', '~15 min', 'Compose existing plugin IDs (kind: pack)', 'build_registry.py --check'],
         ['3 · Declarative ACP / HTTP', '~30 min', 'Emerging ACP or OpenAI-compatible agents', 'declarative-acp / http'],
-        ['4 · Personal Agent Bridge', '2–4 hrs', 'Language-agnostic Tier-2 stdio-rpc child (M3+)', '5 JSON-RPC 2.0 methods'],
+        ['4 · Personal Agent Bridge', '2–4 hrs', 'Language-agnostic Tier-2 stdio-rpc child', '5 JSON-RPC 2.0 methods'],
         ['5 · Host Bridge', 'Core PR', 'New IDE / harness hooks & install templates', 'CONTRIBUTING.md'],
         ['6 · Private Enterprise', 'Internal', 'Private Git + config.json plugin_registries', 'Air-gapped & isolated'],
       ],
@@ -104,7 +104,7 @@ const copy = isZh
 ---
 
 <!doctype html>
-<html lang={isZh ? 'zh-CN' : 'en'}>
+<html lang={isZh ? 'zh-CN' : 'en'} data-theme="dark">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -211,12 +211,22 @@ const copy = isZh
     <script>
       (() => {
         const html = document.documentElement;
-        const saved = localStorage.getItem('ao-theme');
-        if (saved === 'light' || saved === 'dark') html.setAttribute('data-theme', saved);
+        const star = localStorage.getItem('starlight-theme');
+        let theme = null;
+        if (star === 'light' || star === 'dark') {
+          theme = star;
+        } else if (star === '') {
+          theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+        } else {
+          const ao = localStorage.getItem('ao-theme');
+          if (ao === 'light' || ao === 'dark') theme = ao;
+        }
+        if (theme === 'light' || theme === 'dark') html.setAttribute('data-theme', theme);
         document.getElementById('themeToggle')?.addEventListener('click', () => {
           const next = html.getAttribute('data-theme') === 'light' ? 'dark' : 'light';
           html.setAttribute('data-theme', next);
           localStorage.setItem('ao-theme', next);
+          localStorage.setItem('starlight-theme', next);
         });
       })();
     </script>
