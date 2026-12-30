@@ -240,6 +240,12 @@
 
 - [x] **4-Tab IA, Real Pagination, Diff-Only Polling & A11y (`#256`, PR #257)**: split the local `127.0.0.1:8765` dashboard into `Overview / Activity / Plugins / System` with zero dev-spec numbers, 15/page pagination over 500-event snapshots, `.pill-group` vertical spacing, structured Role Pool cards, semantic Toggle Switches, inline 2-click confirm resets + Toast, Drawer focus trap, full EN/ZH i18n parity, and refreshed v2.6 screenshots
 
+---
+
+## Shipped · v2.7.0 — "Local Dashboard Component Craft & Plain-Language Tooltips" ✅
+
+- [x] **Pure CSS Progress Bars, Custom Popover Menus, Plugin Chips & Global Tooltips (`#259`, PR #260)**: eliminated stretched SVGs and raw native `<select>` dropdowns in `scripts/ui.py`, added live-count Plugin category chips + 3-way preset segmented control, unified `32px` control heights, single-line Audit rows, safe inline `<code>` rendering, Drawer copy buttons, plain-language copy, and viewport-clamped `?` Tooltips
+
 ## Next · Deferred Backlog
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 

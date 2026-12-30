@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] — 2026-12-30
+
+**Minor Release — Local Dashboard Component Craft & Plain-Language UX Polish (Pure CSS Bars, Custom Popover Select Menus, Plugin Category Chips, Unified 32px Controls & Global Tooltips, #259, 100% Stdlib Core)**
+
+### Added
+- **Component Craft Overhaul (`scripts/ui.py`, `tests/test_ui.py`, `tests/test_attribution_funnel.py`, `docs/assets/dashboard*.png`, #259, PR #260)**: replaced stretched `preserveAspectRatio="none"` SVG bars with distortion-free pure CSS `.bar-track`/`.bar-fill` capsules; built zero-dependency custom Popover Select Menus (`.ao-select`/`.ao-menu`) with dedicated right chevron dividers, checkmarks, keyboard `↑/↓/Enter/Esc` focus return, and repeatable Trace opening; replaced Plugin category and preset dropdowns with live-count Filter Chips and a 3-way Segmented Control; unified all header/toolbar controls to `--ctrl-h: 32px` with inline SVG search icons; tightened Audit rows with `.pill-group.nowrap`; fixed empty Overview alert shells, raw Markdown backticks (safe pure-DOM `<code>` rendering), System snippet pill tabs + embedded Code Box copy, Drawer copy buttons + collapsible Raw JSON, KPI Cache Hit color semantics, and static mobile header below `820px`.
+- **Plain-Language Copy & Global Accessible Tooltip System (`scripts/ui.py`, #259, PR #260)**: replaced obscure internal jargon (`Scene Attribution Funnel` / `场景归因漏斗` -> `Usage by Scene` / `按场景统计`, `shielded` -> `saved` / `主脑免读`, `unmetered` -> `unreported` / `未上报用量`, `stall` -> `stalled` / `卡顿`) and added viewport-clamped `?` Tooltips (`#ao-tooltip`, dynamic `aria-describedby`, polling-safe) across KPIs, section headers, and controls.
+
 ## [2.6.0] — 2026-12-30
 
 **Minor Release — Local Web Dashboard v2 Redesign (4-Tab IA, Real 15/Page Pagination, Diff-Only 3s Polling, Pill/JSON Layout Fixes & Full EN/ZH Parity, #256, 100% Stdlib Core)**
