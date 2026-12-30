@@ -52,7 +52,7 @@ const copy = isZh
       archSub:
         '向下滚动观察 SVG 电路路径按序点亮，向上回滚自动平滑恢复原状。热路径（<=5ms）绝不调用额外 LLM、绝不联网、绝不修改 config.json。',
       hTag: '[ fig. 2 — Core Mechanical Guardrails ]',
-      hH2: '六个代码级硬核护栏，拒绝全靠 Prompt 祈祷',
+      hH2: '七个代码级硬核护栏，拒绝全靠 Prompt 祈祷',
       hSub: '桌面端滚轮驱动横向卷轴并带起止停顿缓冲；手机端原生 60fps 左右横滑（或轻点箭头切换）。',
       mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
       mH2: '真正的 2×2 路由坐标系：可点击、可拖动 Beta 灰区阈值',
@@ -100,7 +100,7 @@ const copy = isZh
       archSub:
         'Scroll down to watch the SVG circuit paths draw in sequence; scroll back up to reverse cleanly. Hot path (<=5ms) never invokes an LLM, never hits the network, and never mutates config.json.',
       hTag: '[ fig. 2 — Core Mechanical Guardrails ]',
-      hH2: 'Six Code-Enforced Guardrails — Not Prompt Wishes',
+      hH2: 'Seven Code-Enforced Guardrails — Not Prompt Wishes',
       hSub: 'Desktop glides horizontally via GSAP ScrollTrigger with start/end dwell; mobile uses native 60fps snap swipe with arrow controls.',
       mTag: '[ fig. 3 — Interactive 2×2 Routing Coordinate System ]',
       mH2: 'True 2×2 Routing Coordinate System — Interactive + Live Beta Gate',
@@ -492,6 +492,27 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
       rel="stylesheet"
     />
 
+    <!-- Prevent dark/light FOUC before first paint -->
+    <script is:inline>
+      (function () {
+        try {
+          var star = localStorage.getItem('starlight-theme');
+          var theme = null;
+          if (star === 'light' || star === 'dark') {
+            theme = star;
+          } else if (star === '') {
+            theme = window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+          } else {
+            var ao = localStorage.getItem('ao-theme');
+            if (ao === 'light' || ao === 'dark') theme = ao;
+          }
+          if (theme === 'light' || theme === 'dark') {
+            document.documentElement.dataset.theme = theme;
+          }
+        } catch (e) {}
+      })();
+    </script>
+
     <!-- AEO / Schema.org Structured Data -->
     <script type="application/ld+json" set:html={safeJson(softwareLd)} />
     <script type="application/ld+json" set:html={safeJson(faqLd)} />
@@ -531,8 +552,27 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
         <div class="nav-actions">
           <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
           <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
+          <button
+            class="icon-btn nav-menu-btn"
+            id="mobileNavToggle"
+            type="button"
+            aria-label={isZh ? '打开导航菜单' : 'Toggle navigation menu'}
+            aria-expanded="false"
+            aria-controls="mobileNavDrawer"
+          >
+            ☰
+          </button>
         </div>
       </div>
+      <nav class="mobile-nav-drawer" id="mobileNavDrawer" aria-label="Mobile Primary">
+        <a href={isZh ? `${base}/zh/plugins/` : `${base}/plugins/`}>{isZh ? '插件市场' : 'Plugins'}</a>
+        <a href={docsHref}>{copy.navDocs}</a>
+        <a href="#archScrubTrigger">{copy.navArch}</a>
+        <a href="#hscrollSection">{copy.navGuardrails}</a>
+        <a href="#matrix">{copy.navMatrix}</a>
+        <a href={changelogHref}>{copy.navChangelog}</a>
+        <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
+      </nav>
     </header>
 
     <main>
@@ -547,8 +587,8 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
               </div>
 
               <h1 class="hero-h1" aria-label={`${copy.slogan1} ${copy.slogan2}`}>
-                <span id="twLine1" data-text={copy.slogan1}>{copy.slogan1}</span><br />
-                <span class="tw-accent" id="twLine2" data-text={copy.slogan2}>{copy.slogan2}</span><span class="tw-cursor" aria-hidden="true"></span>
+                <span id="twLine1" data-text={copy.slogan1}>{copy.slogan1}</span><span class="tw-cursor" id="twCursor" aria-hidden="true"></span><br />
+                <span class="tw-accent" id="twLine2" data-text={copy.slogan2}>{copy.slogan2}</span>
               </h1>
 
               <p class="hero-sub">{copy.heroSub}</p>
@@ -586,21 +626,21 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                   <button class="term-tab" data-scene="guard" type="button">2. guard</button>
                   <button class="term-tab" data-scene="council" type="button">3. council</button>
                 </div>
-                <span style="font-family:var(--font-mono);font-size:11px;color:#64748b;">offload.py · keys 1/2/3</span>
+                <span class="term-hint">offload.py · keys 1/2/3</span>
               </div>
               <div class="term-body" id="termBody"></div>
               <div class="kv-strip">
                 <div>
                   <div class="kv-head">
                     <span>{copy.kvGood}</span>
-                    <strong style="color:var(--accent);" id="kvGoodVal">93.2% HIT</strong>
+                    <strong class="kv-val-good" id="kvGoodVal">93.2% HIT</strong>
                   </div>
                   <div class="kv-track"><div class="kv-fill good" id="kvGoodBar" style="width:93%"></div></div>
                 </div>
                 <div>
                   <div class="kv-head">
                     <span>{copy.kvBad}</span>
-                    <strong style="color:var(--red);" id="kvBadVal">0% COLD</strong>
+                    <strong class="kv-val-bad" id="kvBadVal">0% COLD</strong>
                   </div>
                   <div class="kv-track"><div class="kv-fill bad" id="kvBadBar" style="width:6%"></div></div>
                 </div>
@@ -623,7 +663,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
             <svg class="arch-svg" viewBox="0 0 1120 390" fill="none" role="img" aria-label="Hot Path vs Cold Path Architecture">
               <!-- Layer Bands -->
               <rect x="14" y="14" width="1092" height="174" rx="12" fill="color-mix(in srgb, var(--accent) 5%, transparent)" stroke="color-mix(in srgb, var(--accent) 30%, transparent)" stroke-dasharray="5 5" />
-              <text x="32" y="38" fill="var(--accent)" font-family="var(--font-mono)" font-size="12" font-weight="600">
+              <text x="32" y="38" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="12" font-weight="600">
                 HOT PATH · &lt;= 5ms IN-PROCESS · OFFLINE · NEVER EDITS config.json
               </text>
 
@@ -637,7 +677,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <rect x="38" y="64" width="196" height="92" rx="10" fill="var(--bg-elev)" stroke="var(--border-strong)" />
                 <text x="56" y="96" fill="var(--fg)" font-family="var(--font-mono)" font-size="13" font-weight="600">Flagship Brain</text>
                 <text x="56" y="118" fill="var(--fg-muted)" font-family="var(--font-mono)" font-size="11">Model &amp; effort pinned</text>
-                <text x="56" y="138" fill="var(--accent)" font-family="var(--font-mono)" font-size="11">Prefix KV Cache intact</text>
+                <text x="56" y="138" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="11">Prefix KV Cache intact</text>
               </g>
 
               <g class="scrub-node-hot">
@@ -725,7 +765,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
             </div>
           </div>
 
-          <div class="hscroll-viewport">
+          <div class="hscroll-viewport" data-edge="start">
             <div class="hscroll-track" id="hscrollTrack">
               {hCards.map((card) => (
                 <article class={`h-card${card.wide ? ' wide' : ''}`}>
@@ -782,7 +822,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <!-- 4 Symmetrical Quadrants around Center Origin (320, 218) -->
                 <rect x="44" y="42" width="276" height="176" rx="4" fill="color-mix(in srgb, var(--purple) 8%, transparent)" />
                 <rect x="320" y="42" width="276" height="176" rx="4" fill="url(#grayHatch)" />
-                <rect x="44" y="218" width="276" height="176" rx="4" fill="rgba(234,232,225,0.03)" />
+                <rect x="44" y="218" width="276" height="176" rx="4" fill="color-mix(in srgb, var(--fg) 4%, transparent)" />
                 <rect x="320" y="218" width="276" height="176" rx="4" fill="color-mix(in srgb, var(--accent) 10%, transparent)" />
 
                 <!-- Outer Hairline Coordinate Frame -->
@@ -817,7 +857,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
                 <text x="58" y="382" fill="currentColor" opacity="0.58" font-family="var(--font-mono)" font-size="10.5">
                   {isZh ? 'Q3 · L0 极小直办' : 'Q3 · L0 BRAIN DIRECT'}
                 </text>
-                <text x="582" y="382" text-anchor="end" fill="var(--accent)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
+                <text x="582" y="382" text-anchor="end" fill="var(--accent-text)" font-family="var(--font-mono)" font-size="10.5" font-weight="600">
                   {isZh ? 'Q4 · L1/L2 默认卸载' : 'Q4 · L1/L2 DEFAULT OFFLOAD'}
                 </text>
 
@@ -871,7 +911,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
               </div>
               <div>
                 <div class="ins-label">⚡ AO v2 Receipt</div>
-                <div class="ins-code" style="color:var(--fg);" id="insReceipt"></div>
+                <div class="ins-code" id="insReceipt"></div>
               </div>
               <div>
                 <div class="ins-label">Active Guardrails</div>
@@ -899,32 +939,40 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
           <div class="bench-grid">
             <div class="bp-card v-reveal">
               <div class="ins-label">{isZh ? '最小文件读取冷启动税 (plugin.json)' : 'Cold-Start Context Tax (plugin.json)'}</div>
-              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:10px;">
-                <span>pi (recommended)</span>
-                <strong style="color:var(--accent);">4.4s · 6.9k tok (7.4× lower)</strong>
+              <div class="bench-row">
+                <div class="bench-row-head">
+                  <span class="bench-label">pi (recommended)</span>
+                  <strong class="bench-val accent">4.4s · 6.9k tok (7.4× lower)</strong>
+                </div>
+                <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:14%"></div></div>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:14%"></div></div>
 
-              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:14px;">
-                <span>opencode</span>
-                <span style="color:var(--fg-muted);">14.0s · 51.1k tok</span>
+              <div class="bench-row">
+                <div class="bench-row-head">
+                  <span class="bench-label">opencode</span>
+                  <span class="bench-val">14.0s · 51.1k tok</span>
+                </div>
+                <div class="bench-bar-track"><div class="bench-bar-fill slow" style="width:100%"></div></div>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill slow" style="width:100%"></div></div>
             </div>
 
             <div class="bp-card v-reveal">
               <div class="ins-label">{isZh ? 'v1.13 原生 Harness 暖会话与自审基准' : 'v1.13 Native-Harness Warm KV Cache & Review Benchmarks'}</div>
-              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:10px;">
-                <span>{isZh ? '原生 grok-4.7-build-fast (暖续接)' : 'Native grok-4.7-build-fast (warm)'}</span>
-                <strong style="color:var(--accent);">93.2% avg / 96.5% warm (-79.8% uncached · -40.1% $)</strong>
+              <div class="bench-row">
+                <div class="bench-row-head">
+                  <span class="bench-label">{isZh ? '原生 grok-4.7-build-fast (暖续接)' : 'Native grok-4.7-build-fast (warm)'}</span>
+                  <strong class="bench-val accent">93.2% avg / 96.5% warm (-79.8% uncached · -40.1% $)</strong>
+                </div>
+                <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:96%"></div></div>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:96%"></div></div>
 
-              <div style="display:flex;justify-content:space-between;font-family:var(--font-mono);font-size:12.5px;margin-top:14px;">
-                <span>{isZh ? '多节点快池暖续接 (research / review-diff)' : 'Multi-provider pool warm (research / review-diff)'}</span>
-                <strong style="color:var(--blue);">55.0% → 83.8% avg (87.6% warm · 91% R2 review-diff)</strong>
+              <div class="bench-row">
+                <div class="bench-row-head">
+                  <span class="bench-label">{isZh ? '多节点快池暖续接 (research / review-diff)' : 'Multi-provider pool warm (research / review-diff)'}</span>
+                  <strong class="bench-val muted">55.0% → 83.8% avg (87.6% warm · 91% R2 review-diff)</strong>
+                </div>
+                <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:91%"></div></div>
               </div>
-              <div class="bench-bar-track"><div class="bench-bar-fill fast" style="width:91%"></div></div>
             </div>
           </div>
         </div>
