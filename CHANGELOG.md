@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] — 2026-12-30
+
+**Minor Release — Local Dashboard 13-PorscheChalk Visual Alignment, Drawer Overflow Fix, Portal Marketplace/Theme Sync & SSOT CLI Drift Guard (#249, #250, #251, 100% Stdlib Core)**
+
+### Changed
+- **13-PorscheChalk Local Web Dashboard, Drawer Overflow Fix & Bundled Catalog Fallback (`scripts/ui.py`, `tests/test_ui.py`, `docs/assets/dashboard*.png`, #251, PR #253)**: aligned dark/light palette (`#131314`/`#eae8e1`/`#c8102e` + WCAG AA `--accent-fg: #ff6b7a`), architectural grid, carmine checkbox accent, and `ao•` brand mark to the official portal (100% stdlib, zero external assets, strict nonce CSP); eliminated `#detail-drawer` horizontal overflow (`overflow-x: clip` + `visibility: hidden`); added read-only bundled `registry/dist/index.json` fallback in Plugins Center; refreshed sanitized EN/ZH dashboard screenshots.
+- **Portal Marketplace KPI/Copy Alignment, Landing v2.4+ Highlights & Cross-Page Nav/Theme Sync (`website/`, `scripts/sync_docs_ssot.py`, #250, PR #254)**: replaced stale `0` planned KPI with live official plugin count (10) & dynamic SSOT role count (12), cleared stale `M3+` and `provider: "none"` copy for live `github-discussions` ratings, added card `07` (Plugin Micro-Kernel & Roles) to `LandingPage.astro`, added desktop+mobile Starlight `CustomHeader.astro` Plugins nav, and unified `starlight-theme` (preserving Auto `""`) ↔ `ao-theme` across all portal pages.
+- **CLI Reference Parity, `offload.py ui` Port `8765` Docs, 8-Scene Sidebar & Mechanical Drift Guard (`scripts/sync_docs_ssot.py`, `website/astro.config.mjs`, `README*.md`, `tests/test_portal.py`, #249, PR #252)**: documented `http://127.0.0.1:8765` and `--host`/`--port`/`--cwd`/`--no-open`, removed hallucinated flags (`--30d`/`--daily-usd`/`--session-usd`), added v2.x subcommands (`plugin`, `resume`, `catalog`, `update` auto-upgrade flags, explicit `start` flags), synced Starlight sidebar & bilingual READMEs to all 8 scenes (`ux-ui-review`), and added AST/loader drift-guard tests.
+
 ## [2.4.1] — 2026-12-30
 
 **Patch Release — `Implicit Decisions` Output Requirement for `independent-plan`**

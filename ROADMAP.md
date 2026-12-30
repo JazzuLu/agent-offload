@@ -224,6 +224,16 @@
 
 - [x] **Opt-In Native `ao-exec` Scoped-Write Enforcement (`#80`, PR #244)**: opt-in `--include-exec` compilation for Cursor, Claude Code, and Codex (requiring `--hook-profile full`), mandatory `Owned files:` allowlists + parallel-write overlap blocking, per-`agent_id` `PreToolUse` path/verification-shell enforcement (blocking symlink escapes, shell wrappers, dangerous env overrides, nested offloads), and lazy `snapshot.py` Layer-3 `SubagentStop`/`PostToolUse` diff audit
 
+---
+
+## Shipped · v2.5.0 — "Local Dashboard 13-PorscheChalk Visual Alignment, Portal Sync & SSOT CLI Drift Guard" ✅
+
+*Goal: Align the local dashboard and docs portal with the official 13-PorscheChalk system, fix drawer overflow, sync marketplace/theme/CLI SSOT, and lock docs against mechanical drift.*
+
+- [x] **13-PorscheChalk Local Web Dashboard, Drawer Overflow Fix & Bundled Catalog Fallback (`#251`, PR #253)**: aligned dark/light palette, architectural grid, carmine checkbox accent, and `ao•` brand mark; eliminated `#detail-drawer` horizontal overflow; added read-only bundled `registry/dist/index.json` fallback; refreshed sanitized EN/ZH dashboard screenshots
+- [x] **Portal Marketplace KPI/Copy Alignment, Landing v2.4+ Highlights & Cross-Page Nav/Theme Sync (`#250`, PR #254)**: live official plugin count (10) & dynamic SSOT role count (12), cleared stale `M3+` / `provider: "none"` copy, landing card `07`, desktop+mobile Plugins nav, and unified `starlight-theme` ↔ `ao-theme`
+- [x] **CLI Reference Parity, `offload.py ui` Port `8765` Docs, 8-Scene Sidebar & Mechanical Drift Guard (`#249`, PR #252)**: documented `http://127.0.0.1:8765` and `--host`/`--port`/`--cwd`/`--no-open`, removed hallucinated flags, synced Starlight sidebar & bilingual READMEs to all 8 scenes, and added AST/loader drift-guard tests
+
 ## Next · Deferred Backlog
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 

@@ -166,6 +166,14 @@
 
 - [x] **可选原生 `ao-exec` 限域写护栏（`#80`，PR #244）**：显式 `--include-exec` 编译（Cursor / Claude Code / Codex，强制 `--hook-profile full`）、强制 `Owned files:` 白名单 + 并发重叠拦截、按 `agent_id` 的 Layer-2 `PreToolUse` 路径与验证 Shell 硬约束（防软链逃逸/壳包装器/环境变量注入/嵌套卸载）以及懒加载 `snapshot.py` Layer-3 `SubagentStop`/`PostToolUse` 快照审计
 
+---
+
+## 已交付 · v2.5.0 —「本地看板 13-PorscheChalk 视觉对齐、门户同步与 SSOT CLI 漂移守卫」✅
+
+- [x] **13-PorscheChalk 本地看板、抽屉溢出修复与内置目录回退（`#251`，PR #253）**：对齐深浅色板、建筑网格、胭脂红复选框与 `ao•` 品牌标记；消除 `#detail-drawer` 横向溢出；插件中心只读回退 `registry/dist/index.json`；刷新脱敏中英截图
+- [x] **门户市场 KPI/文案对齐、Landing v2.4+ 亮点与跨页导航/主题同步（`#250`，PR #254）**：官方插件数 10 与动态角色数 12，清除过期 `M3+` / `provider: "none"` 文案，落地页卡片 `07`、桌面+移动 Plugins 导航，统一 `starlight-theme` ↔ `ao-theme`
+- [x] **CLI 参考对齐、`offload.py ui` 端口 `8765` 文档、8 场景侧栏与机械漂移守卫（`#249`，PR #252）**：文档化 `http://127.0.0.1:8765` 与 `--host`/`--port`/`--cwd`/`--no-open`，移除臆造参数，侧栏与双语 README 同步全部 8 个场景，并加入 AST/loader 漂移守卫测试
+
 ## 下一站 · 延迟待办
 
 - [ ] **延迟待办**：原生 MCP Tasks 桥（`#11`，`p2`）
