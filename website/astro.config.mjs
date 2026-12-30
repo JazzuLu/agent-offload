@@ -65,8 +65,8 @@ export default defineConfig({
           ],
         },
         {
-          label: 'Built-in Scenes',
-          translations: { 'zh-CN': '内置场景规范 (7)' },
+          label: 'Built-in Scenes (8)',
+          translations: { 'zh-CN': '内置场景规范 (8)' },
           items: [
             { label: 'Scenes Overview', translations: { 'zh-CN': '场景总览' }, slug: 'docs/scenes' },
             { label: 'research', slug: 'docs/scenes/research' },
@@ -74,6 +74,7 @@ export default defineConfig({
             { label: 'review-diff', slug: 'docs/scenes/review-diff' },
             { label: 'check-plan', slug: 'docs/scenes/check-plan' },
             { label: 'independent-plan', slug: 'docs/scenes/independent-plan' },
+            { label: 'ux-ui-review', slug: 'docs/scenes/ux-ui-review' },
             { label: 'fact-check', slug: 'docs/scenes/fact-check' },
             { label: 'fast', slug: 'docs/scenes/fast' },
           ],

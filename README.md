@@ -90,7 +90,7 @@ Then run `python3 ~/.local/share/agent-offload/scripts/offload.py doctor` to ver
 
 ![agent-offload local web dashboard](docs/assets/dashboard.png)
 
-- **Zero-dep `127.0.0.1` viewer:** on-demand stdlib HTTP server, loopback-only, Dark/Light theme toggle, `中文 / EN` live switcher, and `tabular-nums` alignment.
+- **Zero-dep `http://127.0.0.1:8765` viewer:** on-demand stdlib HTTP server (`--host 127.0.0.1` / `localhost` / `::1`, `--port 8765`, `--no-open`), loopback-only, Dark/Light theme toggle, `中文 / EN` live switcher, and `tabular-nums` alignment.
 - **Savings/Budget + 6-State Async Job Board:** ROI and budget strip next to a live board (`working`, `needs_input`, `completed`, `failed`, `interrupted`, `stopped`) with cancel and slide-over brief/turn-bar preview.
 - **Audit Timeline, Slide-Over Detail Drawer & Guardrails:** URL-synced filterable timeline (`?window=&repo=&scene=&backend=&outcome=`), `/` search focus & `Esc` close, guardrail `message` display, compact Trace Picker, and breaker/rounds/budget reset + MCP/hook snippets.
 
@@ -291,7 +291,7 @@ python3 scripts/offload.py run --scene review-diff --cwd /path/to/repo -p "Revie
 # Heterogeneous diff review (2 different cheap model families, shared max_rounds=2)
 python3 scripts/offload.py run --scene review-diff --council -p "Review git diff"
 
-# Local audit & savings dashboard (zero-dep, 127.0.0.1 only)
+# Local audit & savings dashboard (zero-dep, on-demand http://127.0.0.1:8765; supports --port / --host / --no-open)
 python3 scripts/offload.py ui
 
 # Token-savings audit & Chinese CLI output (--lang zh|en or AGENT_OFFLOAD_LANG=zh)
@@ -352,6 +352,7 @@ Drop a `.md` file into `~/.config/agent-offload/scenes/` (user-wide) or pin trus
 | `independent-plan` | `read` | `read` | `worker` | `high` | `max_turns=10` | Blind architecture / PM second opinions before coding |
 | `check-plan` | `read` | `read` | `worker` | `medium` | `max_turns=10`, **`max_rounds=2`** | Pre-code plan fact-check against actual repo code (`=== ROUND 2 ===`) |
 | `review-diff` | `read` | `read` | `worker` | `medium` | `max_turns=10`, **`max_rounds=2`** | De-empowered adversarial diff & PR review (`=== ROUND 2 ===`) |
+| `ux-ui-review` | `read` | `read` | `worker` | `high` | `max_turns=10`, **`max_rounds=2`** | Dedicated UX & UI product critic (journeys, hierarchy, EN/ZH parity, a11y) |
 | `fact-check` | `read` | `external` | `worker` | `medium` | `max_turns=10` | Per-claim verification with source citations |
 
 ---

@@ -837,32 +837,40 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | Command | Purpose | Common Flags |
 | --- | --- | --- |
 | `offload.py show` | Inspect active cheap workers, scenes, guard policy & syntax | `--cwd <dir>`, `--json`, `--lang en\|zh` |
-| `offload.py run` | Execute a synchronous offloaded scene | `-s <scene>`, `-p "<brief>"`, `--cwd <dir>`, `-b <backend>`, `--thinking low\|medium\|high`, `--files <paths...>`, `--verify-cmd "<cmd>"`, `--worktree`, `--council`, `--handoff-from <job_id>`, `--force` |
-| `offload.py batch` | Run 2–6 independent tasks in parallel (blocks overlapping writes) | `--tasks-json <file\|->` |
-| `offload.py start` | Launch a detached async worker (`<50ms` return, zero daemon) | Same flags as `run` |
-| `offload.py status [job_id]` | Check running/completed async job states | `--json` |
+| `offload.py run` | Execute a synchronous offloaded scene or specialist role/pack | `-s <scene>`, `--role <id>`, `--roles <a,b>`, `--pack <id>`, `-p "<brief>"`, `--cwd <dir>`, `-b <backend>`, `--thinking low\|medium\|high`, `--files <paths...>`, `--verify-cmd "<cmd>"`, `--worktree`, `--council`, `--council-models <m1,m2>`, `--gray`, `--allow-external`, `--handoff-from <job_id>`, `--force` |
+| `offload.py batch` | Run 1–6 independent tasks in parallel (blocks overlapping writes) | `--tasks-json <file\|->`, `--cwd <dir>`, `--max-concurrency <n>`, `--json` |
+| `offload.py start` | Launch a detached async worker (`<50ms` return, zero daemon) | `-s <scene>`, `--role <id>`, `-p "<brief>"`, `--cwd <dir>`, `-b <backend>`, `--thinking low\|medium\|high`, `--files <paths...>`, `--worktree`, `--verify-cmd "<cmd>"`, `--allow-external`, `--handoff-from <job_id>`, `--force`, `--json` |
+| `offload.py status [job_id]` | Check running/completed/paused async job states | `--json` |
 | `offload.py result <job_id>` | Collect finished output & receipt from an async job | `--json` |
-| `offload.py cancel <job_id>` | Terminate an async worker and preserve partial brief | — |
+| `offload.py cancel <job_id>` | Terminate an async worker and preserve partial brief | `--json` |
+| `offload.py resume <job_id>` | Resume a `needs_input` paused job (clarification or TTY-only human approval) | `--input "<text>"`, `--confirmed`, `--json` |
 
 ## Setup, Diagnostics & Governance
 
 | Command | Purpose | Common Flags |
 | --- | --- | --- |
 | `offload.py setup` | Scan installed CLIs, bind cheap worker/fast models, emit snippets | `-i` / `--interactive`, `--bind <backend>=<model>`, `--write`, `--smoke`, `--json` |
-| `offload.py doctor` | Run full environment, PATH/nvm, permissions, hook & MCP self-check | `--lang en\|zh`, `--json` |
-| `offload.py discover` | List detected local backends and available built-in/custom scenes | `--json` |
-| `offload.py ui` | Open zero-dependency loopback audit & savings dashboard (`127.0.0.1`) | `--port <port>`, `--no-open` |
-| `offload.py stats` | Show token savings, KV-cache hit rate & scene attribution funnel | `--7d`, `--30d`, `--breakdown`, `--json` |
-| `offload.py budget` | View or update daily/session USD & token caps (`budget.json`) | `--daily-usd <n>`, `--session-usd <n>`, `--reset` |
-| `offload.py policy` | Manage standalone `PreToolUse` guard profile (`balanced` / `prose` / `bypass`) | `show`, `set <profile>`, `clear` |
-| `offload.py trust-repo` | SHA-256 pin project-local `.agent-offload/scenes/` | `[<dir>]`, `--revoke` |
-| `offload.py init-host` | Compile read-only host-native cheap subagents (`ao-research`, `ao-review-diff`) | `<cursor\|claude-code\|codex\|antigravity> --mode native` |
-| `offload.py inventory` | Collect sanitized offline snapshot for cold-path routing tuning | `--json`, `--smoke` |
-| `offload.py tune` | Validate, apply (CAS + TTY gated), or roll back a routing plan | `--validate <plan.json>`, `--apply <plan.json>`, `--rollback` |
-| `offload.py feedback` | Record explicit quality feedback (`--up` / `--down`) for Beta scoring | `--up\|--down <run_id>` |
-| `offload.py scores` | Inspect or reset local 14-day decayed Beta posterior scores | `reset [<target_key>\|--all]` |
-| `offload.py update` | Cold-path version freshness check or snooze | `--check`, `--snooze <X.Y.Z>`, `--disable` |
-| `offload.py uninstall` | Surgical one-click removal of hooks, native agents & optional MCP entries | `--dry-run` |
+| `offload.py doctor` | Run full environment, PATH/nvm, permissions, hook & MCP self-check | `--cwd <dir>`, `--no-mcp`, `--lang en\|zh`, `--json` |
+| `offload.py discover` | List detected local backends and available built-in/custom scenes | `--cwd <dir>`, `--lang en\|zh`, `--json` |
+| `offload.py ui` | Open zero-dependency loopback audit & savings dashboard (default `http://127.0.0.1:8765`, on-demand, `Ctrl+C` to stop) | `--host <127.0.0.1\|localhost\|::1>`, `--port 8765`, `--cwd <dir>`, `--no-open` |
+| `offload.py stats` | Show token savings, KV-cache hit rate & scene attribution funnel | `--today` / `--7d` / `--all`, `--breakdown`, `--lang en\|zh`, `--json` |
+| `offload.py budget` | View or reset cross-CLI daily/session spend ledger (`budget.json`) | `--cwd <dir>`, `--session-id <id>`, `--reset today\|daily\|session\|all`, `--json` |
+| `offload.py policy` | Manage standalone `PreToolUse` guard profile (`balanced` / `prose` / `bypass` / `permissive-read`) | `show`, `set [workspace] --profile <p> [--default] [--dispatch-mode external\|native\|hybrid]`, `clear [workspace\|--default]` |
+| `offload.py trust-repo` | SHA-256 pin or inspect project-local `.agent-offload/scenes/` | `[<dir>]`, `--status`, `--revoke`, `--json` |
+| `offload.py init-host` | Compile host-native cheap subagents (`ao-research`, `ao-review-diff`, optional `ao-plan`/`ao-exec`) | `<cursor\|claude-code\|codex\|antigravity>`, `--mode native\|hybrid\|external`, `--cheap-model <m>`, `--include-plan`, `--include-exec`, `--hook-profile full\|subagent-only`, `--dry-run`, `--uninstall` |
+| `offload.py inventory` | Collect sanitized offline snapshot for cold-path routing tuning | `--cwd <dir>`, `--smoke`, `--json` |
+| `offload.py tune` | Validate, apply (CAS + TTY gated), or roll back a routing plan | `--validate <plan.json>`, `--apply <plan.json>`, `--rollback`, `--json` |
+| `offload.py feedback` | Record explicit quality feedback (`--up` / `--down`) for Beta scoring | `--up\|--down <run_id>`, `--json` |
+| `offload.py scores` | Inspect, reset, or unblock local 14-day decayed Beta posterior scores | `[list\|reset\|unblock] [<target_key>]`, `--all`, `--json` |
+| `offload.py update` | Cold-path version check, auto-upgrade mode, snooze, or manual apply (core + plugins) | `--check`, `--mode auto\|notify\|off`, `--plugins-auto` / `--no-plugins-auto`, `--apply`, `--no-plugins`, `--snooze <X.Y.Z>`, `--clear-snooze`, `--disable`, `--enable`, `--json` |
+| `offload.py uninstall` | Surgical one-click removal of hooks, native agents & optional MCP entries | `--host <h>`, `--dry-run`, `--purge`, `--yes`, `--json` |
+
+## Plugin Ecosystem & Pricing Catalog
+
+| Command | Purpose | Common Flags |
+| --- | --- | --- |
+| `offload.py plugin` | Manage built-in & external connectors, specialist roles, and packs | `list`, `search`, `info`, `on`, `off`, `add`, `rm`, `update`, `preset <essentials\|minimal\|all>`, `dump`, `refresh`, `validate [--conformance]`, `doctor`, `scaffold` |
+| `offload.py catalog` | Sync or inspect local model-pricing catalog (`openrouter` / `models.dev`) | `[sync\|status]`, `--source openrouter\|models.dev\|all`, `--timeout <sec>`, `--json` |
 
 ## Key Environment Variables
 
@@ -885,32 +893,40 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | 命令 | 用途 | 常用参数 |
 | --- | --- | --- |
 | `offload.py show` | 查看当前已绑定的便宜 Worker、可用场景、护栏策略与语法 | `--cwd <dir>`、`--json`、`--lang en\|zh` |
-| `offload.py run` | 同步执行单个卸载场景 | `-s <scene>`、`-p "<brief>"`、`--cwd <dir>`、`-b <backend>`、`--thinking low\|medium\|high`、`--files <paths...>`、`--verify-cmd "<cmd>"`、`--worktree`、`--council`、`--handoff-from <job_id>`、`--force` |
-| `offload.py batch` | 并行运行 2–6 个独立任务（自动阻断重叠文件写冲突） | `--tasks-json <file\|->` |
-| `offload.py start` | 异步拉起独立子进程（`<50ms` 立即返回，零常驻守护进程） | 参数同 `run` |
-| `offload.py status [job_id]` | 查看异步任务运行状态 | `--json` |
+| `offload.py run` | 同步执行单个卸载场景或专家角色/组合包 | `-s <scene>`、`--role <id>`、`--roles <a,b>`、`--pack <id>`、`-p "<brief>"`、`--cwd <dir>`、`-b <backend>`、`--thinking low\|medium\|high`、`--files <paths...>`、`--verify-cmd "<cmd>"`、`--worktree`、`--council`、`--council-models <m1,m2>`、`--gray`、`--allow-external`、`--handoff-from <job_id>`、`--force` |
+| `offload.py batch` | 并行运行 1–6 个独立任务（自动阻断重叠文件写冲突） | `--tasks-json <file\|->`、`--cwd <dir>`、`--max-concurrency <n>`、`--json` |
+| `offload.py start` | 异步拉起独立子进程（`<50ms` 立即返回，零常驻守护进程） | `-s <scene>`、`--role <id>`、`-p "<brief>"`、`--cwd <dir>`、`-b <backend>`、`--thinking low\|medium\|high`、`--files <paths...>`、`--worktree`、`--verify-cmd "<cmd>"`、`--allow-external`、`--handoff-from <job_id>`、`--force`、`--json` |
+| `offload.py status [job_id]` | 查看异步任务运行、完成或暂停状态 | `--json` |
 | `offload.py result <job_id>` | 拉取异步任务最终输出与回执 | `--json` |
-| `offload.py cancel <job_id>` | 中止异步任务并保留已产出部分摘要 | — |
+| `offload.py cancel <job_id>` | 中止异步任务并保留已产出部分摘要 | `--json` |
+| `offload.py resume <job_id>` | 恢复 `needs_input` 暂停任务（补充澄清或 TTY 人工确认） | `--input "<text>"`、`--confirmed`、`--json` |
 
 ## 安装配置、体检与治理命令
 
 | 命令 | 用途 | 常用参数 |
 | --- | --- | --- |
 | `offload.py setup` | 并行扫描本机 CLI、区分便宜/旗舰模型并写入配置与接入片段 | `-i` / `--interactive`、`--bind <backend>=<model>`、`--write`、`--smoke`、`--json` |
-| `offload.py doctor` | 一键体检 Python、PATH/nvm、权限、Hook 与 MCP 启动状态 | `--lang en\|zh`、`--json` |
-| `offload.py discover` | 列出本机可用后端与内置/自定义场景 | `--json` |
-| `offload.py ui` | 按需打开零依赖本地审计与省钱面板（仅监听 `127.0.0.1`） | `--port <port>`、`--no-open` |
-| `offload.py stats` | 统计省流 Token、KV 命中率与场景归因漏斗 | `--7d`、`--30d`、`--breakdown`、`--json` |
-| `offload.py budget` | 查看或配置跨 CLI 每日/单会话预算软预警与硬上限 | `--daily-usd <n>`、`--session-usd <n>`、`--reset` |
-| `offload.py policy` | 管理独立 `PreToolUse` 护栏策略（`balanced` / `prose` / `bypass`） | `show`、`set <profile>`、`clear` |
-| `offload.py trust-repo` | 对项目级 `.agent-offload/scenes/` 做 SHA-256 信任锁定 | `[<dir>]`、`--revoke` |
-| `offload.py init-host` | 为宿主编译只读原生便宜子代理（`ao-research`、`ao-review-diff`） | `<cursor\|claude-code\|codex\|antigravity> --mode native` |
-| `offload.py inventory` | 采集脱敏离线本地快照供冷路径路由调优 | `--json`、`--smoke` |
-| `offload.py tune` | 校验、原子应用（CAS + TTY 保护）或回滚路由方案 | `--validate <plan.json>`、`--apply <plan.json>`、`--rollback` |
-| `offload.py feedback` | 为某次运行记录人工质量反馈（`--up` / `--down`）更新 Beta 分数 | `--up\|--down <run_id>` |
-| `offload.py scores` | 查看或重置本地 14 天衰减 Beta 能力评分 | `reset [<target_key>\|--all]` |
-| `offload.py update` | 冷路径检查新版本或延迟提醒 | `--check`、`--snooze <X.Y.Z>`、`--disable` |
-| `offload.py uninstall` | 一键精准卸载 Hook、原生子代理与可选 MCP 配置（不误删无关项） | `--dry-run` |
+| `offload.py doctor` | 一键体检 Python、PATH/nvm、权限、Hook 与 MCP 启动状态 | `--cwd <dir>`、`--no-mcp`、`--lang en\|zh`、`--json` |
+| `offload.py discover` | 列出本机可用后端与内置/自定义场景 | `--cwd <dir>`、`--lang en\|zh`、`--json` |
+| `offload.py ui` | 按需打开零依赖本地审计与省钱面板（默认 `http://127.0.0.1:8765`，仅监听本机回环，`Ctrl+C` 停止） | `--host <127.0.0.1\|localhost\|::1>`、`--port 8765`、`--cwd <dir>`、`--no-open` |
+| `offload.py stats` | 统计省流 Token、KV 命中率与场景归因漏斗 | `--today` / `--7d` / `--all`、`--breakdown`、`--lang en\|zh`、`--json` |
+| `offload.py budget` | 查看或重置跨 CLI 每日/单会话消费账本（`budget.json`） | `--cwd <dir>`、`--session-id <id>`、`--reset today\|daily\|session\|all`、`--json` |
+| `offload.py policy` | 管理独立 `PreToolUse` 护栏策略（`balanced` / `prose` / `bypass` / `permissive-read`） | `show`、`set [workspace] --profile <p> [--default] [--dispatch-mode external\|native\|hybrid]`、`clear [workspace\|--default]` |
+| `offload.py trust-repo` | 对项目级 `.agent-offload/scenes/` 做 SHA-256 信任锁定或查询 | `[<dir>]`、`--status`、`--revoke`、`--json` |
+| `offload.py init-host` | 为宿主编译原生便宜子代理（`ao-research`、`ao-review-diff`，可选 `ao-plan`/`ao-exec`） | `<cursor\|claude-code\|codex\|antigravity>`、`--mode native\|hybrid\|external`、`--cheap-model <m>`、`--include-plan`、`--include-exec`、`--hook-profile full\|subagent-only`、`--dry-run`、`--uninstall` |
+| `offload.py inventory` | 采集脱敏离线本地快照供冷路径路由调优 | `--cwd <dir>`、`--smoke`、`--json` |
+| `offload.py tune` | 校验、原子应用（CAS + TTY 保护）或回滚路由方案 | `--validate <plan.json>`、`--apply <plan.json>`、`--rollback`、`--json` |
+| `offload.py feedback` | 为某次运行记录人工质量反馈（`--up` / `--down`）更新 Beta 分数 | `--up\|--down <run_id>`、`--json` |
+| `offload.py scores` | 查看、重置或解封本地 14 天衰减 Beta 能力评分 | `[list\|reset\|unblock] [<target_key>]`、`--all`、`--json` |
+| `offload.py update` | 冷路径检查新版本、配置自动升级模式、延迟提醒或立即升级（核心 + 插件） | `--check`、`--mode auto\|notify\|off`、`--plugins-auto` / `--no-plugins-auto`、`--apply`、`--no-plugins`、`--snooze <X.Y.Z>`、`--clear-snooze`、`--disable`、`--enable`、`--json` |
+| `offload.py uninstall` | 一键精准卸载 Hook、原生子代理与可选 MCP 配置（不误删无关项） | `--host <h>`、`--dry-run`、`--purge`、`--yes`、`--json` |
+
+## 插件生态与价格目录命令
+
+| 命令 | 用途 | 常用参数 |
+| --- | --- | --- |
+| `offload.py plugin` | 管理内置与外部连接器、专家角色与组合包 | `list`、`search`、`info`、`on`、`off`、`add`、`rm`、`update`、`preset <essentials\|minimal\|all>`、`dump`、`refresh`、`validate [--conformance]`、`doctor`、`scaffold` |
+| `offload.py catalog` | 同步或查看本机模型价格目录（`openrouter` / `models.dev`） | `[sync\|status]`、`--source openrouter\|models.dev\|all`、`--timeout <sec>`、`--json` |
 
 ## 常用环境变量
 

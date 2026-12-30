@@ -224,6 +224,95 @@ class PortalSSOTSyncTests(unittest.TestCase):
         self.assertIn("isPlanned ?", market_src)
         self.assertIn("data-copy-cli", market_src)
 
+    def test_cli_reference_and_scene_sidebar_match_runtime_ssot(self) -> None:
+        """Issue #249: prevent drift between scripts/offload.py CLI, scenes/*.md,
+        website/astro.config.mjs sidebar, READMEs, and generated EN/ZH CLI reference."""
+        # 1. Extract all top-level public subcommands declared on `sub.add_parser(...)` in scripts/offload.py
+        offload_tree = ast.parse((SCRIPTS_DIR / "offload.py").read_text(encoding="utf-8"))
+        top_subcommands: set[str] = set()
+        for node in ast.walk(offload_tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "add_parser"
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id == "sub"
+                and node.args
+                and isinstance(node.args[0], ast.Constant)
+                and isinstance(node.args[0].value, str)
+            ):
+                cmd = node.args[0].value
+                if not cmd.startswith("_"):
+                    top_subcommands.add(cmd)
+
+        self.assertGreaterEqual(len(top_subcommands), 20)
+
+        with tempfile.TemporaryDirectory() as td:
+            out_dir = pathlib.Path(td) / "web"
+            sync_docs_ssot.sync_docs_ssot(out_dir, ROOT)
+            en_cli = (out_dir / "src" / "content" / "docs" / "docs" / "cli-reference.md").read_text(encoding="utf-8")
+            zh_cli = (out_dir / "src" / "content" / "docs" / "zh" / "docs" / "cli-reference.md").read_text(encoding="utf-8")
+
+        for cmd in sorted(top_subcommands):
+            self.assertIn(f"`offload.py {cmd}", en_cli, f"Missing EN CLI reference row for subcommand '{cmd}'")
+            self.assertIn(f"`offload.py {cmd}", zh_cli, f"Missing ZH CLI reference row for subcommand '{cmd}'")
+
+        # 2. Dashboard default port 8765 & host flags must be documented in EN/ZH CLI docs and READMEs
+        for label, text in (
+            ("EN cli-reference", en_cli),
+            ("ZH cli-reference", zh_cli),
+            ("README.md", (ROOT / "README.md").read_text(encoding="utf-8")),
+            ("README.zh-CN.md", (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")),
+        ):
+            self.assertIn("127.0.0.1:8765", text, f"{label} missing default dashboard URL 127.0.0.1:8765")
+            self.assertIn("--port", text, f"{label} missing --port flag")
+            self.assertIn("--host", text, f"{label} missing --host flag")
+
+        # 3. Hallucinated / removed flags must never creep back into CLI reference,
+        #    and every `--flag` documented in a subcommand row must exist in offload.py
+        import re as _re
+
+        offload_src = (SCRIPTS_DIR / "offload.py").read_text(encoding="utf-8")
+        known_cli_flags = set(_re.findall(r'"(--[a-z0-9][a-z0-9-]*)"', offload_src))
+        for bad_flag in ("--30d", "--daily-usd", "--session-usd"):
+            self.assertNotIn(bad_flag, en_cli, f"Hallucinated flag {bad_flag} found in EN cli-reference")
+            self.assertNotIn(bad_flag, zh_cli, f"Hallucinated flag {bad_flag} found in ZH cli-reference")
+        for label, cli_md in (("EN", en_cli), ("ZH", zh_cli)):
+            for line in cli_md.splitlines():
+                if not line.startswith("| `offload.py "):
+                    continue
+                for flag in _re.findall(r"--[a-z0-9][a-z0-9-]*", line):
+                    self.assertIn(
+                        flag,
+                        known_cli_flags,
+                        f"{label} cli-reference documents unknown flag {flag} on row: {line}",
+                    )
+
+        # 4. Every built-in scene in scenes/*.md must exist in Starlight sidebar & bilingual README tables
+        #    with accurate default_thinking matching scenes.py loader
+        import scenes as _scenes
+
+        loaded_scenes = _scenes.load_all_scenes(str(ROOT))
+        scene_stems = sorted(p.stem for p in (ROOT / "scenes").glob("*.md"))
+        self.assertGreaterEqual(len(scene_stems), 8)
+        astro_cfg = (ROOT / "website" / "astro.config.mjs").read_text(encoding="utf-8")
+        self.assertIn(f"内置场景规范 ({len(scene_stems)})", astro_cfg)
+        self.assertIn(f"Built-in Scenes ({len(scene_stems)})", astro_cfg)
+        en_readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        zh_readme = (ROOT / "README.zh-CN.md").read_text(encoding="utf-8")
+        for stem in scene_stems:
+            self.assertIn(f"slug: 'docs/scenes/{stem}'", astro_cfg, f"Scene '{stem}' missing from astro.config.mjs sidebar")
+            self.assertIn(f"| `{stem}` |", en_readme, f"Scene '{stem}' missing from README.md table")
+            self.assertIn(f"| `{stem}` |", zh_readme, f"Scene '{stem}' missing from README.zh-CN.md table")
+            spec = loaded_scenes[stem]
+            for rlabel, rtxt in (("README.md", en_readme), ("README.zh-CN.md", zh_readme)):
+                row = next((ln for ln in rtxt.splitlines() if ln.startswith(f"| `{stem}` |")), "")
+                self.assertIn(
+                    f"| `{spec.default_thinking}` |",
+                    row,
+                    f"{rlabel} scene '{stem}' default_thinking row mismatch (expected {spec.default_thinking}): {row}",
+                )
+
 
 if __name__ == "__main__":
     unittest.main()
