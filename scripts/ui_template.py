@@ -479,6 +479,12 @@ I18N: dict[str, dict[str, str]] = {
         "settings.title": "Settings & Host Setup",
         "settings.close": "Done",
         "audit.viewScenes": "By Scene",
+        "nav.group.workspace": "Workspace",
+        "nav.group.routing": "Models & Routing",
+        "nav.group.extensions": "Extensions",
+        "nav.group.system": "System",
+        "nav.collapse": "Collapse sidebar",
+        "nav.menu": "Open menu",
         "drawer.thinking": "Thinking",
         "drawer.cacheTokens": "Cache Read / Write",
         "drawer.grayZone": "Gray Zone",
@@ -951,6 +957,12 @@ I18N: dict[str, dict[str, str]] = {
         "settings.title": "设置与宿主接入",
         "settings.close": "完成",
         "audit.viewScenes": "按场景",
+        "nav.group.workspace": "工作台",
+        "nav.group.routing": "模型与路由",
+        "nav.group.extensions": "扩展与能力",
+        "nav.group.system": "系统",
+        "nav.collapse": "收起侧边栏",
+        "nav.menu": "打开菜单",
         "drawer.thinking": "思考档位",
         "drawer.cacheTokens": "缓存读 / 写 Token",
         "drawer.grayZone": "灰区卸载",
@@ -1019,6 +1031,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     --menu-shadow: 0 14px 36px rgba(0, 0, 0, .62);
     --hover: rgba(255, 255, 255, .038);
     --ctrl-h: 32px;
+    --space-1: 4px; --space-2: 8px; --space-3: 12px; --space-4: 16px; --space-5: 20px; --space-6: 24px; --space-7: 28px;
+    --sidebar-w: 236px; --sidebar-rail-w: 64px; --topbar-h: 56px;
   }
   [data-theme="light"] {
     color-scheme: light;
@@ -1139,8 +1153,40 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .auto:has(input:checked) { color: var(--text); border-color: rgba(var(--accent-rgb), 0.36); background: var(--accent-soft); }
   .auto:has(input:checked) .live-dot { background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); animation: livePulse 2.4s ease-in-out infinite; }
   @keyframes livePulse { 0%, 100% { box-shadow: 0 0 0 2px var(--ok-soft); } 50% { box-shadow: 0 0 0 5px var(--ok-soft); } }
-  main { max-width: 1320px; margin: 0 auto; padding: 18px 22px 56px; display: flex; flex-direction: column; gap: 16px; }
-  .view-panel { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+  /* Strict 8px Spacing System & Left-Sidebar App Shell */
+  .app-shell { display: flex; min-height: 100vh; width: 100%; }
+  .sidebar-backdrop { position: fixed; inset: 0; background: rgba(4, 6, 12, .62); backdrop-filter: blur(2px); z-index: 50; opacity: 0; pointer-events: none; transition: opacity .18s ease; }
+  .sidebar-backdrop.open { opacity: 1; pointer-events: auto; }
+  .app-sidebar { width: var(--sidebar-w); flex: 0 0 var(--sidebar-w); position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; border-right: 1px solid var(--border); background: var(--panel); padding: var(--space-4) var(--space-3); gap: var(--space-4); overflow-y: auto; z-index: 55; transition: width .18s ease, flex-basis .18s ease, transform .2s ease; }
+  .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: 0 var(--space-1); min-height: 36px; }
+  .sidebar-brand-meta { display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-1); }
+  .sidebar-nav { display: flex; flex-direction: column; gap: var(--space-4); flex: 1 1 auto; }
+  .nav-group { display: flex; flex-direction: column; gap: var(--space-1); }
+  .nav-group-label { font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; color: var(--muted-dim); padding: 0 var(--space-2) var(--space-1); }
+  .sidebar-item { width: 100%; height: 36px; padding: 0 var(--space-3); border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); cursor: pointer; text-align: left; transition: background .14s ease, color .14s ease, border-color .14s ease; }
+  .sidebar-item:hover { background: var(--hover); color: var(--text); border-color: transparent; }
+  .sidebar-item.active { background: var(--accent-soft); color: var(--accent-fg); border-color: rgba(var(--accent-rgb), 0.32); font-weight: 600; }
+  .sidebar-item .nav-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sidebar-footer { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-2); }
+  .sidebar-util-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding-top: var(--space-1); }
+  .sidebar-util-row .auto { flex: 1 1 auto; justify-content: center; }
+  .app-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+  header.page-topbar { display: block; padding: 0; height: var(--topbar-h); border-bottom: 1px solid var(--border); background: var(--header-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 25; }
+  .page-topbar-inner { max-width: 1180px; width: 100%; height: 100%; margin: 0 auto; padding: 0 var(--space-7); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
+  .page-topbar-left { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+  .page-title { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mobile-menu-btn { display: none; width: 36px; padding: 0; flex-shrink: 0; }
+  .sidebar-collapse-btn { width: 28px; height: 28px; padding: 0; border-radius: 7px; flex-shrink: 0; }
+  /* Collapsed desktop rail (64px) */
+  .app-shell.rail .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
+  .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-item .tab-count, .app-shell.rail .sidebar-util-row .auto span:last-child, .app-shell.rail #lang-toggle { display: none; }
+  .app-shell.rail .sidebar-head { justify-content: center; flex-direction: column; gap: var(--space-2); padding: 0; }
+  .app-shell.rail .sidebar-item { justify-content: center; padding: 0; }
+  .app-shell.rail .sidebar-util-row { flex-direction: column; }
+  .app-shell.rail .sidebar-util-row .auto { width: 36px; padding: 0; flex: 0 0 auto; }
+  main { max-width: 1180px; width: 100%; margin: 0 auto; padding: var(--space-6) var(--space-7) 64px; display: flex; flex-direction: column; gap: var(--space-5); }
+  .view-panel { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
+  #expertModelsView { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
   .tab-hidden { display: none !important; }
 
   /* Living Duo Pulse Ribbon (Overview Mission Control) */
@@ -1161,18 +1207,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .worker-chip:hover { border-color: rgba(var(--accent-rgb), 0.45); background: var(--accent-soft); color: var(--accent-fg); }
   .worker-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 6px rgba(var(--accent-rgb), 0.65); }
 
-  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(195px, 1fr)); gap: 12px; }
-  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 15px 16px; min-height: 116px; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; transition: border-color .16s ease, transform .16s ease; }
+  .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--space-4); }
+  .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: var(--space-4) var(--space-5); min-height: 112px; display: flex; flex-direction: column; justify-content: space-between; gap: var(--space-2); min-width: 0; transition: border-color .16s ease; }
   .kpi:hover { border-color: var(--border-strong); }
   .kpi.kpi-hero { border-color: rgba(var(--accent-rgb), 0.24); background: linear-gradient(180deg, rgba(var(--accent-rgb), 0.055), var(--panel) 55%); }
   .kpi .lbl { color: var(--muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .045em; display: inline-flex; align-items: center; gap: 5px; }
   .kpi .val { font-size: 24px; font-weight: 700; line-height: 1.12; font-family: var(--mono); font-variant-numeric: tabular-nums; letter-spacing: -.025em; }
   .kpi .sub { color: var(--muted); font-size: 11.5px; line-height: 1.45; font-variant-numeric: tabular-nums; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent-fg); } .ice { color: var(--ice); }
-  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 17px 18px; min-width: 0; }
-  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px 14px; margin-bottom: 12px; flex-wrap: wrap; }
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: var(--space-5); min-width: 0; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3) var(--space-4); margin-bottom: var(--space-4); flex-wrap: wrap; }
   .card h2 { margin: 0; font-size: 14.5px; font-weight: 650; letter-spacing: -.015em; display: inline-flex; align-items: center; gap: 6px; }
-  .card h3 { margin: 16px 0 8px; font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: inline-flex; align-items: center; gap: 6px; }
+  .card h3 { margin: var(--space-5) 0 var(--space-2); font-size: 11px; font-weight: 650; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; display: inline-flex; align-items: center; gap: 6px; }
+  .card-head h3 { margin: 0; }
   .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap: 16px; }
   .grid-2 > * { min-width: 0; }
   .filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
@@ -1324,10 +1371,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .ao-ico-sm { width: 13px; height: 13px; }
   .ao-ico-lg { width: 18px; height: 18px; }
   .icon-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+  .icon-btn.mobile-menu-btn { display: none; width: 36px; padding: 0; flex-shrink: 0; }
   .gear-btn { width: var(--ctrl-h); padding: 0; justify-content: center; }
   .gear-btn.active { border-color: rgba(var(--accent-rgb), 0.55); background: var(--accent-soft); color: var(--accent-fg); }
-  /* v2.10 Verdict Hero (single calm top summary on Overview) */
-  .verdict-hero { border: 1px solid var(--border-strong); border-radius: 12px; background: var(--panel); padding: 14px 18px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+  /* v2.11 Verdict Hero (zero outer margin; parent .view-panel gap governs rhythm) */
+  .verdict-hero { border: 1px solid var(--border-strong); border-radius: 12px; background: var(--panel); padding: var(--space-4) var(--space-5); margin: 0; display: flex; flex-direction: column; gap: var(--space-3); }
   .verdict-hero.st-healthy { border-color: rgba(74, 216, 168, 0.32); background: linear-gradient(135deg, rgba(74, 216, 168, 0.07), var(--panel)); }
   .verdict-hero.st-attention { border-color: rgba(245, 158, 11, 0.42); background: linear-gradient(135deg, var(--warn-soft), var(--panel)); }
   .verdict-hero.st-action_needed { border-color: rgba(239, 68, 68, 0.45); background: linear-gradient(135deg, var(--err-soft), var(--panel)); }
@@ -1360,34 +1408,46 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .mobile-settings-bar { display: none; }
   /* Mobile fixed bottom nav (hidden on desktop >= 721px) */
   .mobile-nav { display: none; }
-  @media (max-width: 1023px) {
+  @media (min-width: 721px) and (max-width: 1023px) {
     .grid-2 { grid-template-columns: 1fr; }
+    .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
+    .app-sidebar .brand-text, .app-sidebar .sidebar-brand-meta, .app-sidebar .nav-group-label, .app-sidebar .nav-label, .app-sidebar .sidebar-item .tab-count, .app-sidebar .sidebar-util-row .auto span:last-child, .app-sidebar #lang-toggle, .sidebar-collapse-btn { display: none; }
+    .app-sidebar .sidebar-head { justify-content: center; padding: 0; }
+    .app-sidebar .sidebar-item { justify-content: center; padding: 0; }
+    .app-sidebar .sidebar-util-row { flex-direction: column; }
+    .app-sidebar .sidebar-util-row .auto { width: 36px; padding: 0; flex: 0 0 auto; }
+    .page-topbar-inner { padding: 0 var(--space-4); }
+    main { padding: var(--space-5) var(--space-4) 56px; }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
   @media (max-width: 820px) {
-    header { position: static; padding: 10px 14px; }
-    main { padding: 14px 14px 48px; }
-    .tab-nav { height: auto; }
     .kv { grid-template-columns: 1fr; gap: 2px; }
   }
   @media (max-width: 720px) {
-    header { position: sticky; top: 0; z-index: 30; padding: 8px 12px; min-height: 48px; gap: 8px; flex-wrap: nowrap; }
-    header .tab-nav, header .ver-badge, header .auto, header #winControls, header #theme-toggle, header #lang-toggle, .hints { display: none !important; }
-    header .brand { gap: 6px; min-width: 0; }
-    header .controls { gap: 6px; flex-shrink: 0; }
-    .mobile-settings-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
-    main { padding: 10px 10px calc(76px + env(safe-area-inset-bottom, 0px)); }
-    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-    .kpi { padding: 10px 11px; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .icon-btn.mobile-menu-btn { display: inline-flex; width: 40px; }
+    .sidebar-collapse-btn { display: none; }
+    /* Slide-in grouped sidebar drawer on mobile & narrow IDE panes */
+    .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: min(272px, 84vw); flex: none; transform: translateX(-106%); box-shadow: var(--shadow); padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+    .app-shell.sidebar-open .app-sidebar { transform: translateX(0); }
+    header.page-topbar { height: 52px; }
+    .page-topbar-inner { padding: 0 var(--space-3); gap: var(--space-2); }
+    .page-topbar #winControls, .hide-narrow, .hints { display: none !important; }
+    .mobile-settings-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+    main { padding: var(--space-4) var(--space-3) calc(76px + env(safe-area-inset-bottom, 0px)); gap: var(--space-4); }
+    .view-panel, #expertModelsView { gap: var(--space-4); }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+    .kpi { padding: var(--space-3); min-height: 98px; }
     .kpi .val { font-size: 20px; }
-    .card { padding: 12px; }
-    .verdict-hero { padding: 12px 13px; }
+    .card { padding: var(--space-4); }
+    .verdict-hero { padding: var(--space-3) var(--space-4); }
     .verdict-top > button { width: 100%; justify-content: center; }
     .pool-grid, .rg-grid, .intent-grid { grid-template-columns: 1fr; }
     .seg-group { height: auto; }
     .pool-row-main .mono { overflow-wrap: anywhere; word-break: break-word; }
     button, .seg-btn, .chip-btn, .fb-btn, .btn-sm, .ao-select-trigger, .pool-select { min-height: 40px; }
-    .switch-btn { min-height: 22px; height: 22px; width: 40px; flex-shrink: 0; }
-    .gear-btn { width: 40px; }
+    .switch-btn { min-height: 26px; height: 26px; width: auto; flex-shrink: 0; }
+    .mobile-menu-btn { width: 40px; }
     .tip-btn { width: 20px; height: 20px; min-height: 20px; font-size: 11px; flex-shrink: 0; }
     input[type="search"], input[type="text"], select { font-size: 16px; min-height: 42px; }
     /* Bottom-sheet drawer on mobile & narrow IDE panes */
@@ -1439,6 +1499,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <symbol id="ico-x" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></symbol>
   <symbol id="ico-up" viewBox="0 0 24 24"><polyline points="18 15 12 9 6 15"/></symbol>
   <symbol id="ico-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+  <symbol id="ico-menu" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol>
+  <symbol id="ico-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
 </svg>
 <div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
 <aside id="detail-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" aria-hidden="true">
@@ -1451,31 +1513,64 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 <div id="ao-tooltip" class="ao-tooltip" role="tooltip" aria-hidden="true"></div>
 <div id="ao-toast" class="toast" role="status" aria-live="polite"></div>
 
-<header>
-  <div class="brand">
-    <span class="brand-title"><span class="ao-mark" aria-hidden="true"><svg viewBox="0 0 92 52" width="42" height="24"><defs><radialGradient id="uiNavA" cx="32%" cy="22%" r="76%"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="56%" stop-color="#F2EFE8"/><stop offset="100%" stop-color="#C8C2B4"/></radialGradient><radialGradient id="uiNavO" cx="32%" cy="24%" r="74%"><stop offset="0%" stop-color="#FFABB9"/><stop offset="36%" stop-color="#FF4769"/><stop offset="100%" stop-color="#9A0B26"/></radialGradient></defs><path class="paper-safe-a" d="M36 10 C39.6 10, 42 12.4, 42 16 L42 39.5 C42 42.8, 39.4 45.2, 35.8 45.2 C32.6 45.2, 30.2 43.2, 29.8 40.4 C26.8 43.8, 22.3 45.8, 17 45.8 C7.5 45.8, 0.5 38.6, 0.5 28.6 C0.5 18.6, 7.6 11.2, 17.4 11.2 C22.4 11.2, 26.8 13.2, 29.8 16.4 L29.8 15.8 C29.8 12.5, 32.4 10, 36 10 Z" fill="url(#uiNavA)"/><rect x="12.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><rect x="21.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><circle cx="13.5" cy="26" r="1.3" fill="#FFFFFF"/><circle cx="22.5" cy="26" r="1.3" fill="#FFFFFF"/><g class="mini-o"><path d="M68 11.5 C69.2 6.5, 72.8 3.6, 76.8 1.8 C74.6 6, 75.5 7.5, 78.6 7.2 C75.2 10.2, 72.2 12, 70.6 13.8 Z" fill="#FDE047"/><circle cx="69.5" cy="29.5" r="17.2" fill="url(#uiNavO)"/><ellipse cx="63" cy="19.6" rx="6.6" ry="3.5" transform="rotate(-26 63 19.6)" fill="#FFFFFF" opacity="0.52"/><rect x="62" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><rect x="72" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><circle class="ao-dot" cx="63.4" cy="26.8" r="1.35"/><circle class="ao-dot" cx="73.4" cy="26.8" r="1.35"/></g></svg></span><span data-i18n="app.title">agent-offload</span></span>
-    <span class="badge ver-badge" data-i18n="app.badge">local-only</span>
-    <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
-    <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
-      <button id="tab-btn-overview" class="tab-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
-      <button id="tab-btn-models" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models"><span data-i18n="nav.models">Models</span><span id="modelsAlertBadge" class="tab-count" style="display:none;">0</span></button>
-      <button id="tab-btn-activity" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity"><span data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count" style="display:none;">0</span></button>
-      <button id="tab-btn-plugins" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n="nav.plugins">Plugins</button>
-    </nav>
-  </div>
-  <div class="controls">
-    <div id="winControls" class="seg-group">
-      <button class="seg-btn" type="button" data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
-      <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
-      <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
+<div id="sidebarBackdrop" class="sidebar-backdrop" data-act="close-sidebar"></div>
+<div id="appShell" class="app-shell">
+  <aside id="appSidebar" class="app-sidebar" aria-label="Primary navigation">
+    <div class="sidebar-head">
+      <span class="brand-title"><span class="ao-mark" aria-hidden="true"><svg viewBox="0 0 92 52" width="42" height="24"><defs><radialGradient id="uiNavA" cx="32%" cy="22%" r="76%"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="56%" stop-color="#F2EFE8"/><stop offset="100%" stop-color="#C8C2B4"/></radialGradient><radialGradient id="uiNavO" cx="32%" cy="24%" r="74%"><stop offset="0%" stop-color="#FFABB9"/><stop offset="36%" stop-color="#FF4769"/><stop offset="100%" stop-color="#9A0B26"/></radialGradient></defs><path class="paper-safe-a" d="M36 10 C39.6 10, 42 12.4, 42 16 L42 39.5 C42 42.8, 39.4 45.2, 35.8 45.2 C32.6 45.2, 30.2 43.2, 29.8 40.4 C26.8 43.8, 22.3 45.8, 17 45.8 C7.5 45.8, 0.5 38.6, 0.5 28.6 C0.5 18.6, 7.6 11.2, 17.4 11.2 C22.4 11.2, 26.8 13.2, 29.8 16.4 L29.8 15.8 C29.8 12.5, 32.4 10, 36 10 Z" fill="url(#uiNavA)"/><rect x="12.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><rect x="21.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><circle cx="13.5" cy="26" r="1.3" fill="#FFFFFF"/><circle cx="22.5" cy="26" r="1.3" fill="#FFFFFF"/><g class="mini-o"><path d="M68 11.5 C69.2 6.5, 72.8 3.6, 76.8 1.8 C74.6 6, 75.5 7.5, 78.6 7.2 C75.2 10.2, 72.2 12, 70.6 13.8 Z" fill="#FDE047"/><circle cx="69.5" cy="29.5" r="17.2" fill="url(#uiNavO)"/><ellipse cx="63" cy="19.6" rx="6.6" ry="3.5" transform="rotate(-26 63 19.6)" fill="#FFFFFF" opacity="0.52"/><rect x="62" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><rect x="72" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><circle class="ao-dot" cx="63.4" cy="26.8" r="1.35"/><circle class="ao-dot" cx="73.4" cy="26.8" r="1.35"/></g></svg></span><span class="brand-text" data-i18n="app.title">agent-offload</span></span>
+      <button id="sidebarCollapseBtn" class="ghost icon-btn sidebar-collapse-btn" type="button" data-act="toggle-rail" data-i18n-title="nav.collapse" aria-label="Collapse sidebar"><svg class="ao-ico" aria-hidden="true"><use href="#ico-sidebar"/></svg></button>
     </div>
-    <label class="auto"><input type="checkbox" id="autoPoll" checked /><span class="live-dot" aria-hidden="true"></span><span data-i18n="header.auto">Live 3s</span></label>
-    <button type="button" class="icon-btn" data-act="refresh" data-i18n-title="header.refresh" aria-label="Refresh"><svg class="ao-ico" aria-hidden="true"><use href="#ico-refresh"/></svg><span class="hide-narrow" data-i18n="header.refresh">Refresh</span></button>
-    <button id="theme-toggle" class="icon-btn" type="button" data-act="toggle-theme" data-i18n-title="header.theme" aria-label="Theme"><svg class="ao-ico" aria-hidden="true"><use href="#ico-moon"/></svg></button>
-    <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
-    <button id="tab-btn-system" class="icon-btn gear-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system" data-i18n-title="settings.title" aria-label="Settings"><svg class="ao-ico" aria-hidden="true"><use href="#ico-gear"/></svg></button>
-  </div>
-</header>
+    <div class="sidebar-brand-meta">
+      <span class="badge ver-badge" data-i18n="app.badge">local-only</span>
+    </div>
+
+    <nav class="sidebar-nav" role="tablist" aria-label="Dashboard sections">
+      <div class="nav-group">
+        <div class="nav-group-label" data-i18n="nav.group.workspace">Workspace</div>
+        <button id="tab-btn-overview" class="sidebar-item active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n-title="nav.overview"><svg class="ao-ico" aria-hidden="true"><use href="#ico-home"/></svg><span class="nav-label" data-i18n="nav.overview">Overview</span></button>
+        <button id="tab-btn-activity" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity" data-i18n-title="nav.activity"><svg class="ao-ico" aria-hidden="true"><use href="#ico-activity"/></svg><span class="nav-label" data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count" style="display:none;">0</span></button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label" data-i18n="nav.group.routing">Models &amp; Routing</div>
+        <button id="tab-btn-models" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models" data-i18n-title="nav.models"><svg class="ao-ico" aria-hidden="true"><use href="#ico-models"/></svg><span class="nav-label" data-i18n="nav.models">Models</span><span id="modelsAlertBadge" class="tab-count" style="display:none;">0</span></button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label" data-i18n="nav.group.extensions">Extensions</div>
+        <button id="tab-btn-plugins" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n-title="nav.plugins"><svg class="ao-ico" aria-hidden="true"><use href="#ico-plugins"/></svg><span class="nav-label" data-i18n="nav.plugins">Plugins</span></button>
+      </div>
+    </nav>
+
+    <div class="sidebar-footer">
+      <div class="nav-group-label" data-i18n="nav.group.system">System</div>
+      <button id="tab-btn-system" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system" data-i18n-title="settings.title"><svg class="ao-ico" aria-hidden="true"><use href="#ico-gear"/></svg><span class="nav-label" data-i18n="nav.system">System</span></button>
+      <div class="sidebar-util-row">
+        <label class="auto" title="Live 3s"><input type="checkbox" id="autoPoll" checked /><span class="live-dot" aria-hidden="true"></span><span data-i18n="header.auto">Live 3s</span></label>
+        <button id="theme-toggle" class="icon-btn" type="button" data-act="toggle-theme" data-i18n-title="header.theme" aria-label="Theme"><svg class="ao-ico" aria-hidden="true"><use href="#ico-moon"/></svg></button>
+        <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
+      </div>
+    </div>
+  </aside>
+
+  <div class="app-main">
+    <header class="page-topbar">
+      <div class="page-topbar-inner">
+        <div class="page-topbar-left">
+          <button id="mobileMenuBtn" class="icon-btn mobile-menu-btn" type="button" data-act="open-sidebar" data-i18n-title="nav.menu" aria-label="Menu"><svg class="ao-ico" aria-hidden="true"><use href="#ico-menu"/></svg></button>
+          <h1 id="pageTitle" class="page-title" data-i18n="nav.overview">Overview</h1>
+          <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
+        </div>
+        <div class="controls">
+          <div id="winControls" class="seg-group">
+            <button class="seg-btn" type="button" data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
+            <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
+            <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
+          </div>
+          <button type="button" class="icon-btn" data-act="refresh" data-i18n-title="header.refresh" aria-label="Refresh"><svg class="ao-ico" aria-hidden="true"><use href="#ico-refresh"/></svg><span class="hide-narrow" data-i18n="header.refresh">Refresh</span></button>
+        </div>
+      </div>
+    </header>
 
 <main>
   <!-- TAB 1: OVERVIEW (3 clean blocks: Verdict Hero + 4 KPIs + Recent Activity) -->
@@ -1507,8 +1602,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button id="smartOptimizeBtn" class="primary icon-btn" type="button" data-act="smart-optimize"><svg class="ao-ico" aria-hidden="true"><use href="#ico-bolt"/></svg><span data-i18n="verdict.optimizeBtn">Smart Optimize</span></button>
           <span class="expert-toggle-wrap">
             <svg class="ao-ico ao-ico-sm" aria-hidden="true"><use href="#ico-sliders"/></svg>
-            <span data-i18n="models.expertMode">Expert Mode</span>
-            <button id="expertModeToggle" class="switch-btn" type="button" role="switch" aria-checked="false" data-act="toggle-expert-mode" aria-label="Expert Mode"><span class="switch-thumb"></span></button>
+            <button id="expertModeToggle" class="switch-btn" type="button" role="switch" aria-checked="false" data-act="toggle-expert-mode" aria-label="Expert Mode"><span class="switch-track"><span class="switch-knob"></span></span><span data-i18n="models.expertMode">Expert Mode</span></button>
           </span>
         </div>
       </div>
@@ -1712,6 +1806,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <span data-i18n="hint.esc">Press Esc to close</span>
   </footer>
 </main>
+  </div>
+</div>
 
 <nav id="mobileBottomNav" class="mobile-nav" role="tablist" aria-label="Mobile navigation">
   <button class="mobile-nav-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview">
@@ -1933,6 +2029,7 @@ function applyI18n() {
   document.querySelectorAll('[data-i18n-title]').forEach(function (el) { el.title = t(el.dataset.i18nTitle); });
   const lb = document.getElementById('lang-toggle');
   if (lb) lb.title = t('header.lang');
+  updatePageTitle();
   clearArmedReset();
   _clearSigs();
   if (snap) renderAll(true);
@@ -1940,9 +2037,28 @@ function applyI18n() {
 }
 function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lang); applyI18n(); }
 
+function setSidebarOpen(open) {
+  const sh = document.getElementById('appShell');
+  const bd = document.getElementById('sidebarBackdrop');
+  if (sh) sh.classList.toggle('sidebar-open', !!open);
+  if (bd) bd.classList.toggle('open', !!open);
+}
+function setSidebarRail(on, skipSave) {
+  const sh = document.getElementById('appShell');
+  if (sh) sh.classList.toggle('rail', !!on);
+  if (!skipSave) lsSet('ao_rail', on ? '1' : '0');
+}
+function updatePageTitle() {
+  const pt = document.getElementById('pageTitle');
+  if (!pt) return;
+  const map = { overview: 'nav.overview', models: 'nav.models', activity: 'nav.activity', plugins: 'nav.plugins', system: 'settings.title' };
+  pt.textContent = t(map[curTab] || 'nav.overview');
+}
+
 function setMainTab(tab, skipSync) {
   closeAllMenus();
   hideTooltip();
+  setSidebarOpen(false);
   curTab = (tab === 'models' || tab === 'activity' || tab === 'plugins' || tab === 'system') ? tab : 'overview';
   ['overview', 'models', 'activity', 'plugins', 'system'].forEach(function (name) {
     const panel = document.getElementById('tab-' + name);
@@ -1959,6 +2075,7 @@ function setMainTab(tab, skipSync) {
     b.classList.toggle('active', active);
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
+  updatePageTitle();
   const wc = document.getElementById('winControls');
   if (wc) wc.classList.toggle('tab-hidden', curTab === 'plugins' || curTab === 'system' || curTab === 'models');
   if (!skipSync) syncUrl();
@@ -3664,7 +3781,7 @@ function setExpertMode(on, skipSave) {
   if (!skipSave) lsSet('ao_expert', expertMode ? '1' : '0');
   const sw = document.getElementById('expertModeToggle');
   if (sw) {
-    sw.classList.toggle('on', expertMode);
+    sw.classList.toggle('is-on', expertMode);
     sw.setAttribute('aria-checked', expertMode ? 'true' : 'false');
   }
   const ex = document.getElementById('expertModelsView');
@@ -4857,6 +4974,13 @@ document.addEventListener('click', function (ev) {
   if (act === 'toggle-expert-mode') { setExpertMode(!expertMode); return; }
   if (act === 'open-expert-models') { setMainTab('models'); setExpertMode(true); return; }
   if (act === 'smart-optimize') { smartOptimizeAction(); return; }
+  if (act === 'open-sidebar') { setSidebarOpen(true); return; }
+  if (act === 'close-sidebar') { setSidebarOpen(false); return; }
+  if (act === 'toggle-rail') {
+    const sh = document.getElementById('appShell');
+    setSidebarRail(!(sh && sh.classList.contains('rail')));
+    return;
+  }
   if (act === 'vote-feedback') {
     submitFeedback(tEl.dataset.runId, tEl.dataset.dir, tEl.dataset.targetKey, tEl.dataset.scene, tEl.dataset.gray === '1', tEl);
     return;
@@ -5007,6 +5131,7 @@ document.addEventListener('keydown', function (ev) {
 lang = readLs('ao_lang') || (((navigator.language || '').toLowerCase().indexOf('zh') === 0) ? 'zh' : 'en');
 if (lang !== 'zh' && lang !== 'en') lang = 'en';
 applyTheme(readLs('ao_theme') || 'dark');
+setSidebarRail(readLs('ao_rail') === '1', true);
 setExpertMode(expertMode, true);
 restoreFromUrl();
 applyI18n();
