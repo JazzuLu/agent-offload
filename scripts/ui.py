@@ -544,6 +544,21 @@ def create_dashboard_server(
                 return False
             return True
 
+        def _is_loopback_client(self) -> bool:
+            addr = (self.client_address[0] if self.client_address else "").strip().lower()
+            return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+
+        def _is_direct_loopback_page_request(self, q_token: str) -> bool:
+            """Allow tokenless GET / for local loopback navigation (not cross-site, not bad explicit token)."""
+            if q_token:
+                return False
+            if not self._is_loopback_client():
+                return False
+            sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
+            if sec_site == "cross-site":
+                return False
+            return True
+
         def _cookie_token(self) -> str:
             raw_cookie = self.headers.get("Cookie", "")
             if not raw_cookie:
@@ -605,7 +620,8 @@ def create_dashboard_server(
             if path in ("/", "/index.html"):
                 q_token = (qs.get("token") or [""])[0]
                 via_query = self._token_matches(q_token)
-                if not (via_query or self._has_valid_header_token() or self._has_valid_cookie_token()):
+                loopback_direct = self._is_direct_loopback_page_request(q_token)
+                if not (via_query or loopback_direct or self._has_valid_header_token() or self._has_valid_cookie_token()):
                     self._send_forbidden_html(
                         "Authentication required. Open the tokenized URL printed by `offload.py ui`."
                     )
@@ -619,10 +635,10 @@ def create_dashboard_server(
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
-                if via_query:
+                if via_query or loopback_direct:
                     self.send_header(
                         "Set-Cookie",
-                        f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/",
+                        f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000",
                     )
                 self.send_header("Content-Length", str(len(req_page_bytes)))
                 self.end_headers()
