@@ -3,6 +3,13 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.13.1] — 2026-12-31
+
+**Patch Release — Snapshot `quality_demotion=off` Preservation & Pool Card SLO Ranking (#299)**
+
+### Fixed
+- **Snapshot `routing_prefs` & Role Pool SLO Badge (`scripts/ui_snapshot.py`, `scripts/ui_template.py`, PR #299)**: preserved `"off"` (`Deterministic`) in `routing_prefs.quality_demotion` instead of coercing it back to `"warn"` on snapshot refresh, and scoped `_sloSummaryForEntry()` by role while ranking proven `healthy` scenes ahead of `warming_up`.
+
 ## [2.13.0] — 2026-12-31
 
 **Minor Release — Deterministic Hot Path, 4-Channel Contract & SLO Diagnostics & Real Diagnose & Fix Control Plane (#296, PR #297)**
