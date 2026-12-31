@@ -46,6 +46,7 @@ ALLOWED_TUNE_ROOTS: frozenset[str] = frozenset({
     "worker_billing",
     "reference_brain_model",
     "routing_pins",
+    "timeouts",
 })
 
 # Security-sensitive paths that REQUIRE interactive TTY confirmation and reject AGENT_OFFLOAD_DEPTH >= 1.

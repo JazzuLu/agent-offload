@@ -178,9 +178,19 @@ BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
 
 
-def _resolve_scene_default_timeout(scene_spec: Any) -> int:
+def _resolve_scene_default_timeout(
+    scene_spec: Any,
+    *,
+    user_config: dict[str, Any] | None = None,
+    candidate: dict[str, Any] | None = None,
+) -> int:
     from scenes import resolve_scene_default_timeout as _r
-    return _r(scene_spec, DEFAULT_TIMEOUTS)
+    base = _r(scene_spec, DEFAULT_TIMEOUTS)
+    if user_config is None and candidate is None:
+        return base
+    import routing_slos as _rslo
+    sc_name = str(getattr(scene_spec, "name", "") or "research")
+    return _rslo.resolve_scene_budget_sec(sc_name, user_config=user_config, group_def=candidate)
 
 
 def _should_respect_cooldown(user_cfg: dict[str, Any] | None) -> bool:
@@ -940,6 +950,15 @@ def run_offload(
                 # Keep primary-only on write scenes unless pre-mutation check confirms clean workspace.
                 if resolved_scene_access == "write" and candidates:
                     candidates = candidates[:1]
+                if timeout is None and candidates:
+                    try:
+                        timeout = _resolve_scene_default_timeout(
+                            get_scene(scene, cwd=cwd),
+                            user_config=user_cfg,
+                            candidate=candidates[0],
+                        )
+                    except Exception:
+                        pass
 
     budget_res: dict[str, Any] = {"id": None, "path": None}
     completed_try = False

@@ -216,9 +216,15 @@ def make_target_key(
     if group_id and str(group_id).strip():
         gid = re.sub(r"[^a-zA-Z0-9._-]", "_", str(group_id).strip())[:64]
         return f"group:{b}/{gid}"
-    canon = catalog.lookup_model(model or "").get("canonical") or (model or "default").strip().lower()
-    canon = canon.split(":", 1)[0].strip() or "default"
-    return f"ext:{b}/{canon}"
+    # Lossless empirical target identity (#296): derive exact normalized version/variant slug
+    # via `catalog.parse_model_ref()` instead of fuzzy pricing-family prefix matching
+    # (`catalog.lookup_model()["canonical"]`), preventing collisions like `kimi-k2.7-code` -> `kimi-k2`.
+    ref = catalog.parse_model_ref(model or "")
+    slug = (ref.canonical_base or "").strip().lower()
+    if not slug:
+        slug = (model or "default").strip().lower().split(":", 1)[0].strip()
+    slug = re.sub(r"[^a-z0-9._-]", "_", slug)[:64] or "default"
+    return f"ext:{b}/{slug}"
 
 
 def make_bucket(scene: str, *, gray: bool = False) -> str:
@@ -1361,6 +1367,7 @@ def list_scores(
                 "ewma_cache_hit_pct": rec.get("ewma_cache_hit_pct"),
                 "near_timeout_rate": rec.get("near_timeout_rate"),
                 "unpriced_runs": int(rec.get("unpriced_runs") or 0),
+                "last_event_at": rec.get("last_event_at"),
             }
         )
     out.sort(key=lambda r: (r["target_key"], r["bucket"]))
@@ -1370,10 +1377,12 @@ def list_scores(
 def reset_scores(
     target_key: str | None = None,
     *,
+    bucket: str | None = None,
+    preserve_leak_breaker: bool = False,
     state_dir: str | pathlib.Path | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
-    """Reset one target (all its scene buckets + cooldown + shares) or all scores."""
+    """Reset one target/bucket or all scores, optionally preserving flagship-leak breakers."""
     now_ts = time.time() if now is None else float(now)
     path = scores_path(state_dir)
     platform_io.ensure_private_dir(path.parent)
@@ -1381,16 +1390,33 @@ def reset_scores(
         store, ro_forward = _load_store_raw(path, now_ts=now_ts, for_write=True)
         if ro_forward:
             return {"ok": False, "reason": "forward_compat_readonly", "removed": 0}
+        avail = store.get("availability") or {}
         if not target_key:
             removed = len(store.get("entries") or {})
+            preserved_avail = (
+                {k: v for k, v in avail.items() if isinstance(v, dict) and v.get("flagship_leak_blocked")}
+                if preserve_leak_breaker
+                else {}
+            )
             store = _empty_store(now_ts)
+            if preserved_avail:
+                store["availability"] = preserved_avail
             _save_store(path, store, now_ts)
             return {"ok": True, "scope": "all", "removed": removed}
         entries = store.get("entries") or {}
+        if bucket:
+            ek = entry_key(target_key, bucket)
+            removed = 1 if ek in entries else 0
+            entries.pop(ek, None)
+            store["entries"] = entries
+            _save_store(path, store, now_ts)
+            return {"ok": True, "scope": ek, "removed": removed}
         kept = {k: v for k, v in entries.items() if not (isinstance(v, dict) and v.get("target_key") == target_key)}
         removed = len(entries) - len(kept)
         store["entries"] = kept
-        (store.get("availability") or {}).pop(target_key, None)
+        arec = avail.get(target_key)
+        if not (preserve_leak_breaker and isinstance(arec, dict) and arec.get("flagship_leak_blocked")):
+            avail.pop(target_key, None)
         (store.get("model_shares") or {}).pop(target_key, None)
         _save_store(path, store, now_ts)
         return {"ok": True, "scope": target_key, "removed": removed}

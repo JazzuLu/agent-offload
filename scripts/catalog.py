@@ -131,6 +131,18 @@ MODEL_CATALOG: dict[str, dict[str, Any]] = {
         "strengths": ["coding", "research", "review"],
         "cost_per_1m": {"input": 0.6, "output": 2.5, "cache_read": 0.15, "cache_write": 0.6},
     },
+    "kimi-k2.5": {
+        "tier": "worker_strong",
+        "family": "moonshot",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.6, "output": 2.5, "cache_read": 0.15, "cache_write": 0.6},
+    },
+    "kimi-k2.7-code": {
+        "tier": "worker_strong",
+        "family": "moonshot",
+        "strengths": ["coding", "research", "review"],
+        "cost_per_1m": {"input": 0.6, "output": 2.5, "cache_read": 0.15, "cache_write": 0.6},
+    },
     "gpt-5-mini": {
         "tier": "worker_strong",
         "family": "openai",

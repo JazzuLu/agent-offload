@@ -129,7 +129,7 @@ class TestRouteGroupsAndFallback(unittest.TestCase):
         self.assertTrue(any("band_below_floor" in s for s in skipped))
         self.assertTrue(any("api_requires_tools" in s for s in skipped))
 
-        # Quality demotion (auto_same_tier): degrade primary below 50 with n_eff >= 5
+        # #296: Delegated route_groups (`group:*`) are NEVER silently auto-demoted by Beta quality heuristic
         t0 = 1_765_000_000.0
         tk1 = role_pool.candidate_target_key(g1)
         for i in range(6):
@@ -142,8 +142,31 @@ class TestRouteGroupsAndFallback(unittest.TestCase):
                 now=t0 + i * 10,
             )
         cfg_demote = {"fallback": {"quality_demotion": "auto_same_tier"}}
-        sel_d, _, dem_tag = role_pool.select_fallback_candidates(
+        sel_g, _, dem_g = role_pool.select_fallback_candidates(
             [g1, g3_other_backend],
+            scene="exec",
+            requires_tools=True,
+            state_dir=self.state_dir,
+            user_config=cfg_demote,
+            now=t0 + 100,
+        )
+        self.assertEqual(sel_g[0]["backend"], "pi")
+        self.assertEqual(dem_g, "")
+
+        # Direct leaf model (`kind="model"`) under explicit `auto_same_tier` still demotes to healthy backup
+        leaf_primary = {"kind": "model", "backend": "pi", "model": "deepseek-v3", "capability_band": "exec"}
+        tk_leaf = role_pool.candidate_target_key(leaf_primary)
+        for i in range(6):
+            routing_scores.record_run_outcome(
+                {"ok": False, "outcome": "stall_detected", "stall_detected": True, "turns": 3},
+                target_key=tk_leaf,
+                scene="exec",
+                capability_band="exec",
+                state_dir=self.state_dir,
+                now=t0 + i * 10,
+            )
+        sel_d, _, dem_tag = role_pool.select_fallback_candidates(
+            [leaf_primary, g3_other_backend],
             scene="exec",
             requires_tools=True,
             state_dir=self.state_dir,

@@ -26,7 +26,7 @@ ROLE_NAMES = ("worker", "fast", "review_pool")
 _REVIEW_SCENES: frozenset[str] = frozenset({"review-diff", "check-plan", "independent-plan"})
 _GROUP_ID_RE = re.compile(r"^[a-zA-Z0-9._-]{1,64}$")
 _VALID_CAPABILITY_BANDS = ("fast", "read", "exec", "strong_review")
-_VALID_DEMOTION_MODES = ("warn", "auto_same_tier")
+_VALID_DEMOTION_MODES = ("off", "warn", "auto_same_tier")
 
 
 def role_for_scene(scene: str | None, user_config: dict[str, Any] | None = None) -> str:
@@ -35,12 +35,41 @@ def role_for_scene(scene: str | None, user_config: dict[str, Any] | None = None)
     ``fast`` -> ``"fast"``; review/plan scenes -> ``"review_pool"`` when
     non-empty (otherwise falls back to ``"worker"``); all other scenes -> ``"worker"``.
     """
-    key = (scene or "").strip().lower()
+    key = (scene or "").strip().lower().split("@", 1)[0]
     if key == "fast":
         return "fast"
     if key in _REVIEW_SCENES and get_role_pool("review_pool", user_config):
         return "review_pool"
     return "worker"
+
+
+def scene_belongs_to_pool(
+    scene: str | None,
+    role_key: str,
+    user_config: dict[str, Any] | None = None,
+) -> bool:
+    """Return True iff `scene` is owned by `role_key` under `user_config`."""
+    return role_for_scene(scene, user_config) == (role_key or "").strip().lower()
+
+
+def get_routing_pins(
+    user_config: dict[str, Any] | None = None,
+    forbidden: tuple[str, ...] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Parse and safety-filter top-level ``routing_pins`` (`scene -> candidate`) from config."""
+    cfg = user_config if isinstance(user_config, dict) else {}
+    raw = cfg.get("routing_pins")
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[str, dict[str, Any]] = {}
+    for sc, val in raw.items():
+        clean_sc = str(sc or "").strip().lower().split("@", 1)[0]
+        if not clean_sc or not val:
+            continue
+        safe, _skipped = filter_safe_pool_entries([val], forbidden=forbidden, user_config=cfg)
+        if safe:
+            out[clean_sc] = safe[0]
+    return out
 
 # Single shared outage needle table with routing_scores.classify_signal (#173).
 _OUTAGE_PATTERNS: tuple[tuple[str, str], ...] = routing_scores._OUTAGE_NEEDLES
@@ -114,6 +143,14 @@ def get_route_groups(user_config: dict[str, Any] | None = None) -> dict[str, dic
         raw_b = spec.get("billing")
         if isinstance(raw_b, str) and raw_b.strip():
             entry["billing"] = catalog.normalize_billing_mode(raw_b)
+        raw_min_to = spec.get("min_timeout_sec")
+        if raw_min_to is not None and not isinstance(raw_min_to, bool):
+            try:
+                mt = int(raw_min_to)
+                if 15 <= mt <= 1800:
+                    entry["min_timeout_sec"] = mt
+            except (TypeError, ValueError):
+                pass
         out[clean_id] = entry
     return out
 
@@ -367,7 +404,17 @@ def select_fallback_candidates(
     skipped_notes: list[str] = []
     now_ts = time.time() if now is None else float(now)
 
-    for idx, cand in enumerate(pool):
+    # #296: Prepend explicit `routing_pins.<scene>` ahead of pool (retaining remaining pool backups to avoid SPOF).
+    effective_pool = list(pool)
+    pins = get_routing_pins(user_config)
+    clean_scene = (scene or "").strip().lower().split("@", 1)[0]
+    pinned = pins.get(clean_scene)
+    pin_tk = ""
+    if pinned:
+        pin_tk = candidate_target_key(pinned)
+        effective_pool = [pinned] + [c for c in effective_pool if candidate_target_key(c) != pin_tk]
+
+    for idx, cand in enumerate(effective_pool):
         bname = str(cand.get("backend") or "").strip().lower()
         explicit_band = cand.get("capability_band") if cand.get("kind") == "route_group" else None
         inferred_band = catalog.infer_capability_band(cand.get("model"), user_config=user_config)
@@ -407,16 +454,20 @@ def select_fallback_candidates(
             c_copy["base_url"] = cand_url
         eligible.append(c_copy)
 
+    pin_active = bool(pin_tk and eligible and eligible[0].get("target_key") == pin_tk)
+
     # Issue #162: On multi-turn tool scenes, soft-deprioritize explicit `cache_sticky is False`
-    # route_groups behind direct models or cache-sticky targets (never drop sole candidate; keep "unknown" intact).
-    if requires_tools and len(eligible) >= 2:
+    # route_groups behind direct models or cache-sticky targets (never override an explicit scene pin).
+    if not pin_active and requires_tools and len(eligible) >= 2:
         sticky_or_unknown = [c for c in eligible if c.get("cache_sticky") is not False]
         non_sticky = [c for c in eligible if c.get("cache_sticky") is False]
         if sticky_or_unknown and non_sticky:
             eligible = sticky_or_unknown + non_sticky
 
     demoted_tag = ""
-    if fb_cfg["quality_demotion"] == "auto_same_tier" and len(eligible) >= 2:
+    # #296: Explicit scene pins and delegated route_groups (`group:*`) are NEVER silently
+    # auto-demoted or swapped by AO's legacy Beta quality heuristic.
+    if not pin_active and fb_cfg["quality_demotion"] == "auto_same_tier" and len(eligible) >= 2 and eligible[0].get("kind") != "route_group":
         prim = eligible[0]
         p_sc = routing_scores.get_score(
             prim["target_key"], scene, capability_band=prim["capability_band"], state_dir=state_dir, user_config=user_config, now=now_ts
@@ -430,6 +481,8 @@ def select_fallback_candidates(
             else:
                 for b_idx in range(1, len(eligible)):
                     bak = eligible[b_idx]
+                    if bak.get("kind") == "route_group":
+                        continue
                     if not routing_scores.band_satisfies_scene(bak["capability_band"], scene):
                         continue
                     b_sc = routing_scores.get_score(
