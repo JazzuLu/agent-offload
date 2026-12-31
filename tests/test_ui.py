@@ -1366,6 +1366,15 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
             'id="smartOptimizeBtn"',
             "@media (max-width: 720px)",
             "repeat(4, minmax(0, 1fr))",
+            'id="appShell"',
+            'id="appSidebar"',
+            'id="sidebarBackdrop"',
+            'id="mobileMenuBtn"',
+            'id="sidebarCollapseBtn"',
+            'id="pageTitle"',
+            "--space-5: 20px",
+            "--sidebar-w: 236px",
+            'class="switch-track"',
         ):
             self.assertIn(token, html_doc, f"Missing v2.10 token: {token}")
 
