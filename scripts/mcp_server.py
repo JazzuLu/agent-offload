@@ -655,10 +655,20 @@ def _dispatch_tool_in_worker(
             _ACTIVE_REQUESTS.pop(req_id, None)
 
 
+def _autostart_ui_bg() -> None:
+    try:
+        import ui as _ui
+
+        _ui.maybe_autostart_dashboard()
+    except Exception:
+        pass
+
+
 def main() -> int:
     import platform_io as _platform_io
 
     _platform_io.configure_utf8_stdio()
+    threading.Thread(target=_autostart_ui_bg, daemon=True).start()
     with concurrent.futures.ThreadPoolExecutor(max_workers=MCP_MAX_WORKERS) as pool:
         futures: list[concurrent.futures.Future[Any]] = []
         for raw_line in sys.stdin:

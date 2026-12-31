@@ -229,11 +229,16 @@ def _cli() -> int:
     pbud.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pbud.add_argument("--json", action="store_true")
 
-    pui = sub.add_parser("ui", help="Launch zero-dependency local Web Dashboard on 127.0.0.1 (on-demand, Ctrl+C to stop)")
+    pui = sub.add_parser("ui", help="Manage or launch the local Web Dashboard on 127.0.0.1 (auto-started by default; `ui off|stop` to disable)")
+    pui.add_argument("ui_action", nargs="?", choices=["start", "stop", "status", "on", "off"], default="start", help="start (default) | stop | status | on | off")
     pui.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
-    pui.add_argument("--port", type=int, default=8765, help="Port number (default 8765)")
+    pui.add_argument("--port", type=int, default=None, help="Port number (default from config or 8765)")
     pui.add_argument("--cwd", default=None)
     pui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
+    pui.add_argument("--foreground", action="store_true", help="Run blocking in foreground until Ctrl+C")
+    pui.add_argument("--idle-minutes", type=int, default=None, help="Auto-stop after N idle minutes (0 = always on)")
+    pui.add_argument("--json", action="store_true")
+    pui.add_argument("--daemon-child", action="store_true", help=argparse.SUPPRESS)
 
     ptrust = sub.add_parser(
         "trust-repo",
@@ -514,6 +519,14 @@ def _cli() -> int:
 
     lang = resolve_lang(getattr(args, "lang", None))
     import jobs
+
+    if args.cmd in ("run", "start", "batch", "show", "doctor", "setup"):
+        try:
+            import ui as _ui_boot
+
+            _ui_boot.maybe_autostart_dashboard(cwd=getattr(args, "cwd", None))
+        except Exception:
+            pass
 
     def _cli_update_status(*, allow_refresh: bool = True, consume_notice: bool = False) -> dict[str, Any]:
         return _update_check.check_update_status(
@@ -1353,12 +1366,70 @@ def _cli() -> int:
             return 0
         if args.cmd == "ui":
             import ui as _ui
-            return _ui.serve_dashboard(
+
+            if args.idle_minutes is not None:
+                _ui.update_ui_prefs(idle_shutdown_min=args.idle_minutes)
+            act = getattr(args, "ui_action", "start") or "start"
+            if act == "status":
+                st = _ui.probe_dashboard_daemon()
+                prefs = _ui.get_ui_prefs()
+                out = {**st, "auto_start": prefs["auto_start"], "idle_shutdown_min": prefs["idle_shutdown_min"]}
+                if args.json:
+                    print(json.dumps(out, ensure_ascii=False, indent=2))
+                elif out.get("running"):
+                    print(f"agent-offload local dashboard: running (pid={out['pid']}, auto_start={out['auto_start']}, idle_shutdown_min={out['idle_shutdown_min']})\n{out['url']}")
+                else:
+                    print(f"agent-offload local dashboard: stopped (auto_start={out['auto_start']}, idle_shutdown_min={out['idle_shutdown_min']})")
+                return 0
+            if act == "stop":
+                res = _ui.stop_dashboard_daemon()
+                if args.json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                else:
+                    print("agent-offload local dashboard stopped." if res.get("was_running") else "agent-offload local dashboard is not running.")
+                return 0
+            if act == "off":
+                _ui.update_ui_prefs(auto_start=False)
+                res = _ui.stop_dashboard_daemon()
+                out = {"ok": True, "auto_start": False, **res}
+                if args.json:
+                    print(json.dumps(out, ensure_ascii=False, indent=2))
+                else:
+                    print("agent-offload local dashboard auto-start disabled and service stopped.")
+                return 0
+            if act == "on":
+                _ui.update_ui_prefs(auto_start=True)
+            if args.foreground:
+                port_use = args.port if args.port is not None else _ui.get_ui_prefs()["port"]
+                return _ui.serve_dashboard(
+                    host=args.host,
+                    port=port_use,
+                    open_browser=not args.no_open,
+                    cwd=args.cwd,
+                    write_daemon_state=bool(getattr(args, "daemon_child", False)),
+                )
+            st = _ui.ensure_dashboard_running(
                 host=args.host,
                 port=args.port,
-                open_browser=not args.no_open,
                 cwd=args.cwd,
+                force=True,
+                wait_ready=True,
             )
+            if args.json:
+                print(json.dumps(st, ensure_ascii=False, indent=2))
+            elif st.get("running") and st.get("url"):
+                print(f"agent-offload local dashboard running at {st['url']} (pid={st.get('pid')}; stop with `offload.py ui stop` or `offload.py ui off`)")
+                if not args.no_open:
+                    try:
+                        import webbrowser as _wb
+
+                        _wb.open(st["url"])
+                    except Exception:
+                        pass
+            else:
+                print(f"Failed to start local dashboard: {st.get('error', 'unknown')}", file=sys.stderr)
+                return 1
+            return 0
         if args.cmd in ("start", "status", "result", "cancel", "resume", "_job-worker"):
             if args.cmd == "start":
                 if args.scene and args.role and args.scene.strip().lower() != args.role.strip().lower():
