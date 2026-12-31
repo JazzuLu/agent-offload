@@ -17,7 +17,7 @@ const marketHref = isZh ? `${base}/zh/plugins/` : `${base}/plugins/`;
 const submitHref = isZh ? `${base}/zh/plugins/submit/` : `${base}/plugins/submit/`;
 const altLangHref = isZh ? `${base}/plugins/` : `${base}/zh/plugins/`;
 const canonicalUrl = isZh ? 'https://agentoffload.dev/zh/plugins/' : 'https://agentoffload.dev/plugins/';
-const ogImage = 'https://agentoffload.dev/og-card.png';
+const ogImage = 'https://agentoffload.dev/og-card.png?v=2.8.1';
 
 const plugins: any[] = Array.isArray((ssot as any).plugins) ? (ssot as any).plugins : [];
 const counts: any = (ssot as any).plugin_counts || { total: plugins.length, by_origin: {}, featured_series: 0 };
