@@ -1,5 +1,5 @@
-// Choice-A Single-Entity Cross-Screen Handoff Director + True 3D Perspective Orbit
-// Guarantee: ONLY ONE 小O exists visually at any scroll frame. Zero double-vision, zero text overlap.
+// Scheme A1: One-Shot Physical Parabolic Leap Handoff (Zero Mid-Air Freeze, 1:1 Scale)
+// + True 3D Perspective Elliptical Orbit Engine
 
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
@@ -23,10 +23,9 @@ export function initSingleEntityHandoff() {
   const layer = document.getElementById('aoSingleActorLayer');
   const actorEl = document.getElementById('aoSingleO');
   const fxCanvas = document.getElementById('aoHandoffFx') as HTMLCanvasElement | null;
-  const heroSec = document.getElementById('heroSection');
   const scenesSec = document.getElementById('scenes');
 
-  if (!layer || !actorEl || !fxCanvas || !heroSec || !scenesSec || reducedMotion) return;
+  if (!layer || !actorEl || !fxCanvas || !scenesSec || reducedMotion) return;
 
   const ctx = fxCanvas.getContext('2d');
   if (!ctx) return;
@@ -49,17 +48,17 @@ export function initSingleEntityHandoff() {
   let fxRaf = 0;
   let lastFxTs = performance.now();
 
-  function emitTrail(x: number, y: number, vx: number, vy: number) {
+  function emitTrail(x: number, y: number, vx: number, vy: number, count = 2) {
     const colors = ['#FDE047', '#FF758F', '#6EE7B7', '#FFFFFF'];
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < count; i++) {
       sparks.push({
-        x: x + (Math.random() - 0.5) * 20,
-        y: y + (Math.random() - 0.5) * 20,
-        vx: -vx * 0.08 + (Math.random() - 0.5) * 34,
-        vy: -vy * 0.08 + (Math.random() - 0.5) * 34,
-        r: 2 + Math.random() * 3.4,
+        x: x + (Math.random() - 0.5) * 18,
+        y: y + (Math.random() - 0.5) * 18,
+        vx: -vx * 0.06 + (Math.random() - 0.5) * 38,
+        vy: -vy * 0.06 + (Math.random() - 0.5) * 38,
+        r: 2.2 + Math.random() * 3.4,
         life: 0,
-        maxLife: 0.42 + Math.random() * 0.25,
+        maxLife: 0.42 + Math.random() * 0.24,
         color: colors[Math.floor(Math.random() * colors.length)],
       });
     }
@@ -87,7 +86,7 @@ export function initSingleEntityHandoff() {
       s.x += s.vx * dt;
       s.y += s.vy * dt;
       ctx!.save();
-      ctx!.globalAlpha = (1 - u) * 0.85;
+      ctx!.globalAlpha = (1 - u) * 0.86;
       ctx!.fillStyle = s.color;
       ctx!.shadowColor = s.color;
       ctx!.shadowBlur = 8;
@@ -97,133 +96,154 @@ export function initSingleEntityHandoff() {
       ctx!.restore();
     }
 
-    if (sparks.length > 0) {
-      fxRaf = requestAnimationFrame(stepFx);
-    }
+    if (sparks.length > 0) fxRaf = requestAnimationFrame(stepFx);
   }
 
-  let currentPhase: 'hero' | 'flying' | 'landed' = 'hero';
-  let lastX = 0;
-  let lastY = 0;
+  let location: 'hero' | 'scenes' = 'hero';
+  let activeTween: gsap.core.Tween | null = null;
 
-  function setPhase(phase: 'hero' | 'flying' | 'landed', x = 0, y = 0) {
-    if (phase !== currentPhase || phase === 'flying') {
-      const prev = currentPhase;
-      currentPhase = phase;
-      window.dispatchEvent(
-        new CustomEvent('ao:handoff-state', {
-          detail: { phase, prev, x, y },
-        }),
-      );
-      if (phase === 'landed' && prev === 'flying') {
-        emitMeshRipple({ nx: 0.5, ny: 0.95, color: 'coral', strength: 18, target: 'hero' });
+  function broadcast(phase: 'hero' | 'windup' | 'flying' | 'landed', prev: string) {
+    window.dispatchEvent(new CustomEvent('ao:handoff-state', { detail: { phase, prev } }));
+  }
+
+  // Measure EXACT real rendered sphere diameter of Hero 小O so handoff is 1:1 with ZERO shrink!
+  function getExactScale(): number {
+    const heroBall = document.getElementById('hOBall');
+    if (heroBall) {
+      const br = heroBall.getBoundingClientRect();
+      if (br.width > 30) {
+        // #aoSingleO SVG is 112x118 with ball diameter 72px -> ratio 72/112 = 0.642857
+        // At CSS size 136x143, ball diameter is ~87.4px; scale to match real br.width 1:1!
+        return Math.max(0.75, Math.min(1.45, br.width / 87.4));
       }
+    }
+    return 1.05;
+  }
+
+  function launchLeap(to: 'scenes' | 'hero') {
+    if (location === to) return;
+    const prevLoc = location;
+    location = to;
+    activeTween?.kill();
+
+    const heroBall = document.getElementById('hOBall') || document.getElementById('hOAnchor');
+    const scenesAnchor = document.getElementById('s2ActorAnchor');
+    if (!heroBall || !scenesAnchor) {
+      actorEl!.style.opacity = '0';
+      broadcast(to === 'scenes' ? 'landed' : 'hero', prevLoc);
+      return;
+    }
+
+    const baseScale = getExactScale();
+    const hr = heroBall.getBoundingClientRect();
+    const sr = scenesAnchor.getBoundingClientRect();
+
+    const heroPt = {
+      x: hr.left + hr.width * 0.5,
+      y: Math.max(88, Math.min(VH - 80, hr.top + hr.height * 0.5)),
+    };
+    const scenesPt = {
+      x: sr.left + sr.width * 0.5,
+      y: Math.max(170, Math.min(VH - 120, sr.top + sr.height * 0.5)),
+    };
+
+    const start = to === 'scenes' ? heroPt : scenesPt;
+    const end = to === 'scenes' ? scenesPt : heroPt;
+
+    // Sweeping right-side open-space channel — NEVER touches centered title or tabs!
+    const rightLane = Math.min(VW - 96, Math.max(start.x, end.x) + 170);
+    const c1 = { x: rightLane, y: start.y - 70 };
+    const c2 = { x: rightLane, y: end.y - 30 };
+
+    // Brief 0.1s anticipation before takeoff when jumping down from Hero
+    const kickoff = () => {
+      broadcast('flying', prevLoc);
+      let lastX = start.x;
+      let lastY = start.y;
+      const proxy = { t: 0 };
+
+      activeTween = gsap.to(proxy, {
+        t: 1,
+        duration: to === 'scenes' ? 0.54 : 0.48,
+        ease: 'power2.inOut',
+        onUpdate: () => {
+          // Dynamically re-read live destination so even fast user scrolling lands on the exact target!
+          const curTargetEl = to === 'scenes' ? scenesAnchor : heroBall;
+          const tr = curTargetEl.getBoundingClientRect();
+          const liveEndX = tr.left + tr.width * 0.5;
+          const liveEndY = Math.max(96, Math.min(VH - 100, tr.top + tr.height * 0.5));
+
+          const t = proxy.t;
+          const inv = 1 - t;
+          const x =
+            inv * inv * inv * start.x +
+            3 * inv * inv * t * c1.x +
+            3 * inv * t * t * c2.x +
+            t * t * t * liveEndX;
+          const y =
+            inv * inv * inv * start.y +
+            3 * inv * inv * t * c1.y +
+            3 * inv * t * t * c2.y +
+            t * t * t * liveEndY;
+
+          // Velocity-driven subtle stretch ONLY (±6% max, returns to 1:1 pure circle at endpoints!)
+          const vx = x - lastX;
+          const vy = y - lastY;
+          const spd = Math.hypot(vx, vy);
+          const velStretch = Math.min(0.065, spd * 0.0022);
+          const sx = 1 - velStretch * 0.55;
+          const sy = 1 + velStretch;
+          const tilt = Math.max(-14, Math.min(14, vx * 0.35));
+
+          // Match exact size smoothly (Hero 1:1 -> Scenes 1:1)
+          const targetScale = to === 'scenes' ? baseScale * (1 - t * 0.08) : baseScale * (0.92 + t * 0.08);
+
+          actorEl!.style.opacity = '1';
+          actorEl!.style.transform = `translate3d(${(x - 68).toFixed(1)}px, ${(y - 74).toFixed(1)}px, 0) rotate(${tilt.toFixed(1)}deg) scale(${(sx * targetScale).toFixed(3)}, ${(sy * targetScale).toFixed(3)})`;
+
+          if (spd > 4) {
+            emitTrail(x, y, vx, vy, 2);
+            lastX = x;
+            lastY = y;
+          }
+        },
+        onComplete: () => {
+          actorEl!.style.opacity = '0';
+          if (to === 'scenes') {
+            broadcast('landed', 'flying');
+          } else {
+            broadcast('hero', 'flying');
+            emitMeshRipple({ nx: 0.7, ny: 0.5, color: 'coral', strength: 15, target: 'hero' });
+          }
+        },
+      });
+    };
+
+    if (to === 'scenes') {
+      broadcast('windup', 'hero');
+      window.setTimeout(() => {
+        if (location === 'scenes') kickoff();
+      }, 95);
+    } else {
+      kickoff();
     }
   }
 
   const mm = gsap.matchMedia();
   mm.add('(min-width: 1024px)', () => {
     const st = ScrollTrigger.create({
-      trigger: heroSec,
-      start: 'top -36px',
-      endTrigger: scenesSec,
-      end: 'top 22%',
-      scrub: true,
-      onUpdate: (self) => {
-        const p = self.progress;
-
-        // Strict single-entity state transitions
-        if (p <= 0.015) {
-          actorEl.style.opacity = '0';
-          setPhase('hero');
-          return;
-        }
-        if (p >= 0.95) {
-          actorEl.style.opacity = '0';
-          setPhase('landed');
-          return;
-        }
-
-        // Measure LIVE real viewport anchors (zero hardcoded guess!)
-        const heroO = document.getElementById('hOAnchor') || document.getElementById('hNodeO');
-        const scenesAnchor = document.getElementById('s2ActorAnchor');
-        if (!heroO || !scenesAnchor) return;
-
-        const hr = heroO.getBoundingClientRect();
-        const sr = scenesAnchor.getBoundingClientRect();
-
-        // P0: Exact real position of Hero's 小O right now (clamped gracefully on screen)
-        const p0x = hr.left + hr.width * 0.5;
-        const p0y = Math.max(96, hr.top + hr.height * 0.45);
-
-        // P2: Exact landing spot inside Section 2's open theatrical stage
-        const p2x = sr.left + sr.width * 0.5;
-        const p2y = Math.min(VH - 120, Math.max(180, sr.top + sr.height * 0.5));
-
-        // Cubic Bezier sweeps wide down the open right channel past Section 2's
-        // centered title & tab pills, then hooks cleanly leftward BELOW the tab bar onto s2ActorAnchor!
-        const rightLane = Math.min(VW - 88, Math.max(p0x + 120, VW * 0.8));
-        const c1x = rightLane;
-        const c1y = p0y + (p2y - p0y) * 0.35;
-        const c2x = rightLane;
-        const c2y = Math.max(p2y + 24, VH * 0.62);
-
-        const t = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
-        const inv = 1 - t;
-
-        const x =
-          inv * inv * inv * p0x +
-          3 * inv * inv * t * c1x +
-          3 * inv * t * t * c2x +
-          t * t * t * p2x;
-        const y =
-          inv * inv * inv * p0y +
-          3 * inv * inv * t * c1y +
-          3 * inv * t * t * c2y +
-          t * t * t * p2y;
-
-        const dx =
-          3 * inv * inv * (c1x - p0x) +
-          6 * inv * t * (c2x - c1x) +
-          3 * t * t * (p2x - c2x);
-        const dy =
-          3 * inv * inv * (c1y - p0y) +
-          6 * inv * t * (c2y - c1y) +
-          3 * t * t * (p2y - c2y);
-        const speed = Math.hypot(dx, dy);
-        const lean = Math.max(-22, Math.min(22, (dx / Math.max(120, speed)) * 22));
-        const stretch = Math.sin(p * Math.PI) * 0.14;
-        const sx = 1 - stretch * 0.58;
-        const sy = 1 + stretch;
-
-        // Scale matches Hero size (1.0) -> gracefully adjusts to Section 2 size (~0.88)
-        const baseScale = 1.0 - t * 0.12;
-
-        actorEl.style.opacity = '1';
-        actorEl.style.transform = `translate3d(${(x - 46).toFixed(1)}px, ${(y - 52).toFixed(1)}px, 0) rotate(${lean.toFixed(1)}deg) scale(${(sx * baseScale).toFixed(3)}, ${(sy * baseScale).toFixed(3)})`;
-
-        if (Math.hypot(x - lastX, y - lastY) > 6) {
-          emitTrail(x, y, x - lastX, y - lastY);
-          lastX = x;
-          lastY = y;
-        }
-
-        setPhase('flying', x, y);
-      },
-      onLeaveBack: () => {
-        actorEl.style.opacity = '0';
-        setPhase('hero');
-      },
-      onLeave: () => {
-        actorEl.style.opacity = '0';
-        setPhase('landed');
-      },
+      trigger: scenesSec,
+      start: 'top 72%',
+      onEnter: () => launchLeap('scenes'),
+      onLeaveBack: () => launchLeap('hero'),
     });
 
     return () => {
       st.kill();
-      actorEl.style.opacity = '0';
-      setPhase('hero');
+      activeTween?.kill();
+      actorEl!.style.opacity = '0';
+      location = 'hero';
+      broadcast('hero', 'scenes');
     };
   });
 }
@@ -287,7 +307,6 @@ export function init3DOrbit() {
         bestIdx = i;
       }
       const cosT = Math.cos(theta);
-      // depth 0 = far back top, 1 = front spotlight bottom
       const depth = (sinT + 1) * 0.5;
       const x = cosT * rx;
       const y = sinT * ry;
@@ -316,9 +335,7 @@ export function init3DOrbit() {
       state.angle += dt * 0.22;
     }
     layout3D();
-    if (!reduced) {
-      rafId = requestAnimationFrame(tick);
-    }
+    if (!reduced) rafId = requestAnimationFrame(tick);
   }
 
   function start() {
@@ -344,48 +361,34 @@ export function init3DOrbit() {
   );
   io.observe(stage);
 
-  stage.addEventListener('mouseenter', () => {
-    state.hovered = true;
-  });
-  stage.addEventListener('mouseleave', () => {
-    state.hovered = false;
-  });
+  stage.addEventListener('mouseenter', () => { state.hovered = true; });
+  stage.addEventListener('mouseleave', () => { state.hovered = false; });
   window.addEventListener('resize', layout3D, { passive: true });
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) stop();
     else start();
   });
 
-  // Clicking any chip rotates it smoothly to the front bottom spotlight (theta = PI/2)
   chips.forEach((ch, idx) => {
     ch.addEventListener('click', () => {
       const targetAngle = Math.PI * 0.5 - (idx / N) * Math.PI * 2;
-      // Find shortest angular delta
       let delta = ((targetAngle - state.angle + Math.PI) % (Math.PI * 2)) - Math.PI;
       if (delta < -Math.PI) delta += Math.PI * 2;
       if (reduced) {
         state.angle += delta;
         layout3D();
       } else {
-        gsap.to(state, {
-          angle: state.angle + delta,
-          duration: 0.85,
-          ease: 'power3.out',
-          onUpdate: layout3D,
-        });
+        gsap.to(state, { angle: state.angle + delta, duration: 0.85, ease: 'power3.out', onUpdate: layout3D });
       }
     });
   });
 
-  // Mode tab switches spin the orbit cleanly into the new ecosystem set
   btns.forEach((btn, idx) => {
     btn.addEventListener('click', () => {
       const tab = tabs[idx];
       if (!tab) return;
       btns.forEach((b, i) => b.setAttribute('aria-selected', i === idx ? 'true' : 'false'));
-      chips.forEach((ch, ci) => {
-        ch.textContent = tab.chips[ci] || '';
-      });
+      chips.forEach((ch, ci) => { ch.textContent = tab.chips[ci] || ''; });
       if (desc) desc.textContent = tab.desc;
       if (cmdText) cmdText.textContent = tab.cmd;
       if (copyBtn) copyBtn.setAttribute('data-copy', tab.cmd);
@@ -395,12 +398,7 @@ export function init3DOrbit() {
         if (sp) sp.textContent = tab.moreLabel;
       }
       if (!reduced) {
-        gsap.to(state, {
-          angle: state.angle + Math.PI * 0.65,
-          duration: 0.9,
-          ease: 'power3.out',
-          onUpdate: layout3D,
-        });
+        gsap.to(state, { angle: state.angle + Math.PI * 0.65, duration: 0.9, ease: 'power3.out', onUpdate: layout3D });
       } else {
         layout3D();
       }

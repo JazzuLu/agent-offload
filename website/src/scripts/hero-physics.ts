@@ -75,7 +75,7 @@ export function initHeroPhysics() {
   const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
   let FXW = 700;
-  let FXH = 460;
+  let FXH = 440;
 
   function resizeFx() {
     const r = stage!.getBoundingClientRect();
@@ -89,16 +89,16 @@ export function initHeroPhysics() {
   window.addEventListener('resize', resizeFx, { passive: true });
 
   function svgToFx(sx: number, sy: number) {
-    const scale = Math.min(FXW / 700, FXH / 460);
+    const scale = Math.min(FXW / 700, FXH / 440);
     const ox = (FXW - 700 * scale) / 2;
-    const oy = (FXH - 460 * scale) / 2;
+    const oy = (FXH - 440 * scale) / 2;
     return { x: ox + sx * scale, y: oy + sy * scale, scale };
   }
   function clientToSvg(cx: number, cy: number) {
     const r = stage!.getBoundingClientRect();
-    const scale = Math.min(FXW / 700, FXH / 460);
+    const scale = Math.min(FXW / 700, FXH / 440);
     const ox = (FXW - 700 * scale) / 2;
-    const oy = (FXH - 460 * scale) / 2;
+    const oy = (FXH - 440 * scale) / 2;
     return { x: (cx - r.left - ox) / scale, y: (cy - r.top - oy) / scale };
   }
 
@@ -189,7 +189,7 @@ export function initHeroPhysics() {
   });
 
   let particles: Particle[] = [];
-  const FLOOR_Y = 374;
+  const FLOOR_Y = 328;
 
   function spawnSparkles(sx: number, sy: number, count = 8, colors = ['#FDE047', '#A7F3D0', '#FFFFFF', '#FDA4AF'], speed = 115) {
     const p = svgToFx(sx, sy);
@@ -291,14 +291,20 @@ export function initHeroPhysics() {
     window.dispatchEvent(new CustomEvent('ao:hero-atmo', { detail: { atmo } }));
   }
 
-  const HOME_A = { x: 214, y: FLOOR_Y };
-  const HOME_O = { x: 396, y: FLOOR_Y };
+  const HOME_A = { x: 232, y: FLOOR_Y };
+  const HOME_O = { x: 426, y: FLOOR_Y };
 
+  const noiseGroup = document.getElementById('hNoiseGroup');
   let handoffActive = false;
   let handoffGazeY = 0;
   window.addEventListener('ao:handoff-state', ((e: CustomEvent<{ phase: string; prev: string }>) => {
     const phase = e.detail?.phase;
     const prev = e.detail?.prev;
+    if (phase === 'windup') {
+      rigO.squash.kick(-6.4);
+      if (noiseGroup) noiseGroup.style.opacity = '0.16';
+      return;
+    }
     handoffActive = phase === 'flying' || phase === 'landed';
     handoffGazeY = phase === 'flying' ? 1 : 0;
     const vis = handoffActive ? '0' : '1';
@@ -306,11 +312,12 @@ export function initHeroPhysics() {
     shO.setAttribute('opacity', vis);
     spotO.setAttribute('opacity', vis);
     tether.setAttribute('opacity', handoffActive ? '0' : '0.45');
+    if (noiseGroup) noiseGroup.style.opacity = handoffActive ? '0.14' : '1';
     if (phase === 'hero' && prev === 'flying') {
-      rigO.y.kick(-160);
-      rigO.squash.kick(-4.2);
-      spawnPuff(rigO.x.x, FLOOR_Y, 'rgba(255,166,181,0.38)');
-      emitMeshRipple({ nx: 0.72, ny: 0.56, color: 'coral', strength: 13, target: 'hero' });
+      rigO.y.kick(-170);
+      rigO.squash.kick(-4.6);
+      spawnPuff(rigO.x.x, FLOOR_Y, 'rgba(255,166,181,0.4)');
+      spawnSparkles(rigO.x.x, FLOOR_Y - 62, 6, ['#FDE047', '#FFFFFF', '#FDA4AF'], 100);
     }
   }) as EventListener);
 
@@ -345,25 +352,25 @@ export function initHeroPhysics() {
 
   const kvTiles = [0, 1, 2, 3].map((i) => ({
     el: document.getElementById(`hKv${i}`)!,
-    bx: 72,
-    by: 231.5 + i * 31,
-    x: new Spring(72, 180, 16),
-    y: new Spring(231.5 + i * 31, 180, 16),
+    bx: 82,
+    by: 194 + i * 32,
+    x: new Spring(82, 180, 16),
+    y: new Spring(194 + i * 32, 180, 16),
     scale: new Spring(1, 220, 14),
   }));
   const kvBonus = {
     el: document.getElementById('hKvBonus')!,
-    x: new Spring(72, 170, 14),
-    y: new Spring(175, 190, 13),
+    x: new Spring(82, 170, 14),
+    y: new Spring(148, 190, 13),
     scale: new Spring(0, 240, 13),
   };
 
   const nfDefs = [
-    { el: document.getElementById('hNf0')!, bx: 548, by: 120, rot: -5, phase: 0.2 },
-    { el: document.getElementById('hNf1')!, bx: 586, by: 170, rot: 6, phase: 1.5 },
-    { el: document.getElementById('hNf2')!, bx: 542, by: 226, rot: -4, phase: 2.8 },
-    { el: document.getElementById('hNf3')!, bx: 584, by: 278, rot: 7, phase: 4.1 },
-    { el: document.getElementById('hNf4')!, bx: 550, by: 330, rot: -5, phase: 5.0 },
+    { el: document.getElementById('hNf0')!, bx: 576, by: 96, rot: -5, phase: 0.2 },
+    { el: document.getElementById('hNf1')!, bx: 614, by: 146, rot: 5, phase: 1.5 },
+    { el: document.getElementById('hNf2')!, bx: 570, by: 202, rot: -4, phase: 2.8 },
+    { el: document.getElementById('hNf3')!, bx: 612, by: 254, rot: 6, phase: 4.1 },
+    { el: document.getElementById('hNf4')!, bx: 578, by: 304, rot: -4, phase: 5.0 },
   ];
   const nfState = nfDefs.map((d) => ({
     x: new Spring(d.bx, 115, 13),
@@ -583,18 +590,18 @@ export function initHeroPhysics() {
       }, 1360));
 
       timers.push(window.setTimeout(() => {
-        capRig.x.target = 72;
-        capRig.y.target = 200;
+        capRig.x.target = 82;
+        capRig.y.target = 162;
         capRig.scale.target = 0;
         rigA.squash.kick(4.2);
         rigA.y.kick(-135);
         rigA.happyUntil = tNow + 2.8;
 
-        kvBonus.x.snap(72);
-        kvBonus.y.snap(162);
+        kvBonus.x.snap(82);
+        kvBonus.y.snap(130);
         kvBonus.scale.snap(0.2);
         kvBonus.el.setAttribute('opacity', '1');
-        kvBonus.y.target = 200;
+        kvBonus.y.target = 162;
         kvBonus.scale.target = 1;
         kvBonus.y.kick(190);
 
@@ -604,9 +611,9 @@ export function initHeroPhysics() {
         kvSubRect?.setAttribute('stroke', 'rgba(253,224,71,0.58)');
         hud.kvTarget = 97.8;
         setAtmosphere('boost');
-        spawnSparkles(72, 200, 12, ['#FDE047', '#34D399', '#FFFFFF'], 140);
+        spawnSparkles(82, 162, 12, ['#FDE047', '#34D399', '#FFFFFF'], 140);
         spawnPuff(HOME_O.x - 18, FLOOR_Y, 'rgba(255,255,255,0.4)');
-        emitMeshRipple({ nx: 0.56, ny: 0.54, color: 'mint', strength: 18, target: 'hero' });
+        emitMeshRipple({ nx: 0.56, ny: 0.5, color: 'mint', strength: 18, target: 'hero' });
         playTone('bling');
         if (receiptEl) receiptEl.textContent = cfg.receiptDone;
         rigO.x.target = HOME_O.x;
@@ -636,9 +643,9 @@ export function initHeroPhysics() {
         kvSub.textContent = '0/4 COLD!';
         kvTiles.forEach((t) => t.el.setAttribute('opacity', '0'));
 
-        spawnShards(72, 278);
-        spawnRing(72, 278, '#38bdf8');
-        emitMeshRipple({ nx: 0.56, ny: 0.52, color: 'ice', strength: 24, target: 'hero' });
+        spawnShards(82, 240);
+        spawnRing(82, 240, '#38bdf8');
+        emitMeshRipple({ nx: 0.56, ny: 0.5, color: 'ice', strength: 24, target: 'hero' });
         playTone('shatter');
 
         mouthA.setAttribute('d', 'M-14 -32 Q-6.5 -39 1 -32');
@@ -748,16 +755,83 @@ export function initHeroPhysics() {
     else startLoop();
   });
 
-  restoreFiles(true);
-  if (!reducedMotion) {
+  // ==================== CHOREOGRAPHED 1.15s HERO OPENING ENTRANCE ====================
+  if (reducedMotion) {
+    restoreFiles(true);
+  } else {
+    // Prepare clean stage before opening sequence
+    rigA.y.snap(HOME_A.y - 36);
+    rigA.y.target = HOME_A.y;
+    rigA.squash.snap(1.4);
+    nodeA.setAttribute('opacity', '0');
+
+    rigO.x.snap(610);
+    rigO.y.snap(64);
+    rigO.x.target = 610;
+    rigO.y.target = 64;
+    nodeO.setAttribute('opacity', '0');
+    shO.setAttribute('opacity', '0');
+    tether.setAttribute('opacity', '0');
+
+    kvTiles.forEach((t) => {
+      t.scale.snap(0.01);
+      t.el.setAttribute('opacity', '0');
+    });
+    nfDefs.forEach((d, i) => {
+      nfState[i].x.snap(d.bx + 90);
+      nfState[i].s.snap(0.2);
+      d.el.setAttribute('opacity', '0');
+    });
+
+    // Beat 1 (120ms): 小A glides gracefully onto stage
     window.setTimeout(() => {
-      if (!userInteracted && visible && !handoffActive) {
-        rigO.y.kick(-270);
-        rigO.squash.kick(4.6);
-        spawnSparkles(HOME_O.x, FLOOR_Y - 78, 6, ['#FDE047', '#FFFFFF', '#FDA4AF'], 100);
-        emitMeshRipple({ nx: 0.72, ny: 0.56, color: 'coral', strength: 13, target: 'hero' });
-      }
-    }, 900);
+      nodeA.setAttribute('opacity', '1');
+      rigA.squash.kick(-3.2);
+      spawnRing(HOME_A.x, FLOOR_Y - 56, '#34d399');
+      spawnSparkles(HOME_A.x, FLOOR_Y - 64, 6, ['#A7F3D0', '#34D399', '#FFFFFF'], 90);
+    }, 120);
+
+    // Beat 2 (200ms..400ms): 4 KV glass crystals light up sequentially bottom -> top
+    [3, 2, 1, 0].forEach((idx, order) => {
+      window.setTimeout(() => {
+        const t = kvTiles[idx];
+        t.el.setAttribute('opacity', '1');
+        t.scale.target = 1;
+        t.scale.kick(3.4);
+        spawnSparkles(t.bx, t.by, 3, ['#A7F3D0', '#FFFFFF'], 60);
+      }, 200 + order * 65);
+    });
+
+    // Beat 3 (460ms): 小O swoops in from upper-right sky -> real elastic landing + mesh coral shockwave!
+    window.setTimeout(() => {
+      if (handoffActive) return;
+      nodeO.setAttribute('opacity', '1');
+      shO.setAttribute('opacity', '0.5');
+      rigO.x.target = HOME_O.x;
+      rigO.y.target = HOME_O.y;
+      rigO.x.kick(-160);
+      rigO.y.kick(220);
+      rigO.squash.kick(4.6);
+      rigO.happyUntil = tNow + 1.35;
+      window.setTimeout(() => {
+        if (handoffActive) return;
+        spawnPuff(HOME_O.x, FLOOR_Y, 'rgba(255,166,181,0.44)');
+        spawnSparkles(HOME_O.x, FLOOR_Y - 40, 9, ['#FDE047', '#FF758F', '#FFFFFF'], 135);
+        emitMeshRipple({ nx: 0.72, ny: 0.52, color: 'coral', strength: 18, target: 'hero' });
+      }, 240);
+    }, 460);
+
+    // Beat 4 (760ms): Floating code noise cards glide smoothly into right orbit + tether illuminates
+    window.setTimeout(() => {
+      if (!handoffActive) tether.setAttribute('opacity', '0.45');
+      nfDefs.forEach((d, i) => {
+        window.setTimeout(() => {
+          nfState[i].x.target = d.bx;
+          nfState[i].s.target = 1;
+          d.el.setAttribute('opacity', '1');
+        }, i * 55);
+      });
+    }, 760);
   }
 
   let lastTs = performance.now();

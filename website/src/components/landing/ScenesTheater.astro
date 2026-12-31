@@ -6,6 +6,7 @@ interface SceneItem {
   caption: string;
   cmd: string;
   receipt: string;
+  isCommand?: boolean;
 }
 
 interface SceneVisualCopy {
@@ -528,26 +529,36 @@ const v = scenes.visual;
               )}
             </div>
 
-            <!-- Whisper-clean single centered caption + subtle command bar (Kalino rhythm!) -->
+            <!-- Whisper-clean single centered caption + accurate CLI or Receipt strip (never puts $ on error codes!) -->
             <div class="scene-footer">
               <p class="scene-caption">{item.caption}</p>
-              <div class="scene-mono-strip">
-                <code><span class="sigil">$</span>{item.cmd}</code>
-                <span class="scene-mono-sep" aria-hidden="true">·</span>
-                <span class="scene-mono-receipt">{item.receipt}</span>
-                <button
-                  type="button"
-                  class="ao-copy-icon sm"
-                  data-copy={item.cmd}
-                  data-done={copyDone}
-                  aria-label={copyAria}
-                  title={copyAria}
-                >
-                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="9" width="13" height="13" rx="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
-                </button>
+              <div class={`scene-mono-strip${item.isCommand === false ? ' is-receipt-only' : ''}`}>
+                {item.isCommand !== false ? (
+                  <>
+                    <code><span class="sigil">$</span>{item.cmd}</code>
+                    <span class="scene-mono-sep" aria-hidden="true">·</span>
+                    <span class="scene-mono-receipt">{item.receipt}</span>
+                    <button
+                      type="button"
+                      class="ao-copy-icon sm"
+                      data-copy={item.cmd}
+                      data-done={copyDone}
+                      aria-label={copyAria}
+                      title={copyAria}
+                    >
+                      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <rect x="9" y="9" width="13" height="13" rx="2" />
+                        <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                      </svg>
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <span class="scene-mono-alert">{item.cmd}</span>
+                    <span class="scene-mono-sep" aria-hidden="true">·</span>
+                    <span class="scene-mono-receipt">{item.receipt}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>
