@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] — 2026-12-31
+
+**Minor Release — Local Web UI Interactive Control Plane, 👍/👎 Empirical Scoring Loop & Mobile/Narrow-Pane Redesign (#273)**
+
+### Added
+- **5-Tab Interactive Control Plane (`scripts/ui.py`, #273, PR #276)**: upgraded `offload.py ui` from a passive viewer into a 5-tab Control Plane (`Overview / Models / Activity / Plugins / System`) with Overview Action Center (degraded models, SPOF fallback warnings, budget ≥80%, pending jobs), north-star `hook_observed_direct_ratio` KPI, `By Model | By Repo` performance breakdown, 3-step empty-state onboarding, and a Plugins `Scenes` catalog sub-view.
+- **Models & Routing Workbench + 7 Tier-A Local Control APIs (`scripts/ui.py`, #273, PR #276)**: added interactive `worker` / `review_pool` / `fast` pool management (1-click Set as Primary, ▲/▼ reorder, add/remove safe cheap models, 1-click 2s Smoke Probe, scan installed models), `fallback.quality_demotion` (`warn` ↔ `auto_same_tier`) switch, Empirical Model Scorecard (`All/Degraded/Trusted/Blocked` filters, `Unblock` leak breaker, 2-click `Reset`), Route Groups cards, and inline/drawer 👍/👎 user feedback (`POST /api/feedback`, `/api/scores/reset`, `/api/scores/unblock`, `/api/pools/update`, `/api/pools/smoke`, `/api/pools/discover`, `/api/routing/prefs`) protected by loopback Host/Origin checks, CSRF header token, `platform_io.file_lock`, and code-enforced flagship blocking.
+- **Mobile & IDE Narrow-Pane Redesign (`<640px`, #273, PR #276)**: added compact single-row mobile header, fixed 5-Tab bottom navigation bar with safe-area insets, `table.mobile-cards` stacked-card layout (zero horizontal overflow at `390×844`), bottom-sheet Detail Drawer (`max-height: 86dvh`), `>=40px` touch targets, `touch-action: manipulation`, and `>=16px` mobile inputs.
+
 ## [2.8.0] — 2026-12-31
 
 **Minor Release — `agentoffload.dev` v5 Living Gravity Theater Overhaul + Unified Local Dashboard & Single-Instance Auto-Start Daemon (#268, #270)**
