@@ -1,6 +1,6 @@
 ---
 import ssot from '../data/ssot.json';
-import '../styles/landing-blueprint.css';
+import PortalTopbar from './PortalTopbar.astro';
 import '../styles/marketplace-blueprint.css';
 
 interface Props {
@@ -163,42 +163,25 @@ const ld = {
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,500;0,600;1,500&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+SC:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <script type="application/ld+json" set:html={safeJson(ld)} />
+    <script is:inline>
+      (() => {
+        try {
+          const star = localStorage.getItem('starlight-theme');
+          const ao = localStorage.getItem('ao-theme');
+          const t = star === 'light' || star === 'dark' ? star : ao === 'light' || ao === 'dark' ? ao : 'dark';
+          document.documentElement.dataset.theme = t;
+        } catch (_) {}
+      })();
+    </script>
   </head>
   <body>
-    <div class="bp-bg" aria-hidden="true"></div>
-    <div class="bp-ruler left" aria-hidden="true"></div>
-    <div class="bp-ruler right" aria-hidden="true"></div>
+    <div class="mp-atmo" aria-hidden="true"></div>
 
-    <header class="site-nav">
-      <div class="nav-inner">
-        <a class="brand" href={homeHref}>
-          <svg class="ao-brand-svg" viewBox="0 0 64 64" width="30" height="30" fill="none" role="img" aria-label="ao logo">
-            <rect x="2" y="2" width="60" height="60" rx="14" fill="var(--bg-elev)" stroke="var(--border-strong)" stroke-width="1.8" />
-            <circle cx="21.5" cy="34" r="9" stroke="var(--fg)" stroke-width="4.4" />
-            <path d="M30.5 23.5V43" stroke="var(--fg)" stroke-width="4.4" stroke-linecap="round" />
-            <circle cx="44.5" cy="34" r="9" stroke="var(--accent)" stroke-width="4.4" />
-            <circle cx="44.5" cy="34" r="2.4" fill="var(--blue)" />
-          </svg>
-          <span>agent-offload</span>
-          <span class="ver-pill">{ssot.tag}</span>
-        </a>
-        <nav class="nav-links" aria-label="Primary">
-          <a href={homeHref}>{copy.navHome}</a>
-          <a href={marketHref} style="color:var(--fg)">{copy.navPlugins}</a>
-          <a href={docsHref}>{copy.navDocs}</a>
-          <a href={submitHref}>{copy.navSubmit}</a>
-          <a href={ssot.repo_url} target="_blank" rel="noopener">GitHub ↗</a>
-        </nav>
-        <div class="nav-actions">
-          <a class="icon-btn" href={altLangHref}>{copy.langSwitch}</a>
-          <button class="icon-btn" id="themeToggle" type="button" aria-label="Toggle theme">◐</button>
-        </div>
-      </div>
-    </header>
+    <PortalTopbar isZh={isZh} active="plugins" altLangHref={altLangHref} repoUrl={ssot.repo_url} />
 
     <main class="mp-main">
       <div class="mp-wrap">
@@ -208,7 +191,7 @@ const ld = {
 
         <section class="mp-detail-grid">
           <div>
-            <div class="mp-eyebrow">{plugin.origin} · {plugin.kind} / {plugin.subtype}</div>
+            <div class="mp-kind-tag">{plugin.origin} · {plugin.kind} / {plugin.subtype}</div>
             <h1 class="mp-title" style="max-width:none">{pName.text}</h1>
             <p class="mp-lead">
               {pSum.text}

@@ -1,0 +1,491 @@
+export type Lang = 'en' | 'zh';
+
+export interface MatrixNodeCopy {
+  code: string;
+  shortLabel: string;
+  title: string;
+  desc: string;
+  cmd: string;
+  receipt: string;
+  guards: string[];
+}
+
+export function getLandingCopy(lang: Lang, version: string, pluginTotal: number, roleCount: number) {
+  const isZh = lang === 'zh';
+
+  const nav = isZh
+    ? {
+        scenes: '场景',
+        routing: '核心机制',
+        ecosystem: '生态',
+        plugins: '插件市场',
+        docs: '文档',
+        langSwitch: 'EN',
+        themeAria: '切换明暗主题',
+        menuAria: '打开导航菜单',
+      }
+    : {
+        scenes: 'Scenes',
+        routing: 'Architecture',
+        ecosystem: 'Ecosystem',
+        plugins: 'Plugins',
+        docs: 'Docs',
+        langSwitch: '中文',
+        themeAria: 'Toggle light and dark theme',
+        menuAria: 'Open navigation menu',
+      };
+
+  const hero = isZh
+    ? {
+        metaTitle: `agent-offload (v${version}) — 保住旗舰缓存，把杂活丢给小O`,
+        metaDesc:
+          '100% Python 标准库零依赖的大脑-手脚（Brain-Hands）任务外包引擎。保住旗舰主脑前缀缓存，用代码级护栏把大仓扫描、盲审与限定编辑交给便宜模型。',
+        h1Line1: '保住旗舰缓存，',
+        h1Accent: '把杂活丢给小O。',
+        lead: '中途切模型会击穿前缀缓存，裸跑子代理会悄悄烧掉旗舰额度。把大仓扫描、盲审与限定编辑交给代码护栏约束的便宜模型，零依赖一键接入。',
+        ctaPrimary: '60 秒接入',
+        cliCmd: 'npx skills add JazzuLu/agent-offload',
+        copyDone: '已复制',
+        copyAria: '复制命令',
+        docsLink: '阅读文档',
+        btnOffload: '⚡ 试试外包噪音',
+        btnSwitch: '❄️ 试试中途切模型',
+        soundOn: '关闭音效',
+        soundOff: '开启音效',
+        kvWarmVal: '96.5% 命中',
+        kvBoostVal: '97.8% 命中',
+        kvColdVal: '0.0% 击穿!',
+        receiptIdle: '前缀缓存 96.5% 命中 · 零第三方依赖 · 实测省流 7.4×',
+        receiptRunning: '小O 正在隔离 85k token 仓内噪音...',
+        receiptDone: 'research → pi/worker · 4.4s · 6.9k tok（实测省流 7.4×）',
+        receiptBroken: '前缀缓存击穿 · 0% 命中 · 整段上下文冷重算',
+        amnesiaText: '我是谁?',
+        billTitle: '冷重算账单',
+        billTag: '烧钱中',
+        billSubSuffix: 'k tok 冷重算',
+        capsuleText: '✓ 3 行核实结论',
+        switchOld: 'Opus / Pro',
+        switchNew: '已切换!',
+      }
+    : {
+        metaTitle: `agent-offload (v${version}) — Keep Your Brain Warm. Offload the Noise.`,
+        metaDesc:
+          'Zero-dependency Python stdlib Brain-Hands offloading engine for Antigravity, Claude Code, Codex, and Cursor. Protect prefix KV cache with code-enforced guardrails.',
+        h1Line1: 'Keep your Brain warm.',
+        h1Accent: 'Offload the noise.',
+        lead: 'Mid-chat model switches shatter prefix cache; bare subagents burn flagships silently. Dispatch repo scans, blind reviews & scoped edits to cheap models under hard guardrails.',
+        ctaPrimary: 'Get Started',
+        cliCmd: 'npx skills add JazzuLu/agent-offload',
+        copyDone: 'Copied',
+        copyAria: 'Copy command',
+        docsLink: 'Read docs',
+        btnOffload: '⚡ Try offloading noise',
+        btnSwitch: '❄️ Try mid-chat switch',
+        soundOn: 'Mute sound',
+        soundOff: 'Enable sound',
+        kvWarmVal: '96.5% WARM',
+        kvBoostVal: '97.8% WARM',
+        kvColdVal: '0.0% COLD!',
+        receiptIdle: 'Prefix KV 96.5% warm · Zero third-party deps · 7.4× leaner',
+        receiptRunning: 'O isolating 85k tokens of repo noise...',
+        receiptDone: 'research → pi/worker · 4.4s · 6.9k tok (7.4× saved)',
+        receiptBroken: 'CACHE SHATTERED · 0% HIT · full prefill recompute',
+        amnesiaText: 'Who am I?',
+        billTitle: 'COLD PREFILL',
+        billTag: 'BURNING',
+        billSubSuffix: 'k tok recompute',
+        capsuleText: '✓ 3 verified lines',
+        switchOld: 'Opus / Pro',
+        switchNew: 'Switched!',
+      };
+
+  const scenes = isZh
+    ? {
+        title: '应用场景',
+        visual: {
+          briefTitle: '✓ 核实简报',
+          savedTag: '省流 7.4×',
+          kvSafeTag: '缓存 0 污染',
+          blindDivider: '隔离盲审沙箱 · 互不可见',
+          workerALabel: '小O-A · 盲审',
+          workerAFind: '1 HIGH · 鉴权绕过',
+          workerBLabel: '小O-B · 交叉',
+          workerBFind: '二次实锤 · 缺签名',
+          roundLabel: 'ROUND 2',
+          roundCap: '硬限 2 轮',
+          guardTag: '代码硬拦 · 0 误伤',
+          repoSafe: '✓ 0 diff · SHA-256 完整',
+          uiCallouts: ['959k 主脑免耗 Token', '92.6% 缓存命中', `${pluginTotal} 内置与官方插件`],
+        },
+        items: [
+          {
+            key: 'research',
+            tab: '噪音扫描',
+            badge: '4.4s · 省流 7.4×',
+            caption: '85k 仓内文件与日志噪音留在便宜沙箱，只提炼 3 行带行号的核实结论送回小A。',
+            cmd: "offload.py run -s research -p '追踪鉴权中间件调用链'",
+            receipt: '⚡ research → pi/worker · 4.4s · 6.9k tok · 只读校验 PASS',
+            isCommand: true,
+          },
+          {
+            key: 'council',
+            tab: '双模盲审',
+            badge: 'max_rounds=2',
+            caption: '两个独立便宜模型互不可见地盲审同一份 Diff，交叉抓出安全漏洞，代码硬限最多 2 轮。',
+            cmd: 'offload.py run -s review-diff --council',
+            receipt: '⚡ review-diff → council(2) · 捕获 1 HIGH · Round-2 PASS',
+            isCommand: true,
+          },
+          {
+            key: 'guard',
+            tab: '只读红线',
+            badge: 'fail-closed · SHA-256',
+            caption: '越权改文件、偷调旗舰模型或重试死循环，直接撞上代码级物理红线弹回，仓库 0 误伤。',
+            cmd: '⛔ 拦截回执：[READ_ONLY_VIOLATION] · src/auth.py SHA-256 完整',
+            receipt: '0 静默升级 · 0 越界写入 · 100% 确定性熔断',
+            isCommand: false,
+          },
+          {
+            key: 'ui',
+            tab: '本地审计台',
+            badge: '127.0.0.1:8765',
+            caption: `按需拉起零依赖本地审计面板，实时观测省流漏斗、任务链路与 ${pluginTotal} 个内置及官方插件。`,
+            cmd: 'offload.py ui  # http://127.0.0.1:8765',
+            receipt: `⚡ local UI · 0 第三方依赖 · ${pluginTotal} 插件 / ${roleCount} 角色就绪`,
+            isCommand: true,
+          },
+        ],
+      }
+    : {
+        title: 'Live Offload Theater',
+        visual: {
+          briefTitle: '✓ VERIFIED BRIEF',
+          savedTag: '7.4× LEANER',
+          kvSafeTag: 'KV PURE',
+          blindDivider: 'ISOLATED BLIND SANDBOX',
+          workerALabel: 'O-A · Auditor',
+          workerAFind: '1 HIGH · auth bypass',
+          workerBLabel: 'O-B · Verifier',
+          workerBFind: 'Confirmed · sig skip',
+          roundLabel: 'ROUND 2',
+          roundCap: 'max=2 cap',
+          guardTag: 'HARD GATE · 0 DRIFT',
+          repoSafe: '✓ 0 diff · SHA-256 OK',
+          uiCallouts: ['959k Brain Tokens Saved', '92.6% Cache Hit', `${pluginTotal} Built-in & Official Plugins`],
+        },
+        items: [
+          {
+            key: 'research',
+            tab: 'Noise Scan',
+            badge: '4.4s · 7.4× leaner',
+            caption: '85k tokens of repo noise stay inside a cheap sandbox; only 3 verified file:line facts reach Brain.',
+            cmd: "offload.py run -s research -p 'Trace auth middleware flow'",
+            receipt: '⚡ research → pi/worker · 4.4s · 6.9k tok · RO-guard PASS',
+            isCommand: true,
+          },
+          {
+            key: 'council',
+            tab: 'Blind Council',
+            badge: 'max_rounds=2',
+            caption: 'Two independent cheap models blind-audit the same diff, catching real security bugs under a hard 2-round cap.',
+            cmd: 'offload.py run -s review-diff --council',
+            receipt: '⚡ review-diff → council(2) · caught 1 HIGH · Round-2 PASS',
+            isCommand: true,
+          },
+          {
+            key: 'guard',
+            tab: 'Hard Guardrails',
+            badge: 'fail-closed · SHA-256',
+            caption: 'Unauthorized edits, silent flagship leaks, and retry loops bounce off code-enforced gates with zero repo drift.',
+            cmd: '⛔ Gate Receipt: [READ_ONLY_VIOLATION] · src/auth.py SHA-256 OK',
+            receipt: '0 silent upgrades · 0 stray writes · deterministic fail-closed',
+            isCommand: false,
+          },
+          {
+            key: 'ui',
+            tab: 'Local Audit UI',
+            badge: '127.0.0.1:8765',
+            caption: `Launch an on-demand zero-dep local dashboard for token savings, trace chains, and ${pluginTotal} built-in & official plugins.`,
+            cmd: 'offload.py ui  # http://127.0.0.1:8765',
+            receipt: `⚡ local UI · 0 third-party deps · ${pluginTotal} plugins / ${roleCount} roles`,
+            isCommand: true,
+          },
+        ],
+      };
+
+  const routing = isZh
+    ? {
+        sectionTitle: '核心机制',
+        band1Title: '5ms 智能分流：主脑做决策，杂活全外包',
+        band1Sub: '本地毫秒级判定任务归属，零额外大模型开销；复杂灰区根据近两周实测可靠度自动解锁直派。点击节点或拖动滑块实测。',
+        archLink: '阅读冷热双路径架构 →',
+        matrixLink: '完整 2×2 兼容矩阵 →',
+        xHigh: '高噪音 / 多文件 →',
+        xLow: '← 低噪音',
+        yHigh: '▲ 高判断（主脑留守）',
+        yLow: '▼ 可机械验证',
+        qTopLeft: 'Q2 · 主脑留守',
+        qBottomLeft: 'Q3 · 极小直办',
+        qBottomRight: 'Q4 · 默认外包',
+        betaLabel: '历史实测分 (Beta)',
+        trustedLabel: 'G-trusted · 解锁直派',
+        splitLabel: 'G-split · 先拆再派',
+        band2Title: '代码级零信任，不靠 Prompt 祈祷',
+        band2Sub: '只读场景用文件树 SHA-256 机械验真，写操作用白名单锁死路径，任何偷调旗舰或卡死循环直接代码熔断拦回。',
+        band2Link: '查看全部机械护栏 →',
+        band2Pills: ['SHA-256 只读验真', 'max_rounds=2 硬限', '零静默升级旗舰'],
+        band2Diagram: {
+          zoneLabel: '旗舰主脑安全域 · 前缀缓存锁定',
+          workerLabel: '便宜模型沙箱',
+          blockedLabel: '物理拦截',
+          blockedList: ['偷调旗舰模型', '越权修改仓库', '无限重试死循环'],
+        },
+        nodes: {
+          l1: {
+            code: 'L1-noise · 默认外包',
+            shortLabel: '噪音扫描',
+            title: '多文件只读扫描 / 日志排障 / 事实核查',
+            desc: '读 >2 文件或 >200 行源码，派给只读便宜模型，阻止仓内噪音冲刷小A 前缀缓存。',
+            cmd: "offload.py run -s research -p '追踪鉴权调用链'",
+            receipt: '⚡ research → pi/worker · 4.4s · 6.9k tok · [L1-noise]',
+            guards: ['防探索刷屏', 'SHA-256 只读核查', '防编造路径'],
+          },
+          l2: {
+            code: 'L2-exec · 默认外包',
+            shortLabel: '限定编辑',
+            title: '可机械验证的限定编辑与单测闭环',
+            desc: '用 --files 锁死改写白名单，用 --verify-cmd 跑单测验真，越界即代码熔断拦回。',
+            cmd: "offload.py run -s exec --files src/a.py --verify-cmd 'pytest -q'",
+            receipt: '⚡ exec → pi/worker · 28s · [L2-exec] · 14 passed',
+            guards: ['白名单越界拦截', '最多 2 轮硬限', '防卡死熔断'],
+          },
+          l0: {
+            code: 'L0-tiny · 主脑直办',
+            shortLabel: '极小直办',
+            title: '极小无歧义动作（交接成本 > 执行成本）',
+            desc: '单次 git status 或 ≤10 行修改由小A 直办；15 分钟连续改多个文件自动提醒外包。',
+            cmd: '# 主脑直接处理 — 零子进程开销',
+            receipt: '⚡ brain-direct · [L0-tiny] · 1/4',
+            guards: ['连续直改漂移提醒', '去重不刷屏'],
+          },
+          l3: {
+            code: 'L3-arch · 旗舰留守',
+            shortLabel: '架构决策',
+            title: '架构权衡 / 并发安全 / 核心文风与一手 PRD',
+            desc: '验证成本等于亲自解决的任务必须留在旗舰主脑，避免便宜模型有损压缩丢掉上下文骨架。',
+            cmd: '# 主脑直接通读一手文档 — 零有损压缩',
+            receipt: '⚡ brain-direct · [L3-arch] · primary read',
+            guards: ['一手文档直读保护', '重大权衡升回主脑'],
+          },
+          gray: {
+            code: 'G-split / G-trusted · 动态灰区',
+            shortLabel: '动态灰区',
+            title: '高噪音 + 高判断：默认先拆，实测高分才直派',
+            desc: '默认拆为「外包收集 → 主脑决策 → 限定执行」；仅近两周历史实测达标（≥80 分）时解锁直派。',
+            cmd: "offload.py run -s independent-plan -p '盲拟缓存重构方案'",
+            receipt: '⚡ gray-zone · beta=72 < 80 → [G-split]',
+            guards: ['14 天衰减实测分', '灰区独立统计', '零静默升级旗舰'],
+          },
+        } as Record<string, MatrixNodeCopy>,
+      }
+    : {
+        sectionTitle: 'Core Architecture',
+        band1Title: '5ms Smart Routing: Brain Decides, O Grinds',
+        band1Sub: 'Local millisecond routing with zero extra LLM calls; complex gray zones unlock direct offload strictly when recent scores hit ≥80.',
+        archLink: 'Read hot/cold architecture →',
+        matrixLink: 'Full 2×2 compatibility matrix →',
+        xHigh: 'High Noise / Multi-File →',
+        xLow: '← Low Noise',
+        yHigh: '▲ High Judgment (Brain)',
+        yLow: '▼ Mechanically Verifiable',
+        qTopLeft: 'Q2 · Brain Only',
+        qBottomLeft: 'Q3 · Direct Tiny',
+        qBottomRight: 'Q4 · Offload First',
+        betaLabel: 'Empirical Score (Beta)',
+        trustedLabel: 'G-trusted · Direct',
+        splitLabel: 'G-split · Split First',
+        band2Title: 'Code-Enforced Trust, Not Prompt Wishes',
+        band2Sub: 'Read-only scenes verify SHA-256 tree integrity, edits lock strict path allowlists, and flagship leaks or retry loops fail closed in code.',
+        band2Link: 'Explore mechanical guardrails →',
+        band2Pills: ['SHA-256 RO Proof', 'max_rounds=2 Cap', 'Zero Silent Upgrades'],
+        band2Diagram: {
+          zoneLabel: 'Flagship Brain Sanctuary · Warm KV',
+          workerLabel: 'Cheap Worker Sandbox',
+          blockedLabel: 'BLOCKED',
+          blockedList: ['Flagship leak', 'Out-of-scope write', 'Infinite retry loop'],
+        },
+        nodes: {
+          l1: {
+            code: 'L1-noise · Offload Default',
+            shortLabel: 'Noise Scan',
+            title: 'Multi-File Scans / Log Triage / Fact-Check',
+            desc: 'Scans >2 files or >200 lines run in read-only cheap workers so noise never bloats Brain.',
+            cmd: "offload.py run -s research -p 'Trace auth call graph'",
+            receipt: '⚡ research → pi/worker · 4.4s · 6.9k tok · [L1-noise]',
+            guards: ['shell_explore_burst', 'SHA-256 RO check', '[UNVERIFIED_PATH]'],
+          },
+          l2: {
+            code: 'L2-exec · Offload Default',
+            shortLabel: 'Scoped Edit',
+            title: 'Scoped Edits & Automated Test Loops',
+            desc: 'Constrained by --files allowlist and verified via --verify-cmd; out-of-scope edits fail closed.',
+            cmd: "offload.py run -s exec --files src/a.py --verify-cmd 'pytest -q'",
+            receipt: '⚡ exec → pi/worker · 28s · [L2-exec] · 14 passed',
+            guards: ['[TRUST_VIOLATION]', 'max_rounds=2', '[STALL_DETECTED]'],
+          },
+          l0: {
+            code: 'L0-tiny · Brain Direct',
+            shortLabel: 'Tiny Direct',
+            title: 'Tiny Unambiguous Actions',
+            desc: 'Single git status or <=10-line edit stays direct; >=4 files in 15m triggers l0_drift.',
+            cmd: '# Brain direct — 0 spawn overhead',
+            receipt: '⚡ brain-direct · [L0-tiny] · 1/4',
+            guards: ['l0_drift guard', 'deduped alerts'],
+          },
+          l3: {
+            code: 'L3-arch · Brain Mandatory',
+            shortLabel: 'Architecture',
+            title: 'Architecture, Security & Primary Specs',
+            desc: 'Tasks where checking equals solving stay uncompressed in your flagship Brain.',
+            cmd: '# Brain direct — primary spec uncompressed',
+            receipt: '⚡ brain-direct · [L3-arch] · primary read',
+            guards: ['Primary-read guard', 'Brain escalation'],
+          },
+          gray: {
+            code: 'G-split / G-trusted · Dynamic Gray Zone',
+            shortLabel: 'Gray Zone',
+            title: 'High Noise + High Judgment: Split Until Proven',
+            desc: 'Splits into gather → decide → execute by default; unlocks direct offload only when 14d score >= 80.',
+            cmd: "offload.py run -s independent-plan -p 'Blind cache refactor proposal'",
+            receipt: '⚡ gray-zone · beta=72 < 80 → [G-split]',
+            guards: ['14d Beta Score', 'Isolated gray bucket', 'Zero silent upgrades'],
+          },
+        } as Record<string, MatrixNodeCopy>,
+      };
+
+  const ecosystem = isZh
+    ? {
+        title: '任意大脑，任意手脚',
+        subtitle: '不绑死供应商、不抢占宿主。点击轨道节点或切换接入方式。',
+        tabs: [
+          {
+            key: 'cli',
+            label: 'CLI-First（默认）',
+            desc: '0 常驻后台进程、0 MCP schema 税，一键把主流宿主接入本机便宜 CLI、HTTP API 与 ACP。',
+            cmd: 'npx skills add JazzuLu/agent-offload',
+            moreLabel: 'CLI 速查手册',
+            moreHref: '/zh/docs/cli-reference/',
+            chips: ['Claude Code', 'Cursor', 'Codex', 'Antigravity', 'pi', 'opencode', 'grok', 'HTTP API', 'ACP'],
+          },
+          {
+            key: 'native',
+            label: '宿主原生子代理',
+            desc: '无需额外 API Key，一条命令编译只读廉价子代理（ao-research / ao-review-diff），自带 SHA-256 防劫持。',
+            cmd: 'offload.py init-host cursor --mode native',
+            moreLabel: '对比三种派发模式',
+            moreHref: '/zh/docs/modes/',
+            chips: ['ao-research', 'ao-review-diff', 'ao-plan', '0 Extra Keys', 'SHA-256 Pin', 'Cursor', 'Claude Code', 'Codex', 'Antigravity'],
+          },
+          {
+            key: 'plugins',
+            label: `插件微内核 (${pluginTotal})`,
+            desc: `已上线 ${pluginTotal} 个内置及官方插件、${roleCount} 个专家角色与免 API 额度 Personal Agent，一行启用。`,
+            cmd: 'offload.py plugin on builtin/ux-ui-reviewer',
+            moreLabel: '浏览插件市场',
+            moreHref: '/zh/plugins/',
+            chips: ['ux-ui-reviewer', 'architect', 'security', 'grok-bot', 'websearch', 'Personal Agents', 'Council', `${pluginTotal} 插件`, `${roleCount} 角色`],
+          },
+        ],
+      }
+    : {
+        title: 'Any Brain. Any Worker.',
+        subtitle: 'Zero vendor lock-in. Click any node on the 3D orbit or switch dispatch modes.',
+        tabs: [
+          {
+            key: 'cli',
+            label: 'CLI-First',
+            desc: '0 idle background daemons, 0 MCP schema tax. Connect your flagship IDE to any local CLI, fast API, or ACP.',
+            cmd: 'npx skills add JazzuLu/agent-offload',
+            moreLabel: 'CLI reference',
+            moreHref: '/docs/cli-reference/',
+            chips: ['Claude Code', 'Cursor', 'Codex', 'Antigravity', 'pi', 'opencode', 'grok', 'HTTP API', 'ACP'],
+          },
+          {
+            key: 'native',
+            label: 'Host-Native',
+            desc: 'Zero extra API keys. Compile read-only cheap native subagents with SHA-256 anti-shadowing.',
+            cmd: 'offload.py init-host cursor --mode native',
+            moreLabel: 'Compare 3 modes',
+            moreHref: '/docs/modes/',
+            chips: ['ao-research', 'ao-review-diff', 'ao-plan', '0 Extra Keys', 'SHA-256 Pin', 'Cursor', 'Claude Code', 'Codex', 'Antigravity'],
+          },
+          {
+            key: 'plugins',
+            label: `Plugins (${pluginTotal})`,
+            desc: `${pluginTotal} built-in & official plugins, ${roleCount} specialist roles, and quota-aware Personal Agents ready in one command.`,
+            cmd: 'offload.py plugin on builtin/ux-ui-reviewer',
+            moreLabel: 'Browse Marketplace',
+            moreHref: '/plugins/',
+            chips: ['ux-ui-reviewer', 'architect', 'security', 'grok-bot', 'websearch', 'Personal Agents', 'Council', `${pluginTotal} Plugins`, `${roleCount} Roles`],
+          },
+        ],
+      };
+
+  const closing = isZh
+    ? {
+        title: '主脑思考，小O 跑腿。',
+        sub: '开源免费、100% Python 标准库零依赖，一条命令即可接入。',
+        wakeHint: '轻点唤醒小A与小O',
+        tabs: [
+          {
+            key: 'cli',
+            label: '命令行',
+            code: 'curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash',
+          },
+          {
+            key: 'ai',
+            label: '让 AI 自己装',
+            code: '请阅读 https://raw.githubusercontent.com/JazzuLu/agent-offload/main/AGENT-INSTALL-PROMPT.md 为我安装并配置 agent-offload：仅向我确认一次便宜 worker/fast 模型绑定与宿主 Hook 设置，随后运行 offload.py doctor 验收并汇报结果。',
+          },
+          {
+            key: 'win',
+            label: 'Windows',
+            code: 'irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1 | iex',
+          },
+        ],
+        ctaDocs: '开始使用',
+        ctaPlugins: '插件市场',
+        footerDocs: '文档',
+        footerPlugins: '插件市场',
+        footerChangelog: '更新日志',
+      }
+    : {
+        title: 'Brain thinks. O grinds.',
+        sub: 'Open-source, 100% Python stdlib zero dependencies. Live in one command.',
+        wakeHint: 'Click to wake A & O',
+        tabs: [
+          {
+            key: 'cli',
+            label: 'Shell',
+            code: 'curl -fsSL https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.sh | bash',
+          },
+          {
+            key: 'ai',
+            label: 'Let AI Install',
+            code: 'Install and configure agent-offload by following https://raw.githubusercontent.com/JazzuLu/agent-offload/main/AGENT-INSTALL-PROMPT.md — ask me once to confirm cheap worker/fast bindings and host hooks, verify with `offload.py doctor`, and summarize.',
+          },
+          {
+            key: 'win',
+            label: 'Windows',
+            code: 'irm https://raw.githubusercontent.com/JazzuLu/agent-offload/main/scripts/install.ps1 | iex',
+          },
+        ],
+        ctaDocs: 'Get Started',
+        ctaPlugins: 'Plugins',
+        footerDocs: 'Docs',
+        footerPlugins: 'Plugins',
+        footerChangelog: 'Changelog',
+      };
+
+  return { isZh, nav, hero, scenes, routing, ecosystem, closing };
+}

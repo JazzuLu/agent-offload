@@ -264,9 +264,14 @@ class PortalSSOTSyncTests(unittest.TestCase):
         self.assertNotIn("16.6", motion)
 
         landing = (ROOT / "website" / "src" / "components" / "LandingPage.astro").read_text(encoding="utf-8")
-        self.assertEqual(landing.count("07 / PLUGIN MICRO-KERNEL & ROLES"), 2)
-        self.assertIn("127.0.0.1:8765", landing)
-        self.assertIn("01 / 07", landing)
+        self.assertIn("HeroTheater", landing)
+        self.assertIn("ScenesTheater", landing)
+        self.assertIn("ArchitectureStage", landing)
+        self.assertIn("EcosystemOrbit", landing)
+        self.assertIn("ClosingCta", landing)
+        scenes_tpl = (ROOT / "website" / "src" / "components" / "landing" / "ScenesTheater.astro").read_text(encoding="utf-8")
+        self.assertIn("127.0.0.1:8765", scenes_tpl)
+        self.assertTrue((ROOT / "website" / "public" / "ao-duo-mascot.svg").is_file())
 
         with tempfile.TemporaryDirectory() as td:
             out_dir = pathlib.Path(td) / "web"

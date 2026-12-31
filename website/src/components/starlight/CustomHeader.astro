@@ -71,13 +71,13 @@ const pluginsLabel = isZh ? '插件市场' : 'Plugins';
   }
 
   .ao-portal-link {
-    font-size: 0.85rem;
+    font-size: 0.87rem;
     font-weight: 500;
     color: var(--sl-color-gray-2);
     text-decoration: none;
     white-space: nowrap;
-    padding: 0.22rem 0.5rem;
-    border-radius: 6px;
+    padding: 0.32rem 0.72rem;
+    border-radius: 999px;
     transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
   }
 
@@ -87,12 +87,15 @@ const pluginsLabel = isZh ? '插件市场' : 'Plugins';
   }
 
   .ao-portal-link-accent {
-    border: 1px solid color-mix(in srgb, var(--sl-color-accent) 55%, var(--sl-color-gray-5));
-    color: var(--sl-color-white);
+    border: 1px solid color-mix(in srgb, var(--sl-color-accent) 42%, transparent);
+    background: var(--sl-color-accent-low);
+    color: var(--sl-color-accent-high);
+    font-weight: 600;
   }
 
   .ao-portal-link-accent:hover {
     border-color: var(--sl-color-accent);
+    color: var(--sl-color-white);
   }
 
   .social-icons::after {
