@@ -6,6 +6,7 @@ Strict leaf module (`LEAF_MODULES` compliant: never imports `jobs`, `runner`, `u
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import pathlib
@@ -14,8 +15,12 @@ from typing import Any
 
 import audit
 import backends
+import catalog
 import platform_io
 import role_pool
+import routing_health
+import routing_scores
+import routing_slos
 
 DEFAULT_UI_PORT = 8765
 DEFAULT_UI_AUTO_START = True
@@ -133,9 +138,13 @@ def _save_config_at(cfg: dict[str, Any], config_path: str | pathlib.Path | None 
     return cfg_p
 
 
-def _effective_forbidden_models(cfg: dict[str, Any]) -> tuple[str, ...]:
-    """Combine built-in/env forbidden rules with cfg.forbidden_models."""
-    base = list(backends.get_forbidden_models())
+def _effective_forbidden_models(
+    cfg: dict[str, Any],
+    *,
+    config_path: str | pathlib.Path | None = None,
+) -> tuple[str, ...]:
+    """Combine built-in/env forbidden rules with cfg.forbidden_models (isolated when config_path is explicit)."""
+    base = list(backends.DEFAULT_FORBIDDEN_MODELS) if config_path is not None else list(backends.get_forbidden_models())
     extra = [
         str(x).strip().lower()
         for x in (cfg.get("forbidden_models") or [])
@@ -422,8 +431,8 @@ def update_routing_prefs(
     config_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
     """Atomically persist safe routing fallback preferences."""
-    if quality_demotion not in ("warn", "auto_same_tier"):
-        raise ValueError("quality_demotion must be 'warn' or 'auto_same_tier'")
+    if quality_demotion not in ("off", "warn", "auto_same_tier"):
+        raise ValueError("quality_demotion must be 'off', 'warn', or 'auto_same_tier'")
     cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
     cfg_p.parent.mkdir(parents=True, exist_ok=True)
     with platform_io.file_lock(cfg_p.with_suffix(".lock")):
@@ -433,5 +442,460 @@ def update_routing_prefs(
         cfg["fallback"] = fb_sec
         _save_config_at(cfg, config_path)
     return {"ok": True, "routing_prefs": {"quality_demotion": quality_demotion}}
+
+
+class OptimizePlanStaleError(RuntimeError):
+    """Raised when POST /api/optimize/apply receives a stale plan_hash."""
+
+
+def _candidate_id_str(cand: dict[str, Any]) -> str:
+    if cand.get("group_id"):
+        return f"group:{cand['group_id']}"
+    return f"{cand.get('backend', '')}:{cand.get('model', '')}"
+
+
+def _config_file_sha256(config_path: str | pathlib.Path | None = None) -> str:
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    if not cfg_p.is_file():
+        return hashlib.sha256(b"{}").hexdigest()
+    try:
+        return hashlib.sha256(cfg_p.read_bytes()).hexdigest()
+    except OSError:
+        return hashlib.sha256(b"{}").hexdigest()
+
+
+def _save_config_with_backup(cfg: dict[str, Any], config_path: str | pathlib.Path | None = None) -> pathlib.Path:
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    if cfg_p.is_file():
+        try:
+            bak = cfg_p.with_suffix(".json.bak")
+            _atomic_write_text(bak, cfg_p.read_text(encoding="utf-8"), private=True)
+        except OSError:
+            pass
+    return _save_config_at(cfg, cfg_p)
+
+
+def update_routing_pin_from_ui(
+    scene: str,
+    candidate: str | None = None,
+    *,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Set or clear a scene-scoped `routing_pins.<scene>` entry safely."""
+    clean_sc = str(scene or "").strip().lower().split("@", 1)[0]
+    if not clean_sc or len(clean_sc) > 64:
+        raise ValueError("invalid scene name")
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    with platform_io.file_lock(cfg_p.with_suffix(".lock")):
+        cfg = _load_config_at(config_path)
+        pins = dict(cfg.get("routing_pins") or {}) if isinstance(cfg.get("routing_pins"), dict) else {}
+        cand_str = str(candidate or "").strip()
+        if not cand_str:
+            pins.pop(clean_sc, None)
+        else:
+            forbidden = _effective_forbidden_models(cfg)
+            safe, skipped = role_pool.filter_safe_pool_entries([cand_str], forbidden=forbidden, user_config=cfg)
+            if not safe or skipped:
+                raise ValueError(f"blocked or invalid pin candidate: {cand_str}")
+            pins[clean_sc] = cand_str
+        if pins:
+            cfg["routing_pins"] = pins
+        else:
+            cfg.pop("routing_pins", None)
+        _save_config_with_backup(cfg, config_path)
+    return {"ok": True, "scene": clean_sc, "pin": str(candidate or "").strip(), "routing_pins": pins}
+
+
+def reset_slo_window_from_ui(
+    *,
+    target_key: str | None = None,
+    scene: str | None = None,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Advance non-destructive SLO diagnostic reset watermark (preserves audit.jsonl & leak breakers)."""
+    res = routing_health.set_reset_watermark(target_key, scene=scene, state_dir=state_dir, now=now)
+    if target_key:
+        try:
+            routing_scores.reset_scores(
+                target_key,
+                bucket=scene or None,
+                preserve_leak_breaker=True,
+                state_dir=state_dir,
+                now=now,
+            )
+        except Exception:
+            pass
+    else:
+        try:
+            routing_scores.reset_scores(None, preserve_leak_breaker=True, state_dir=state_dir, now=now)
+        except Exception:
+            pass
+    return res
+
+
+def compute_optimize_plan(
+    *,
+    cwd: str | None = None,
+    state_dir: str | pathlib.Path | None = None,
+    config_path: str | pathlib.Path | None = None,
+    slo_rows: list[dict[str, Any]] | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Compute a deterministic, previewable Diagnose & Fix plan (pure read-only, zero side effects)."""
+    cfg = _load_config_at(config_path)
+    cfg_sha = _config_file_sha256(config_path)
+    # Match ui_snapshot.py pool resolution (built-in flagship guardrails) so Primary/Backup never diverge!
+    pools = {r: role_pool.get_role_pool(r, cfg) for r in role_pool.ROLE_NAMES}
+    rgs = role_pool.get_route_groups(cfg)
+    pins = role_pool.get_routing_pins(cfg)
+    rows = (
+        list(slo_rows)
+        if slo_rows is not None
+        else routing_slos.compute_slo_rows(user_config=cfg, pools=pools, state_dir=state_dir, now=now)
+    )
+
+    slo_by_key: dict[tuple[str, str], dict[str, Any]] = {
+        (str(r.get("target_key") or ""), str(r.get("scene") or "")): r for r in rows
+    }
+
+    def _backup_is_eligible(cand: dict[str, Any], scene: str, role_key: str) -> tuple[bool, dict[str, Any] | None]:
+        bname = str(cand.get("backend") or "").strip().lower()
+        if role_key in ("worker", "review_pool") and bname == "api":
+            return False, None
+        if cand.get("may_route_to_flagship") is True:
+            return False, None
+        cand_id = _candidate_id_str(cand)
+        safe, skipped = role_pool.filter_safe_pool_entries([cand_id], user_config=cfg)
+        if not safe or skipped:
+            return False, None
+        ov = catalog.get_model_override(cand.get("model"), cfg)
+        is_known_or_group = (
+            cand.get("kind") == "route_group"
+            or bool(ov.get("capability_band"))
+            or bool(catalog.lookup_model(str(cand.get("model") or ""), user_config=cfg).get("known"))
+        )
+        band = str(cand.get("capability_band") or catalog.infer_capability_band(cand.get("model"), user_config=cfg))
+        if is_known_or_group and not routing_scores.band_satisfies_scene(band, scene):
+            return False, None
+        tk = role_pool.candidate_target_key(cand)
+        burl = str(cand.get("base_url") or "").strip()
+        leak_blk, _ = routing_health.is_flagship_leak_blocked(tk, backend=bname, base_url=burl, state_dir=state_dir, now=now)
+        if leak_blk:
+            return False, None
+        in_cd, _, _ = routing_health.is_in_cooldown(tk, state_dir=state_dir, now=now)
+        if in_cd:
+            return False, None
+        b_row = slo_by_key.get((tk, scene))
+        if b_row and b_row.get("status") in ("blocked", "timeout_starved", "flaky_transport", "defect_prone"):
+            return False, b_row
+        return True, b_row
+
+    actions: list[dict[str, Any]] = []
+    advisories: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    seen_adv: set[tuple[str, str]] = set()
+
+    def _add_action(act: dict[str, Any]) -> None:
+        if act["id"] not in seen_ids:
+            seen_ids.add(act["id"])
+            actions.append(act)
+
+    def _add_advisory(adv: dict[str, Any]) -> None:
+        key = (str(adv.get("kind") or ""), str(adv.get("target_key") or ""))
+        if key not in seen_adv:
+            seen_adv.add(key)
+            advisories.append(adv)
+
+    primary_issues = [
+        r
+        for r in rows
+        if r.get("in_active_pool")
+        and r.get("is_primary")
+        and r.get("status") in ("timeout_starved", "flaky_transport", "defect_prone", "blocked")
+    ]
+
+    for r in primary_issues:
+        tk = str(r["target_key"])
+        sc = str(r["scene"])
+        st = str(r["status"])
+        role_key = str(r.get("owned_role") or role_pool.role_for_scene(sc, cfg))
+        pool_entries = pools.get(role_key) or []
+        eff_budget = int(r.get("effective_budget_sec") or 150)
+
+        if st == "blocked":
+            _add_advisory(
+                {
+                    "kind": "safety_blocker",
+                    "target_key": tk,
+                    "scene": sc,
+                    "key": "opt.adv.safetyBlocker",
+                    "params": {"target": tk, "scene": sc},
+                }
+            )
+            continue
+
+        best_backup: dict[str, Any] | None = None
+        best_backup_row: dict[str, Any] | None = None
+        for cand in pool_entries:
+            ctk = role_pool.candidate_target_key(cand)
+            if ctk == tk:
+                continue
+            ok, b_row = _backup_is_eligible(cand, sc, role_key)
+            if not ok:
+                continue
+            if best_backup is None:
+                best_backup, best_backup_row = cand, b_row
+            else:
+                cur_ok = float((b_row or {}).get("ok_rate_pct") or 75.0)
+                prev_ok = float((best_backup_row or {}).get("ok_rate_pct") or 75.0)
+                if cur_ok > prev_ok:
+                    best_backup, best_backup_row = cand, b_row
+
+        if st == "timeout_starved":
+            if best_backup is not None:
+                cid = _candidate_id_str(best_backup)
+                _add_action(
+                    {
+                        "id": f"pin:{sc}:{cid}",
+                        "kind": "pin_fast_scene",
+                        "title_key": "opt.act.pinFastScene",
+                        "params": {"scene": sc, "candidate": cid, "target_key": tk},
+                        "before": f"{tk} @ {sc} ({r.get('timeout_rate_pct', 0)}% timeout)",
+                        "after": f"routing_pins.{sc} = {cid}",
+                        "recommended": True,
+                    }
+                )
+            if eff_budget < 300:
+                if r.get("is_group") and r.get("group_id") in rgs:
+                    gid = str(r["group_id"])
+                    _add_action(
+                        {
+                            "id": f"timeout_group:{gid}:300",
+                            "kind": "raise_group_timeout",
+                            "title_key": "opt.act.raiseGroupTimeout",
+                            "params": {"group_id": gid, "min_timeout_sec": 300, "scene": sc, "target_key": tk},
+                            "before": f"route_groups.{gid}.min_timeout_sec = {eff_budget}s",
+                            "after": f"route_groups.{gid}.min_timeout_sec = 300s (CLI/async)",
+                            "recommended": best_backup is None,
+                        }
+                    )
+                else:
+                    _add_action(
+                        {
+                            "id": f"timeout_scene:{sc}:300",
+                            "kind": "raise_scene_timeout",
+                            "title_key": "opt.act.raiseSceneTimeout",
+                            "params": {"scene": sc, "timeout_sec": 300, "target_key": tk},
+                            "before": f"timeouts.scenes.{sc} = {eff_budget}s",
+                            "after": f"timeouts.scenes.{sc} = 300s (CLI/async)",
+                            "recommended": best_backup is None,
+                        }
+                    )
+            _add_advisory(
+                {
+                    "kind": "mcp_sync_ceiling",
+                    "target_key": tk,
+                    "scene": sc,
+                    "key": "opt.adv.timeoutContract",
+                    "params": {"target": tk, "scene": sc, "budget": eff_budget},
+                }
+            )
+            _add_action(
+                {
+                    "id": f"reset_slo:{tk}:{sc}",
+                    "kind": "reset_slo_window",
+                    "title_key": "opt.act.resetSloWindow",
+                    "params": {"target_key": tk, "scene": sc},
+                    "before": f"{tk} @ {sc} ({r.get('runs', 0)} runs)",
+                    "after": "Fresh SLO window (keeps audit history)",
+                    "recommended": False,
+                }
+            )
+        elif st in ("defect_prone", "flaky_transport"):
+            if best_backup is not None:
+                cid = _candidate_id_str(best_backup)
+                if best_backup_row and best_backup_row.get("status") == "healthy":
+                    _add_action(
+                        {
+                            "id": f"promote:{role_key}:{cid}",
+                            "kind": "promote_healthy_backup",
+                            "title_key": "opt.act.promoteBackup",
+                            "params": {"role": role_key, "candidate": cid, "from_target": tk},
+                            "before": f"{role_key} primary: {tk} ({st})",
+                            "after": f"{role_key} primary: {cid}",
+                            "recommended": True,
+                        }
+                    )
+                else:
+                    _add_action(
+                        {
+                            "id": f"pin:{sc}:{cid}",
+                            "kind": "pin_fast_scene",
+                            "title_key": "opt.act.pinFastScene",
+                            "params": {"scene": sc, "candidate": cid, "target_key": tk},
+                            "before": f"{tk} @ {sc} ({st})",
+                            "after": f"routing_pins.{sc} = {cid}",
+                            "recommended": True,
+                        }
+                    )
+            _add_action(
+                {
+                    "id": f"reset_slo:{tk}:{sc}",
+                    "kind": "reset_slo_window",
+                    "title_key": "opt.act.resetSloWindow",
+                    "params": {"target_key": tk, "scene": sc},
+                    "before": f"{tk} @ {sc} ({r.get('runs', 0)} runs)",
+                    "after": "Fresh SLO window (keeps audit history)",
+                    "recommended": False,
+                }
+            )
+
+    fb_cfg = role_pool.get_fallback_config(cfg)
+    has_group_primary = any(
+        pools.get(r) and pools[r][0].get("kind") == "route_group" for r in role_pool.ROLE_NAMES
+    )
+    if fb_cfg.get("quality_demotion") == "auto_same_tier" and has_group_primary:
+        _add_action(
+            {
+                "id": "demotion:off",
+                "kind": "disable_legacy_demotion",
+                "title_key": "opt.act.disableLegacyDemotion",
+                "params": {"quality_demotion": "off"},
+                "before": "fallback.quality_demotion = auto_same_tier",
+                "after": "fallback.quality_demotion = off (deterministic)",
+                "recommended": True,
+            }
+        )
+
+    hash_payload = {
+        "config_sha256": cfg_sha,
+        "actions": [{"id": a["id"], "kind": a["kind"], "params": a["params"]} for a in actions],
+    }
+    plan_hash = hashlib.sha256(
+        json.dumps(hash_payload, sort_keys=True, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()[:24]
+
+    return {
+        "ok": True,
+        "plan_hash": plan_hash,
+        "actions": actions,
+        "advisories": advisories,
+        "recommended_count": sum(1 for a in actions if a.get("recommended")),
+        "routing_pins": {k: _candidate_id_str(v) for k, v in pins.items()},
+    }
+
+
+def apply_optimize_plan(
+    action_ids: list[str],
+    *,
+    expected_plan_hash: str,
+    cwd: str | None = None,
+    state_dir: str | pathlib.Path | None = None,
+    config_path: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Fail-closed apply of user-selected Diagnose & Fix actions with optimistic plan_hash locking."""
+    if not expected_plan_hash or not isinstance(expected_plan_hash, str):
+        raise ValueError("expected_plan_hash is required")
+    if not isinstance(action_ids, list) or not all(isinstance(x, str) for x in action_ids):
+        raise ValueError("action_ids must be a list of strings")
+
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    applied: list[str] = []
+    skipped: list[str] = []
+    reset_actions: list[dict[str, Any]] = []
+
+    # Hold one lock across fresh plan recompute, hash verify, mutation, and save (zero TOCTOU race).
+    with platform_io.file_lock(cfg_p.with_suffix(".lock")):
+        fresh = compute_optimize_plan(cwd=cwd, state_dir=state_dir, config_path=config_path, now=now)
+        if fresh["plan_hash"] != expected_plan_hash.strip():
+            raise OptimizePlanStaleError("Optimization plan is stale; please refresh and retry.")
+
+        by_id = {a["id"]: a for a in fresh["actions"]}
+        selected = [by_id[aid] for aid in action_ids if aid in by_id]
+        for aid in action_ids:
+            if aid not in by_id:
+                skipped.append(aid)
+
+        cfg_actions = [a for a in selected if a["kind"] != "reset_slo_window"]
+        reset_actions = [a for a in selected if a["kind"] == "reset_slo_window"]
+
+        if cfg_actions:
+            cfg = _load_config_at(config_path)
+            for act in cfg_actions:
+                kind = act["kind"]
+                params = act["params"]
+                if kind == "pin_fast_scene":
+                    sc = str(params.get("scene") or "").strip().lower()
+                    cand = str(params.get("candidate") or "").strip()
+                    safe, bad = role_pool.filter_safe_pool_entries([cand], user_config=cfg)
+                    if not safe or bad:
+                        skipped.append(act["id"])
+                        continue
+                    pins = dict(cfg.get("routing_pins") or {}) if isinstance(cfg.get("routing_pins"), dict) else {}
+                    pins[sc] = cand
+                    cfg["routing_pins"] = pins
+                    applied.append(act["id"])
+                elif kind == "raise_group_timeout":
+                    gid = str(params.get("group_id") or "").strip()
+                    mt = max(15, min(1800, int(params.get("min_timeout_sec") or 300)))
+                    rgs = dict(cfg.get("route_groups") or {}) if isinstance(cfg.get("route_groups"), dict) else {}
+                    if gid in rgs and isinstance(rgs[gid], dict):
+                        gcopy = dict(rgs[gid])
+                        gcopy["min_timeout_sec"] = mt
+                        rgs[gid] = gcopy
+                        cfg["route_groups"] = rgs
+                        applied.append(act["id"])
+                    else:
+                        skipped.append(act["id"])
+                elif kind == "raise_scene_timeout":
+                    sc = str(params.get("scene") or "").strip().lower()
+                    to_sec = max(15, min(1800, int(params.get("timeout_sec") or 300)))
+                    tcfg = dict(cfg.get("timeouts") or {}) if isinstance(cfg.get("timeouts"), dict) else {}
+                    smap = dict(tcfg.get("scenes") or {}) if isinstance(tcfg.get("scenes"), dict) else {}
+                    smap[sc] = to_sec
+                    tcfg["scenes"] = smap
+                    cfg["timeouts"] = tcfg
+                    applied.append(act["id"])
+                elif kind == "promote_healthy_backup":
+                    rk = str(params.get("role") or "")
+                    cand = str(params.get("candidate") or "").strip()
+                    safe, bad = role_pool.filter_safe_pool_entries([cand], user_config=cfg)
+                    if rk not in role_pool.ROLE_NAMES or not safe or bad:
+                        skipped.append(act["id"])
+                        continue
+                    rp = dict(cfg.get("role_pool") or {}) if isinstance(cfg.get("role_pool"), dict) else {}
+                    cur_list = list(rp.get(rk) or [])
+                    new_list = [cand] + [x for x in cur_list if str(x).strip() != cand]
+                    rp[rk] = new_list
+                    cfg["role_pool"] = rp
+                    applied.append(act["id"])
+                elif kind == "disable_legacy_demotion":
+                    fb = dict(cfg.get("fallback") or {}) if isinstance(cfg.get("fallback"), dict) else {}
+                    fb["quality_demotion"] = "off"
+                    cfg["fallback"] = fb
+                    applied.append(act["id"])
+                else:
+                    skipped.append(act["id"])
+            _save_config_with_backup(cfg, config_path)
+
+    for act in reset_actions:
+        params = act["params"]
+        tk = str(params.get("target_key") or "").strip()
+        sc = str(params.get("scene") or "").strip()
+        if not tk:
+            skipped.append(act["id"])
+            continue
+        leak_blk, _ = routing_health.is_flagship_leak_blocked(tk, state_dir=state_dir, now=now)
+        if leak_blk:
+            skipped.append(act["id"])
+            continue
+        reset_slo_window_from_ui(target_key=tk, scene=sc or None, state_dir=state_dir, now=now)
+        applied.append(act["id"])
+
+    return {"ok": True, "applied": applied, "skipped": skipped}
 
 

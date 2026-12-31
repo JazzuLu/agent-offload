@@ -1224,7 +1224,10 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
                 # 1) CSRF rejected without header on all new routes
                 for route in (
                     "/api/feedback",
-                    "/api/scores/reset",
+                    "/api/slo/reset",
+            "/api/optimize/plan",
+            "/api/optimize/apply",
+            "/api/routing/pin",
                     "/api/scores/unblock",
                     "/api/pools/update",
                     "/api/pools/smoke",
@@ -1348,7 +1351,10 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
             "/api/pools/smoke",
             "/api/pools/discover",
             "/api/routing/prefs",
-            "/api/scores/reset",
+            "/api/slo/reset",
+            "/api/optimize/plan",
+            "/api/optimize/apply",
+            "/api/routing/pin",
             "/api/scores/unblock",
             "table.mobile-cards",
             "@media (max-width: 640px)",
@@ -1410,8 +1416,22 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
             ],
             fallback_warnings=[],
         )
-        self.assertEqual(verdict["status"], "action_needed")
+        # #296: Primary degraded WITH a healthy backup in the same pool -> calm amber `attention` (not panic red)
+        self.assertEqual(verdict["status"], "attention")
         self.assertEqual(verdict["primary_action"], "optimize")
+        # Without any backup in the pool -> escalates to red `action_needed`
+        verdict_spof = ui.compute_overview_verdict(
+            stats={"runs_total": 12, "guardrail_catches": {}},
+            budget_summary={"daily": {"usd": 0.25}, "limits": {"daily_usd": 5.0}},
+            jobs_list=[],
+            backends_list=[{"name": "codex", "status": "ready"}],
+            pools={"worker": [{"backend": "codex", "model": "gpt-5.4-mini"}], "review_pool": [], "fast": []},
+            scores_rows=[
+                {"target_key": "ext:codex/gpt-5.4-mini", "bucket": "exec", "score": 38.0, "band": "degraded", "n_eff": 6.0, "flagship_leak_blocked": False},
+            ],
+            fallback_warnings=[],
+        )
+        self.assertEqual(verdict_spof["status"], "action_needed")
         # Worker pool exposes BOTH divergent scene truths (exec degraded + research trusted)
         w_health = verdict["pool_health"]["worker"]
         self.assertEqual(w_health["status"], "degraded")

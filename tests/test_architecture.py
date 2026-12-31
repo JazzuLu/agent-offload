@@ -46,7 +46,9 @@ LEAF_MODULES = frozenset({
     "plugin_rpc.py",
     "prompt_cache.py",
     "role_pool.py",
+    "routing_health.py",
     "routing_scores.py",
+    "routing_slos.py",
     "routing_tune.py",
     "scenes.py",
     "setup_wizard.py",
@@ -159,13 +161,17 @@ class ArchitectureGateTests(unittest.TestCase):
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_routing_scores_strict_leaf_import_allowlist(self) -> None:
-        """Issue #131: routing_scores.py is a strict leaf allowed to import only platform_io & catalog."""
+        """Issue #131/#296: routing_scores & routing_health keep strict leaf allowlists."""
         allowed_local = {"catalog", "platform_io"}
+        allowed_health = {"platform_io", "routing_scores"}
         sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
         violations: list[str] = []
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_scores.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/routing_scores.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_health.py"):
+            if mod in sibling_mods and mod not in allowed_health:
+                violations.append(f"scripts/routing_health.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_prompt_cache_strict_leaf_import_allowlist(self) -> None:

@@ -672,6 +672,18 @@ def create_dashboard_server(
                 self._send_json(200, snap)
                 return
 
+            if path == "/api/optimize/plan":
+                try:
+                    plan = ui_control.compute_optimize_plan(
+                        cwd=cwd,
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, plan)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
             if path == "/api/plugins":
                 snap_p = _collect_plugins_snapshot(config_dir=config_dir, state_root=st_root)
                 self._send_json(200, snap_p)
@@ -711,8 +723,60 @@ def create_dashboard_server(
                 return
             if not self._require_csrf():
                 return
+            last_activity[0] = time.monotonic()
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+
+            if path == "/api/optimize/apply":
+                try:
+                    body = self._read_json_body()
+                    res = ui_control.apply_optimize_plan(
+                        action_ids=body.get("action_ids") if isinstance(body.get("action_ids"), list) else [],
+                        expected_plan_hash=str(body.get("expected_plan_hash") or ""),
+                        cwd=cwd,
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, res)
+                except ui_control.OptimizePlanStaleError as exc:
+                    self._send_json(409, {"ok": False, "error": "plan_stale", "message": str(exc)})
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/slo/reset":
+                try:
+                    body = self._read_json_body()
+                    tk = str(body.get("target_key") or "").strip() or None
+                    sc = str(body.get("scene") or "").strip() or None
+                    res = ui_control.reset_slo_window_from_ui(
+                        target_key=tk,
+                        scene=sc,
+                        state_dir=state_dir,
+                    )
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/routing/pin":
+                try:
+                    body = self._read_json_body()
+                    res = ui_control.update_routing_pin_from_ui(
+                        scene=str(body.get("scene") or ""),
+                        candidate=str(body.get("candidate") or ""),
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
 
             if path.startswith("/api/jobs/") and path.endswith("/cancel"):
                 job_id = urllib.parse.unquote(path[len("/api/jobs/"):-len("/cancel")]).strip("/")

@@ -178,9 +178,42 @@ BREAKER_TTL_SECONDS = 1800
 BREAKER_FAILURE_THRESHOLD = 2
 
 
-def _resolve_scene_default_timeout(scene_spec: Any) -> int:
+def _resolve_scene_default_timeout(
+    scene_spec: Any,
+    *,
+    user_config: dict[str, Any] | None = None,
+    candidate: dict[str, Any] | None = None,
+) -> int:
     from scenes import resolve_scene_default_timeout as _r
-    return _r(scene_spec, DEFAULT_TIMEOUTS)
+    base = _r(scene_spec, DEFAULT_TIMEOUTS)
+    cfg = user_config if isinstance(user_config, dict) else {}
+    tcfg = cfg.get("timeouts") if isinstance(cfg.get("timeouts"), dict) else {}
+    sc_name = str(getattr(scene_spec, "name", "") or "").strip().lower()
+    scenes_map = tcfg.get("scenes") if isinstance(tcfg.get("scenes"), dict) else {}
+    if sc_name and sc_name in scenes_map:
+        try:
+            v = int(scenes_map[sc_name])
+            if 15 <= v <= 1800:
+                base = v
+        except (TypeError, ValueError):
+            pass
+    else:
+        acc = "fast" if sc_name == "fast" else ("write" if getattr(scene_spec, "access", "read") == "write" else "read")
+        if acc in tcfg:
+            try:
+                v = int(tcfg[acc])
+                if 15 <= v <= 1800:
+                    base = v
+            except (TypeError, ValueError):
+                pass
+    if isinstance(candidate, dict) and candidate.get("min_timeout_sec"):
+        try:
+            mt = int(candidate["min_timeout_sec"])
+            if 15 <= mt <= 1800:
+                base = max(base, mt)
+        except (TypeError, ValueError):
+            pass
+    return base
 
 
 def _should_respect_cooldown(user_cfg: dict[str, Any] | None) -> bool:
@@ -940,6 +973,15 @@ def run_offload(
                 # Keep primary-only on write scenes unless pre-mutation check confirms clean workspace.
                 if resolved_scene_access == "write" and candidates:
                     candidates = candidates[:1]
+                if timeout is None and candidates:
+                    try:
+                        timeout = _resolve_scene_default_timeout(
+                            get_scene(scene, cwd=cwd),
+                            user_config=user_cfg,
+                            candidate=candidates[0],
+                        )
+                    except Exception:
+                        pass
 
     budget_res: dict[str, Any] = {"id": None, "path": None}
     completed_try = False

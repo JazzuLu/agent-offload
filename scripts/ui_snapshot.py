@@ -15,6 +15,7 @@ import backends
 import budget
 import jobs
 import role_pool
+import routing_slos
 import scenes
 import ui_control
 import ui_template
@@ -404,11 +405,15 @@ def compute_overview_verdict(
     pools: dict[str, list[dict[str, Any]]],
     scores_rows: list[dict[str, Any]],
     fallback_warnings: list[Any],
+    slo_rows: list[dict[str, Any]] | None = None,
+    user_config: dict[str, Any] | None = None,
+    optimize_plan: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Compute a single 3-second Overview verdict + truthful per-pool scene health."""
+    """Compute a calm, severity-calibrated Overview verdict + truthful 4-channel SLO pool health."""
     ready_cnt = sum(1 for b in backends_list if b.get("status") == "ready")
     runs_total = int(stats.get("runs_total") or 0)
     active_jobs = [j for j in jobs_list if j.get("status") in ("working", "needs_input")]
+    needs_input_jobs = [j for j in jobs_list if j.get("status") == "needs_input"]
     g_map = stats.get("guardrail_catches") or {}
     g_count = sum(int(v or 0) for v in g_map.values()) if isinstance(g_map, dict) else 0
 
@@ -422,44 +427,124 @@ def compute_overview_verdict(
         except (TypeError, ValueError, ZeroDivisionError):
             daily_pct = 0.0
 
+    cfg = user_config if isinstance(user_config, dict) else {}
+    pins = role_pool.get_routing_pins(cfg)
     active_target_keys: set[str] = set()
+    primary_keys_by_role: dict[str, str] = {}
     for _rk in ("worker", "review_pool", "fast"):
-        for _ent in pools.get(_rk) or []:
-            if isinstance(_ent, dict):
-                active_target_keys.add(role_pool.candidate_target_key(_ent))
+        ents = [e for e in (pools.get(_rk) or []) if isinstance(e, dict)]
+        if ents:
+            primary_keys_by_role[_rk] = role_pool.candidate_target_key(ents[0])
+        for _ent in ents:
+            active_target_keys.add(role_pool.candidate_target_key(_ent))
 
     issues: list[dict[str, Any]] = []
-    degraded_rows = [
-        s
-        for s in scores_rows
-        if (s.get("flagship_leak_blocked") or s.get("band") == "degraded")
-        and (not active_target_keys or str(s.get("target_key") or "") in active_target_keys)
-    ]
-    for s in degraded_rows[:4]:
-        if s.get("flagship_leak_blocked"):
-            issues.append(
-                {
-                    "kind": "leak_blocked",
-                    "severity": "err",
-                    "target": str(s.get("target_key") or "-"),
-                    "scene": str(s.get("bucket") or "-"),
-                    "score": float(s.get("score") or 0.0),
-                }
-            )
-        else:
-            issues.append(
-                {
-                    "kind": "degraded",
-                    "severity": "warn",
-                    "target": str(s.get("target_key") or "-"),
-                    "scene": str(s.get("bucket") or "-"),
-                    "score": float(s.get("score") or 0.0),
-                }
-            )
+    advisory_chips: list[dict[str, Any]] = []
+    model_alert_count = 0
+    has_hard_model_blocker = False
+    has_primary_slo_issue = False
+
+    if slo_rows is not None:
+        slo_alerts: list[dict[str, Any]] = []
+        for r in slo_rows:
+            if not r.get("in_active_pool"):
+                continue
+            st = str(r.get("status") or "healthy")
+            if r.get("flagship_leak_blocked") or st == "blocked":
+                slo_alerts.append(r)
+            elif r.get("is_primary") and st in ("timeout_starved", "flaky_transport", "defect_prone"):
+                slo_alerts.append(r)
+
+        model_alert_count = len(slo_alerts)
+        for r in slo_alerts[:4]:
+            st = str(r.get("status") or "")
+            tk = str(r.get("target_key") or "-")
+            sc = str(r.get("scene") or "-")
+            if r.get("flagship_leak_blocked") or st == "blocked":
+                has_hard_model_blocker = True
+                issues.append(
+                    {
+                        "kind": "leak_blocked" if r.get("flagship_leak_blocked") else "safety_blocked",
+                        "severity": "err",
+                        "target": tk,
+                        "scene": sc,
+                        "runs": int(r.get("runs") or 0),
+                    }
+                )
+            else:
+                has_primary_slo_issue = True
+                issues.append(
+                    {
+                        "kind": st,
+                        "severity": "warn",
+                        "target": tk,
+                        "scene": sc,
+                        "runs": int(r.get("runs") or 0),
+                        "timeout_rate_pct": float(r.get("timeout_rate_pct") or 0.0),
+                        "outage_rate_pct": float(r.get("outage_rate_pct") or 0.0),
+                        "defect_rate_pct": float(r.get("defect_rate_pct") or 0.0),
+                        "p90_ms": r.get("p90_ms"),
+                        "contract_fit": str(r.get("contract_fit") or "fit"),
+                    }
+                )
+    else:
+        degraded_rows = []
+        for s in scores_rows:
+            tk = str(s.get("target_key") or "")
+            if active_target_keys and tk not in active_target_keys:
+                continue
+            bkt = str(s.get("bucket") or "")
+            if "@gray" in bkt:
+                continue
+            base_sc = bkt.split("@", 1)[0]
+            if s.get("flagship_leak_blocked"):
+                degraded_rows.append((s, True))
+                continue
+            if s.get("band") == "degraded":
+                owned_rk = role_pool.role_for_scene(base_sc, cfg)
+                if not primary_keys_by_role or primary_keys_by_role.get(owned_rk) == tk:
+                    degraded_rows.append((s, False))
+        model_alert_count = len(degraded_rows)
+        for s, is_leak in degraded_rows[:4]:
+            if is_leak:
+                has_hard_model_blocker = True
+                issues.append(
+                    {
+                        "kind": "leak_blocked",
+                        "severity": "err",
+                        "target": str(s.get("target_key") or "-"),
+                        "scene": str(s.get("bucket") or "-"),
+                        "score": float(s.get("score") or 0.0),
+                    }
+                )
+            else:
+                has_primary_slo_issue = True
+                bkt = str(s.get("bucket") or "").split("@", 1)[0]
+                owned_rk = role_pool.role_for_scene(bkt, cfg)
+                has_backup = len(pools.get(owned_rk) or []) >= 2
+                if not has_backup:
+                    has_hard_model_blocker = True
+                issues.append(
+                    {
+                        "kind": "degraded",
+                        "severity": "warn" if has_backup else "err",
+                        "target": str(s.get("target_key") or "-"),
+                        "scene": str(s.get("bucket") or "-"),
+                        "score": float(s.get("score") or 0.0),
+                    }
+                )
+
     for w in (fallback_warnings or [])[:3]:
-        msg = w if isinstance(w, str) else str(w.get("message") or w.get("code") or "")
-        if msg:
-            issues.append({"kind": "fallback_warning", "severity": "warn", "msg": msg[:140]})
+        code = str(w.get("code") or "") if isinstance(w, dict) else ""
+        msg = w if isinstance(w, str) else str(w.get("message") or code or "")
+        if not msg:
+            continue
+        if code == "flagship_leak_breaker_active":
+            has_hard_model_blocker = True
+            issues.append({"kind": "fallback_warning", "severity": "err", "msg": msg[:140]})
+        else:
+            advisory_chips.append({"kind": "fallback_warning", "severity": "info", "msg": msg[:140]})
+
     if daily_cap and daily_pct >= 80.0:
         issues.append(
             {
@@ -469,19 +554,20 @@ def compute_overview_verdict(
             }
         )
     if g_count > 0:
-        issues.append({"kind": "guardrails", "severity": "warn", "count": g_count})
+        advisory_chips.append({"kind": "guardrails", "severity": "info", "count": g_count})
 
-    # Truthful per-pool scene health for Simple Mode 3 intent cards
     pool_health: dict[str, dict[str, Any]] = {}
     for role_key in ("worker", "review_pool", "fast"):
         entries = list(pools.get(role_key) or [])
         if not entries:
             pool_health[role_key] = {
                 "status": "empty",
+                "diagnosis": "empty",
                 "primary_id": "",
                 "primary_label": "",
                 "backup_count": 0,
                 "scene_lines": [],
+                "pinned_scenes": [],
             }
             continue
         primary = entries[0]
@@ -496,58 +582,108 @@ def compute_overview_verdict(
             else f"{primary.get('backend', '-')}/{primary.get('model', '-')}"
         )
         ptk = role_pool.candidate_target_key(primary)
-        matched = [s for s in scores_rows if str(s.get("target_key") or "") == ptk]
-        # Build truthful per-scene lines (show divergent scenes explicitly!)
         scene_lines: list[dict[str, Any]] = []
-        allowed_scenes = _POOL_SCENES.get(role_key, ())
-        for s in matched:
-            bkt = str(s.get("bucket") or "")
-            base_sc = bkt.split("@", 1)[0]
-            if allowed_scenes and base_sc not in allowed_scenes:
-                continue
-            scene_lines.append(
-                {
-                    "scene": bkt,
-                    "score": round(float(s.get("score") or 0.0), 1),
-                    "band": "blocked" if s.get("flagship_leak_blocked") else str(s.get("band") or "standard"),
-                    "n_eff": round(float(s.get("n_eff") or 0.0), 1),
-                }
-            )
-        scene_lines.sort(
-            key=lambda x: (
-                0 if x["band"] == "blocked" else (1 if x["band"] == "degraded" else (2 if x["band"] == "standard" else 3)),
-                x["score"],
-            )
-        )
-        has_blocked = any(x["band"] == "blocked" for x in scene_lines)
-        has_degraded = any(x["band"] == "degraded" for x in scene_lines)
-        if has_blocked or has_degraded:
-            pstatus = "degraded"
-        elif len(entries) < 2:
-            pstatus = "warn"
+        role_pins: list[dict[str, str]] = []
+        for p_sc, p_cand in pins.items():
+            if role_pool.role_for_scene(p_sc, cfg) == role_key:
+                p_cid = f"group:{p_cand['group_id']}" if p_cand.get("group_id") else f"{p_cand.get('backend','')}:{p_cand.get('model','')}"
+                role_pins.append({"scene": p_sc, "candidate": p_cid})
+
+        if slo_rows is not None:
+            matched_slos = [
+                r
+                for r in slo_rows
+                if r.get("owned_role") == role_key and r.get("is_primary")
+            ]
+            for r in matched_slos:
+                st = str(r.get("status") or "healthy")
+                scene_lines.append(
+                    {
+                        "scene": str(r.get("scene") or "-"),
+                        "status": st,
+                        "band": "blocked" if st == "blocked" else ("degraded" if st in ("timeout_starved", "flaky_transport", "defect_prone") else ("trusted" if st == "healthy" else "standard")),
+                        "ok_rate_pct": float(r.get("ok_rate_pct") or 0.0),
+                        "timeout_rate_pct": float(r.get("timeout_rate_pct") or 0.0),
+                        "p50_ms": r.get("p50_ms"),
+                        "runs": int(r.get("runs") or 0),
+                        "is_pinned": bool(r.get("is_pinned")),
+                        "target_key": str(r.get("target_key") or ptk),
+                    }
+                )
+            _slo_ord = {"blocked": 0, "defect_prone": 1, "flaky_transport": 2, "timeout_starved": 3, "warming_up": 4, "healthy": 5}
+            scene_lines.sort(key=lambda x: (_slo_ord.get(x["status"], 9), x["scene"]))
+            has_blocked = any(x["status"] == "blocked" for x in scene_lines)
+            has_slo_warn = any(x["status"] in ("timeout_starved", "flaky_transport", "defect_prone") for x in scene_lines)
+            if has_blocked:
+                pstatus = "degraded"
+                pdiag = "blocked"
+            elif has_slo_warn:
+                pstatus = "degraded"
+                pdiag = next(x["status"] for x in scene_lines if x["status"] in ("defect_prone", "flaky_transport", "timeout_starved"))
+            elif len(entries) < 2:
+                pstatus = "warn"
+                pdiag = "warn"
+            else:
+                pstatus = "healthy"
+                pdiag = "healthy"
         else:
-            pstatus = "healthy"
+            matched = [s for s in scores_rows if str(s.get("target_key") or "") == ptk]
+            allowed_scenes = _POOL_SCENES.get(role_key, ())
+            for s in matched:
+                bkt = str(s.get("bucket") or "")
+                base_sc = bkt.split("@", 1)[0]
+                if allowed_scenes and base_sc not in allowed_scenes:
+                    continue
+                scene_lines.append(
+                    {
+                        "scene": bkt,
+                        "score": round(float(s.get("score") or 0.0), 1),
+                        "band": "blocked" if s.get("flagship_leak_blocked") else str(s.get("band") or "standard"),
+                        "n_eff": round(float(s.get("n_eff") or 0.0), 1),
+                    }
+                )
+            scene_lines.sort(
+                key=lambda x: (
+                    0 if x["band"] == "blocked" else (1 if x["band"] == "degraded" else (2 if x["band"] == "standard" else 3)),
+                    x["score"],
+                )
+            )
+            has_blocked = any(x["band"] == "blocked" for x in scene_lines)
+            has_degraded = any(x["band"] == "degraded" for x in scene_lines)
+            if has_blocked or has_degraded:
+                pstatus = "degraded"
+                pdiag = "blocked" if has_blocked else "degraded"
+            elif len(entries) < 2:
+                pstatus = "warn"
+                pdiag = "warn"
+            else:
+                pstatus = "healthy"
+                pdiag = "healthy"
+
         pool_health[role_key] = {
             "status": pstatus,
+            "diagnosis": pdiag,
             "primary_id": pid,
             "primary_label": plabel,
             "billing": str(primary.get("billing") or ""),
             "backup_count": max(0, len(entries) - 1),
             "scene_lines": scene_lines[:4],
+            "pinned_scenes": role_pins,
         }
 
+    opt_count = int((optimize_plan or {}).get("recommended_count") or 0)
     if ready_cnt == 0 or (runs_total == 0 and not issues and not active_jobs):
         status = "empty"
         primary_action = "scan"
-    elif any(i.get("severity") == "err" for i in issues) or degraded_rows:
+    elif has_hard_model_blocker or any(i.get("severity") == "err" for i in issues):
         status = "action_needed"
-        primary_action = "optimize"
+        primary_action = "optimize" if opt_count > 0 else "none"
+    elif has_primary_slo_issue or any(i.get("severity") == "warn" for i in issues) or needs_input_jobs:
+        status = "attention"
+        primary_action = "optimize" if (opt_count > 0 or has_primary_slo_issue) else "jobs"
     elif active_jobs:
         status = "attention"
         primary_action = "jobs"
-    elif issues:
-        status = "attention"
-        primary_action = "optimize" if fallback_warnings else "none"
     else:
         status = "healthy"
         primary_action = "none"
@@ -559,7 +695,10 @@ def compute_overview_verdict(
         "total_backends": len(backends_list),
         "active_jobs_count": len(active_jobs),
         "guardrail_catches_total": g_count,
+        "model_alert_count": model_alert_count,
+        "optimize_count": opt_count,
         "issues": issues,
+        "advisories": advisory_chips,
         "pool_health": pool_health,
     }
 
@@ -687,6 +826,19 @@ def collect_dashboard_snapshot(
         row["resolved_model_observable"] = obs_by_tk.get(gtk)
         rg_rows.append(row)
     fb_warnings = role_pool.audit_fallback_readiness(cfg, state_dir=sdir)
+    slo_rows = routing_slos.compute_slo_rows(
+        user_config=cfg,
+        pools=pools,
+        state_dir=sdir,
+        events=raw_events,
+        feedback_map=feedback_applied,
+    )
+    opt_plan = ui_control.compute_optimize_plan(
+        cwd=cwd,
+        state_dir=sdir,
+        config_path=(config_dir / "config.json") if config_dir is not None else None,
+        slo_rows=slo_rows,
+    )
     verdict = compute_overview_verdict(
         stats=stats,
         budget_summary=b_summary,
@@ -695,6 +847,9 @@ def collect_dashboard_snapshot(
         pools=pools,
         scores_rows=scores_rows,
         fallback_warnings=fb_warnings,
+        slo_rows=slo_rows,
+        user_config=cfg,
+        optimize_plan=opt_plan,
     )
     return {
         "window": win,
@@ -713,6 +868,8 @@ def collect_dashboard_snapshot(
         "role_pool": pools,
         "route_groups": rg_rows,
         "scores": scores_rows,
+        "slo_rows": slo_rows,
+        "routing_pins": opt_plan.get("routing_pins") or {},
         "feedback_applied": feedback_applied,
         "breakdowns": breakdowns,
         "routing_prefs": routing_prefs,

@@ -411,7 +411,7 @@ I18N: dict[str, dict[str, str]] = {
         "models.addPlaceholder": "Pick a safe model to add…",
         "models.addBtn": "+ Add",
         "models.poolSaved": "Updated {role} pool",
-        "models.scorecardTitle": "Empirical Model Scorecard",
+        "models.scorecardTitle": "4-Channel SLO Health",
         "models.scoreFilterAll": "All",
         "models.scoreFilterDegraded": "Degraded",
         "models.scoreFilterTrusted": "Trusted",
@@ -455,7 +455,7 @@ I18N: dict[str, dict[str, str]] = {
         "verdict.attentionTitle": "Worth a quick check",
         "verdict.emptyTitle": "Ready to offload in 1 step",
         "verdict.emptySub": "Scan installed cheap models or connect your host IDE to start shielding Brain context.",
-        "verdict.optimizeBtn": "Smart Optimize",
+        "verdict.optimizeBtn": "Diagnose & Fix",
         "verdict.guardrailsChip": "{count} safety catches",
         "verdict.viewCatches": "Inspect catches",
         "models.expertMode": "Expert Mode",
@@ -470,6 +470,59 @@ I18N: dict[str, dict[str, str]] = {
         "models.statusWarn": "No backup",
         "models.statusDegraded": "Needs attention",
         "models.statusEmpty": "Not configured",
+        "models.scoreFilterTimeout": "Timeout-Starved",
+        "models.scoreFilterTransport": "Transport / Defect",
+        "models.scoreFilterHealthy": "Healthy",
+        "models.demotionOff": "Deterministic",
+        "models.deterministicBadge": "Deterministic Priority · Outage Failover Only",
+        "models.pinsLabel": "Scene Pins",
+        "models.pinBadge": "Pinned",
+        "models.unpinBtn": "Unpin",
+        "models.unpinnedToast": "Cleared scene pin for {scene}",
+        "slo.colTarget": "Target",
+        "slo.colScene": "Scene",
+        "slo.colStatus": "SLO Diagnosis",
+        "slo.colSuccess": "Success (N)",
+        "slo.colChannels": "Timeouts / Outages / Defects",
+        "slo.colLatency": "p50 / p90 · Cost",
+        "slo.colActions": "Actions",
+        "slo.status.healthy": "Healthy",
+        "slo.status.warming_up": "Warming Up",
+        "slo.status.timeout_starved": "Timeout-Starved",
+        "slo.status.flaky_transport": "Flaky Transport",
+        "slo.status.defect_prone": "Defect-Prone",
+        "slo.status.blocked": "Blocked",
+        "slo.contract.mcpUnsuitable": "MCP >165s",
+        "slo.contract.tight": "Tight SLA",
+        "slo.resetBtn": "Reset Window",
+        "slo.resetConfirm": "Confirm Reset?",
+        "slo.resetAllBtn": "Reset All Windows",
+        "slo.resetAllConfirm": "Confirm Reset All?",
+        "slo.resetDone": "Reset diagnostic window for {target} (audit history preserved)",
+        "slo.resetAllDone": "Reset all diagnostic windows (audit history preserved)",
+        "slo.issue.timeout_starved": "Timeout-starved: {target} @ {scene} ({rate}% timeout · p90 {p90})",
+        "slo.issue.flaky_transport": "Flaky transport: {target} @ {scene} ({rate}% outages)",
+        "slo.issue.defect_prone": "Defect-prone: {target} @ {scene} ({rate}% defects)",
+        "slo.issue.safety_blocked": "Safety blocked: {target} @ {scene}",
+        "opt.drawerTitle": "Diagnose & Fix",
+        "opt.empty": "All active pools look healthy — no config changes needed.",
+        "opt.applyBtn": "Apply Selected",
+        "opt.applying": "Applying…",
+        "opt.noneSelected": "Select at least one action to apply.",
+        "opt.appliedToast": "Applied {count} fix(es) and persisted to config.",
+        "opt.staleToast": "Plan changed since load — refreshed latest proposals.",
+        "opt.advisoriesTitle": "Read-Only Advisories",
+        "opt.before": "Before",
+        "opt.after": "After",
+        "opt.recommended": "Recommended",
+        "opt.act.pinFastScene": "Pin {scene} to fast backup ({candidate})",
+        "opt.act.raiseGroupTimeout": "Raise CLI/async min timeout for group:{group_id} to {min_timeout_sec}s",
+        "opt.act.raiseSceneTimeout": "Raise CLI/async timeout for {scene} to {timeout_sec}s",
+        "opt.act.promoteBackup": "Promote healthy backup {candidate} to {role} primary",
+        "opt.act.disableLegacyDemotion": "Switch hot path to deterministic priority (disable legacy auto_same_tier)",
+        "opt.act.resetSloWindow": "Reset diagnostic SLO window for {target_key} @ {scene}",
+        "opt.adv.timeoutContract": "{target} @ {scene} repeatedly hits the {budget}s timeout wall. Note: MCP sync is hard-capped at 165s; pin a fast worker for sync or lower upstream thinking effort / use async `start`.",
+        "opt.adv.safetyBlocker": "{target} @ {scene} is blocked by a hard safety/auth rule — audit and unblock manually after fixing the upstream cause.",
         "models.backupsCountOne": "1 backup ready",
         "models.backupsCount": "{count} backups ready",
         "models.noBackup": "Single model (no backup)",
@@ -939,7 +992,7 @@ I18N: dict[str, dict[str, str]] = {
         "models.addPlaceholder": "选择一个廉价模型加入此池…",
         "models.addBtn": "+ 加入",
         "models.poolSaved": "已更新 {role} 模型池",
-        "models.scorecardTitle": "模型经验评分榜",
+        "models.scorecardTitle": "四通道健康诊断（SLO）",
         "models.scoreFilterAll": "全部",
         "models.scoreFilterDegraded": "已退化",
         "models.scoreFilterTrusted": "已信任",
@@ -983,7 +1036,7 @@ I18N: dict[str, dict[str, str]] = {
         "verdict.attentionTitle": "有几项值得留意",
         "verdict.emptyTitle": "1 步开启低成本卸载",
         "verdict.emptySub": "扫描本机廉价模型或接入宿主 IDE，即可开始为主脑节省上下文与额度。",
-        "verdict.optimizeBtn": "智能优化",
+        "verdict.optimizeBtn": "诊断与修复",
         "verdict.guardrailsChip": "{count} 次安全拦截",
         "verdict.viewCatches": "查看拦截",
         "models.expertMode": "专家模式",
@@ -998,6 +1051,59 @@ I18N: dict[str, dict[str, str]] = {
         "models.statusWarn": "缺备选",
         "models.statusDegraded": "需处理",
         "models.statusEmpty": "未配置",
+        "models.scoreFilterTimeout": "超时饥饿",
+        "models.scoreFilterTransport": "故障与缺陷",
+        "models.scoreFilterHealthy": "健康",
+        "models.demotionOff": "确定性(推荐)",
+        "models.deterministicBadge": "确定性优先调度 · 仅故障自动切备选",
+        "models.pinsLabel": "场景固定 Pin",
+        "models.pinBadge": "已固定",
+        "models.unpinBtn": "取消固定",
+        "models.unpinnedToast": "已取消场景 {scene} 的固定绑定",
+        "slo.colTarget": "目标",
+        "slo.colScene": "场景",
+        "slo.colStatus": "诊断状态",
+        "slo.colSuccess": "成功率 (样本)",
+        "slo.colChannels": "超时 / 故障 / 缺陷",
+        "slo.colLatency": "耗时 p50/p90 · 均价",
+        "slo.colActions": "操作",
+        "slo.status.healthy": "健康",
+        "slo.status.warming_up": "预热中",
+        "slo.status.timeout_starved": "超时饥饿",
+        "slo.status.flaky_transport": "传输抖动",
+        "slo.status.defect_prone": "缺陷偏高",
+        "slo.status.blocked": "已拦截",
+        "slo.contract.mcpUnsuitable": "超出 MCP 165s",
+        "slo.contract.tight": "余量偏紧",
+        "slo.resetBtn": "重置窗口",
+        "slo.resetConfirm": "确认重置？",
+        "slo.resetAllBtn": "重置全部窗口",
+        "slo.resetAllConfirm": "确认重置全部？",
+        "slo.resetDone": "已重置 {target} 诊断窗口（保留历史节省统计）",
+        "slo.resetAllDone": "已重置全部诊断窗口（保留历史节省统计）",
+        "slo.issue.timeout_starved": "超时饥饿: {target} @ {scene}（{rate}% 超时 · p90 {p90}）",
+        "slo.issue.flaky_transport": "传输抖动: {target} @ {scene}（{rate}% 故障）",
+        "slo.issue.defect_prone": "缺陷偏高: {target} @ {scene}（{rate}% 缺陷）",
+        "slo.issue.safety_blocked": "安全拦截: {target} @ {scene}",
+        "opt.drawerTitle": "诊断与修复方案",
+        "opt.empty": "当前活跃模型池运行健康，无需变更配置。",
+        "opt.applyBtn": "确认并应用所选方案",
+        "opt.applying": "正在应用…",
+        "opt.noneSelected": "请至少勾选一条要执行的方案。",
+        "opt.appliedToast": "已应用 {count} 项优化并持久化写入配置。",
+        "opt.staleToast": "方案已过期，已为你刷新最新诊断建议。",
+        "opt.advisoriesTitle": "只读建议（不自动改外部配置）",
+        "opt.before": "变更前",
+        "opt.after": "变更后",
+        "opt.recommended": "推荐",
+        "opt.act.pinFastScene": "将 {scene} 场景固定到快备选（{candidate}）",
+        "opt.act.raiseGroupTimeout": "提高路由组 group:{group_id} 的 CLI/异步超时下限至 {min_timeout_sec}s",
+        "opt.act.raiseSceneTimeout": "提高 {scene} 场景的 CLI/异步超时上限至 {timeout_sec}s",
+        "opt.act.promoteBackup": "将健康备选 {candidate} 提升为 {role} 主力",
+        "opt.act.disableLegacyDemotion": "切换为确定性优先调度（关闭旧版 auto_same_tier 自动降级）",
+        "opt.act.resetSloWindow": "重置 {target_key} @ {scene} 的诊断窗口（不删历史流水）",
+        "opt.adv.timeoutContract": "{target} @ {scene} 频繁撞上 {budget}s 超时墙。注意：MCP 同步调用硬顶为 165s，建议为同步场景固定更快的备选模型、调低上游思考档位，或长任务改用异步 `start`。",
+        "opt.adv.safetyBlocker": "{target} @ {scene} 触发了硬安全/鉴权拦截，请排查上游原因后再手动解封。",
         "models.backupsCountOne": "1 个备选待命",
         "models.backupsCount": "{count} 个备选待命",
         "models.noBackup": "单模型运行（无备选）",
@@ -1285,6 +1391,22 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .pool-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; flex-wrap: wrap; }
   .pool-row-model { font-family: var(--mono); font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; word-break: break-word; width: 100%; }
   .turn-bars-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
+  .rm-sublist { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .rm-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 5px; font-family: var(--mono); font-size: 10px; background: var(--panel3); border: 1px solid var(--border); color: var(--muted); }
+  .pin-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 10px; padding: 8px 10px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); font-size: 11.5px; }
+  .pin-chip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 8px; border-radius: 6px; background: var(--accent-soft); border: 1px solid rgba(var(--accent-rgb), 0.35); color: var(--accent-fg); font-family: var(--mono); font-size: 11px; }
+  .pin-chip button { height: 18px; min-height: 18px; width: 18px; padding: 0; border: none; background: transparent; color: inherit; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; border-radius: 4px; }
+  .pin-chip button:hover { background: rgba(var(--err-rgb), 0.2); color: var(--err); }
+  .opt-list { display: flex; flex-direction: column; gap: 10px; margin: 10px 0 14px; }
+  .opt-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; cursor: pointer; }
+  .opt-card:hover { border-color: var(--border-strong); }
+  .opt-card input[type="checkbox"] { margin-top: 3px; flex: 0 0 auto; width: 16px; height: 16px; accent-color: var(--accent); }
+  .opt-body { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .opt-title { font-size: 12.5px; font-weight: 600; color: var(--text); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .opt-diff { font-family: var(--mono); font-size: 11px; color: var(--muted); display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; }
+  .opt-diff .after { color: var(--ok); }
+  .opt-adv-box { border: 1px dashed var(--border-strong); border-radius: 9px; background: var(--panel2); padding: 10px 12px; margin-top: 12px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; color: var(--muted); }
+  .opt-actions-bar { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
   /* Collapsed desktop rail (64px) */
   .app-shell.rail .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
   .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-util-row .auto span:last-child { display: none; }
@@ -1756,6 +1878,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <div class="controls">
             <span class="muted" style="font-size:12px;" data-i18n="models.demotionLabel">Quality Demotion</span>
             <div id="demotionSeg" class="seg-group">
+              <button class="seg-btn" type="button" data-act="set-demotion" data-mode="off" data-i18n="models.demotionOff">Deterministic</button>
               <button class="seg-btn" type="button" data-act="set-demotion" data-mode="warn" data-i18n="models.demotionWarn">Warn Only</button>
               <button class="seg-btn" type="button" data-act="set-demotion" data-mode="auto_same_tier" data-i18n="models.demotionAuto">Auto Same-Tier</button>
             </div>
@@ -1763,19 +1886,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="muted" style="font-size:12px;margin-bottom:10px;" data-i18n="models.poolsHint">Set primary, reorder fallback priority, add discovered cheap models, or run a 2s smoke check.</div>
+        <div id="routingPinsBar" class="pin-bar tab-hidden"></div>
         <div id="rolePoolsEditor" class="pool-grid"></div>
       </section>
 
       <section class="card">
         <div class="card-head">
           <div class="controls">
-            <h2 data-i18n="models.scorecardTitle">Empirical Model Scorecard</h2>
+            <h2 data-i18n="models.scorecardTitle">4-Channel SLO Health</h2>
             <div id="scoreFilterChips" class="chip-bar">
               <button class="chip-btn active" type="button" data-act="set-score-filter" data-sfilter="all" data-i18n="models.scoreFilterAll">All</button>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="active" data-i18n="models.scoreFilterActive">Active in Pool</button>
-              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="degraded" data-i18n="models.scoreFilterDegraded">Degraded</button>
-              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="trusted" data-i18n="models.scoreFilterTrusted">Trusted</button>
+              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="timeout_starved" data-i18n="models.scoreFilterTimeout">Timeout-Starved</button>
+              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="issues" data-i18n="models.scoreFilterTransport">Transport / Defect</button>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="blocked" data-i18n="models.scoreFilterBlocked">Blocked</button>
+              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="healthy" data-i18n="models.scoreFilterHealthy">Healthy</button>
             </div>
           </div>
           <div class="controls" style="flex-wrap:nowrap;">
@@ -1783,7 +1908,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
               <input id="scorecard-search" type="search" data-i18n-placeholder="models.scoreSearchPlaceholder" placeholder="Filter target or scene…" />
             </span>
-            <button id="resetAllScoresBtn" class="danger btn-sm nowrap" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
+            <button id="resetAllScoresBtn" class="danger btn-sm nowrap" type="button" data-act="reset-all-scores" data-i18n="slo.resetAllBtn">Reset All Windows</button>
           </div>
         </div>
         <div id="scorecardBody" class="table-scroll"></div>
@@ -4120,13 +4245,15 @@ function renderDrawer() {
   }
   const d = drawerState.data || {};
   if (titleEl) {
-    if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
+    if (drawerState.kind === 'optimize') titleEl.textContent = t('opt.drawerTitle');
+    else if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
     else if (drawerState.kind === 'cli_guide') titleEl.textContent = t('plugins.cliGuideTitle');
     else if (drawerState.kind === 'event') titleEl.textContent = d.scene ? t('drawer.eventTitle', { scene: d.scene }) : t('drawer.title');
     else if (drawerState.kind === 'job') titleEl.textContent = d.job_id ? t('drawer.jobTitle', { id: d.job_id }) : t('drawer.title');
     else if (drawerState.kind === 'chain') titleEl.textContent = d.chain_id ? t('drawer.chainTitle', { id: d.chain_id }) : t('drawer.title');
     else titleEl.textContent = d.name ? t('drawer.traceTitle', { name: d.name }) : t('drawer.title');
   }
+  if (drawerState.kind === 'optimize') { renderOptimizeDrawer(box, d); return; }
   if (drawerState.kind === 'plugin') { renderPluginDrawer(box, d); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(d);
@@ -4161,29 +4288,149 @@ function setExpertMode(on, skipSave) {
   renderSimpleModels(true);
 }
 
-function smartOptimizeAction() {
+function _sloPillClass(st) {
+  if (st === 'healthy') return 'band-trusted';
+  if (st === 'blocked') return 'band-degraded';
+  if (st === 'timeout_starved' || st === 'flaky_transport' || st === 'defect_prone') return 'st-partial_timeout';
+  return 'band-standard';
+}
+
+function renderOptimizeDrawer(box, plan) {
+  box.textContent = '';
+  const actions = Array.isArray(plan && plan.actions) ? plan.actions : [];
+  const advisories = Array.isArray(plan && plan.advisories) ? plan.advisories : [];
+  if (!actions.length) {
+    box.appendChild(_el('div', 'empty', t('opt.empty')));
+  } else {
+    const list = _el('div', 'opt-list');
+    actions.forEach(function (act) {
+      const card = _el('label', 'opt-card');
+      const cb = _el('input', 'opt-action-cb');
+      cb.type = 'checkbox';
+      cb.value = act.id || '';
+      cb.checked = !!act.recommended;
+      card.appendChild(cb);
+      const body = _el('div', 'opt-body');
+      const titleRow = _el('div', 'opt-title');
+      titleRow.appendChild(_el('span', '', t(act.title_key || '', act.params || {})));
+      if (act.recommended) titleRow.appendChild(_el('span', 'pill band-trusted', t('opt.recommended')));
+      body.appendChild(titleRow);
+      const diff = _el('div', 'opt-diff');
+      if (act.before) diff.appendChild(_el('span', '', t('opt.before') + ': ' + act.before));
+      if (act.after) diff.appendChild(_el('span', 'after', t('opt.after') + ': ' + act.after));
+      body.appendChild(diff);
+      card.appendChild(body);
+      list.appendChild(card);
+    });
+    box.appendChild(list);
+
+    const bar = _el('div', 'opt-actions-bar');
+    const cancelBtn = _el('button', 'btn-sm', t('drawer.close'));
+    cancelBtn.type = 'button';
+    cancelBtn.dataset.act = 'close-drawer';
+    bar.appendChild(cancelBtn);
+    const applyBtn = _el('button', 'primary icon-btn');
+    applyBtn.id = 'applyOptimizeBtn';
+    applyBtn.type = 'button';
+    applyBtn.dataset.act = 'apply-optimize-plan';
+    applyBtn.dataset.planHash = String((plan && plan.plan_hash) || '');
+    applyBtn.appendChild(icoEl('bolt', 'ao-ico-sm'));
+    applyBtn.appendChild(_el('span', '', t('opt.applyBtn')));
+    bar.appendChild(applyBtn);
+    box.appendChild(bar);
+  }
+  if (advisories.length) {
+    const advBox = _el('div', 'opt-adv-box');
+    advBox.appendChild(_el('strong', '', t('opt.advisoriesTitle')));
+    advisories.forEach(function (adv) {
+      advBox.appendChild(_el('div', '', t(adv.key || '', adv.params || {})));
+    });
+    box.appendChild(advBox);
+  }
+}
+
+async function smartOptimizeAction() {
   const v = (snap && snap.verdict) || {};
-  const issues = Array.isArray(v.issues) ? v.issues : [];
-  const actionable = issues.filter(function (i) { return i.kind === 'degraded' || i.kind === 'leak_blocked' || i.kind === 'fallback_warning'; });
   if (v.status === 'empty') {
     setMainTab('models');
     setExpertMode(true);
     scanInstalledModelsUi(document.getElementById('scanModelsBtn'));
     return;
   }
-  if (!actionable.length) {
-    showToast(t('models.optimizeHealthyToast'), 'ok');
+  try {
+    const plan = await api('/api/optimize/plan');
+    if (!plan || !plan.ok) {
+      showToast((plan && plan.error) || 'Failed to compute plan', 'err');
+      return;
+    }
+    drawerState = { kind: 'optimize', data: plan };
+    showDrawer();
+  } catch (err) {
+    showToast(String(err), 'err');
+  }
+}
+
+async function applyOptimizePlanUi(btnEl) {
+  const planHash = (btnEl && btnEl.dataset.planHash) || '';
+  const ids = Array.from(document.querySelectorAll('#drawer-body input.opt-action-cb:checked')).map(function (cb) {
+    return cb.value;
+  }).filter(Boolean);
+  if (!ids.length) {
+    showToast(t('opt.noneSelected'), 'err');
     return;
   }
-  setMainTab('models');
-  setExpertMode(true);
-  if (actionable.some(function (i) { return i.kind === 'degraded'; })) {
-    curScoreFilter = 'degraded';
-  } else if (actionable.some(function (i) { return i.kind === 'leak_blocked'; })) {
-    curScoreFilter = 'blocked';
+  if (btnEl) btnEl.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await fetch('/api/optimize/apply', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Offload-Token': CSRF_TOKEN },
+      body: JSON.stringify({ action_ids: ids, expected_plan_hash: planHash })
+    });
+    const data = await res.json().catch(function () { return {}; });
+    if (res.status === 409 && data.error === 'plan_stale') {
+      showToast(t('opt.staleToast'), 'err');
+      await smartOptimizeAction();
+      return;
+    }
+    if (!res.ok || !data.ok) {
+      showToast(data.message || data.error || ('HTTP ' + res.status), 'err');
+      return;
+    }
+    const cnt = Array.isArray(data.applied) ? data.applied.length : ids.length;
+    showToast(t('opt.appliedToast', { count: cnt }), 'ok');
+    closeDrawer();
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
   }
-  renderModelsTab(true);
-  showToast(t('models.optimizeHintToast', { count: actionable.length }), 'ok');
+}
+
+async function unpinSceneUi(sceneName, btnEl) {
+  if (!sceneName) return;
+  if (btnEl) btnEl.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await api('/api/routing/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ scene: sceneName, candidate: '' })
+    });
+    if (res && res.ok) {
+      showToast(t('models.unpinnedToast', { scene: sceneName }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Unpin failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
 }
 
 function renderVerdictHero(force) {
@@ -4196,7 +4443,7 @@ function renderVerdictHero(force) {
   const status = v.status || 'healthy';
   const issues = Array.isArray(v.issues) ? v.issues : [];
   const cachePct = clampPct(st.kv_cache_hit_rate_pct);
-  const sig = { lang: lang, status: status, kv: cachePct.toFixed(1), ready: v.ready_workers, total: v.total_backends, issues: issues, jobs: activeJobs.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) };
+  const sig = { lang: lang, status: status, kv: cachePct.toFixed(1), ready: v.ready_workers, total: v.total_backends, opt: v.optimize_count || 0, issues: issues, jobs: activeJobs.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) };
   if (!_changed('verdict_hero', sig) && !force) return;
 
   host.className = 'verdict-hero st-' + status;
@@ -4230,7 +4477,8 @@ function renderVerdictHero(force) {
     const btn = _el('button', 'primary icon-btn');
     btn.type = 'button';
     btn.appendChild(icoEl('bolt'));
-    btn.appendChild(_el('span', '', t('verdict.optimizeBtn')));
+    const optN = Number(v.optimize_count || 0);
+    btn.appendChild(_el('span', '', t('verdict.optimizeBtn') + (optN > 0 ? (' (' + optN + ')') : '')));
     btn.dataset.act = 'smart-optimize';
     top.appendChild(btn);
   } else if (v.primary_action === 'jobs') {
@@ -4243,16 +4491,24 @@ function renderVerdictHero(force) {
   }
   host.appendChild(top);
 
-  // Compact issue & active-job chips (only when non-empty)
+  // Compact causal issue & active-job chips (only when non-empty)
   if (issues.length || activeJobs.length) {
     const chips = _el('div', 'verdict-chips');
     issues.slice(0, 4).forEach(function (iss) {
       if (iss.kind === 'leak_blocked') {
         chips.appendChild(_el('span', 'pill band-degraded', t('models.leakBlocked') + ': ' + iss.target));
+      } else if (iss.kind === 'safety_blocked') {
+        chips.appendChild(_el('span', 'pill band-degraded', t('slo.issue.safety_blocked', { target: iss.target, scene: iss.scene })));
+      } else if (iss.kind === 'timeout_starved') {
+        chips.appendChild(_el('span', 'pill st-partial_timeout', t('slo.issue.timeout_starved', { target: iss.target, scene: iss.scene, rate: Math.round(Number(iss.timeout_rate_pct || 0)), p90: fmtMs(iss.p90_ms) })));
+      } else if (iss.kind === 'flaky_transport') {
+        chips.appendChild(_el('span', 'pill st-partial_timeout', t('slo.issue.flaky_transport', { target: iss.target, scene: iss.scene, rate: Math.round(Number(iss.outage_rate_pct || 0)) })));
+      } else if (iss.kind === 'defect_prone') {
+        chips.appendChild(_el('span', 'pill st-partial_timeout', t('slo.issue.defect_prone', { target: iss.target, scene: iss.scene, rate: Math.round(Number(iss.defect_rate_pct || 0)) })));
       } else if (iss.kind === 'degraded') {
         chips.appendChild(_el('span', 'pill band-degraded', t('action.degraded', { target: iss.target, scene: iss.scene, score: Number(iss.score || 0).toFixed(1) })));
       } else if (iss.kind === 'fallback_warning') {
-        chips.appendChild(_el('span', 'pill st-partial_timeout', trunc(iss.msg || '', 90)));
+        chips.appendChild(_el('span', 'pill ' + (iss.severity === 'err' ? 'band-degraded' : 'st-partial_timeout'), trunc(iss.msg || '', 90)));
       } else if (iss.kind === 'budget_warn') {
         chips.appendChild(_el('span', 'pill ' + (iss.severity === 'err' ? 'band-degraded' : 'st-partial_timeout'), t('action.budgetWarn', { pct: iss.pct || 0 })));
       } else if (iss.kind === 'guardrails') {
@@ -4291,22 +4547,28 @@ function renderSimpleModels(force) {
   ];
   intents.forEach(function (item) {
     const roleKey = item[0];
-    const info = ph[roleKey] || { status: 'empty', primary_id: '', primary_label: '', backup_count: 0, scene_lines: [] };
-    const card = _el('div', 'intent-card st-' + (info.status || 'empty'));
+    const info = ph[roleKey] || { status: 'empty', diagnosis: 'empty', primary_id: '', primary_label: '', backup_count: 0, scene_lines: [] };
+    const diag = info.diagnosis || info.status || 'empty';
+    const cardState = diag === 'blocked' ? 'degraded' : ((diag === 'timeout_starved' || diag === 'flaky_transport' || diag === 'defect_prone') ? 'warn' : (info.status || 'empty'));
+    const card = _el('div', 'intent-card st-' + cardState);
 
     const head = _el('div', 'intent-head');
     const titleBox = _el('div');
     titleBox.appendChild(_el('div', 'intent-title', t(item[1])));
     titleBox.appendChild(_el('div', 'intent-desc', t(item[2])));
     head.appendChild(titleBox);
-    const stKey = info.status === 'healthy' ? 'models.statusHealthy' : (info.status === 'degraded' ? 'models.statusDegraded' : (info.status === 'warn' ? 'models.statusWarn' : 'models.statusEmpty'));
-    const stCls = info.status === 'healthy' ? 'band-trusted' : (info.status === 'degraded' ? 'band-degraded' : 'band-standard');
+    const stKey = (diag === 'timeout_starved' || diag === 'flaky_transport' || diag === 'defect_prone' || diag === 'blocked')
+      ? ('slo.status.' + diag)
+      : (info.status === 'healthy' ? 'models.statusHealthy' : (info.status === 'degraded' ? 'models.statusDegraded' : (info.status === 'warn' ? 'models.statusWarn' : 'models.statusEmpty')));
+    const stCls = (diag === 'timeout_starved' || diag === 'flaky_transport' || diag === 'defect_prone')
+      ? 'st-partial_timeout'
+      : (info.status === 'healthy' ? 'band-trusted' : (info.status === 'degraded' ? 'band-degraded' : 'band-standard'));
     head.appendChild(_el('span', 'pill ' + stCls, t(stKey)));
     card.appendChild(head);
 
     card.appendChild(_el('div', 'intent-primary', info.primary_label || t('backends.poolEmpty')));
 
-    // 2-line truthful per-scene health (never hides divergence inside one pool)
+    // Truthful per-scene SLO lines (never hides divergence inside one pool)
     const scenesBox = _el('div', 'intent-scenes');
     const slines = Array.isArray(info.scene_lines) ? info.scene_lines : [];
     if (!slines.length) {
@@ -4314,9 +4576,21 @@ function renderSimpleModels(force) {
     } else {
       slines.slice(0, 3).forEach(function (sl) {
         const srow = _el('div', 'intent-scene-row');
-        srow.appendChild(_el('span', 'mono', sl.scene));
-        const bCls = sl.band === 'trusted' ? 'band-trusted' : ((sl.band === 'degraded' || sl.band === 'blocked') ? 'band-degraded' : 'band-standard');
-        srow.appendChild(_el('span', 'pill ' + bCls, Number(sl.score || 0).toFixed(1) + ' · ' + (sl.band === 'blocked' ? t('models.leakBlocked') : t('models.band.' + (sl.band || 'standard')))));
+        const left = _el('div', 'pill-group');
+        left.appendChild(_el('span', 'mono', sl.scene));
+        if (sl.is_pinned) left.appendChild(_el('span', 'pill band-trusted', t('models.pinBadge')));
+        srow.appendChild(left);
+        if (sl.status) {
+          const pCls = _sloPillClass(sl.status);
+          let detail = t('slo.status.' + sl.status);
+          if (sl.status === 'timeout_starved') detail += ' · ' + Math.round(Number(sl.timeout_rate_pct || 0)) + '%';
+          else if (sl.status === 'healthy') detail += ' · ' + Math.round(Number(sl.ok_rate_pct || 0)) + '%' + (sl.p50_ms ? (' · ' + fmtMs(sl.p50_ms)) : '');
+          else if (sl.status === 'warming_up') detail += ' (' + (sl.runs || 0) + ')';
+          srow.appendChild(_el('span', 'pill ' + pCls, detail));
+        } else {
+          const bCls = sl.band === 'trusted' ? 'band-trusted' : ((sl.band === 'degraded' || sl.band === 'blocked') ? 'band-degraded' : 'band-standard');
+          srow.appendChild(_el('span', 'pill ' + bCls, Number(sl.score || 0).toFixed(1) + ' · ' + (sl.band === 'blocked' ? t('models.leakBlocked') : t('models.band.' + (sl.band || 'standard')))));
+        }
         scenesBox.appendChild(srow);
       });
     }
@@ -4354,10 +4628,16 @@ function renderSimpleModels(force) {
 }
 
 function renderModelsBadge() {
-  const scores = (snap && snap.scores) || [];
-  const alertCnt = scores.filter(function (s) {
-    return (s.in_active_pool !== false) && (s.band === 'degraded' || s.flagship_leak_blocked);
-  }).length;
+  const v = (snap && snap.verdict) || {};
+  let alertCnt = 0;
+  if (typeof v.model_alert_count === 'number') {
+    alertCnt = v.model_alert_count;
+  } else {
+    const scores = (snap && snap.scores) || [];
+    alertCnt = scores.filter(function (s) {
+      return (s.in_active_pool !== false) && (s.band === 'degraded' || s.flagship_leak_blocked);
+    }).length;
+  }
   ['modelsAlertBadge', 'mobileModelsAlertBadge'].forEach(function (bid) {
     const el = document.getElementById(bid);
     if (el) {
@@ -4521,6 +4801,21 @@ function _scoreSummaryForEntry(entry) {
   return hits[0];
 }
 
+function _sloSummaryForEntry(entry) {
+  const slos = (snap && snap.slo_rows) || [];
+  if (!slos.length) return null;
+  const targetPrefix = entry.group_id
+    ? ('group:' + (entry.backend || '') + '/' + entry.group_id)
+    : ('ext:' + (entry.backend || '') + '/' + String(entry.model || '').split("/").pop().split(":")[0]);
+  const hits = slos.filter(function (r) {
+    return String(r.target_key || '').toLowerCase() === targetPrefix.toLowerCase();
+  });
+  if (!hits.length) return null;
+  const rank = { blocked: 0, defect_prone: 1, flaky_transport: 2, timeout_starved: 3, warming_up: 4, healthy: 5 };
+  hits.sort(function (a, b2) { return (rank[a.status] != null ? rank[a.status] : 9) - (rank[b2.status] != null ? rank[b2.status] : 9); });
+  return hits[0];
+}
+
 function renderModelsTab(force) {
   const editorHost = document.getElementById('rolePoolsEditor');
   const scHost = document.getElementById('scorecardBody');
@@ -4528,10 +4823,12 @@ function renderModelsTab(force) {
   if (!editorHost || !scHost || !rgHost) return;
 
   const pools = (snap && snap.role_pool) || {};
+  const slos = Array.isArray(snap && snap.slo_rows) ? snap.slo_rows : [];
   const scores = (snap && snap.scores) || [];
+  const pins = (snap && snap.routing_pins) || {};
   const rgs = (snap && snap.route_groups) || [];
   const rPrefs = (snap && snap.routing_prefs) || {};
-  const demotion = rPrefs.quality_demotion === 'auto_same_tier' ? 'auto_same_tier' : 'warn';
+  const demotion = (rPrefs.quality_demotion === 'auto_same_tier' || rPrefs.quality_demotion === 'warn') ? rPrefs.quality_demotion : 'off';
   const allCands = _allSelectableCandidates();
 
   document.querySelectorAll('#demotionSeg button[data-mode]').forEach(function (b) {
@@ -4541,18 +4838,19 @@ function renderModelsTab(force) {
     b.classList.toggle('active', b.dataset.sfilter === curScoreFilter);
   });
 
-  // Round decaying floats in diff signature so 3s time-decay never causes spurious DOM wipes
-  const stableScores = scores.map(function (s) {
+  const stableSlos = slos.map(function (r) {
     return [
-      s.target_key, s.bucket, s.band, !!s.flagship_leak_blocked, s.in_active_pool !== false,
-      Math.round(Number(s.score || 0) * 10), Math.round(Number(s.n_eff || 0) * 10),
-      s.runs_total || 0, s.reworks || 0, s.stalls || 0
+      r.target_key, r.scene, r.status, r.contract_fit, !!r.flagship_leak_blocked,
+      !!r.in_active_pool, !!r.is_primary, r.runs || 0, r.active_timeouts || 0,
+      r.outages || 0, r.defects || 0, Math.round(Number(r.p90_ms || 0))
     ];
   });
   const sig = {
     lang: lang,
     pools: pools,
-    scores: stableScores,
+    pins: pins,
+    slos: stableSlos,
+    scoresN: scores.length,
     rgs: rgs,
     demotion: demotion,
     sf: curScoreFilter,
@@ -4564,6 +4862,32 @@ function renderModelsTab(force) {
     smoke: smokeResults
   };
   if (!_changed('models_tab', sig) && !force) return;
+
+  // 0) Active Scene Pins bar (routing_pins.<scene>)
+  const pinBar = document.getElementById('routingPinsBar');
+  if (pinBar) {
+    const pinEntries = Object.entries(pins || {});
+    pinBar.textContent = '';
+    if (!pinEntries.length) {
+      pinBar.classList.add('tab-hidden');
+    } else {
+      pinBar.classList.remove('tab-hidden');
+      pinBar.appendChild(_el('span', 'muted', t('models.pinsLabel') + ':'));
+      pinEntries.forEach(function (kv) {
+        const chip = _el('span', 'pin-chip');
+        chip.appendChild(_el('span', '', kv[0] + ' → ' + kv[1]));
+        const ub = _el('button', '');
+        ub.type = 'button';
+        ub.title = t('models.unpinBtn');
+        ub.setAttribute('aria-label', t('models.unpinBtn'));
+        ub.dataset.act = 'unpin-scene';
+        ub.dataset.scene = kv[0];
+        ub.appendChild(icoEl('x', 'ao-ico-sm'));
+        chip.appendChild(ub);
+        pinBar.appendChild(chip);
+      });
+    }
+  }
 
   // 1) Interactive Role Pools Editor
   editorHost.textContent = '';
@@ -4596,10 +4920,9 @@ function renderModelsTab(force) {
         leftTags.appendChild(rankPill);
         if (entry.billing) leftTags.appendChild(_el('span', 'pill', billingLabel(entry.billing)));
         topLine.appendChild(leftTags);
-        const sc = _scoreSummaryForEntry(entry);
-        if (sc) {
-          const bCls = sc.band === 'degraded' ? 'band-degraded' : (sc.band === 'trusted' ? 'band-trusted' : 'band-standard');
-          topLine.appendChild(_el('span', 'pill ' + bCls, Number(sc.score || 0).toFixed(0)));
+        const sloSum = _sloSummaryForEntry(entry);
+        if (sloSum) {
+          topLine.appendChild(_el('span', 'pill ' + _sloPillClass(sloSum.status), t('slo.status.' + sloSum.status)));
         }
         main.appendChild(topLine);
         const labelTxt = entry.group_id
@@ -4693,43 +5016,43 @@ function renderModelsTab(force) {
     editorHost.appendChild(card);
   });
 
-  // 2) Empirical Model Scorecard (with search, Active-in-Pool filter, clickable sort & pager)
+  // 2) 4-Channel SLO Health Diagnostics Table (factual metrics + group:* resolved_model breakdown)
   scHost.textContent = '';
   const sq = (tableFilter.scoresQ || '').toLowerCase();
-  const baseFiltered = scores.filter(function (s) {
-    if (curScoreFilter === 'active' && s.in_active_pool === false) return false;
-    if (curScoreFilter === 'degraded' && s.band !== 'degraded') return false;
-    if (curScoreFilter === 'trusted' && s.band !== 'trusted') return false;
-    if (curScoreFilter === 'blocked' && !s.flagship_leak_blocked) return false;
+  const baseFiltered = slos.filter(function (r) {
+    if (curScoreFilter === 'active' && !r.in_active_pool) return false;
+    if (curScoreFilter === 'timeout_starved' && r.status !== 'timeout_starved') return false;
+    if (curScoreFilter === 'issues' && r.status !== 'flaky_transport' && r.status !== 'defect_prone') return false;
+    if (curScoreFilter === 'blocked' && r.status !== 'blocked' && !r.flagship_leak_blocked) return false;
+    if (curScoreFilter === 'healthy' && r.status !== 'healthy') return false;
     if (sq) {
-      const hay = [s.target_key, s.bucket, s.band, s.last_resolved_model].join(' ').toLowerCase();
+      const rmNames = (r.resolved_models || []).map(function (x) { return x.model; }).join(' ');
+      const hay = [r.target_key, r.scene, r.status, r.contract_fit, rmNames].join(' ').toLowerCase();
       if (hay.indexOf(sq) < 0) return false;
     }
     return true;
   });
-  const bandRank = function (s) { return s.flagship_leak_blocked ? 0 : (s.band === 'degraded' ? 1 : (s.band === 'standard' ? 2 : 3)); };
-  const filteredScores = sortState.scorecard
+  const sloRank = function (r) {
+    const m = { blocked: 0, defect_prone: 1, flaky_transport: 2, timeout_starved: 3, warming_up: 4, healthy: 5 };
+    return m[r.status] != null ? m[r.status] : 9;
+  };
+  const filteredSlos = sortState.scorecard
     ? _sortRows(baseFiltered, 'scorecard', {
-        target: function (s) { return String(s.target_key || ''); },
-        scene: function (s) { return String(s.bucket || ''); },
-        score: function (s) { return Number(s.score || 0); },
-        band: function (s) { return bandRank(s); },
-        samples: function (s) { return Number(s.n_eff || 0); },
-        reliability: function (s) { return Number(s.reworks || 0) + Number(s.stalls || 0); },
-        ewma: function (s) { return Number(s.ewma_duration_ms || 0); }
+        target: function (r) { return String(r.target_key || ''); },
+        scene: function (r) { return String(r.scene || ''); },
+        status: function (r) { return sloRank(r); },
+        success: function (r) { return Number(r.ok_rate_pct || 0); },
+        channels: function (r) { return Number(r.active_timeouts || 0) + Number(r.outages || 0) + Number(r.defects || 0); },
+        latency: function (r) { return Number(r.p90_ms || r.p50_ms || 0); }
       })
-    : baseFiltered.slice().sort(function (a, b) {
-        const ab = bandRank(a), bb = bandRank(b);
-        if (ab !== bb) return ab - bb;
-        return Number(a.score || 0) - Number(b.score || 0);
-      });
+    : baseFiltered.slice();
 
-  const scTotalPages = Math.max(1, Math.ceil(filteredScores.length / PAGE_SIZE));
+  const scTotalPages = Math.max(1, Math.ceil(filteredSlos.length / PAGE_SIZE));
   if (pages.scores > scTotalPages) pages.scores = scTotalPages;
   if (pages.scores < 1) pages.scores = 1;
 
-  if (!filteredScores.length) {
-    const scEmptyKey = (scores.length && (sq || curScoreFilter !== 'all')) ? 'models.noScoresMatch' : 'models.noScores';
+  if (!filteredSlos.length) {
+    const scEmptyKey = (slos.length && (sq || curScoreFilter !== 'all')) ? 'models.noScoresMatch' : 'models.noScores';
     scHost.appendChild(_el('div', 'empty', t(scEmptyKey)));
     _renderPager('scorecardPager', 'scores', 0, 1, 0);
   } else {
@@ -4737,91 +5060,95 @@ function renderModelsTab(force) {
     const thead = _el('thead');
     const htr = _el('tr');
     const hCols = [
-      t('models.colTarget'), t('models.colScene'), t('models.colScore'),
-      t('models.colBand'), t('models.colSamples'), t('models.colReliability'),
-      t('models.colEwma'), t('models.colActions')
+      t('slo.colTarget'), t('slo.colScene'), t('slo.colStatus'),
+      t('slo.colSuccess'), t('slo.colChannels'), t('slo.colLatency'),
+      t('slo.colActions')
     ];
-    const sortKeys = ['target', 'scene', 'score', 'band', 'samples', 'reliability', 'ewma'];
+    const sortKeys = ['target', 'scene', 'status', 'success', 'channels', 'latency'];
     sortKeys.forEach(function (sk, idx) { htr.appendChild(_sortThEl('scorecard', sk, hCols[idx])); });
-    htr.appendChild(_el('th', '', hCols[7]));
+    htr.appendChild(_el('th', '', hCols[6]));
     thead.appendChild(htr);
     tbl.appendChild(thead);
     const tbody = _el('tbody');
     const scOffset = (pages.scores - 1) * PAGE_SIZE;
-    filteredScores.slice(scOffset, scOffset + PAGE_SIZE).forEach(function (s) {
+    filteredSlos.slice(scOffset, scOffset + PAGE_SIZE).forEach(function (r) {
       const tr = _el('tr');
       const tdT = _el('td', 'mono');
       tdT.dataset.label = hCols[0];
-      tdT.appendChild(_el('span', '', s.target_key || '-'));
-      if (s.in_active_pool === false) {
-        const hist = _el('span', 'pill', t('models.historicalBadge'));
-        hist.style.marginLeft = '6px';
-        tdT.appendChild(hist);
-      }
-      if (s.flagship_leak_blocked) {
-        const blk = _el('span', 'pill band-degraded', t('models.leakBlocked'));
-        blk.style.marginLeft = '6px';
-        tdT.appendChild(blk);
+      const topWrap = _el('div', 'pill-group');
+      topWrap.appendChild(_el('span', '', r.target_key || '-'));
+      if (!r.in_active_pool) topWrap.appendChild(_el('span', 'pill', t('models.historicalBadge')));
+      if (r.is_pinned) topWrap.appendChild(_el('span', 'pill band-trusted', t('models.pinBadge')));
+      if (r.flagship_leak_blocked) topWrap.appendChild(_el('span', 'pill band-degraded', t('models.leakBlocked')));
+      tdT.appendChild(topWrap);
+      if (r.is_group && Array.isArray(r.resolved_models) && r.resolved_models.length) {
+        const sub = _el('div', 'rm-sublist');
+        r.resolved_models.slice(0, 3).forEach(function (rm) {
+          const txt = rm.model + ' · ' + rm.ok + '/' + rm.runs + (rm.timeouts ? (' (' + rm.timeouts + 'T/O)') : '');
+          sub.appendChild(_el('span', 'rm-chip', txt));
+        });
+        tdT.appendChild(sub);
       }
       tr.appendChild(tdT);
 
       const tdS = _el('td');
       tdS.dataset.label = hCols[1];
-      tdS.appendChild(_el('span', 'pill', s.bucket || '-'));
+      tdS.appendChild(_el('span', 'pill', r.scene || '-'));
       tr.appendChild(tdS);
 
-      const scNum = clampPct(Number(s.score || 0));
-      const tdVal = _el('td', 'mono num');
-      tdVal.dataset.label = hCols[2];
+      const tdSt = _el('td');
+      tdSt.dataset.label = hCols[2];
+      const stWrap = _el('div', 'pill-group');
+      stWrap.appendChild(_el('span', 'pill ' + _sloPillClass(r.status), t('slo.status.' + (r.status || 'healthy'))));
+      if (r.contract_fit === 'unschedulable_for_mcp_sync') {
+        stWrap.appendChild(_el('span', 'pill st-partial_timeout', t('slo.contract.mcpUnsuitable')));
+      } else if (r.contract_fit === 'tight') {
+        stWrap.appendChild(_el('span', 'pill', t('slo.contract.tight')));
+      }
+      tdSt.appendChild(stWrap);
+      tr.appendChild(tdSt);
+
+      const okPct = clampPct(Number(r.ok_rate_pct || 0));
+      const tdOk = _el('td', 'mono num');
+      tdOk.dataset.label = hCols[3];
       const sw = _el('div', 'score-bar-wrap');
       const track = _el('div', 'bar-track');
-      const fill = _el('div', 'bar-fill ' + (s.band === 'degraded' ? 'err' : (s.band === 'trusted' ? 'ok' : 'accent')));
-      fill.style.width = scNum + '%';
+      const fill = _el('div', 'bar-fill ' + (r.status === 'blocked' ? 'err' : (r.status === 'healthy' ? 'ok' : (r.status === 'warming_up' ? 'accent' : 'warn'))));
+      fill.style.width = okPct + '%';
       track.appendChild(fill);
       sw.appendChild(track);
-      sw.appendChild(_el('span', '', scNum.toFixed(1)));
-      tdVal.appendChild(sw);
-      tr.appendChild(tdVal);
+      sw.appendChild(_el('span', 'nowrap', Math.round(okPct) + '% (' + String(r.runs || 0) + ')'));
+      tdOk.appendChild(sw);
+      tr.appendChild(tdOk);
 
-      const tdB = _el('td');
-      tdB.dataset.label = hCols[3];
-      const bKey = 'models.band.' + (s.band || 'standard');
-      const bCls = s.band === 'trusted' ? 'band-trusted' : (s.band === 'degraded' ? 'band-degraded' : 'band-standard');
-      const lowSampleHold = (!s.band || s.band === 'standard') && scNum < 50 && Number(s.n_eff || 0) < 5;
-      const bPill = _el('span', 'pill ' + bCls, t(bKey) + (lowSampleHold ? ' *' : ''));
-      if (lowSampleHold) bPill.title = t('models.lowSampleHint');
-      tdB.appendChild(bPill);
-      tr.appendChild(tdB);
+      const tdCh = _el('td', 'mono num nowrap', String(r.active_timeouts || 0) + ' / ' + String(r.outages || 0) + ' / ' + String(r.defects || 0));
+      tdCh.dataset.label = hCols[4];
+      tr.appendChild(tdCh);
 
-      const tdN = _el('td', 'mono num nowrap', Number(s.n_eff || 0).toFixed(1) + ' (' + String(s.runs_total || 0) + ')');
-      tdN.dataset.label = hCols[4];
-      tr.appendChild(tdN);
-
-      const tdR = _el('td', 'mono num nowrap', String(s.reworks || 0) + ' / ' + String(s.stalls || 0));
-      tdR.dataset.label = hCols[5];
-      tr.appendChild(tdR);
-
-      const durTxt = s.ewma_duration_ms != null ? fmtMs(s.ewma_duration_ms) : '-';
-      const costTxt = s.ewma_cost_usd != null ? fmtUsd(s.ewma_cost_usd) : '-';
-      const tdE = _el('td', 'mono num nowrap', durTxt + ' · ' + costTxt);
-      tdE.dataset.label = hCols[6];
-      tr.appendChild(tdE);
+      const p50Txt = r.p50_ms != null ? fmtMs(r.p50_ms) : '-';
+      const p90Txt = r.p90_ms != null ? fmtMs(r.p90_ms) : '-';
+      const costTxt = r.avg_cost_usd != null ? fmtUsd(r.avg_cost_usd) : '-';
+      const tdLat = _el('td', 'mono num nowrap', p50Txt + ' / ' + p90Txt + ' · ' + costTxt);
+      tdLat.dataset.label = hCols[5];
+      tr.appendChild(tdLat);
 
       const tdA = _el('td');
-      tdA.dataset.label = hCols[7];
+      tdA.dataset.label = hCols[6];
       const actWrap = _el('div', 'pool-row-acts');
-      if (s.flagship_leak_blocked) {
+      if (r.flagship_leak_blocked) {
         const ub = _el('button', 'btn-sm', t('models.unblockBtn'));
         ub.type = 'button';
         ub.dataset.act = 'score-unblock';
-        ub.dataset.targetKey = s.target_key || '';
+        ub.dataset.targetKey = r.target_key || '';
         actWrap.appendChild(ub);
       }
-      const isArmedRow = armedScoreResetKey === ('one:' + (s.target_key || ''));
-      const rb = _el('button', 'btn-sm danger' + (isArmedRow ? ' armed' : ''), isArmedRow ? t('models.resetConfirm') : t('models.resetBtn'));
+      const armKey = 'one:' + String(r.target_key || '') + '::' + String(r.scene || '');
+      const isArmedRow = armedScoreResetKey === armKey;
+      const rb = _el('button', 'btn-sm danger nowrap' + (isArmedRow ? ' armed' : ''), isArmedRow ? t('slo.resetConfirm') : t('slo.resetBtn'));
       rb.type = 'button';
       rb.dataset.act = 'score-reset';
-      rb.dataset.targetKey = s.target_key || '';
+      rb.dataset.targetKey = r.target_key || '';
+      rb.dataset.scene = r.scene || '';
       actWrap.appendChild(rb);
       tdA.appendChild(actWrap);
       tr.appendChild(tdA);
@@ -4829,7 +5156,7 @@ function renderModelsTab(force) {
     });
     tbl.appendChild(tbody);
     scHost.appendChild(tbl);
-    _renderPager('scorecardPager', 'scores', filteredScores.length, pages.scores, 0);
+    _renderPager('scorecardPager', 'scores', filteredSlos.length, pages.scores, 0);
   }
 
   // 3) Route Groups
@@ -5069,19 +5396,19 @@ function clearArmedScoreReset() {
   if (armedScoreResetTimer) { clearTimeout(armedScoreResetTimer); armedScoreResetTimer = null; }
   document.querySelectorAll('button[data-act="score-reset"], button[data-act="reset-all-scores"]').forEach(function (b) {
     b.classList.remove('armed');
-    if (b.dataset.act === 'reset-all-scores') b.textContent = t('models.resetAllScores');
-    else b.textContent = t('models.resetBtn');
+    if (b.dataset.act === 'reset-all-scores') b.textContent = t('slo.resetAllBtn');
+    else b.textContent = t('slo.resetBtn');
   });
 }
 
-async function resetScoreUi(targetKey, allFlag, btnEl) {
+async function resetScoreUi(targetKey, allFlag, btnEl, sceneName) {
   if (!btnEl) return;
-  const armId = allFlag ? '__ALL__' : ('one:' + String(targetKey || ''));
+  const armId = allFlag ? '__ALL__' : ('one:' + String(targetKey || '') + '::' + String(sceneName || ''));
   if (armedScoreResetKey !== armId) {
     clearArmedScoreReset();
     armedScoreResetKey = armId;
     btnEl.classList.add('armed');
-    btnEl.textContent = allFlag ? t('models.resetAllConfirm') : t('models.resetConfirm');
+    btnEl.textContent = allFlag ? t('slo.resetAllConfirm') : t('slo.resetConfirm');
     armedScoreResetTimer = setTimeout(clearArmedScoreReset, 5000);
     return;
   }
@@ -5089,17 +5416,13 @@ async function resetScoreUi(targetKey, allFlag, btnEl) {
   btnEl.disabled = true;
   refreshSeq++;
   try {
-    const res = await api('/api/scores/reset', {
+    const res = await api('/api/slo/reset', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(allFlag ? { all: true } : { target_key: targetKey })
+      body: JSON.stringify(allFlag ? { all: true } : { target_key: targetKey, scene: sceneName || '' })
     });
     if (res && res.ok) {
-      if (!allFlag && Number(res.removed || 0) === 0) {
-        showToast(t('models.resetNone', { target: targetKey }), 'err');
-      } else {
-        showToast(allFlag ? t('models.resetAllDone') : t('models.resetDone', { target: targetKey }), 'ok');
-      }
+      showToast(allFlag ? t('slo.resetAllDone') : t('slo.resetDone', { target: targetKey + (sceneName ? (' @ ' + sceneName) : '') }), 'ok');
       _clearSigs();
       await refresh(false);
     } else {
@@ -5498,6 +5821,8 @@ document.addEventListener('click', function (ev) {
     return;
   }
   if (act === 'smart-optimize') { smartOptimizeAction(); return; }
+  if (act === 'apply-optimize-plan') { applyOptimizePlanUi(tEl); return; }
+  if (act === 'unpin-scene') { unpinSceneUi(tEl.dataset.scene, tEl); return; }
   if (act === 'open-sidebar') { setSidebarOpen(true); return; }
   if (act === 'close-sidebar') { setSidebarOpen(false); return; }
   if (act === 'toggle-rail') {
@@ -5538,8 +5863,8 @@ document.addEventListener('click', function (ev) {
     }
     return;
   }
-  if (act === 'score-reset') { resetScoreUi(tEl.dataset.targetKey, false, tEl); return; }
-  if (act === 'reset-all-scores') { resetScoreUi('', true, tEl); return; }
+  if (act === 'score-reset') { resetScoreUi(tEl.dataset.targetKey, false, tEl, tEl.dataset.scene || ''); return; }
+  if (act === 'reset-all-scores') { resetScoreUi('', true, tEl, ''); return; }
   if (act === 'score-unblock') { unblockScoreUi(tEl.dataset.targetKey, tEl); return; }
   if (act === 'pick-pause-choice') {
     let card = tEl;
