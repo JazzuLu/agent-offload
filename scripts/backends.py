@@ -124,6 +124,7 @@ COLD_START_NOTES: dict[str, str] = {
     "codex": "Uses OS sandbox (`--sandbox read-only` / `workspace-write`) + post-run git audit; session resume not supported.",
     "gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked; post-run git audit).",
     "api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); tool-less read-only.",
+    "acp": "Generic ACP protocol worker (JSON-RPC over stdio) with ACP permission callbacks + post-run git audit.",
     "custom": "User-defined CLI/ACP command via OFFLOAD_CUSTOM_CMD (e.g. Ollama / aider); post-run git audit only.",
 }
 

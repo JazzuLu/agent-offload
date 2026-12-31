@@ -491,7 +491,7 @@ def compute_overview_verdict(
             else f"{primary.get('backend', '-')}:{primary.get('model', '-')}"
         )
         plabel = (
-            f"group:{primary['group_id']} -> {primary.get('backend', '-')}/{primary.get('model', '-')}"
+            f"group:{primary['group_id']} → {primary.get('backend', '-')}/{primary.get('model', '-')}"
             if primary.get("group_id")
             else f"{primary.get('backend', '-')}/{primary.get('model', '-')}"
         )
