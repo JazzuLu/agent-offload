@@ -1406,6 +1406,49 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
         self.assertIn("research", scenes)
         self.assertEqual(verdict["pool_health"]["fast"]["status"], "empty")
 
+    def test_v212_inactive_degraded_filtered_and_sort_poll_guards(self) -> None:
+        # #285: historical degraded model NOT in active pools must NOT pollute Overview Verdict
+        verdict = ui.compute_overview_verdict(
+            stats={"runs_total": 10, "guardrail_catches": {}},
+            budget_summary={"daily": {"usd": 0.1}, "limits": {"daily_usd": 5.0}},
+            jobs_list=[],
+            backends_list=[{"name": "codex", "status": "ready"}, {"name": "gemini", "status": "ready"}],
+            pools={
+                "worker": [{"backend": "codex", "model": "gpt-5.4-mini"}, {"backend": "gemini", "model": "gemini-2.5-flash"}],
+                "review_pool": [{"backend": "codex", "model": "gpt-5.4-mini"}, {"backend": "gemini", "model": "gemini-2.5-flash"}],
+                "fast": [{"backend": "gemini", "model": "gemini-2.5-flash-lite"}, {"backend": "codex", "model": "gpt-5.4-mini"}],
+            },
+            scores_rows=[
+                {"target_key": "ext:opencode/kimi-k2", "bucket": "review-diff", "score": 33.2, "band": "degraded", "n_eff": 5.5, "flagship_leak_blocked": False},
+                {"target_key": "ext:codex/gpt-5.4-mini", "bucket": "research", "score": 88.0, "band": "trusted", "n_eff": 8.0, "flagship_leak_blocked": False},
+            ],
+            fallback_warnings=[],
+        )
+        self.assertEqual(verdict["status"], "healthy")
+        self.assertEqual(verdict["issues"], [])
+
+        # #285/#286/#287 markup & JS invariants
+        html_doc = ui.render_dashboard_html("tok-v212", csp_nonce="nonce-v212")
+        for token in (
+            "let refreshSeq = 0;",
+            "let armedScoreResetKey = '';",
+            "function clearArmedScoreReset()",
+            "function toggleTableSort(",
+            'id="scorecard-search"',
+            'id="breakdown-search"',
+            'id="funnel-search"',
+            'id="scenes-search"',
+            'id="scorecardPager"',
+            'id="backendsFilterChips"',
+            ".tab-count.has-count",
+            'data-act="sort-table"',
+        ):
+            self.assertIn(token, html_doc, f"Missing v2.12 token: {token}")
+        # #286: theme & lang live in page-topbar, not sidebar-footer
+        topbar_idx = html_doc.index('class="page-topbar"')
+        self.assertGreater(html_doc.index('id="theme-toggle"'), topbar_idx)
+        self.assertGreater(html_doc.index('id="lang-toggle"'), topbar_idx)
+
 
 if __name__ == "__main__":
     unittest.main()
