@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.11.0] — 2026-12-31
+
+**Minor Release — Scalable Left-Sidebar App Shell, Strict 8px Spacing Rhythm & Mobile Slide-In Navigation Drawer (#282)**
+
+### Added & Changed
+- **Scalable Grouped Left-Sidebar App Shell (`scripts/ui_template.py`, #282, PR #283)**: replaced the horizontal top-bar tab strip with a `236px` fixed grouped sidebar (`Workspace / Models & Routing / Extensions / System`) collapsible to a `64px` desktop icon rail, automatic `64px` rail on tablet (`721–1023px`), and a `52px` single-row mobile topbar with slide-in grouped drawer + 4-tab bottom bar (`<=720px`).
+- **Strict 8px Spacing & Alignment System (`scripts/ui_template.py`, #282, PR #283)**: added `--space-1..7` tokens (`4px`–`28px`), unified `.view-panel` and `#expertModelsView` to uniform `20px` vertical gaps with zero conflicting card `margin-bottom`, pixel-aligned `.page-topbar-inner` and `main` (`max-width: 1180px`), balanced tablet 2×2 KPI grid, and fixed `#expertModeToggle` switch track/knob rendering.
+
 ## [2.10.0] — 2026-12-31
 
 **Minor Release — "Simplicity Without Losing Depth": Modular 4-File UI Split, 4-Tab + Header Gear Sheet, Simple/Expert Dual-Mode Models, Offline SVG Iconfont (Zero Emoji) & `<=720px` Narrow-Pane UX (#279)**
