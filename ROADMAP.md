@@ -270,7 +270,13 @@
 
 ---
 
-## Planned · v2.11.0 — "One-Verb Deterministic Auto-Tune Engine & Hardened AI Copilot Skill"
+## Shipped · v2.11.0 — "Scalable Left-Sidebar App Shell & Strict 8px Spacing System" ✅
+
+- [x] **Left-Sidebar App Shell, 8px Spacing Rhythm & Mobile Slide-In Drawer (`#282`, PR #283)**: replaced horizontal top tabs with a `236px` grouped left sidebar (collapsible `64px` rail / auto tablet rail / `<=720px` slide-in drawer + 4-tab bottom bar), enforced uniform `20px` flex gaps and aligned `1180px` page canvas, and fixed Expert Mode toggle track/knob
+
+---
+
+## Planned · v2.12.0 — "One-Verb Deterministic Auto-Tune Engine & Hardened AI Copilot Skill"
 
 *Goal: Ship a deterministic `<100ms` One-Click Auto-Tune engine with anti-trap attribution gates & hysteresis, plus an opt-in `agent-offload-tune` Skill with passive-banner `Before → After` approval and zero-trust `tune --stage` hardening (`docs/specs/ui-simple-yet-deep.md`).*
 
