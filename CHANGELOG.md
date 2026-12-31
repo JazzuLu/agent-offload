@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] — 2026-12-31
+
+**Minor Release — `agentoffload.dev` v5 Living Gravity Theater Overhaul + Unified Local Dashboard & Single-Instance Auto-Start Daemon (#268, #270)**
+
+### Added
+- **Portal v5 Living Gravity Theater (`website/`, #268, PR #269)**: rebuilt `agentoffload.dev` (EN/ZH, Dark/Light) around the interactive **小A (Brain) + 小O (Offload Hands)** duo — 100svh open-air gravity-mesh Hero with 4-beat opening sequence, 60fps Hooke spring physics, 3-tier responsive layout (wide desktop / 820–1079px 2-column / `<820px` mobile Scheme A), dual-theme semantic CSS tokens, Scheme A1 1:1 parabolic leap handoff, 4-Act GSAP/Canvas `ScenesTheater`, live interactive 01/02 `ArchitectureStage`, 3D perspective `EcosystemOrbit`, and unified Plugin Marketplace (`PortalTopbar` + mobile drawer) & Starlight Docs with persistent `ao-theme` <-> `starlight-theme` sync.
+- **Local Monitoring Dashboard v5 & Single-Instance Auto-Start Daemon (`scripts/ui.py`, `scripts/offload.py`, `scripts/mcp_server.py`, #270, PR #271)**: aligned `offload.py ui` to the v5 obsidian/alabaster system with 3D duo brand mark & `/favicon.svg`, strict 4-color semantics (Mint / Ice / Amber / Coral), Living Duo Pulse Ribbon, clickable Scene-to-Activity drill-down, color-coded plugin glyphs, and ready-first backend sorting; added single-instance auto-start daemon (`ui.auto_start = true`, `ui.idle_shutdown_min = 0` always-on default) with persistent `0600` token + `ui_daemon.json` lock/health probe (zero duplicate ports), CLI controls (`offload.py ui [start|stop|status|on|off]`, `--idle-minutes`, `--foreground`), and Web UI System-tab Local Dashboard Service controls (`/api/health`, `/api/ui/prefs`, `/api/ui/stop`).
+
 ## [2.7.2] — 2026-12-30
 
 **Patch Release — Portal Homepage Contrast, Mobile Nav/Overflow, 7-Card Guardrail Copy & Layout Polish (#263)**
