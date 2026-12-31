@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] — 2026-12-31
+
+**Minor Release — "Simplicity Without Losing Depth": Modular 4-File UI Split, 4-Tab + Header Gear Sheet, Simple/Expert Dual-Mode Models, Offline SVG Iconfont (Zero Emoji) & `<=720px` Narrow-Pane UX (#279)**
+
+### Added & Changed
+- **Flat 4-Module UI Split (`scripts/ui.py`, `scripts/ui_snapshot.py`, `scripts/ui_control.py`, `scripts/ui_template.py`, #279, PR #280)**: decomposed the 6,557-line `scripts/ui.py` monolith into 4 flat `build_mcpb.py`-packaged stdlib modules (`ui_control.py` and `ui_template.py` verified as strict `LEAF_MODULES`) with 100% backward-compatible re-exports and `compute_overview_verdict()`.
+- **Offline Inline SVG Iconfont Sprite (Zero Emoji, #279, PR #280)**: eliminated every emoji/dingbat across UI HTML, JS renderers, and EN/ZH `I18N` in favor of a unified CSP-safe inline `<svg id="ao-icon-sprite">` vector icon system (`stroke="currentColor"`), enforced by unit test.
+- **4 Primary Tabs + Header Gear Sheet & 3-Second Overview (#279, PR #280)**: streamlined navigation to `Overview / Models / Activity / Plugins` with low-frequency system/host controls inside the Header Gear (`?tab=system`) panel; compressed Overview to a single **Verdict Hero Card** + 4 clean KPIs + Recent Activity (`By Scene` moved into Activity).
+- **Simple / Expert Dual-Mode Models & `<=720px` Mobile/IDE Narrow-Pane UX (#279, PR #280)**: Models tab defaults to 3 plain-language intent cards with 2-line truthful per-scene health and 1-click `Test` + `Smart Optimize`, keeping full manual pool/scorecard/route-group/breakdown controls behind an `Expert Mode` switch; unified narrow breakpoint to `<=720px` (covers `390px` mobile and `420px` IDE side-panels with 0 horizontal overflow).
+
 ## [2.9.0] — 2026-12-31
 
 **Minor Release — Local Web UI Interactive Control Plane, 👍/👎 Empirical Scoring Loop & Mobile/Narrow-Pane Redesign (#273)**
