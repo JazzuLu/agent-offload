@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.12.0] — 2026-12-31
+
+**Minor Release — Reliable 3s-Poll Scorecard Reset & Active-Pool Verdict, Topbar Theme/Lang + Crisp 64px Rail Micro-Badges & Unified Table Search/Filter/Sorting (#285, #286, #287)**
+
+### Fixed & Added
+- **Functional Reliability & Active-Pool Verdict (`scripts/ui_snapshot.py`, `scripts/ui_template.py`, #285, PR #288)**: fixed 2-click Scorecard `Reset` being wiped by 3s live-decay polling (`armedScoreResetKey` in JS state + `_userInteracting()` poll pause + rounded diff signatures), added monotonic `refreshSeq` generation guard against out-of-order polls, filtered Overview Verdict & sidebar Models alert badge to active `role_pool` targets (`in_active_pool`), and fixed `?view=scenes` restore, full breakdown/scenes change signatures, and `/` visible-search focus.
+- **Topbar Language/Theme & Crisp 64px Rail Micro-Badges (`scripts/ui_template.py`, #286, PR #288)**: moved `#theme-toggle` and `#lang-toggle` (`中文 / EN`) into `.page-topbar` (always reachable in expanded, 64px rail, and tablet views) and replaced inline badge display with CSS `.tab-count.has-count` top-right micro-badges (`14×14px`) keeping rail icons dead-centered.
+- **Unified Table Search, Filtering & Clickable Column Sorting (`scripts/ui_template.py`, #287, PR #288)**: added reusable zero-emoji SVG-chevron column sorting (`sortState`, surviving 3s polling) across all 9 data tables (Events, Task Chains, Async Jobs, By Scene, Scorecard, Performance Breakdown, Plugins External/Built-in, Scenes Catalog, Backends), added search/filter bars & Scorecard pagination, and cleaned up Task Chains filter bar & column labels.
+
 ## [2.11.0] — 2026-12-31
 
 **Minor Release — Scalable Left-Sidebar App Shell, Strict 8px Spacing Rhythm & Mobile Slide-In Navigation Drawer (#282)**
