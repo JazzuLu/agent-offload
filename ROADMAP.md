@@ -276,7 +276,13 @@
 
 ---
 
-## Planned · v2.12.0 — "One-Verb Deterministic Auto-Tune Engine & Hardened AI Copilot Skill"
+## Shipped · v2.12.0 — "UI Functional Reliability, Topbar/Rail Polish & Unified Table Filter/Sort" ✅
+
+- [x] **3s-Poll Reset & Active-Pool Verdict Fix, Topbar Lang/Theme + 64px Rail Micro-Badges & All-Table Search/Filter/Sort (`#285`, `#286`, `#287`, PR #288)**: JS-state 2-click arming + poll pause + `refreshSeq` guard, active-pool filtering for Overview Verdict & sidebar badges, topbar `#theme-toggle`/`#lang-toggle`, centered 64px rail micro-badges, and zero-emoji SVG clickable column sorting + search/filter across all 9 dashboard tables
+
+---
+
+## Planned · v2.13.0 — "One-Verb Deterministic Auto-Tune Engine & Hardened AI Copilot Skill"
 
 *Goal: Ship a deterministic `<100ms` One-Click Auto-Tune engine with anti-trap attribution gates & hysteresis, plus an opt-in `agent-offload-tune` Skill with passive-banner `Before → After` approval and zero-trust `tune --stage` hardening (`docs/specs/ui-simple-yet-deep.md`).*
 
