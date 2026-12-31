@@ -254,11 +254,11 @@
 
 ---
 
-## Planned · v2.9.0 — "Local Web UI Interactive Control Plane & Mobile Redesign"
+## Shipped · v2.9.0 — "Local Web UI Interactive Control Plane & Mobile Redesign" ✅
 
 *Goal: Upgrade the local `127.0.0.1:8765` dashboard from a passive ledger into a human-first Control Plane across desktop and `<640px` mobile / IDE narrow side-panels (`docs/specs/local-ui-control-plane.md`).*
 
-- [ ] **5-Tab Control Plane, Model Switching, 👍/👎 Scoring Loop & Mobile Redesign (`#273`, `p1`)**: `Overview / Models & Routing / Activity / Plugins / System` 5-tab IA, Overview Action Center + `hook_observed_direct_ratio` + per-model/per-repo breakdown + 3-step empty-state onboarding, Role Pool primary/reorder/bind/2s smoke probe + `quality_demotion` switch, Empirical Scorecard + Reset/Unblock, Route Groups + Scenes Catalog, inline/drawer 👍/👎 user feedback loop, and `<640px` mobile bottom-bar / card-list / bottom-sheet / `44px` touch redesign
+- [x] **5-Tab Control Plane, Model Switching, 👍/👎 Scoring Loop & Mobile Redesign (`#273`, PR #276)**: `Overview / Models & Routing / Activity / Plugins / System` 5-tab IA, Overview Action Center + `hook_observed_direct_ratio` + per-model/per-repo breakdown + 3-step empty-state onboarding, Role Pool primary/reorder/bind/2s smoke probe + `quality_demotion` switch, Empirical Scorecard + Reset/Unblock, Route Groups + Scenes Catalog, inline/drawer 👍/👎 user feedback loop, and `<640px` mobile bottom-bar / card-list / bottom-sheet / `40px+` touch redesign
 
 ---
 
