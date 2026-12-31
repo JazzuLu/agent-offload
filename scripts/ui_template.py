@@ -4801,17 +4801,23 @@ function _scoreSummaryForEntry(entry) {
   return hits[0];
 }
 
-function _sloSummaryForEntry(entry) {
+function _sloSummaryForEntry(entry, roleKey) {
   const slos = (snap && snap.slo_rows) || [];
   if (!slos.length) return null;
   const targetPrefix = entry.group_id
     ? ('group:' + (entry.backend || '') + '/' + entry.group_id)
     : ('ext:' + (entry.backend || '') + '/' + String(entry.model || '').split("/").pop().split(":")[0]);
-  const hits = slos.filter(function (r) {
-    return String(r.target_key || '').toLowerCase() === targetPrefix.toLowerCase();
+  let hits = slos.filter(function (r) {
+    return String(r.target_key || '').toLowerCase() === targetPrefix.toLowerCase() && (!roleKey || r.owned_role === roleKey);
   });
+  if (!hits.length) {
+    hits = slos.filter(function (r) {
+      return String(r.target_key || '').toLowerCase() === targetPrefix.toLowerCase();
+    });
+  }
   if (!hits.length) return null;
-  const rank = { blocked: 0, defect_prone: 1, flaky_transport: 2, timeout_starved: 3, warming_up: 4, healthy: 5 };
+  // Rank real issues first, then proven healthy ahead of warming_up so a 30-run healthy model is not hidden by a 4-run warming scene.
+  const rank = { blocked: 0, defect_prone: 1, flaky_transport: 2, timeout_starved: 3, healthy: 4, warming_up: 5 };
   hits.sort(function (a, b2) { return (rank[a.status] != null ? rank[a.status] : 9) - (rank[b2.status] != null ? rank[b2.status] : 9); });
   return hits[0];
 }
@@ -4920,7 +4926,7 @@ function renderModelsTab(force) {
         leftTags.appendChild(rankPill);
         if (entry.billing) leftTags.appendChild(_el('span', 'pill', billingLabel(entry.billing)));
         topLine.appendChild(leftTags);
-        const sloSum = _sloSummaryForEntry(entry);
+        const sloSum = _sloSummaryForEntry(entry, roleKey);
         if (sloSum) {
           topLine.appendChild(_el('span', 'pill ' + _sloPillClass(sloSum.status), t('slo.status.' + sloSum.status)));
         }

@@ -806,9 +806,9 @@ def collect_dashboard_snapshot(
     feedback_applied = _read_feedback_applied(sdir)
     breakdowns = _compute_breakdowns(windowed_events)
     avail_candidates = _collect_available_candidates(cfg, discovered, pools)
-    raw_demotion = str((cfg.get("fallback") or {}).get("quality_demotion") or "warn")
+    raw_demotion = str((cfg.get("fallback") or {}).get("quality_demotion") or "off").strip().lower()
     routing_prefs = {
-        "quality_demotion": "auto_same_tier" if raw_demotion == "auto_same_tier" else "warn",
+        "quality_demotion": raw_demotion if raw_demotion in ("off", "warn", "auto_same_tier") else "off",
         "local_learning": bool((cfg.get("telemetry") or {}).get("local_learning", True)),
         "reference_brain_model": str(cfg.get("reference_brain_model") or ""),
     }
