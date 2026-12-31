@@ -1449,6 +1449,59 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
         self.assertGreater(html_doc.index('id="theme-toggle"'), topbar_idx)
         self.assertGreater(html_doc.index('id="lang-toggle"'), topbar_idx)
 
+    def test_v212_ui_polish_issue_290(self):
+        import backends
+        import scenes
+
+        # P1-1: acp cold-start note present in backends & ZH I18N
+        self.assertTrue(backends.COLD_START_NOTES.get("acp"))
+        for bname in ("pi", "opencode", "kimi", "claude", "grok", "codex", "gemini", "api", "acp", "custom"):
+            self.assertIn(f"backends.note.{bname}", ui.I18N["zh"])
+            self.assertIn(f"backends.note.{bname}", ui.I18N["en"])
+
+        # P1-6: list_scenes_summary exposes description key & built-in scene descriptions exist
+        sc_rows = scenes.list_scenes_summary()
+        self.assertTrue(sc_rows)
+        self.assertIn("description", sc_rows[0])
+        for sname in ("check-plan", "exec", "fact-check", "fast", "independent-plan", "research", "review-diff", "ux-ui-review"):
+            self.assertIn(f"scenes.desc.{sname}", ui.I18N["zh"])
+            self.assertIn(f"scenes.desc.{sname}", ui.I18N["en"])
+
+        # P1-7: Unicode arrow in primary_label
+        verdict = ui.compute_overview_verdict(
+            stats={"runs_total": 1, "guardrail_catches": {}},
+            budget_summary={"daily": {"usd": 0.0}, "limits": {"daily_usd": 5.0}},
+            jobs_list=[],
+            backends_list=[{"name": "pi", "status": "ready"}],
+            pools={"worker": [{"group_id": "pi-worker", "backend": "pi", "model": "m"}], "review_pool": [], "fast": []},
+            scores_rows=[],
+            fallback_warnings=[],
+        )
+        self.assertIn("→", verdict["pool_health"]["worker"]["primary_label"])
+        self.assertNotIn("->", verdict["pool_health"]["worker"]["primary_label"])
+
+        html_doc = ui.render_dashboard_html("tok-290", csp_nonce="nonce-290")
+        for token in (
+            ".app-sidebar, .app-shell.rail .app-sidebar",
+            'id="sidebarCloseBtn"',
+            'id="mobileWinBar"',
+            'class="turn-bars-meta"',
+            "drawer.jobTitle",
+            "models.backupsCountOne",
+            "kpi.runOne",
+            "models.lowSampleHint",
+            "!expertMode && (info.status === 'degraded' || info.status === 'empty')",
+        ):
+            self.assertIn(token, html_doc, f"Missing #290 invariant: {token}")
+        # P1-5: mobile bottom nav order matches desktop sidebar (activity before models)
+        mnav_start = html_doc.index('id="mobileBottomNav"')
+        mnav = html_doc[mnav_start:mnav_start + 1500]
+        self.assertLess(mnav.index('data-tab="activity"'), mnav.index('data-tab="models"'))
+        # P2-1: legacy Done button removed from #tab-system
+        sys_start = html_doc.index('id="tab-system"')
+        sys_chunk = html_doc[sys_start:sys_start + 600]
+        self.assertNotIn('data-i18n="settings.close"', sys_chunk)
+
 
 if __name__ == "__main__":
     unittest.main()

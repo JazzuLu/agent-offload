@@ -488,6 +488,7 @@ def list_scenes_summary(cwd: str | None = None) -> list[dict[str, Any]]:
             "max_turns": s.max_turns,
             "max_rounds": s.max_rounds,
             "after": s.after,
+            "description": getattr(s, "description", "") or "",
             "source_path": s.source_path,
             "source": s.source,
             "trusted": s.trusted,

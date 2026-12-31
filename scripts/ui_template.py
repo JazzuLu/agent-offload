@@ -470,10 +470,47 @@ I18N: dict[str, dict[str, str]] = {
         "models.statusWarn": "No backup",
         "models.statusDegraded": "Needs attention",
         "models.statusEmpty": "Not configured",
-        "models.backupsCount": "{count} backup ready",
+        "models.backupsCountOne": "1 backup ready",
+        "models.backupsCount": "{count} backups ready",
         "models.noBackup": "Single model (no backup)",
         "models.noSceneData": "No scored runs yet — ready for tasks.",
         "models.openExpert": "Manage in Expert",
+        "models.lowSampleHint": "Effective samples < 5 — held at Standard until enough runs accumulate.",
+        "kpi.runOne": "run",
+        "scenes.filterWrite": "Write access",
+        "scenes.access.read": "read",
+        "scenes.access.write": "write",
+        "scenes.trust.read": "read",
+        "scenes.trust.scoped-write": "scoped-write",
+        "scenes.trust.external": "external",
+        "scenes.source.builtin": "builtin",
+        "scenes.source.project": "project",
+        "scenes.source.user": "user",
+        "scenes.desc.check-plan": "Fact-check Brain's finished plan against repo files before coding",
+        "scenes.desc.exec": "Scoped multi-file code edits and targeted tests",
+        "scenes.desc.fact-check": "External web verification and evidence table",
+        "scenes.desc.fast": "Tool-less text extraction, formatting and <1s API summaries",
+        "scenes.desc.independent-plan": "Blind parallel architecture design without Brain's draft",
+        "scenes.desc.research": "Read-only multi-file codebase and log exploration",
+        "scenes.desc.review-diff": "Adversarial diff audit with HIGH/MEDIUM/LOW findings",
+        "scenes.desc.ux-ui-review": "Visual and interaction UX audit for web and UI changes",
+        "backends.note.pi": "Lowest cold-start context (~7k tok) + full runtime guard extension (path sandbox, exec write-scope, read-only bash, credential block, wrap-up gate).",
+        "backends.note.opencode": "Higher cold-start context (~50k tok, ~7x pi); no native read-only CLI flag or runtime hook (post-run git porcelain/SHA-256 audit only).",
+        "backends.note.kimi": "Requires local `/login` and configured model; omits `--auto` on read, no runtime hook (post-run git audit only).",
+        "backends.note.claude": "Uses CLI `--permission-mode plan` for read-only scenes + post-run git audit.",
+        "backends.note.grok": "Native Grok Build CLI (`grok -p --output-format json`) with `--permission-mode plan` + read-only tool allowlist + native session resume & high KV cache affinity.",
+        "backends.note.codex": "Uses OS sandbox (`--sandbox read-only` / `workspace-write`) + post-run git audit; session resume not supported.",
+        "backends.note.gemini": "Headless `gemini -p --output-format json` for read-only scenes (never passes `--yolo`; write scenes blocked; post-run git audit).",
+        "backends.note.api": "Zero-cold-start stdlib HTTP adapter (<1s for `fast`/pure-text across OpenAI-compat, Anthropic, Gemini, Ollama); tool-less read-only.",
+        "backends.note.acp": "Generic ACP protocol worker (JSON-RPC over stdio) with ACP permission callbacks + post-run git audit.",
+        "backends.note.custom": "User-defined CLI/ACP command via `OFFLOAD_CUSTOM_CMD` (e.g. Ollama / aider); post-run git audit only.",
+        "plugins.cliGuideTitle": "CLI Install Guide",
+        "drawer.turnSummary": "{count} turns · avg {avg} · max {max}",
+        "drawer.jobTitle": "Job · {id}",
+        "drawer.eventTitle": "Event · {scene}",
+        "drawer.pluginTitle": "Plugin · {id}",
+        "drawer.traceTitle": "Trace · {name}",
+        "drawer.chainTitle": "Chain · {id}",
         "models.optimizeHealthyToast": "All active pools look healthy — no swap needed.",
         "models.optimizeHintToast": "Opened Expert Mode to review {count} item(s) needing attention.",
         "settings.title": "Settings & Host Setup",
@@ -961,13 +998,50 @@ I18N: dict[str, dict[str, str]] = {
         "models.statusWarn": "缺备选",
         "models.statusDegraded": "需处理",
         "models.statusEmpty": "未配置",
+        "models.backupsCountOne": "1 个备选待命",
         "models.backupsCount": "{count} 个备选待命",
         "models.noBackup": "单模型运行（无备选）",
         "models.noSceneData": "暂无评分样本，随时可用。",
         "models.openExpert": "在专家模式调整",
+        "models.lowSampleHint": "有效样本不足 5 次，暂维持正常评级而不触发自动退化。",
+        "kpi.runOne": "次运行",
+        "scenes.filterWrite": "仅写权限",
+        "scenes.access.read": "只读",
+        "scenes.access.write": "可写",
+        "scenes.trust.read": "只读",
+        "scenes.trust.scoped-write": "限定写",
+        "scenes.trust.external": "外部联网",
+        "scenes.source.builtin": "内置",
+        "scenes.source.project": "项目",
+        "scenes.source.user": "用户",
+        "scenes.desc.check-plan": "编码前对照仓库源码核验主脑方案可行性与边界",
+        "scenes.desc.exec": "限定文件范围的多文件代码修改与定向单测",
+        "scenes.desc.fact-check": "联网查证外部事实并输出带来源的核验表",
+        "scenes.desc.fast": "无工具纯文本提取、格式化与毫秒级 API 摘要",
+        "scenes.desc.independent-plan": "不看主脑草稿的盲审并行架构设计对比",
+        "scenes.desc.research": "只读多文件代码库、调用链与日志深度调研",
+        "scenes.desc.review-diff": "对抗式 Diff 审查，按高/中/低分级抓虫",
+        "scenes.desc.ux-ui-review": "面向 Web/UI 改动的视觉与交互体验审查",
+        "backends.note.pi": "冷启动上下文最低（~7k tok），内置完整运行时护栏（路径沙盒、写范围锁、只读命令、密钥拦截与收口门禁）。",
+        "backends.note.opencode": "冷启动上下文较高（~50k tok，约 pi 的 7 倍）；无原生只读 CLI 开关或运行时 Hook（仅事后 git 审计）。",
+        "backends.note.kimi": "需本地执行 `/login` 并配置模型；只读场景省略 `--auto`，无运行时 Hook（仅事后 git 审计）。",
+        "backends.note.claude": "只读场景使用 `--permission-mode plan` 隔离 + 事后 git 审计。",
+        "backends.note.grok": "原生 Grok Build CLI（`grok -p --output-format json`），支持 `--permission-mode plan`、只读工具白名单、会话续接与高 KV 缓存亲和。",
+        "backends.note.codex": "使用 OS 级沙盒（`--sandbox read-only` / `workspace-write`）+ 事后 git 审计；不支持会话续接。",
+        "backends.note.gemini": "只读场景使用无头 `gemini -p --output-format json`（永不传 `--yolo`；写场景拦截；事后 git 审计）。",
+        "backends.note.api": "零冷启动标准库 HTTP 适配器（`fast`/纯文本 <1s，兼容 OpenAI/Anthropic/Gemini/Ollama），无工具只读。",
+        "backends.note.acp": "通用 ACP 协议执行器（stdio JSON-RPC），支持 ACP 权限回调拦截与事后 git 审计。",
+        "backends.note.custom": "通过 `OFFLOAD_CUSTOM_CMD` 自定义 CLI/ACP 命令（如 Ollama / aider）；仅事后 git 审计。",
+        "plugins.cliGuideTitle": "CLI 安装引导",
+        "drawer.turnSummary": "共 {count} 轮 · 平均 {avg} · 最长 {max}",
+        "drawer.jobTitle": "任务详情 · {id}",
+        "drawer.eventTitle": "事件详情 · {scene}",
+        "drawer.pluginTitle": "插件审计 · {id}",
+        "drawer.traceTitle": "执行日志 · {name}",
+        "drawer.chainTitle": "任务链 · {id}",
         "models.optimizeHealthyToast": "当前模型池运行健康，无需调整。",
         "models.optimizeHintToast": "已展开专家模式，请核对 {count} 项待处理建议。",
-        "settings.title": "设置与宿主接入",
+        "settings.title": "系统与接入",
         "settings.close": "完成",
         "audit.viewScenes": "按场景",
         "nav.group.workspace": "工作台",
@@ -1205,6 +1279,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .page-title { margin: 0; font-size: 16px; font-weight: 650; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .mobile-menu-btn { display: none; width: 36px; padding: 0; flex-shrink: 0; }
   .sidebar-collapse-btn { width: 28px; height: 28px; padding: 0; border-radius: 7px; flex-shrink: 0; }
+  .icon-btn.sidebar-close-btn { display: none; width: 30px; height: 30px; padding: 0; border-radius: 7px; flex-shrink: 0; }
+  .mobile-win-bar { display: none; }
+  .filter-sep, .chip-sep { display: inline-block; width: 1px; height: 18px; background: var(--border-strong); margin: 0 2px; flex-shrink: 0; }
+  .pool-row-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; flex-wrap: wrap; }
+  .pool-row-model { font-family: var(--mono); font-size: 11.5px; color: var(--text); overflow-wrap: anywhere; word-break: break-word; width: 100%; }
+  .turn-bars-meta { font-size: 11px; color: var(--muted); font-family: var(--mono); font-variant-numeric: tabular-nums; margin-top: 4px; }
   /* Collapsed desktop rail (64px) */
   .app-shell.rail .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
   .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-util-row .auto span:last-child { display: none; }
@@ -1255,9 +1335,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .table-scroll { width: 100%; overflow-x: auto; border-radius: 8px; }
   .table-scroll.tall { max-height: 66vh; overflow-y: auto; }
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
-  th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+  th, td { text-align: left; padding: 8px 7px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .035em; white-space: nowrap; }
-  th.sortable { padding: 4px 5px; }
+  th.sortable { padding: 4px 4px; }
   .th-sort-btn { height: 24px; padding: 0 5px; border: none; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; display: inline-flex; align-items: center; gap: 4px; border-radius: 5px; cursor: pointer; }
   .th-sort-btn:hover { background: var(--hover); color: var(--text); border-color: transparent; }
   .th-sort-btn.is-sorted { color: var(--accent-fg); }
@@ -1270,8 +1350,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   tr.row-dim:hover { opacity: 1; }
   td.num, .mono, .num { font-family: var(--mono); font-variant-numeric: tabular-nums; }
   .nowrap { white-space: nowrap; }
-  .trunc-cell { max-width: 152px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .msg-cell { max-width: 182px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trunc-cell { max-width: 132px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg-cell { max-width: 148px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px 6px; }
   .pill-group.nowrap { flex-wrap: nowrap; }
   .pill { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 6px; font-size: 10.5px; line-height: 1.38; font-family: var(--mono); border: 1px solid var(--border); background: var(--panel2); color: var(--muted); white-space: nowrap; margin: 2px 4px 2px 0; vertical-align: middle; }
@@ -1463,13 +1543,25 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .grid-2 { grid-template-columns: 1fr; }
     .icon-btn.mobile-menu-btn { display: inline-flex; width: 40px; }
     .sidebar-collapse-btn { display: none; }
-    /* Slide-in grouped sidebar drawer on mobile & narrow IDE panes */
-    .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: min(272px, 84vw); flex: none; transform: translateX(-106%); box-shadow: var(--shadow); padding-bottom: calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
+    /* Slide-in grouped sidebar drawer on mobile & narrow IDE panes (always full-width even if desktop rail was saved) */
+    .app-sidebar, .app-shell.rail .app-sidebar { position: fixed; top: 0; left: 0; bottom: 0; width: min(272px, 84vw); flex: none; flex-basis: auto; transform: translateX(-106%); box-shadow: var(--shadow); padding: var(--space-4) var(--space-3) calc(var(--space-4) + env(safe-area-inset-bottom, 0px)); }
     .app-shell.sidebar-open .app-sidebar { transform: translateX(0); }
+    .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-util-row .auto span:last-child { display: revert; }
+    .app-shell.rail .sidebar-head { flex-direction: row; justify-content: space-between; padding: 0 var(--space-1); }
+    .app-shell.rail .sidebar-item { justify-content: flex-start; padding: 0 10px; }
+    .app-shell.rail .sidebar-item .tab-count.has-count { position: static; margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; font-size: 10.5px; box-shadow: none; }
+    .app-shell.rail .sidebar-util-row { justify-content: flex-start; }
+    .app-shell.rail .sidebar-util-row .auto { width: 100%; padding: 0 10px; flex: 1 1 auto; }
+    .icon-btn.sidebar-close-btn { display: inline-flex; width: 32px; height: 32px; min-height: 32px; }
+    .filter-sep { display: none; }
     header.page-topbar { height: 52px; }
     .page-topbar-inner { padding: 0 var(--space-3); gap: var(--space-2); }
     .page-topbar #winControls, .page-topbar #theme-toggle, .page-topbar #lang-toggle, .hide-narrow, .hints { display: none !important; }
+    .mobile-win-bar { display: flex; align-items: center; justify-content: flex-start; padding: 8px var(--space-3) 0; }
+    .mobile-win-bar .seg-group { width: 100%; }
+    .mobile-win-bar .seg-btn { flex: 1 1 0; justify-content: center; min-height: 34px; }
     .mobile-settings-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
+    .search-wrap { max-width: none; width: 100%; flex: 1 1 100%; }
     main { padding: var(--space-4) var(--space-3) calc(76px + env(safe-area-inset-bottom, 0px)); gap: var(--space-4); }
     .view-panel, #expertModelsView { gap: var(--space-4); }
     .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
@@ -1501,9 +1593,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     table.mobile-cards thead { display: none; }
     table.mobile-cards, table.mobile-cards tbody, table.mobile-cards tr, table.mobile-cards td { display: block; width: 100%; }
     table.mobile-cards tr { border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); padding: 8px 10px; margin-bottom: 8px; }
-    table.mobile-cards td { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--border); text-align: right; white-space: normal; }
+    table.mobile-cards td { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 5px 0; border-bottom: 1px dashed var(--border); text-align: right; white-space: normal; max-width: none !important; overflow: visible !important; text-overflow: clip !important; overflow-wrap: anywhere; word-break: break-word; }
+    table.mobile-cards td .trunc-cell, table.mobile-cards td .msg-cell, table.mobile-cards td .nowrap { max-width: none !important; white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }
+    table.mobile-cards td .pill-group { justify-content: flex-end; flex-wrap: wrap; }
     table.mobile-cards td:last-child { border-bottom: none; }
-    table.mobile-cards td::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-family: var(--sans); font-weight: 500; text-align: left; flex: 0 0 auto; }
+    table.mobile-cards td::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-family: var(--sans); font-weight: 500; text-align: left; flex: 0 0 auto; max-width: 42%; }
+  }
+  @media (max-width: 480px) {
+    .card-head .seg-btn { padding: 0 7px; font-size: 11px; min-height: 34px; }
   }
   /* Legacy mobile breakpoint marker retained for test compatibility */
   @media (max-width: 640px) {
@@ -1521,7 +1618,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <symbol id="ico-models" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5L11 15M15.5 7.5L13 15"/></symbol>
   <symbol id="ico-activity" viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></symbol>
   <symbol id="ico-plugins" viewBox="0 0 24 24"><path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z"/></symbol>
-  <symbol id="ico-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></symbol>
+  <symbol id="ico-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></symbol>
   <symbol id="ico-bolt" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></symbol>
   <symbol id="ico-sliders" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/></symbol>
   <symbol id="ico-thumb-up" viewBox="0 0 24 24"><path d="M7 10v12"/><path d="M15 5.88L14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/></symbol>
@@ -1555,6 +1652,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div class="sidebar-head">
       <span class="brand-title"><span class="ao-mark" aria-hidden="true"><svg viewBox="0 0 92 52" width="42" height="24"><defs><radialGradient id="uiNavA" cx="32%" cy="22%" r="76%"><stop offset="0%" stop-color="#FFFFFF"/><stop offset="56%" stop-color="#F2EFE8"/><stop offset="100%" stop-color="#C8C2B4"/></radialGradient><radialGradient id="uiNavO" cx="32%" cy="24%" r="74%"><stop offset="0%" stop-color="#FFABB9"/><stop offset="36%" stop-color="#FF4769"/><stop offset="100%" stop-color="#9A0B26"/></radialGradient></defs><path class="paper-safe-a" d="M36 10 C39.6 10, 42 12.4, 42 16 L42 39.5 C42 42.8, 39.4 45.2, 35.8 45.2 C32.6 45.2, 30.2 43.2, 29.8 40.4 C26.8 43.8, 22.3 45.8, 17 45.8 C7.5 45.8, 0.5 38.6, 0.5 28.6 C0.5 18.6, 7.6 11.2, 17.4 11.2 C22.4 11.2, 26.8 13.2, 29.8 16.4 L29.8 15.8 C29.8 12.5, 32.4 10, 36 10 Z" fill="url(#uiNavA)"/><rect x="12.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><rect x="21.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923"/><circle cx="13.5" cy="26" r="1.3" fill="#FFFFFF"/><circle cx="22.5" cy="26" r="1.3" fill="#FFFFFF"/><g class="mini-o"><path d="M68 11.5 C69.2 6.5, 72.8 3.6, 76.8 1.8 C74.6 6, 75.5 7.5, 78.6 7.2 C75.2 10.2, 72.2 12, 70.6 13.8 Z" fill="#FDE047"/><circle cx="69.5" cy="29.5" r="17.2" fill="url(#uiNavO)"/><ellipse cx="63" cy="19.6" rx="6.6" ry="3.5" transform="rotate(-26 63 19.6)" fill="#FFFFFF" opacity="0.52"/><rect x="62" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><rect x="72" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14"/><circle class="ao-dot" cx="63.4" cy="26.8" r="1.35"/><circle class="ao-dot" cx="73.4" cy="26.8" r="1.35"/></g></svg></span><span class="brand-text" data-i18n="app.title">agent-offload</span></span>
       <button id="sidebarCollapseBtn" class="ghost icon-btn sidebar-collapse-btn" type="button" data-act="toggle-rail" data-i18n-title="nav.collapse" aria-label="Collapse sidebar"><svg class="ao-ico" aria-hidden="true"><use href="#ico-sidebar"/></svg></button>
+      <button id="sidebarCloseBtn" class="ghost icon-btn sidebar-close-btn" type="button" data-act="close-sidebar" data-i18n-title="drawer.close" aria-label="Close menu"><svg class="ao-ico" aria-hidden="true"><use href="#ico-x"/></svg></button>
     </div>
     <div class="sidebar-brand-meta">
       <span class="badge ver-badge" data-i18n="app.badge">local-only</span>
@@ -1607,6 +1705,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
     </header>
+    <div id="mobileWinBar" class="mobile-win-bar">
+      <div class="seg-group">
+        <button class="seg-btn" type="button" data-win="today" data-act="set-win" data-i18n="header.today">Today</button>
+        <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
+        <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
+      </div>
+    </div>
 
 <main>
   <!-- TAB 1: OVERVIEW (3 clean blocks: Verdict Hero + 4 KPIs + Recent Activity) -->
@@ -1637,7 +1742,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <div class="controls">
           <button id="smartOptimizeBtn" class="primary icon-btn" type="button" data-act="smart-optimize"><svg class="ao-ico" aria-hidden="true"><use href="#ico-bolt"/></svg><span data-i18n="verdict.optimizeBtn">Smart Optimize</span></button>
           <span class="expert-toggle-wrap">
-            <svg class="ao-ico ao-ico-sm" aria-hidden="true"><use href="#ico-sliders"/></svg>
             <button id="expertModeToggle" class="switch-btn" type="button" role="switch" aria-checked="false" data-act="toggle-expert-mode" aria-label="Expert Mode"><span class="switch-track"><span class="switch-knob"></span></span><span data-i18n="models.expertMode">Expert Mode</span></button>
           </span>
         </div>
@@ -1674,12 +1778,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="blocked" data-i18n="models.scoreFilterBlocked">Blocked</button>
             </div>
           </div>
-          <div class="controls">
-            <span class="search-wrap">
+          <div class="controls" style="flex-wrap:nowrap;">
+            <span class="search-wrap" style="max-width:200px;">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
               <input id="scorecard-search" type="search" data-i18n-placeholder="models.scoreSearchPlaceholder" placeholder="Filter target or scene…" />
             </span>
-            <button id="resetAllScoresBtn" class="danger btn-sm" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
+            <button id="resetAllScoresBtn" class="danger btn-sm nowrap" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
           </div>
         </div>
         <div id="scorecardBody" class="table-scroll"></div>
@@ -1841,7 +1945,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="worker">worker</button>
           <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="review_pool">review_pool</button>
           <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="fast">fast</button>
-          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="write">write</button>
+          <span class="chip-sep" aria-hidden="true"></span>
+          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="write" data-i18n="scenes.filterWrite">Write access</button>
         </div>
       </div>
       <div id="scenesBody" class="table-scroll"></div>
@@ -1853,7 +1958,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <section class="card">
       <div class="card-head">
         <h2><span data-i18n="settings.title">Settings &amp; Host Setup</span><button type="button" class="tip-btn" data-tip-key="tip.guardrails" aria-label="Safety help">?</button></h2>
-        <button type="button" class="btn-sm" data-act="set-tab" data-tab="overview" data-i18n="settings.close">Done</button>
       </div>
       <div class="mobile-settings-bar">
         <div class="seg-group">
@@ -1891,15 +1995,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-home"/></svg>
     <span data-i18n="nav.short.overview">Home</span>
   </button>
-  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models">
-    <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-models"/></svg>
-    <span data-i18n="nav.short.models">Models</span>
-    <span id="mobileModelsAlertBadge" class="tab-count">0</span>
-  </button>
   <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity">
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-activity"/></svg>
     <span data-i18n="nav.short.activity">Logs</span>
     <span id="mobileActivityLiveBadge" class="tab-count">0</span>
+  </button>
+  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models">
+    <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-models"/></svg>
+    <span data-i18n="nav.short.models">Models</span>
+    <span id="mobileModelsAlertBadge" class="tab-count">0</span>
   </button>
   <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins">
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-plugins"/></svg>
@@ -2159,8 +2263,11 @@ function setMainTab(tab, skipSync) {
     b.setAttribute('aria-selected', active ? 'true' : 'false');
   });
   updatePageTitle();
+  const hideWin = curTab === 'plugins' || curTab === 'system' || curTab === 'models';
   const wc = document.getElementById('winControls');
-  if (wc) wc.classList.toggle('tab-hidden', curTab === 'plugins' || curTab === 'system' || curTab === 'models');
+  if (wc) wc.classList.toggle('tab-hidden', hideWin);
+  const mwb = document.getElementById('mobileWinBar');
+  if (mwb) mwb.classList.toggle('tab-hidden', hideWin);
   if (!skipSync) syncUrl();
 }
 
@@ -2509,8 +2616,10 @@ function renderKPIs(force) {
   const savedInline = isQuotaFirst
     ? ('<span>' + esc(t('kpi.quotaProtected')) + ': ' + offloadedCalls + '</span>')
     : ('<span>' + esc(t('kpi.saved')) + ': ' + fmtUsd(st.total_est_saved_usd) + '</span>');
+  const runsTotal = Number(st.runs_total || 0);
+  const runsLbl = runsTotal === 1 ? t('kpi.runOne') : t('kpi.runs');
   document.getElementById('kpiStrip').innerHTML =
-    '<div class="kpi kpi-hero"><div class="lbl">' + esc(t('kpi.shielded')) + tipIconHtml('tip.kpiShielded') + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + savedInline + '<span>· ' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + '</span>' + nativeSub + lowRoiSub + '</div></div>' +
+    '<div class="kpi kpi-hero"><div class="lbl">' + esc(t('kpi.shielded')) + tipIconHtml('tip.kpiShielded') + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub">' + savedInline + '<span>' + runsTotal + ' ' + esc(runsLbl) + '</span>' + nativeSub + lowRoiSub + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + tipIconHtml('tip.kpiSpend') + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub"><span>' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + '</span>' + wastedSub + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + tipIconHtml('tip.kpiCache') + '</div><div class="val ' + cacheValCls + '">' + cachePct.toFixed(1) + '%</div><div class="sub"><span>' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</span></div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.directRatio')) + tipIconHtml('tip.kpiDirectRatio') + '</div><div class="val ' + directCls + '">' + directVal + '</div><div class="sub">' + directSub + '</div></div>';
@@ -2688,7 +2797,7 @@ function renderFunnel(force) {
       ? (item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)')
       : (fmtUsd(item.wasted_usd) + ' · ' + item.failed + '/' + item.runs + ' (' + clampPct(item.waste_share_pct).toFixed(1) + '%)');
     return '<tr class="row-click" tabindex="0" data-act="filter-scene" data-scene="' + esc(item.scene) + '">' +
-      '<td><div class="pill-group"><span class="pill">' + esc(item.scene) + '</span>' + badges + '</div><div class="funnel-meta">' + item.runs + ' ' + esc(t('kpi.runs')) + ' · ' + item.ok + ' ' + esc(t('funnel.ok')) + '</div></td>' +
+      '<td><div class="pill-group"><span class="pill">' + esc(item.scene) + '</span>' + badges + '</div><div class="funnel-meta">' + item.runs + ' ' + esc(Number(item.runs) === 1 ? t('kpi.runOne') : t('kpi.runs')) + ' · ' + item.ok + ' ' + esc(t('funnel.ok')) + '</div></td>' +
       '<td>' + progressBarHtml(item.duration_share_pct, 'ice') + '<div class="funnel-meta">' + fmtMs(item.duration_ms) + ' (' + clampPct(item.duration_share_pct).toFixed(1) + '%) · ' + esc(t('funnel.median')) + ' ' + fmtMs(item.median_duration_ms) + '</div></td>' +
       '<td>' + progressBarHtml(item.shielded_share_pct || item.token_share_pct, 'ok') + '<div class="funnel-meta">' + fmtTok(item.total_tokens) + ' ' + esc(t('kpi.tokens')) + ' (' + clampPct(item.token_share_pct).toFixed(1) + '%) · ' + esc(t('funnel.shielded')) + ' ' + fmtTok(item.shielded_tokens) + ' (' + clampPct(item.shielded_share_pct).toFixed(1) + '%)</div></td>' +
       '<td>' + progressBarHtml(item.waste_share_pct, 'err') + '<div class="funnel-meta">' + esc(wasteMeta) + '</div></td>' +
@@ -2790,6 +2899,9 @@ function populateFilters(force) {
     host.appendChild(_buildCustomSelect(row[0], t(row[1]), opts, curVal, 'select-filter', false));
   });
   if (!isChains) {
+    const sep = _el('span', 'filter-sep');
+    sep.setAttribute('aria-hidden', 'true');
+    host.appendChild(sep);
     const traceOpts = traces.map(function (tr) { return { value: tr.name, label: tr.name }; });
     const traceLabel = t('audit.pickTrace') + (traces.length ? (' (' + traces.length + ')') : '');
     host.appendChild(_buildCustomSelect('trace-picker', traceLabel, traceOpts, '', 'select-trace', true));
@@ -2986,6 +3098,10 @@ function renderChains(force) {
   const pageChains = chains.slice(offset, offset + PAGE_SIZE);
   const cSig = pageChains.map(function (c) { return [c.chain_id, c.steps_count, c.total_duration_ms, c.total_cost_usd]; });
   if (!_changed('chains_tbl', { lang: lang, p: pages.chains, q: q, repo: state.repo, sc: state.scene, sort: sortState.chains || null, n: chains.length, rows: cSig }) && !force) return;
+  const efBar = document.getElementById('eventsFilterBar');
+  if (efBar && timelineMode === 'chains') {
+    efBar.classList.toggle('tab-hidden', !rawChains.length && !q && !state.repo && !state.scene);
+  }
   if (!chains.length) {
     const emptyKey = (q || state.repo || state.scene) && rawChains.length ? 'chains.noMatch' : 'audit.chainsEmpty';
     body.innerHTML = '<div class="empty">' + esc(t(emptyKey)) + '</div>';
@@ -3099,9 +3215,12 @@ function renderEvents(force) {
     const isNative = e.execution_mode === 'host_native' || String(e.backend || '').indexOf('native:') === 0;
     const wBill = e.worker_billing || (isNative ? 'subscription' : '');
     const billTag = (wBill === 'subscription' || wBill === 'free') ? ('<span class="pill">' + esc(billingLabel(wBill)) + '</span>') : '';
+    const costVal = Number(e.worker_cost_usd || 0);
     const costInner = isUnmetered
       ? (billTag + '<span class="pill st-unmetered">' + esc(t('kpi.unmetered')) + '</span>')
-      : (billTag + '<span class="nowrap">' + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : '') + '</span>');
+      : (billTag && costVal === 0 && wastedRow === 0
+        ? billTag
+        : (billTag + '<span class="nowrap">' + fmtUsd(e.worker_cost_usd) + (wastedRow > 0 ? ' <span class="warn" title="' + esc(t('kpi.wasted')) + '">(' + esc(t('kpi.wasted')) + ')</span>' : '') + '</span>'));
     const nativePill = isNative ? '<span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
     const lowRoiPill = e.low_roi ? '<span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
     const bmText = (e.backend || '-') + ' / ' + (e.model || '-');
@@ -3117,7 +3236,7 @@ function renderEvents(force) {
       '<td data-label="' + esc(t('audit.scene')) + '"><div class="pill-group nowrap"><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</div></td>' +
       '<td class="mono trunc-cell" data-label="' + esc(t('audit.backendModel')) + '" title="' + esc(bmText) + '">' + esc(bmText) + '</td>' +
       '<td data-label="' + esc(t('audit.outcome')) + '"><div class="pill-group nowrap"><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + voteBadge + '</div></td>' +
-      '<td class="mono num nowrap" data-label="' + esc(t('audit.durTurns')) + '">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('audit.durTurns')) + '">' + (Number(e.turns) > 0 ? (fmtMs(e.duration_ms) + ' · T' + Number(e.turns)) : fmtMs(e.duration_ms)) + '</td>' +
       '<td class="mono num nowrap" data-label="' + esc(t('audit.cacheShielded')) + '">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
       '<td class="mono num nowrap" data-label="' + esc(t('audit.cost')) + '"><div class="pill-group nowrap">' + costInner + '</div></td>' +
       msgCellTagged +
@@ -3200,8 +3319,11 @@ function kv(k, v) {
 }
 function turnBars(items) {
   if (!items || !items.length) return '';
-  const max = Math.max.apply(null, [1].concat(items.map(function (b) { return Number(b.ms) || 0; })));
-  return '<div class="turn-bars">' + items.map(function (b) {
+  const vals = items.map(function (b) { return Number(b.ms) || 0; });
+  const max = Math.max.apply(null, [1].concat(vals));
+  const avg = vals.reduce(function (a, b) { return a + b; }, 0) / vals.length;
+  const meta = '<div class="turn-bars-meta">' + esc(t('drawer.turnSummary', { count: items.length, avg: fmtMs(avg), max: fmtMs(max) })) + '</div>';
+  return meta + '<div class="turn-bars">' + items.map(function (b) {
     const h = Math.max(8, Math.round(((Number(b.ms) || 0) / max) * 100));
     return '<div class="tbar" style="height:' + h + '%" title="' + esc(b.turn) + ': ' + esc(fmtMs(b.ms)) + '"></div>';
   }).join('') + '</div>';
@@ -3989,19 +4111,33 @@ async function saveUpdatePrefs(patch, btn) {
 
 function renderDrawer() {
   const box = document.getElementById('drawer-body');
-  if (!drawerState) { box.textContent = ''; box.appendChild(_el('div', 'empty', t('drawer.empty'))); return; }
-  if (drawerState.kind === 'plugin') { renderPluginDrawer(box, drawerState.data || {}); return; }
+  const titleEl = document.getElementById('drawer-title');
+  if (!drawerState) {
+    if (titleEl) titleEl.textContent = t('drawer.title');
+    box.textContent = '';
+    box.appendChild(_el('div', 'empty', t('drawer.empty')));
+    return;
+  }
+  const d = drawerState.data || {};
+  if (titleEl) {
+    if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
+    else if (drawerState.kind === 'cli_guide') titleEl.textContent = t('plugins.cliGuideTitle');
+    else if (drawerState.kind === 'event') titleEl.textContent = d.scene ? t('drawer.eventTitle', { scene: d.scene }) : t('drawer.title');
+    else if (drawerState.kind === 'job') titleEl.textContent = d.job_id ? t('drawer.jobTitle', { id: d.job_id }) : t('drawer.title');
+    else if (drawerState.kind === 'chain') titleEl.textContent = d.chain_id ? t('drawer.chainTitle', { id: d.chain_id }) : t('drawer.title');
+    else titleEl.textContent = d.name ? t('drawer.traceTitle', { name: d.name }) : t('drawer.title');
+  }
+  if (drawerState.kind === 'plugin') { renderPluginDrawer(box, d); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
-  if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(drawerState.data || {});
+  if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(d);
   else if (drawerState.kind === 'job') {
-    const jd = drawerState.data || {};
-    box.innerHTML = jobDetailHtml(jd);
-    if (jd.status === 'needs_input' && jd.input_request) {
-      box.prepend(_buildNeedsInputPauseCard(jd));
+    box.innerHTML = jobDetailHtml(d);
+    if (d.status === 'needs_input' && d.input_request) {
+      box.prepend(_buildNeedsInputPauseCard(d));
     }
   }
-  else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(drawerState.data || {});
-  else box.innerHTML = traceDetailHtml(drawerState.data || {});
+  else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(d);
+  else box.innerHTML = traceDetailHtml(d);
 }
 
 /* === v2.10 Simplicity Without Losing Depth & Control Plane Renderers (DOM-only, zero innerHTML) === */
@@ -4022,6 +4158,7 @@ function setExpertMode(on, skipSave) {
   }
   const ex = document.getElementById('expertModelsView');
   if (ex) ex.classList.toggle('tab-hidden', !expertMode);
+  renderSimpleModels(true);
 }
 
 function smartOptimizeAction() {
@@ -4144,7 +4281,7 @@ function renderSimpleModels(force) {
   if (!host) return;
   const v = (snap && snap.verdict) || {};
   const ph = v.pool_health || {};
-  if (!_changed('simple_models', { lang: lang, ph: ph, smoke: smokeResults }) && !force) return;
+  if (!_changed('simple_models', { lang: lang, expert: expertMode, ph: ph, smoke: smokeResults }) && !force) return;
   host.textContent = '';
 
   const intents = [
@@ -4186,7 +4323,9 @@ function renderSimpleModels(force) {
     card.appendChild(scenesBox);
 
     const foot = _el('div', 'intent-foot');
-    const bkTxt = info.backup_count > 0 ? t('models.backupsCount', { count: info.backup_count }) : t('models.noBackup');
+    const bkTxt = info.backup_count === 1
+      ? t('models.backupsCountOne')
+      : (info.backup_count > 1 ? t('models.backupsCount', { count: info.backup_count }) : t('models.noBackup'));
     foot.appendChild(_el('span', 'muted', bkTxt));
     const acts = _el('div', 'pool-row-acts');
     if (info.primary_id) {
@@ -4202,7 +4341,7 @@ function renderSimpleModels(force) {
       testBtn.dataset.target = info.primary_id;
       acts.appendChild(testBtn);
     }
-    if (info.status === 'degraded' || info.status === 'empty') {
+    if (!expertMode && (info.status === 'degraded' || info.status === 'empty')) {
       const expBtn = _el('button', 'btn-sm', t('models.openExpert'));
       expBtn.type = 'button';
       expBtn.dataset.act = 'open-expert-models';
@@ -4440,7 +4579,7 @@ function renderModelsTab(force) {
     const currentIds = items.map(_poolEntryId).filter(Boolean);
     const card = _el('div', 'pool-editor');
     const head = _el('div', 'pool-card-head');
-    head.appendChild(_el('span', 'pool-title', t(titleKey)));
+    head.appendChild(_el('span', 'pool-title', t('models.intent.' + roleKey) + ' · ' + t(titleKey)));
     head.appendChild(_el('span', 'badge', String(items.length)));
     card.appendChild(head);
 
@@ -4451,18 +4590,22 @@ function renderModelsTab(force) {
         const cid = _poolEntryId(entry);
         const row = _el('div', 'pool-row' + (idx === 0 ? ' primary' : ''));
         const main = _el('div', 'pool-row-main');
+        const topLine = _el('div', 'pool-row-top');
+        const leftTags = _el('div', 'pill-group');
         const rankPill = _el('span', 'pill' + (idx === 0 ? ' band-trusted' : ''), idx === 0 ? t('models.primaryBadge') : t('models.backupBadge', { n: idx }));
-        main.appendChild(rankPill);
-        const labelTxt = entry.group_id
-          ? ('group:' + entry.group_id + ' → ' + (entry.backend || '-') + '/' + (entry.model || '-'))
-          : ((entry.backend || '-') + ':' + (entry.model || '-'));
-        main.appendChild(_el('span', 'mono', labelTxt));
-        if (entry.billing) main.appendChild(_el('span', 'pill', billingLabel(entry.billing)));
+        leftTags.appendChild(rankPill);
+        if (entry.billing) leftTags.appendChild(_el('span', 'pill', billingLabel(entry.billing)));
+        topLine.appendChild(leftTags);
         const sc = _scoreSummaryForEntry(entry);
         if (sc) {
           const bCls = sc.band === 'degraded' ? 'band-degraded' : (sc.band === 'trusted' ? 'band-trusted' : 'band-standard');
-          main.appendChild(_el('span', 'pill ' + bCls, Number(sc.score || 0).toFixed(0)));
+          topLine.appendChild(_el('span', 'pill ' + bCls, Number(sc.score || 0).toFixed(0)));
         }
+        main.appendChild(topLine);
+        const labelTxt = entry.group_id
+          ? ('group:' + entry.group_id + ' → ' + (entry.backend || '-') + '/' + (entry.model || '-'))
+          : ((entry.backend || '-') + ':' + (entry.model || '-'));
+        main.appendChild(_el('div', 'pool-row-model', labelTxt));
         const sm = smokeResults[cid];
         if (sm) {
           const smEl = _el('span', 'smoke-chip ' + (sm.ok ? 'ok' : 'err'), sm.ok ? t('models.smokeOk', { ms: fmtMs(sm.duration_ms) }) : t('models.smokeFail', { err: trunc(sm.error || 'err', 28) }));
@@ -4644,7 +4787,10 @@ function renderModelsTab(force) {
       tdB.dataset.label = hCols[3];
       const bKey = 'models.band.' + (s.band || 'standard');
       const bCls = s.band === 'trusted' ? 'band-trusted' : (s.band === 'degraded' ? 'band-degraded' : 'band-standard');
-      tdB.appendChild(_el('span', 'pill ' + bCls, t(bKey)));
+      const lowSampleHold = (!s.band || s.band === 'standard') && scNum < 50 && Number(s.n_eff || 0) < 5;
+      const bPill = _el('span', 'pill ' + bCls, t(bKey) + (lowSampleHold ? ' *' : ''));
+      if (lowSampleHold) bPill.title = t('models.lowSampleHint');
+      tdB.appendChild(bPill);
       tr.appendChild(tdB);
 
       const tdN = _el('td', 'mono num nowrap', Number(s.n_eff || 0).toFixed(1) + ' (' + String(s.runs_total || 0) + ')');
@@ -4782,11 +4928,19 @@ function renderScenesCatalog(force) {
     const tr = _el('tr');
     const td1 = _el('td', 'mono'); td1.dataset.label = cols[0]; td1.appendChild(_el('span', 'pill', sc.name || '-')); tr.appendChild(td1);
     const td2 = _el('td', 'mono', sc._pool); td2.dataset.label = cols[1]; tr.appendChild(td2);
-    const td3 = _el('td'); td3.dataset.label = cols[2]; td3.appendChild(_el('span', 'pill', sc.access || 'read')); tr.appendChild(td3);
-    const td4 = _el('td'); td4.dataset.label = cols[3]; td4.appendChild(_el('span', 'pill', sc.trust || 'read')); tr.appendChild(td4);
+    const accVal = sc.access || 'read';
+    const accLbl = (lang === 'zh' && I18N.zh['scenes.access.' + accVal]) ? I18N.zh['scenes.access.' + accVal] : accVal;
+    const td3 = _el('td'); td3.dataset.label = cols[2]; td3.appendChild(_el('span', 'pill', accLbl)); tr.appendChild(td3);
+    const trustVal = sc.trust || 'read';
+    const trustLbl = (lang === 'zh' && I18N.zh['scenes.trust.' + trustVal]) ? I18N.zh['scenes.trust.' + trustVal] : trustVal;
+    const td4 = _el('td'); td4.dataset.label = cols[3]; td4.appendChild(_el('span', 'pill', trustLbl)); tr.appendChild(td4);
     const td5 = _el('td', 'mono num', sc.max_rounds ? String(sc.max_rounds) : '-'); td5.dataset.label = cols[4]; tr.appendChild(td5);
-    const td6 = _el('td', 'mono muted', sc.source || 'builtin'); td6.dataset.label = cols[5]; tr.appendChild(td6);
-    const td7 = _el('td', '', sc.description || '-'); td7.dataset.label = cols[6]; tr.appendChild(td7);
+    const srcVal = sc.source || 'builtin';
+    const srcLbl = (lang === 'zh' && I18N.zh['scenes.source.' + srcVal]) ? I18N.zh['scenes.source.' + srcVal] : srcVal;
+    const td6 = _el('td', 'mono muted', srcLbl); td6.dataset.label = cols[5]; tr.appendChild(td6);
+    const descKey = 'scenes.desc.' + (sc.name || '');
+    const dictDesc = (I18N[lang] && I18N[lang][descKey]) || (I18N.en && I18N.en[descKey]) || '';
+    const td7 = _el('td', '', sc.description || dictDesc || '-'); td7.dataset.label = cols[6]; tr.appendChild(td7);
     tbody.appendChild(tr);
   });
   tbl.appendChild(tbody);
@@ -5024,7 +5178,7 @@ function renderBackends(force) {
       });
   const tblHtml = !sorted.length
     ? '<div class="empty">' + esc(t('backends.empty')) + '</div>'
-    : ('<div class="table-scroll"><table><thead><tr>' +
+    : ('<div class="table-scroll"><table class="mobile-cards"><thead><tr>' +
       sortThHtml('backends', 'name', t('backends.backend')) +
       sortThHtml('backends', 'status', t('backends.status')) +
       sortThHtml('backends', 'worker', t('backends.boundWorker')) +
@@ -5033,17 +5187,14 @@ function renderBackends(force) {
         const st = b.status || (b.available ? 'ready' : 'missing');
         const rowCls = st === 'ready' ? '' : ' class="row-dim"';
         const billPill = (b.billing && b.billing !== 'api') ? ('<span class="pill">' + esc(billingLabel(b.billing)) + '</span>') : '';
-        return '<tr' + rowCls + '><td><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
-          '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
-          '<td class="mono nowrap">' + esc(b.default_worker_model || '-') + '</td>' +
-          '<td class="muted">' + renderInlineCodeHtml(b.cold_start_note || '') + '</td></tr>';
+        const locNote = (lang === 'zh' && I18N.zh['backends.note.' + b.name]) ? I18N.zh['backends.note.' + b.name] : (b.cold_start_note || '-');
+        return '<tr' + rowCls + '><td data-label="' + esc(t('backends.backend')) + '"><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
+          '<td data-label="' + esc(t('backends.status')) + '"><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
+          '<td class="mono nowrap" data-label="' + esc(t('backends.boundWorker')) + '">' + esc(b.default_worker_model || '-') + '</td>' +
+          '<td class="muted" data-label="' + esc(t('backends.notes')) + '">' + renderInlineCodeHtml(locNote) + '</td></tr>';
       }).join('') + '</tbody></table></div>');
-  const poolCards = '<h3 style="margin-top:16px;">' + esc(t('backends.poolsHeading')) + '</h3><div class="pool-grid">' +
-    _formatPoolCard('backends.workerPool', pools.worker) +
-    _formatPoolCard('backends.reviewPool', pools.review_pool) +
-    _formatPoolCard('backends.fastPool', pools.fast) +
-    '</div><details class="raw-details"><summary>' + esc(t('backends.rawPools')) + '</summary><pre class="mono">' + esc(JSON.stringify(pools, null, 2)) + '</pre></details>';
-  document.getElementById('backendsBody').innerHTML = tblHtml + poolCards;
+  const poolDetails = '<details class="raw-details"><summary>' + esc(t('backends.rawPools')) + '</summary><pre class="mono">' + esc(JSON.stringify(pools, null, 2)) + '</pre></details>';
+  document.getElementById('backendsBody').innerHTML = tblHtml + poolDetails;
 }
 
 function renderGuardrails(force) {
@@ -5058,7 +5209,8 @@ function renderGuardrails(force) {
     '<span>' + esc(t('guard.breakerSummary')) + ': <strong class="mono num">' + breakerEntries + '</strong></span>' +
     '<span>' + esc(t('guard.roundsSummary')) + ': <strong class="mono num">' + roundsEntries + '</strong></span>' +
     '</div>' +
-    '<div class="muted mono" style="font-size:11px;overflow-wrap:anywhere;">' + esc(t('guard.stateDir')) + ': ' + esc(g.state_dir || '-') + '</div>' +
+    '<div class="controls" style="justify-content:space-between;gap:8px;margin-top:4px;"><div class="muted mono" style="font-size:11px;overflow-wrap:anywhere;">' + esc(t('guard.stateDir')) + ': ' + esc(g.state_dir || '-') + '</div>' +
+    (g.state_dir ? ('<button type="button" class="btn-sm" data-act="copy-text" data-copy-text="' + esc(g.state_dir) + '" data-orig-label="' + esc(t('plugins.copy')) + '">' + esc(t('plugins.copy')) + '</button>') : '') + '</div>' +
     '<details class="raw-details"><summary>' + esc(t('guard.rawState')) + '</summary><pre class="mono">breaker.json: ' + esc(JSON.stringify(g.breaker || {}, null, 2)) + '\n\nrounds.json: ' + esc(JSON.stringify(g.rounds || {}, null, 2)) + '</pre></details>';
 
   const snipKeys = [
@@ -5338,7 +5490,13 @@ document.addEventListener('click', function (ev) {
   if (act === 'scan-models') { scanInstalledModelsUi(tEl); return; }
   if (act === 'onboard-scan') { setMainTab('models'); setExpertMode(true); scanInstalledModelsUi(document.getElementById('scanModelsBtn')); return; }
   if (act === 'toggle-expert-mode') { setExpertMode(!expertMode); return; }
-  if (act === 'open-expert-models') { setMainTab('models'); setExpertMode(true); return; }
+  if (act === 'open-expert-models') {
+    setMainTab('models');
+    setExpertMode(true);
+    const ex = document.getElementById('expertModelsView');
+    if (ex && ex.scrollIntoView) ex.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
   if (act === 'smart-optimize') { smartOptimizeAction(); return; }
   if (act === 'open-sidebar') { setSidebarOpen(true); return; }
   if (act === 'close-sidebar') { setSidebarOpen(false); return; }
