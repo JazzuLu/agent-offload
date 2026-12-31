@@ -1346,6 +1346,57 @@ class ControlPlaneAndMobileUiTests(unittest.TestCase):
         for stale in ("backends.poolWorker", "backends.poolReview", "backends.poolFast"):
             self.assertNotIn(stale, html_doc)
 
+    def test_v210_zero_emoji_svg_iconfont_and_simple_expert_markup(self) -> None:
+        html_doc = ui.render_dashboard_html("tok-v210", csp_nonce="nonce-v210")
+        emoji_re = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
+        self.assertEqual([], emoji_re.findall(html_doc), "Rendered dashboard HTML/I18N must contain zero emoji/dingbats")
+        for locale_name, mapping in ui.I18N.items():
+            for k, v in mapping.items():
+                self.assertEqual([], emoji_re.findall(v), f"I18N[{locale_name}][{k}] must not contain emoji: {v!r}")
+        for token in (
+            'id="ao-icon-sprite"',
+            'id="ico-thumb-up"',
+            'id="ico-thumb-down"',
+            'id="ico-bolt"',
+            'id="ico-gear"',
+            'id="verdictHero"',
+            'id="simpleModelsView"',
+            'id="expertModelsView"',
+            'id="expertModeToggle"',
+            'id="smartOptimizeBtn"',
+            "@media (max-width: 720px)",
+            "repeat(4, minmax(0, 1fr))",
+        ):
+            self.assertIn(token, html_doc, f"Missing v2.10 token: {token}")
+
+    def test_v210_overview_verdict_and_pool_scene_truth(self) -> None:
+        verdict = ui.compute_overview_verdict(
+            stats={"runs_total": 12, "guardrail_catches": {}},
+            budget_summary={"daily": {"usd": 0.1}, "limits": {"daily_usd": 5.0}},
+            jobs_list=[],
+            backends_list=[{"name": "codex", "status": "ready"}, {"name": "gemini", "status": "ready"}],
+            pools={
+                "worker": [{"backend": "codex", "model": "gpt-5.4-mini"}, {"backend": "gemini", "model": "gemini-2.5-flash"}],
+                "review_pool": [{"backend": "codex", "model": "gpt-5.4-mini"}],
+                "fast": [],
+            },
+            scores_rows=[
+                {"target_key": "ext:codex/gpt-5.4-mini", "bucket": "research", "score": 88.0, "band": "trusted", "n_eff": 8.0, "flagship_leak_blocked": False},
+                {"target_key": "ext:codex/gpt-5.4-mini", "bucket": "exec", "score": 38.5, "band": "degraded", "n_eff": 6.2, "flagship_leak_blocked": False},
+            ],
+            fallback_warnings=[],
+        )
+        self.assertEqual(verdict["status"], "action_needed")
+        self.assertEqual(verdict["primary_action"], "optimize")
+        # Worker pool exposes BOTH divergent scene truths (exec degraded + research trusted)
+        w_health = verdict["pool_health"]["worker"]
+        self.assertEqual(w_health["status"], "degraded")
+        self.assertEqual(w_health["backup_count"], 1)
+        scenes = [s["scene"] for s in w_health["scene_lines"]]
+        self.assertIn("exec", scenes)
+        self.assertIn("research", scenes)
+        self.assertEqual(verdict["pool_health"]["fast"]["status"], "empty")
+
 
 if __name__ == "__main__":
     unittest.main()
