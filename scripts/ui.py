@@ -679,6 +679,492 @@ def _derive_state_root(state_dir: pathlib.Path | None) -> pathlib.Path | None:
     return state_dir.parent if state_dir.name == "state" else state_dir
 
 
+def _load_config_at(config_path: str | pathlib.Path | None = None) -> dict[str, Any]:
+    """Read user config.json from an explicit path (test isolation) or default XDG path."""
+    if config_path is None:
+        return backends.load_user_config()
+    cfg_p = pathlib.Path(config_path)
+    if not cfg_p.is_file():
+        return {}
+    try:
+        loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
+        return loaded if isinstance(loaded, dict) else {}
+    except Exception:
+        return {}
+
+
+def _save_config_at(cfg: dict[str, Any], config_path: str | pathlib.Path | None = None) -> pathlib.Path:
+    """Atomically persist config.json (0600) to explicit path or default user config."""
+    if config_path is None:
+        return backends.save_user_config(cfg)
+    cfg_p = pathlib.Path(config_path)
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(cfg_p, json.dumps(cfg, ensure_ascii=False, indent=2) + "\n", private=True)
+    return cfg_p
+
+
+def _effective_forbidden_models(cfg: dict[str, Any]) -> tuple[str, ...]:
+    """Combine built-in/env forbidden rules with cfg.forbidden_models."""
+    base = list(backends.get_forbidden_models())
+    extra = [
+        str(x).strip().lower()
+        for x in (cfg.get("forbidden_models") or [])
+        if isinstance(x, str) and x.strip()
+    ]
+    seen: set[str] = set()
+    merged: list[str] = []
+    for item in base + extra:
+        if item and item not in seen:
+            seen.add(item)
+            merged.append(item)
+    return tuple(merged)
+
+
+def _read_feedback_applied(state_dir: pathlib.Path) -> dict[str, list[str]]:
+    """Read already-recorded `<run_id>:<up|down>` feedback tags from routing_scores.json."""
+    import routing_scores as _rs
+
+    raw = _safe_read_json(_rs.scores_path(state_dir))
+    applied = raw.get("applied_feedback")
+    out: dict[str, list[str]] = {}
+    if not isinstance(applied, list):
+        return out
+    for entry in applied:
+        text = str(entry or "")
+        if ":" not in text:
+            continue
+        rid, _, direction = text.rpartition(":")
+        if rid and direction in ("up", "down"):
+            bucket = out.setdefault(rid, [])
+            if direction not in bucket:
+                bucket.append(direction)
+    for dirs in out.values():
+        dirs.sort()
+    return out
+
+
+def _compute_breakdowns(windowed_events: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
+    """Aggregate per-model and per-repo performance/savings rows over windowed run events."""
+    import routing_scores as _rs
+
+    by_model: dict[str, dict[str, Any]] = {}
+    by_repo: dict[str, dict[str, Any]] = {}
+    for ev in windowed_events:
+        if not isinstance(ev, dict):
+            continue
+        if str(ev.get("event") or "run") != "run":
+            continue
+        backend = str(ev.get("backend") or "unknown")
+        model = str(ev.get("model") or "unknown")
+        mkey = f"{backend}/{model}"
+        tk = _rs.make_target_key(backend, model, group_id=ev.get("group_id"))
+        outcome = str(ev.get("outcome") or "")
+        ok_inc = 1 if outcome == "ok" else 0
+        fail_inc = 1 if outcome in ("failed", "timeout", "guardrail_blocked", "read_only_violation", "stall_detected") else 0
+        shielded = int(ev.get("shielded_tokens") or 0)
+        cost = float(ev.get("worker_cost_usd") or 0.0)
+        wasted = float(ev.get("wasted_usd") or 0.0)
+        dur = float(ev.get("duration_ms") or 0.0)
+        wt = ev.get("worker_tokens") or {}
+        t_in = int(wt.get("input") or 0) if isinstance(wt, dict) else 0
+        t_cr = int(wt.get("cache_read") or 0) if isinstance(wt, dict) else 0
+        t_cw = int(wt.get("cache_write") or 0) if isinstance(wt, dict) else 0
+
+        m = by_model.setdefault(
+            mkey,
+            {
+                "key": mkey,
+                "backend": backend,
+                "model": model,
+                "target_key": tk,
+                "runs": 0,
+                "ok": 0,
+                "failed": 0,
+                "shielded_tokens": 0,
+                "worker_cost_usd": 0.0,
+                "wasted_usd": 0.0,
+                "_dur_sum": 0.0,
+                "_cr_sum": 0,
+                "_denom_sum": 0,
+            },
+        )
+        m["runs"] += 1
+        m["ok"] += ok_inc
+        m["failed"] += fail_inc
+        m["shielded_tokens"] += shielded
+        m["worker_cost_usd"] += cost
+        m["wasted_usd"] += wasted
+        m["_dur_sum"] += dur
+        m["_cr_sum"] += t_cr
+        m["_denom_sum"] += t_in + t_cr + t_cw
+
+        repo = str(ev.get("cwd_name") or "unknown")
+        r = by_repo.setdefault(
+            repo,
+            {
+                "repo": repo,
+                "runs": 0,
+                "ok": 0,
+                "failed": 0,
+                "shielded_tokens": 0,
+                "worker_cost_usd": 0.0,
+                "wasted_usd": 0.0,
+                "_dur_sum": 0.0,
+            },
+        )
+        r["runs"] += 1
+        r["ok"] += ok_inc
+        r["failed"] += fail_inc
+        r["shielded_tokens"] += shielded
+        r["worker_cost_usd"] += cost
+        r["wasted_usd"] += wasted
+        r["_dur_sum"] += dur
+
+    model_rows: list[dict[str, Any]] = []
+    for row in by_model.values():
+        runs = max(1, int(row["runs"]))
+        denom = int(row.pop("_denom_sum"))
+        cr = int(row.pop("_cr_sum"))
+        dur_sum = float(row.pop("_dur_sum"))
+        row["worker_cost_usd"] = round(float(row["worker_cost_usd"]), 6)
+        row["wasted_usd"] = round(float(row["wasted_usd"]), 6)
+        row["avg_duration_ms"] = round(dur_sum / runs, 1)
+        row["cache_hit_pct"] = round((cr / denom) * 100.0, 1) if denom > 0 else None
+        model_rows.append(row)
+    model_rows.sort(key=lambda x: (-x["runs"], -x["shielded_tokens"], x["key"]))
+
+    repo_rows: list[dict[str, Any]] = []
+    for row in by_repo.values():
+        runs = max(1, int(row["runs"]))
+        dur_sum = float(row.pop("_dur_sum"))
+        row["worker_cost_usd"] = round(float(row["worker_cost_usd"]), 6)
+        row["wasted_usd"] = round(float(row["wasted_usd"]), 6)
+        row["avg_duration_ms"] = round(dur_sum / runs, 1)
+        repo_rows.append(row)
+    repo_rows.sort(key=lambda x: (-x["runs"], -x["shielded_tokens"], x["repo"]))
+
+    return {"by_model": model_rows[:30], "by_repo": repo_rows[:30]}
+
+
+def _collect_available_candidates(
+    cfg: dict[str, Any],
+    discovered: list[dict[str, Any]],
+    pools: dict[str, list[dict[str, Any]]],
+) -> list[str]:
+    """Build instant, deduplicated, flagship-filtered candidate identifiers for UI pool pickers."""
+    forbidden = _effective_forbidden_models(cfg)
+    raw: list[str] = []
+    for gid in sorted(role_pool.get_route_groups(cfg).keys()):
+        raw.append(f"group:{gid}")
+    for role_items in pools.values():
+        for entry in role_items:
+            if entry.get("kind") == "route_group" and entry.get("group_id"):
+                raw.append(f"group:{entry['group_id']}")
+            elif entry.get("backend") and entry.get("model"):
+                raw.append(f"{entry['backend']}:{entry['model']}")
+    for b in discovered:
+        bname = str(b.get("name") or "").strip()
+        if not bname:
+            continue
+        for k in ("default_worker_model", "default_fast_model"):
+            m = str(b.get(k) or "").strip()
+            if m:
+                raw.append(f"{bname}:{m}")
+    out: list[str] = []
+    seen: set[str] = set()
+    for item in raw:
+        if item in seen:
+            continue
+        safe, skipped = role_pool.filter_safe_pool_entries([item], forbidden=forbidden, user_config=cfg)
+        if safe and not skipped:
+            seen.add(item)
+            out.append(item)
+    return out
+
+
+def submit_ui_feedback(
+    run_id: str,
+    direction: str,
+    *,
+    target_key: str | None = None,
+    scene: str | None = None,
+    gray: bool | None = None,
+    state_dir: pathlib.Path | None = None,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Record explicit 👍/👎 user feedback from the local Web UI."""
+    import job_store
+    import routing_scores as _rs
+
+    rid = str(run_id or "").strip()
+    if not rid:
+        raise ValueError("run_id is required")
+    norm_dir = str(direction or "").strip().lower()
+    if norm_dir not in ("up", "down"):
+        raise ValueError("direction must be 'up' or 'down'")
+
+    sdir = state_dir or job_store.STATE_DIR
+    tk = str(target_key or "").strip()
+    sc = str(scene or "").strip()
+    is_gray = bool(gray) if gray is not None else False
+    if not tk or not sc:
+        audit_path = audit.resolve_audit_path(sdir)
+        raw_events, _skipped = audit.read_audit_events(audit_path)
+        for ev in reversed(raw_events):
+            if str(ev.get("run_id") or "").strip() == rid:
+                if not tk:
+                    tk = _rs.make_target_key(
+                        str(ev.get("backend") or ""),
+                        str(ev.get("model") or ""),
+                        group_id=ev.get("group_id"),
+                    )
+                if not sc:
+                    sc = str(ev.get("scene") or "research").strip()
+                if gray is None:
+                    is_gray = bool(ev.get("is_gray", False))
+                break
+    if not tk or not sc:
+        raise ValueError("run_id_not_found")
+    cfg = _load_config_at(config_path)
+    return _rs.record_feedback(
+        rid,
+        tk,
+        sc,
+        norm_dir,
+        source="user",
+        gray=is_gray,
+        state_dir=sdir,
+        user_config=cfg,
+    )
+
+
+def update_role_pool_from_ui(
+    role: str,
+    candidates: list[str],
+    *,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Fail-closed update/reorder of a single role pool from the local Web UI."""
+    norm_role = str(role or "").strip()
+    if norm_role not in ("worker", "fast", "review_pool"):
+        raise ValueError("role must be 'worker', 'fast', or 'review_pool'")
+    if not isinstance(candidates, list):
+        raise ValueError("candidates must be a list of strings")
+    if len(candidates) > 12:
+        raise ValueError("candidates cannot exceed 12 entries")
+
+    cleaned: list[str] = []
+    seen: set[str] = set()
+    for raw in candidates:
+        if not isinstance(raw, str):
+            raise ValueError("Every candidate must be a string")
+        item = raw.strip()
+        if not item or len(item) > 160:
+            raise ValueError("Candidate must be a non-empty string (<= 160 chars)")
+        if item not in seen:
+            seen.add(item)
+            cleaned.append(item)
+
+    if norm_role in ("worker", "fast") and not cleaned:
+        raise ValueError(f"{norm_role} pool cannot be empty")
+
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    with platform_io.file_lock(cfg_p.with_suffix(".lock")):
+        cfg = _load_config_at(config_path)
+        forbidden = _effective_forbidden_models(cfg)
+        rgs = role_pool.get_route_groups(cfg)
+        known_backends = set(backends.KNOWN_BACKENDS)
+
+        # Preserve existing billing tags when reordering existing entries.
+        existing_billing: dict[tuple[str, str], str] = {}
+        for prev in role_pool.get_role_pool(norm_role, cfg, forbidden=forbidden):
+            if prev.get("kind") != "route_group" and prev.get("billing"):
+                existing_billing[(str(prev["backend"]), str(prev["model"]))] = str(prev["billing"])
+
+        stored: list[Any] = []
+        resolved_entries: list[dict[str, Any]] = []
+        for item in cleaned:
+            if item.startswith("group:"):
+                gid = item[len("group:") :].strip()
+                if not gid or gid not in rgs:
+                    raise ValueError(f"Unknown route group: {item}")
+                parsed = role_pool.parse_pool_spec([item], user_config=cfg)
+                safe, skipped = role_pool.filter_safe_pool_entries(parsed, forbidden=forbidden, user_config=cfg)
+                if not safe or skipped:
+                    raise ValueError(f"Forbidden or blocked route group: {item}")
+                stored.append(f"group:{gid}")
+                resolved_entries.append(safe[0])
+            else:
+                if ":" not in item:
+                    raise ValueError(f"Invalid candidate format (expected backend:model or group:<id>): {item}")
+                bname, _, model = item.partition(":")
+                bname = bname.strip()
+                model = model.strip()
+                if not bname or not model:
+                    raise ValueError(f"Invalid candidate: {item}")
+                if bname not in known_backends and not bname.startswith("plugin:"):
+                    raise ValueError(f"Unknown backend: {bname}")
+                hit, _rule = backends.is_forbidden_model(model, forbidden)
+                if hit:
+                    raise ValueError(f"Forbidden flagship model: {model}")
+                ent_dict: dict[str, Any] = {"backend": bname, "model": model}
+                prev_bill = existing_billing.get((bname, model))
+                if prev_bill:
+                    ent_dict["billing"] = prev_bill
+                safe, skipped = role_pool.filter_safe_pool_entries([ent_dict], forbidden=forbidden, user_config=cfg)
+                if not safe or skipped:
+                    raise ValueError(f"Forbidden or invalid candidate: {item}")
+                stored.append(ent_dict)
+                resolved_entries.append(safe[0])
+
+        rp_sec = dict(cfg.get("role_pool") or {}) if isinstance(cfg.get("role_pool"), dict) else {}
+        rp_sec[norm_role] = stored
+        cfg["role_pool"] = rp_sec
+
+        if norm_role in ("worker", "fast") and resolved_entries:
+            primary = resolved_entries[0]
+            pb = str(primary["backend"])
+            pm = str(primary["model"])
+            tier_key = "worker_model" if norm_role == "worker" else "fast_model"
+            b_sec = dict(cfg.get("backends") or {}) if isinstance(cfg.get("backends"), dict) else {}
+            cur = dict(b_sec.get(pb) or {}) if isinstance(b_sec.get(pb), dict) else {}
+            cur[tier_key] = pm
+            b_sec[pb] = cur
+            cfg["backends"] = b_sec
+            if norm_role == "worker" and not str(cfg.get("default_backend") or "").strip():
+                cfg["default_backend"] = pb
+
+        _save_config_at(cfg, config_path)
+        return {"ok": True, "role": norm_role, "pool": role_pool.get_role_pool(norm_role, cfg, forbidden=forbidden)}
+
+
+def run_ui_smoke_probe(
+    target: str,
+    *,
+    timeout: int = 12,
+    config_path: str | pathlib.Path | None = None,
+    smoke_probe_fn: Any = None,
+) -> dict[str, Any]:
+    """Run a bounded read-only smoke probe on a cheap model candidate or route group."""
+    import setup_wizard as _sw
+
+    raw = str(target or "").strip()
+    if not raw or len(raw) > 160:
+        raise ValueError("target is required")
+    cfg = _load_config_at(config_path)
+    forbidden = _effective_forbidden_models(cfg)
+
+    if raw.startswith("group:"):
+        gid = raw[len("group:") :].strip()
+        rgs = role_pool.get_route_groups(cfg)
+        gdef = rgs.get(gid)
+        if not gdef:
+            raise ValueError(f"Unknown route group: {raw}")
+        if gdef.get("may_route_to_flagship") is True and not gdef.get("allow_flagship_route_group"):
+            raise ValueError(f"Blocked flagship route group: {raw}")
+        bname = str(gdef["backend"])
+        model = str(gdef["model"])
+    else:
+        if ":" not in raw:
+            raise ValueError("target must be 'backend:model' or 'group:<id>'")
+        bname, _, model = raw.partition(":")
+        bname = bname.strip()
+        model = model.strip()
+        if not bname or not model:
+            raise ValueError("target must include both backend and model")
+
+    if bname not in set(backends.KNOWN_BACKENDS):
+        raise ValueError(f"Unsupported backend for smoke probe: {bname}")
+    hit, _rule = backends.is_forbidden_model(model, forbidden)
+    if hit:
+        raise ValueError(f"Forbidden flagship model: {model}")
+
+    try:
+        t_sec = 12 if isinstance(timeout, bool) else min(max(int(timeout), 2), 20)
+    except (TypeError, ValueError):
+        t_sec = 12
+    probe_fn = smoke_probe_fn or _sw._run_smoke_probe
+    res = probe_fn(bname, model, timeout=t_sec)
+    return {
+        "ok": bool(res.get("ok")),
+        "target": raw,
+        "backend": bname,
+        "model": str(res.get("model") or model),
+        "duration_ms": res.get("duration_ms"),
+        "reply": str(res.get("reply") or ""),
+        "error": str(res.get("error") or ""),
+    }
+
+
+def discover_safe_pool_candidates(
+    *,
+    timeout: int = 8,
+    config_path: str | pathlib.Path | None = None,
+    scan_all_backends_fn: Any = None,
+) -> dict[str, Any]:
+    """Scan installed backends and return flagship-filtered safe candidates for pool binding."""
+    cfg = _load_config_at(config_path)
+    forbidden = _effective_forbidden_models(cfg)
+    try:
+        t_sec = 8 if isinstance(timeout, bool) else min(max(int(timeout), 2), 15)
+    except (TypeError, ValueError):
+        t_sec = 8
+    scan_fn = scan_all_backends_fn or backends.scan_all_backends
+    scans = scan_fn(timeout=t_sec)
+    candidates: list[str] = []
+    seen: set[str] = set()
+    summary: list[dict[str, Any]] = []
+    for item in scans if isinstance(scans, list) else []:
+        if not isinstance(item, dict):
+            continue
+        bname = str(item.get("name") or "").strip()
+        safe_models: list[str] = []
+        for m in item.get("models") or []:
+            ms = str(m or "").strip()
+            if not ms:
+                continue
+            hit, _rule = backends.is_forbidden_model(ms, forbidden)
+            if hit:
+                continue
+            cand = f"{bname}:{ms}"
+            safe, skipped = role_pool.filter_safe_pool_entries([cand], forbidden=forbidden, user_config=cfg)
+            if safe and not skipped:
+                safe_models.append(ms)
+                if cand not in seen:
+                    seen.add(cand)
+                    candidates.append(cand)
+        summary.append(
+            {
+                "name": bname,
+                "installed": bool(item.get("installed")),
+                "auth_status": str(item.get("auth_status") or ""),
+                "safe_models": safe_models,
+                "scan_error": str(item.get("scan_error") or ""),
+            }
+        )
+    return {"ok": True, "candidates": candidates, "backends": summary}
+
+
+def update_routing_prefs(
+    *,
+    quality_demotion: str | None = None,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Atomically persist safe routing fallback preferences."""
+    if quality_demotion not in ("warn", "auto_same_tier"):
+        raise ValueError("quality_demotion must be 'warn' or 'auto_same_tier'")
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    with platform_io.file_lock(cfg_p.with_suffix(".lock")):
+        cfg = _load_config_at(config_path)
+        fb_sec = dict(cfg.get("fallback") or {}) if isinstance(cfg.get("fallback"), dict) else {}
+        fb_sec["quality_demotion"] = quality_demotion
+        cfg["fallback"] = fb_sec
+        _save_config_at(cfg, config_path)
+    return {"ok": True, "routing_prefs": {"quality_demotion": quality_demotion}}
+
+
 def collect_dashboard_snapshot(
     *,
     window: str = "all",
@@ -698,7 +1184,8 @@ def collect_dashboard_snapshot(
 
     audit_path = audit.resolve_audit_path(sdir)
     raw_events, skipped_lines = audit.read_audit_events(audit_path)
-    cfg = backends.load_user_config()
+    cfg_path = (config_dir / "config.json") if config_dir is not None else None
+    cfg = _load_config_at(cfg_path)
     stats = audit.compute_stats_from_events(
         raw_events,
         audit_path=audit_path,
@@ -718,9 +1205,16 @@ def collect_dashboard_snapshot(
                 ev_ts = 0.0
             if ev_ts >= cutoff:
                 windowed_events.append(ev)
+    import routing_scores as _rs
+
     recent_events = list(reversed(windowed_events[-limit_events:]))
     for ev in recent_events:
         ev["cache_hit_pct"] = _cache_hit_pct(ev)
+        ev["target_key"] = _rs.make_target_key(
+            str(ev.get("backend") or ""),
+            str(ev.get("model") or ""),
+            group_id=ev.get("group_id"),
+        )
 
     b_summary = budget.get_budget_summary(
         cfg,
@@ -763,9 +1257,16 @@ def collect_dashboard_snapshot(
     }
 
     attribution = audit.compute_attribution_from_events(raw_events, window=win)
-    import routing_scores as _rs
-
     scores_rows = _rs.list_scores(state_dir=sdir, user_config=cfg)
+    feedback_applied = _read_feedback_applied(sdir)
+    breakdowns = _compute_breakdowns(windowed_events)
+    avail_candidates = _collect_available_candidates(cfg, discovered, pools)
+    raw_demotion = str((cfg.get("fallback") or {}).get("quality_demotion") or "warn")
+    routing_prefs = {
+        "quality_demotion": "auto_same_tier" if raw_demotion == "auto_same_tier" else "warn",
+        "local_learning": bool((cfg.get("telemetry") or {}).get("local_learning", True)),
+        "reference_brain_model": str(cfg.get("reference_brain_model") or ""),
+    }
     obs_by_tk = {
         str(r.get("target_key") or ""): r.get("resolved_model_observable")
         for r in scores_rows
@@ -797,6 +1298,10 @@ def collect_dashboard_snapshot(
         "role_pool": pools,
         "route_groups": rg_rows,
         "scores": scores_rows,
+        "feedback_applied": feedback_applied,
+        "breakdowns": breakdowns,
+        "routing_prefs": routing_prefs,
+        "available_candidates": avail_candidates,
         "fallback_warnings": fb_warnings,
         "scenes": scenes.list_scenes_summary(cwd),
         "guardrails": {
@@ -1182,6 +1687,118 @@ I18N: dict[str, dict[str, str]] = {
         "uiSvc.stopConfirm": "Confirm Stop?",
         "uiSvc.stoppedToast": "Dashboard service stopping — run `offload.py ui` to reopen.",
         "uiSvc.savedToast": "Dashboard service settings saved",
+        "nav.models": "Models",
+        "nav.short.overview": "Home",
+        "nav.short.models": "Models",
+        "nav.short.activity": "Logs",
+        "nav.short.plugins": "Plugins",
+        "nav.short.system": "System",
+        "kpi.directRatio": "Brain Direct Ratio",
+        "kpi.directRatioOffloaded": "Offloaded",
+        "kpi.directRatioNa": "n/a (subagent-only)",
+        "tip.kpiDirectRatio": "Share of observed file reads/edits handled directly by the flagship Brain vs offloaded to cheap workers. Lower means better context shielding.",
+        "action.title": "Needs Your Attention",
+        "action.degraded": "Degraded model: {target} @ {scene} (score {score})",
+        "action.switchModel": "Switch Model →",
+        "action.fallbackWarn": "Routing warning: {msg}",
+        "action.managePools": "Manage Pools →",
+        "action.budgetWarn": "Today's spend reached {pct}% of your daily budget cap.",
+        "onboard.title": "Get Started in 3 Steps",
+        "onboard.sub": "Bind cheap worker models, connect your IDE, and verify with a 2s smoke test.",
+        "onboard.step1": "1. Scan & pick cheap models",
+        "onboard.step2": "2. Connect host IDE snippets",
+        "onboard.step3": "3. Run a 2s smoke check",
+        "onboard.scanBtn": "Scan Models Now",
+        "onboard.hostBtn": "Open Host Setup",
+        "breakdown.title": "Performance Breakdown",
+        "breakdown.byModel": "By Model",
+        "breakdown.byRepo": "By Repo",
+        "breakdown.model": "Model",
+        "breakdown.repo": "Repository",
+        "breakdown.runs": "Runs (OK/Fail)",
+        "breakdown.avgDur": "Avg Dur",
+        "breakdown.shielded": "Shielded",
+        "breakdown.cost": "Cost",
+        "breakdown.cache": "Cache",
+        "breakdown.empty": "No runs in this window yet.",
+        "models.title": "Models & Routing Control",
+        "models.demotionLabel": "Quality Demotion",
+        "models.demotionWarn": "Warn Only",
+        "models.demotionAuto": "Auto Same-Tier",
+        "models.demotionSaved": "Quality demotion set to {mode}",
+        "models.scanBtn": "Scan Installed Models",
+        "models.scanning": "Scanning…",
+        "models.scanDone": "Found {count} safe cheap candidates",
+        "models.poolsTitle": "Role Pools (Primary → Backup)",
+        "models.poolsHint": "Set primary, reorder fallback priority, add discovered cheap models, or run a 2s smoke check. Flagship models are blocked in code.",
+        "models.primaryBadge": "Primary",
+        "models.backupBadge": "Backup #{n}",
+        "models.setPrimary": "Primary",
+        "models.moveUp": "Up",
+        "models.moveDown": "Down",
+        "models.smokeBtn": "Test",
+        "models.testing": "Testing…",
+        "models.smokeOk": "OK · {ms}",
+        "models.smokeFail": "Failed: {err}",
+        "models.removeBtn": "Remove",
+        "models.addPlaceholder": "Pick a safe model to add…",
+        "models.addBtn": "+ Add",
+        "models.poolSaved": "Updated {role} pool",
+        "models.scorecardTitle": "Empirical Model Scorecard",
+        "models.scoreFilterAll": "All",
+        "models.scoreFilterDegraded": "Degraded",
+        "models.scoreFilterTrusted": "Trusted",
+        "models.scoreFilterBlocked": "Blocked",
+        "models.resetAllScores": "Reset All Scores",
+        "models.resetAllConfirm": "Confirm Reset All?",
+        "models.colTarget": "Target",
+        "models.colScene": "Scene",
+        "models.colScore": "Score",
+        "models.colBand": "Band",
+        "models.colSamples": "Samples",
+        "models.colReliability": "Reliability",
+        "models.colEwma": "Avg Speed / Cost",
+        "models.colActions": "Actions",
+        "models.band.trusted": "Trusted",
+        "models.band.standard": "Standard",
+        "models.band.degraded": "Degraded",
+        "models.leakBlocked": "Flagship Leak Blocked",
+        "models.unblockBtn": "Unblock",
+        "models.unblockDone": "Cleared leak breaker for {target}",
+        "models.resetBtn": "Reset",
+        "models.resetConfirm": "Confirm?",
+        "models.resetDone": "Reset score for {target}",
+        "models.resetAllDone": "All empirical scores cleared",
+        "models.noScores": "No empirical scores recorded yet. Complete runs or vote 👍/👎 in Activity.",
+        "models.routeGroupsTitle": "Route Groups (Model Gateways)",
+        "models.noRouteGroups": "No virtual route groups configured.",
+        "models.observable": "Observable",
+        "models.opaque": "Opaque upstream",
+        "models.sticky": "Cache sticky",
+        "feedback.prompt": "Rate this worker output",
+        "feedback.up": "Helpful",
+        "feedback.down": "Poor",
+        "feedback.savedUp": "Voted 👍 · score {score} ({delta})",
+        "feedback.savedDown": "Voted 👎 · score {score} ({delta})",
+        "feedback.already": "You already submitted this vote for this run.",
+        "feedback.disabled": "Local learning is disabled in config.",
+        "drawer.thinking": "Thinking",
+        "drawer.cacheTokens": "Cache Read / Write",
+        "drawer.grayZone": "Gray Zone",
+        "drawer.routeGroup": "Route Group",
+        "drawer.runId": "Run ID",
+        "drawer.targetKey": "Score Target",
+        "drawer.observable": "Upstream Model",
+        "plugins.subPlugins": "Plugins",
+        "plugins.subScenes": "Scenes",
+        "scenes.colName": "Scene",
+        "scenes.colPool": "Pool",
+        "scenes.colAccess": "Access",
+        "scenes.colTrust": "Trust Tier",
+        "scenes.colRounds": "Max Rounds",
+        "scenes.colSource": "Source",
+        "scenes.colDesc": "Description",
+        "scenes.empty": "No scenes discovered.",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1512,6 +2129,118 @@ I18N: dict[str, dict[str, str]] = {
         "uiSvc.stopConfirm": "确认停止？",
         "uiSvc.stoppedToast": "监控服务正在关闭，随时运行 offload.py ui 可重新打开。",
         "uiSvc.savedToast": "监控服务设置已保存",
+        "nav.models": "模型与路由",
+        "nav.short.overview": "概览",
+        "nav.short.models": "模型",
+        "nav.short.activity": "流水",
+        "nav.short.plugins": "插件",
+        "nav.short.system": "系统",
+        "kpi.directRatio": "主脑直读占比",
+        "kpi.directRatioOffloaded": "已卸载",
+        "kpi.directRatioNa": "无数据（仅子代理）",
+        "tip.kpiDirectRatio": "钩子观测到的主脑直接读写占比 vs 卸载给子代理占比；越低说明主脑上下文越干净。",
+        "action.title": "需要你处理",
+        "action.degraded": "模型退化：{target} @ {scene}（{score} 分）",
+        "action.switchModel": "去切换主力 →",
+        "action.fallbackWarn": "路由告警：{msg}",
+        "action.managePools": "去调整模型池 →",
+        "action.budgetWarn": "今日花费已达到预算上限的 {pct}%。",
+        "onboard.title": "3 步快速上手",
+        "onboard.sub": "绑定低成本子模型、接入你的 IDE，再做一次 2 秒测速即可开始省 Token。",
+        "onboard.step1": "1. 扫描并选定廉价模型",
+        "onboard.step2": "2. 复制接入你的宿主 IDE",
+        "onboard.step3": "3. 点一下 2 秒测速探活",
+        "onboard.scanBtn": "立即扫描模型",
+        "onboard.hostBtn": "查看宿主接入",
+        "breakdown.title": "多维表现横评",
+        "breakdown.byModel": "按模型",
+        "breakdown.byRepo": "按仓库",
+        "breakdown.model": "模型",
+        "breakdown.repo": "仓库",
+        "breakdown.runs": "次数（成/败）",
+        "breakdown.avgDur": "平均耗时",
+        "breakdown.shielded": "主脑免读",
+        "breakdown.cost": "实付费用",
+        "breakdown.cache": "缓存命中",
+        "breakdown.empty": "当前时间窗暂无运行记录。",
+        "models.title": "模型池与路由控制",
+        "models.demotionLabel": "低分自动降级",
+        "models.demotionWarn": "仅告警",
+        "models.demotionAuto": "同档自动切备选",
+        "models.demotionSaved": "低分降级策略已切为 {mode}",
+        "models.scanBtn": "扫描已装模型",
+        "models.scanning": "扫描中…",
+        "models.scanDone": "发现 {count} 个可用廉价模型",
+        "models.poolsTitle": "角色模型池（主力 → 备选）",
+        "models.poolsHint": "一键设为主力、上下调整主备顺序、添加已扫描廉价模型或 2 秒测速探活；旗舰模型在代码层强制拦截。",
+        "models.primaryBadge": "主力",
+        "models.backupBadge": "备选 #{n}",
+        "models.setPrimary": "设为主力",
+        "models.moveUp": "上移",
+        "models.moveDown": "下移",
+        "models.smokeBtn": "测速",
+        "models.testing": "测速中…",
+        "models.smokeOk": "正常 · {ms}",
+        "models.smokeFail": "失败：{err}",
+        "models.removeBtn": "移除",
+        "models.addPlaceholder": "选择一个廉价模型加入此池…",
+        "models.addBtn": "+ 加入",
+        "models.poolSaved": "已更新 {role} 模型池",
+        "models.scorecardTitle": "模型经验评分榜",
+        "models.scoreFilterAll": "全部",
+        "models.scoreFilterDegraded": "已退化",
+        "models.scoreFilterTrusted": "已信任",
+        "models.scoreFilterBlocked": "已熔断",
+        "models.resetAllScores": "重置全部评分",
+        "models.resetAllConfirm": "确认清空全部？",
+        "models.colTarget": "模型目标",
+        "models.colScene": "场景",
+        "models.colScore": "经验分",
+        "models.colBand": "评级",
+        "models.colSamples": "有效样本",
+        "models.colReliability": "返工 / 卡死",
+        "models.colEwma": "均耗 / 均价",
+        "models.colActions": "操作",
+        "models.band.trusted": "可信任",
+        "models.band.standard": "正常",
+        "models.band.degraded": "已退化",
+        "models.leakBlocked": "旗舰泄露熔断",
+        "models.unblockBtn": "解除熔断",
+        "models.unblockDone": "已解除 {target} 的旗舰泄露熔断",
+        "models.resetBtn": "重置",
+        "models.resetConfirm": "确认？",
+        "models.resetDone": "已重置 {target} 评分",
+        "models.resetAllDone": "已清空全部模型评分",
+        "models.noScores": "暂无经验评分。完成卸载任务或在「任务与流水」中点 👍/👎 即可累计。",
+        "models.routeGroupsTitle": "路由网关组（Route Groups）",
+        "models.noRouteGroups": "暂未配置虚拟路由组。",
+        "models.observable": "上游可观测",
+        "models.opaque": "上游不透明",
+        "models.sticky": "缓存粘性",
+        "feedback.prompt": "这次子代理产出如何？",
+        "feedback.up": "好用",
+        "feedback.down": "不满意",
+        "feedback.savedUp": "已点 👍 · 当前分 {score} ({delta})",
+        "feedback.savedDown": "已点 👎 · 当前分 {score} ({delta})",
+        "feedback.already": "你已对此次运行提交过相同评价。",
+        "feedback.disabled": "本地学习已在配置中关闭。",
+        "drawer.thinking": "思考档位",
+        "drawer.cacheTokens": "缓存读 / 写 Token",
+        "drawer.grayZone": "灰区卸载",
+        "drawer.routeGroup": "所属路由组",
+        "drawer.runId": "运行 ID",
+        "drawer.targetKey": "评分键",
+        "drawer.observable": "上游解析模型",
+        "plugins.subPlugins": "插件列表",
+        "plugins.subScenes": "场景目录",
+        "scenes.colName": "场景",
+        "scenes.colPool": "目标池",
+        "scenes.colAccess": "读写权限",
+        "scenes.colTrust": "信任层级",
+        "scenes.colRounds": "轮次上限",
+        "scenes.colSource": "来源",
+        "scenes.colDesc": "说明",
+        "scenes.empty": "暂未发现场景定义。",
     },
 }
 
@@ -1832,11 +2561,82 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .toast.show { opacity: 1; transform: translateY(0); }
   .toast.ok { border-color: var(--ok); }
   .toast.err { border-color: var(--err); }
+  /* v2.9 Control Plane Components */
+  .action-list { display: flex; flex-direction: column; gap: 8px; }
+  .action-item { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); font-size: 12.5px; }
+  .action-item.warn { border-color: rgba(245, 158, 11, 0.45); background: var(--warn-soft); }
+  .action-item.err { border-color: rgba(239, 68, 68, 0.45); background: var(--err-soft); }
+  .onboard-card { border: 1px solid rgba(var(--accent-rgb), 0.36); background: linear-gradient(135deg, var(--accent-soft), var(--panel)); border-radius: 12px; padding: 16px 18px; margin-bottom: 14px; display: flex; flex-direction: column; gap: 10px; }
+  .onboard-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+  .onboard-step { padding: 8px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); font-size: 12px; color: var(--text); }
+  .pool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; margin-bottom: 14px; }
+  .pool-editor { border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .pool-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; padding: 8px 10px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); }
+  .pool-row.primary { border-color: rgba(var(--accent-rgb), 0.45); }
+  .pool-row-main { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; flex: 1 1 160px; }
+  .pool-row-acts { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; }
+  .pool-add-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+  .pool-select { flex: 1 1 180px; min-width: 0; height: var(--ctrl-h); background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 0 10px; font-family: var(--mono); font-size: 12px; }
+  .smoke-chip { font-family: var(--mono); font-size: 11px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border); }
+  .smoke-chip.ok { border-color: var(--ok); color: var(--ok); }
+  .smoke-chip.err { border-color: var(--err); color: var(--err); }
+  .score-bar-wrap { display: flex; align-items: center; gap: 8px; min-width: 110px; }
+  .band-trusted { border-color: var(--ok); color: var(--ok); background: rgba(74, 216, 168, 0.12); }
+  .band-standard { border-color: var(--border-strong); color: var(--text); }
+  .band-degraded { border-color: var(--err); color: var(--err); background: var(--err-soft); }
+  .fb-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; margin-bottom: 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--panel2); }
+  .fb-btn { display: inline-flex; align-items: center; gap: 5px; height: var(--ctrl-h); padding: 0 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--panel); color: var(--text); font-size: 12px; font-weight: 500; cursor: pointer; touch-action: manipulation; }
+  .fb-btn:hover { border-color: var(--accent); }
+  .fb-btn.voted-up { border-color: var(--ok); color: var(--ok); background: rgba(74, 216, 168, 0.14); font-weight: 600; }
+  .fb-btn.voted-down { border-color: var(--err); color: var(--err); background: var(--err-soft); font-weight: 600; }
+  .rg-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 10px; }
+  .rg-card { border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
+  button, a, select, input { touch-action: manipulation; }
+  /* Mobile fixed bottom nav (hidden on desktop >= 641px) */
+  .mobile-nav { display: none; }
+  @media (max-width: 1023px) {
+    .grid-2 { grid-template-columns: 1fr; }
+  }
   @media (max-width: 820px) {
     header { position: static; padding: 10px 14px; }
     main { padding: 14px 14px 48px; }
     .tab-nav { height: auto; }
     .kv { grid-template-columns: 1fr; gap: 2px; }
+  }
+  @media (max-width: 640px) {
+    header { position: sticky; top: 0; z-index: 30; padding: 8px 12px; min-height: 48px; gap: 8px; }
+    header .tab-nav, header .ver-badge, header .auto, .hints { display: none !important; }
+    header .brand { gap: 6px; }
+    header .controls { gap: 5px; }
+    main { padding: 10px 10px calc(76px + env(safe-area-inset-bottom, 0px)); }
+    .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+    .kpi { padding: 10px 11px; }
+    .kpi .val { font-size: 20px; }
+    .card { padding: 12px; }
+    .pool-grid, .rg-grid { grid-template-columns: 1fr; }
+    .seg-group { height: auto; }
+    .pool-row-main .mono { overflow-wrap: anywhere; word-break: break-word; }
+    button, .seg-btn, .chip-btn, .fb-btn, .btn-sm, .ao-select-trigger, .pool-select { min-height: 40px; }
+    .tip-btn { width: 20px; height: 20px; min-height: 20px; font-size: 11px; flex-shrink: 0; }
+    input[type="search"], input[type="text"], select { font-size: 16px; min-height: 42px; }
+    /* Bottom-sheet drawer on mobile & narrow IDE panes */
+    .drawer { top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-width: 100vw; height: auto; max-height: 86dvh; border-left: none; border-top: 1px solid var(--border-strong); border-radius: 16px 16px 0 0; transform: translateY(104%); padding-bottom: env(safe-area-inset-bottom, 0px); }
+    .drawer.open { transform: translateY(0); }
+    .toast { left: 12px; right: 12px; bottom: calc(68px + env(safe-area-inset-bottom, 0px)); max-width: none; }
+    /* Fixed 5-Tab Bottom Bar */
+    .mobile-nav { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; background: var(--panel); border-top: 1px solid var(--border-strong); padding: 4px 4px calc(4px + env(safe-area-inset-bottom, 0px)); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+    .mobile-nav-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 4px 2px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 500; position: relative; }
+    .mobile-nav-btn svg { width: 18px; height: 18px; }
+    .mobile-nav-btn.active { color: var(--accent-fg); background: var(--accent-soft); font-weight: 600; }
+    .mobile-nav-btn .tab-count { position: absolute; top: 3px; right: 12%; }
+    /* Responsive Table -> Stacked Cards on <640px */
+    .table-scroll { overflow-x: visible; }
+    table.mobile-cards thead { display: none; }
+    table.mobile-cards, table.mobile-cards tbody, table.mobile-cards tr, table.mobile-cards td { display: block; width: 100%; }
+    table.mobile-cards tr { border: 1px solid var(--border); border-radius: 10px; background: var(--panel2); padding: 8px 10px; margin-bottom: 8px; }
+    table.mobile-cards td { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px dashed var(--border); text-align: right; white-space: normal; }
+    table.mobile-cards td:last-child { border-bottom: none; }
+    table.mobile-cards td::before { content: attr(data-label); color: var(--muted); font-size: 11px; font-family: var(--sans); font-weight: 500; text-align: left; flex: 0 0 auto; }
   }
   @media (prefers-reduced-motion: reduce) {
     .ao-mark .mini-o, .pulse-bars i, .live-dot { animation: none !important; }
@@ -1862,6 +2662,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
     <nav class="tab-nav" role="tablist" aria-label="Dashboard sections">
       <button id="tab-btn-overview" class="tab-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n="nav.overview">Overview</button>
+      <button id="tab-btn-models" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models"><span data-i18n="nav.models">Models</span><span id="modelsAlertBadge" class="tab-count" style="display:none;">0</span></button>
       <button id="tab-btn-activity" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity"><span data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count" style="display:none;">0</span></button>
       <button id="tab-btn-plugins" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n="nav.plugins">Plugins</button>
       <button id="tab-btn-system" class="tab-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system" data-i18n="nav.system">System</button>
@@ -1884,6 +2685,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <!-- TAB 1: OVERVIEW -->
   <div id="tab-overview" class="view-panel">
     <div id="duoPulseRibbon" class="duo-ribbon"></div>
+    <div id="onboardingSlot" class="tab-hidden"></div>
     <div id="overviewAlertSlot" class="tab-hidden"></div>
     <section class="strip" id="kpiStrip"></section>
 
@@ -1895,12 +2697,70 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="funnelBody" class="table-scroll"></div>
     </section>
 
+    <section class="card" id="breakdownCard">
+      <div class="card-head">
+        <div class="controls">
+          <h2 data-i18n="breakdown.title">Performance Breakdown</h2>
+          <div class="seg-group" role="tablist">
+            <button id="bd-model-btn" class="seg-btn active" type="button" data-act="set-breakdown" data-mode="model" data-i18n="breakdown.byModel">By Model</button>
+            <button id="bd-repo-btn" class="seg-btn" type="button" data-act="set-breakdown" data-mode="repo" data-i18n="breakdown.byRepo">By Repo</button>
+          </div>
+        </div>
+        <span class="muted mono num" id="breakdownCount"></span>
+      </div>
+      <div id="breakdownBody" class="table-scroll"></div>
+    </section>
+
     <section class="card" id="recentCard">
       <div class="card-head">
         <h2 data-i18n="overview.recentTitle">Recent Activity</h2>
         <button id="recentViewAllBtn" type="button" class="link-btn" data-act="goto-activity" data-i18n="overview.viewAll">View all</button>
       </div>
       <div id="recentBody" class="table-scroll"></div>
+    </section>
+  </div>
+
+  <!-- TAB 2: MODELS & ROUTING CONTROL -->
+  <div id="tab-models" class="view-panel tab-hidden">
+    <section class="card">
+      <div class="card-head">
+        <h2 data-i18n="models.title">Models &amp; Routing Control</h2>
+        <div class="controls">
+          <span class="muted" style="font-size:12px;" data-i18n="models.demotionLabel">Quality Demotion</span>
+          <div id="demotionSeg" class="seg-group">
+            <button class="seg-btn" type="button" data-act="set-demotion" data-mode="warn" data-i18n="models.demotionWarn">Warn Only</button>
+            <button class="seg-btn" type="button" data-act="set-demotion" data-mode="auto_same_tier" data-i18n="models.demotionAuto">Auto Same-Tier</button>
+          </div>
+          <button id="scanModelsBtn" type="button" data-act="scan-models" data-i18n="models.scanBtn">Scan Installed Models</button>
+        </div>
+      </div>
+      <h3 data-i18n="models.poolsTitle">Role Pools (Primary → Backup)</h3>
+      <div class="muted" style="font-size:12px;margin-bottom:10px;" data-i18n="models.poolsHint">Set primary, reorder fallback priority, add discovered cheap models, or run a 2s smoke check.</div>
+      <div id="rolePoolsEditor" class="pool-grid"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <div class="controls">
+          <h2 data-i18n="models.scorecardTitle">Empirical Model Scorecard</h2>
+          <div id="scoreFilterChips" class="chip-bar">
+            <button class="chip-btn active" type="button" data-act="set-score-filter" data-sfilter="all" data-i18n="models.scoreFilterAll">All</button>
+            <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="degraded" data-i18n="models.scoreFilterDegraded">Degraded</button>
+            <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="trusted" data-i18n="models.scoreFilterTrusted">Trusted</button>
+            <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="blocked" data-i18n="models.scoreFilterBlocked">Blocked</button>
+          </div>
+        </div>
+        <button id="resetAllScoresBtn" class="danger btn-sm" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
+      </div>
+      <div id="scorecardBody" class="table-scroll"></div>
+    </section>
+
+    <section class="card">
+      <div class="card-head">
+        <h2 data-i18n="models.routeGroupsTitle">Route Groups (Model Gateways)</h2>
+        <span class="muted mono num" id="routeGroupsCount"></span>
+      </div>
+      <div id="routeGroupsBody"></div>
     </section>
   </div>
 
@@ -1952,11 +2812,17 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="activityPager" class="pager tab-hidden"></div>
   </section>
 
-  <!-- TAB 3: PLUGINS CENTER -->
+  <!-- TAB 3: PLUGINS CENTER & SCENES -->
   <section id="tab-plugins" class="card view-panel tab-hidden">
     <div class="card-head">
-      <h2 data-i18n="plugins.title">Plugins Center (Local-Only)</h2>
       <div class="controls">
+        <h2 data-i18n="plugins.title">Plugins Center (Local-Only)</h2>
+        <div class="seg-group" role="tablist">
+          <button id="sub-plugins-btn" class="seg-btn active" type="button" data-act="set-plugins-sub" data-sub="plugins" data-i18n="plugins.subPlugins">Plugins</button>
+          <button id="sub-scenes-btn" class="seg-btn" type="button" data-act="set-plugins-sub" data-sub="scenes"><span data-i18n="plugins.subScenes">Scenes</span> <span id="scenesSubCount" class="mono muted"></span></button>
+        </div>
+      </div>
+      <div id="pluginsHeadControls" class="controls">
         <span class="with-tip muted" style="font-size:12px;">
           <span data-i18n="plugins.preset">Built-in Preset</span>
           <button type="button" class="tip-btn" data-tip-key="tip.preset" aria-label="Preset help">?</button>
@@ -1975,6 +2841,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <a class="ext-link" href="https://agentoffload.dev/plugins/" target="_blank" rel="noopener noreferrer" data-i18n="plugins.browse">Browse Marketplace ↗</a>
       </div>
     </div>
+    <div id="pluginsWrap">
     <div id="presetConfirmBar" class="preset-confirm tab-hidden"></div>
     <div class="filters">
       <span class="search-wrap">
@@ -1987,6 +2854,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="pluginsError" class="plugin-err" style="display:none;"></div>
     <div id="pluginsBody"></div>
     <div id="pluginsPager" class="pager tab-hidden"></div>
+    </div>
+    <div id="scenesBody" class="table-scroll tab-hidden"></div>
   </section>
 
   <!-- TAB 4: SYSTEM & HOST SETUP -->
@@ -2022,6 +2891,31 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <span data-i18n="hint.esc">Press Esc to close</span>
   </footer>
 </main>
+
+<nav id="mobileBottomNav" class="mobile-nav" role="tablist" aria-label="Mobile navigation">
+  <button class="mobile-nav-btn active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="5" rx="2"/><rect x="13" y="10" width="8" height="11" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/></svg>
+    <span data-i18n="nav.short.overview">Home</span>
+  </button>
+  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><circle cx="12" cy="18" r="3"/><path d="M8.5 7.5L11 15M15.5 7.5L13 15"/></svg>
+    <span data-i18n="nav.short.models">Models</span>
+    <span id="mobileModelsAlertBadge" class="tab-count" style="display:none;">0</span>
+  </button>
+  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    <span data-i18n="nav.short.activity">Logs</span>
+    <span id="mobileActivityLiveBadge" class="tab-count" style="display:none;">0</span>
+  </button>
+  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M12 2l8 4.5v11L12 22l-8-4.5v-11L12 2z"/></svg>
+    <span data-i18n="nav.short.plugins">Plugins</span>
+  </button>
+  <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M2 12h3M19 12h3M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
+    <span data-i18n="nav.short.system">System</span>
+  </button>
+</nav>
 <script type="application/json" id="ao-i18n">__I18N_JSON__</script>
 <script nonce="__CSP_NONCE__">
 const I18N = JSON.parse(document.getElementById('ao-i18n').textContent);
@@ -2059,11 +2953,17 @@ const _sigs = {};
 
 function readLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
-function t(key) {
+function t(key, vars) {
   const d = I18N[lang] || I18N.en || {};
-  if (d[key] != null) return d[key];
   const en = I18N.en || {};
-  return en[key] != null ? en[key] : key;
+  let s = d[key] != null ? d[key] : (en[key] != null ? en[key] : key);
+  if (vars && typeof vars === 'object') {
+    Object.keys(vars).forEach(function (vk) {
+      const val = vars[vk] != null ? String(vars[vk]) : '';
+      s = s.replace(new RegExp('\\{' + vk + '\\}', 'g'), function () { return val; });
+    });
+  }
+  return s;
 }
 function statusLabel(s) {
   const d = I18N[lang] || I18N.en || {};
@@ -2208,8 +3108,8 @@ function toggleLang() { lang = lang === 'zh' ? 'en' : 'zh'; lsSet('ao_lang', lan
 function setMainTab(tab, skipSync) {
   closeAllMenus();
   hideTooltip();
-  curTab = (tab === 'activity' || tab === 'plugins' || tab === 'system') ? tab : 'overview';
-  ['overview', 'activity', 'plugins', 'system'].forEach(function (name) {
+  curTab = (tab === 'models' || tab === 'activity' || tab === 'plugins' || tab === 'system') ? tab : 'overview';
+  ['overview', 'models', 'activity', 'plugins', 'system'].forEach(function (name) {
     const panel = document.getElementById('tab-' + name);
     const btn = document.getElementById('tab-btn-' + name);
     const active = curTab === name;
@@ -2219,8 +3119,13 @@ function setMainTab(tab, skipSync) {
       btn.setAttribute('aria-selected', active ? 'true' : 'false');
     }
   });
+  document.querySelectorAll('#mobileBottomNav button[data-tab]').forEach(function (b) {
+    const active = b.dataset.tab === curTab;
+    b.classList.toggle('active', active);
+    b.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
   const wc = document.getElementById('winControls');
-  if (wc) wc.classList.toggle('tab-hidden', curTab === 'plugins' || curTab === 'system');
+  if (wc) wc.classList.toggle('tab-hidden', curTab === 'plugins' || curTab === 'system' || curTab === 'models');
   if (!skipSync) syncUrl();
 }
 
@@ -2232,12 +3137,16 @@ async function api(path, opts) {
 }
 function renderAll(force) {
   renderUpdateBadge();
+  renderModelsBadge();
   renderActivityBadge();
   renderDuoPulse(force);
+  renderOnboarding(force);
   renderOverviewAlerts(force);
   renderKPIs(force);
   renderFunnel(force);
+  renderBreakdown(force);
   renderRecentActivity(force);
+  renderModelsTab(force);
   populateFilters(force);
   renderActivityView(force);
   renderBackends(force);
@@ -2245,6 +3154,7 @@ function renderAll(force) {
   renderUpdatePolicy(force);
   renderGuardrails(force);
   renderPlugins(force);
+  renderScenesCatalog(force);
 }
 async function refresh(isPoll) {
   if (isPoll && _userInteracting()) return;
@@ -2294,11 +3204,13 @@ function renderUpdateBadge() {
 function renderActivityBadge() {
   const list = (snap && snap.jobs) || [];
   const activeCount = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; }).length;
-  const badge = document.getElementById('activityLiveBadge');
-  if (badge) {
-    badge.textContent = String(activeCount);
-    badge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
-  }
+  ['activityLiveBadge', 'mobileActivityLiveBadge'].forEach(function (bid) {
+    const badge = document.getElementById(bid);
+    if (badge) {
+      badge.textContent = String(activeCount);
+      badge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+    }
+  });
   const jcnt = document.getElementById('jobCount');
   if (jcnt) jcnt.textContent = '(' + list.length + ')';
 }
@@ -2350,38 +3262,98 @@ function renderOverviewAlerts(force) {
   if (!host) return;
   const list = (snap && snap.jobs) || [];
   const activeJobs = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; });
-  if (!_changed('ov_alerts', { lang: lang, jobs: activeJobs.map(function (j) { return [j.job_id, j.status, j.updated_at, j.resumed_by, !!j.input_request]; }) }) && !force) return;
+  const degraded = ((snap && snap.scores) || []).filter(function (s) { return s.band === 'degraded' || s.flagship_leak_blocked; });
+  const fbWarns = Array.isArray(snap && snap.fallback_warnings) ? snap.fallback_warnings : [];
+  const bud = (snap && snap.budget) || {};
+  const dailyCap = (bud.limits || {}).daily_usd;
+  const dailyPct = dailyCap ? clampPct((Number((bud.daily || {}).usd || 0) / Number(dailyCap)) * 100) : 0;
+  const hasBudWarn = !!dailyCap && dailyPct >= 80;
+  const sig = {
+    lang: lang,
+    jobs: activeJobs.map(function (j) { return [j.job_id, j.status, j.updated_at, j.resumed_by, !!j.input_request]; }),
+    deg: degraded.map(function (s) { return [s.target_key, s.bucket, s.score, !!s.flagship_leak_blocked]; }),
+    fb: fbWarns.slice(0, 4),
+    bw: hasBudWarn ? Math.round(dailyPct) : 0
+  };
+  if (!_changed('ov_alerts', sig) && !force) return;
   host.textContent = '';
-  if (!activeJobs.length) {
+  if (!activeJobs.length && !degraded.length && !fbWarns.length && !hasBudWarn) {
     host.classList.add('tab-hidden');
     return;
   }
   host.classList.remove('tab-hidden');
-  const wrap = _el('div', 'alert-strip');
-  const head = _el('div', 'alert-head');
-  head.appendChild(_el('strong', '', t('overview.runningTitle') + ' (' + activeJobs.length + ')'));
-  const jump = _el('button', 'link-btn', t('overview.openActivity'));
-  jump.type = 'button';
-  jump.dataset.act = 'goto-jobs';
-  head.appendChild(jump);
-  wrap.appendChild(head);
 
-  const chipJobs = activeJobs.filter(function (j) { return j.status === 'working' || (j.status === 'needs_input' && !j.input_request); });
-  if (chipJobs.length) {
-    const row = _el('div', 'pill-group');
-    chipJobs.slice(0, 8).forEach(function (j) {
-      const btn = _el('button', 'btn-sm', j.job_id + ' · ' + (j.scene || '-') + ' (' + statusLabel(j.status) + ')');
-      btn.type = 'button';
-      btn.dataset.act = 'open-job';
-      btn.dataset.jobId = j.job_id;
-      row.appendChild(btn);
+  if (degraded.length || fbWarns.length || hasBudWarn) {
+    const actWrap = _el('div', 'alert-strip');
+    const actHead = _el('div', 'alert-head');
+    actHead.appendChild(_el('strong', '', t('action.title') + ' (' + (degraded.length + Math.min(fbWarns.length, 3) + (hasBudWarn ? 1 : 0)) + ')'));
+    actWrap.appendChild(actHead);
+    const items = _el('div', 'action-list');
+    degraded.slice(0, 3).forEach(function (s) {
+      const row = _el('div', 'action-item ' + (s.flagship_leak_blocked ? 'err' : 'warn'));
+      const txt = s.flagship_leak_blocked
+        ? (t('models.leakBlocked') + ': ' + (s.target_key || '-'))
+        : t('action.degraded', { target: s.target_key || '-', scene: s.bucket || '-', score: Number(s.score || 0).toFixed(1) });
+      row.appendChild(_el('span', 'mono', txt));
+      const cta = _el('button', 'btn-sm', t('action.switchModel'));
+      cta.type = 'button';
+      cta.dataset.act = 'set-tab';
+      cta.dataset.tab = 'models';
+      row.appendChild(cta);
+      items.appendChild(row);
     });
-    wrap.appendChild(row);
+    fbWarns.slice(0, 2).forEach(function (w) {
+      const wMsg = typeof w === 'string' ? w : (w.message || w.code || JSON.stringify(w));
+      const row = _el('div', 'action-item warn');
+      row.appendChild(_el('span', '', t('action.fallbackWarn', { msg: trunc(wMsg, 120) })));
+      const cta = _el('button', 'btn-sm', t('action.managePools'));
+      cta.type = 'button';
+      cta.dataset.act = 'set-tab';
+      cta.dataset.tab = 'models';
+      row.appendChild(cta);
+      items.appendChild(row);
+    });
+    if (hasBudWarn) {
+      const row = _el('div', 'action-item ' + (dailyPct >= 100 ? 'err' : 'warn'));
+      row.appendChild(_el('span', '', t('action.budgetWarn', { pct: Math.round(dailyPct) })));
+      const cta = _el('button', 'btn-sm', t('nav.system'));
+      cta.type = 'button';
+      cta.dataset.act = 'set-tab';
+      cta.dataset.tab = 'system';
+      row.appendChild(cta);
+      items.appendChild(row);
+    }
+    actWrap.appendChild(items);
+    host.appendChild(actWrap);
   }
-  activeJobs.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
-    wrap.appendChild(_buildNeedsInputPauseCard(j));
-  });
-  host.appendChild(wrap);
+
+  if (activeJobs.length) {
+    const wrap = _el('div', 'alert-strip');
+    const head = _el('div', 'alert-head');
+    head.appendChild(_el('strong', '', t('overview.runningTitle') + ' (' + activeJobs.length + ')'));
+    const jump = _el('button', 'link-btn', t('overview.openActivity'));
+    jump.type = 'button';
+    jump.dataset.act = 'goto-jobs';
+    head.appendChild(jump);
+    wrap.appendChild(head);
+
+    const chipJobs = activeJobs.filter(function (j) { return j.status === 'working' || (j.status === 'needs_input' && !j.input_request); });
+    if (chipJobs.length) {
+      const row = _el('div', 'pill-group');
+      chipJobs.slice(0, 8).forEach(function (j) {
+        const btn = _el('button', 'btn-sm', j.job_id + ' · ' + (j.scene || '-') + ' (' + statusLabel(j.status) + ')');
+        btn.type = 'button';
+        btn.dataset.act = 'open-job';
+        btn.dataset.jobId = j.job_id;
+        row.appendChild(btn);
+      });
+      wrap.appendChild(row);
+    }
+    activeJobs.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
+      wrap.appendChild(_buildNeedsInputPauseCard(j));
+    });
+    host.appendChild(wrap);
+  }
 }
 
 function tipIconHtml(tipKey) {
@@ -2425,10 +3397,21 @@ function renderKPIs(force) {
   const card2Html = isQuotaFirst
     ? ('<div class="kpi kpi-hero"><div class="lbl">' + esc(t('kpi.quotaProtected')) + tipIconHtml('tip.kpiSaved') + '</div><div class="val ok">' + offloadedCalls + '</div><div class="sub"><span>' + esc(t('kpi.billing')) + ': ' + esc(billingLabel(brainBill)) + '</span>' + (hasApiWorkers && Number(st.total_est_saved_usd || 0) > 0 ? ('<span>· ' + esc(t('kpi.refSaved')) + ' ' + fmtUsd(st.total_est_saved_usd) + '</span>') : '') + wastedSub + '</div></div>')
     : ('<div class="kpi kpi-hero"><div class="lbl">' + esc(t('kpi.saved')) + tipIconHtml('tip.kpiSaved') + '</div><div class="val ok">' + fmtUsd(st.total_est_saved_usd) + '</div><div class="sub"><span>' + esc(t('kpi.workerSpent')) + ': ' + fmtUsd(st.total_worker_cost_usd) + '</span>' + wastedSub + '</div></div>');
+  const direct = st.hook_observed_direct_ratio;
+  let directVal = 'n/a';
+  let directCls = 'muted';
+  let directSub = esc(t('kpi.directRatioNa'));
+  if (direct && typeof direct === 'object' && direct.ratio_pct != null) {
+    const dp = clampPct(direct.ratio_pct);
+    directVal = dp.toFixed(1) + '%';
+    directCls = dp <= 35 ? 'ok' : (dp <= 60 ? '' : 'warn');
+    directSub = '<span>' + esc(t('kpi.directRatioOffloaded')) + ': ' + (100 - dp).toFixed(1) + '% (' + (direct.offload_runs || 0) + '/' + (direct.denominator || 0) + ')</span>';
+  }
   document.getElementById('kpiStrip').innerHTML =
     '<div class="kpi kpi-hero"><div class="lbl">' + esc(t('kpi.shielded')) + tipIconHtml('tip.kpiShielded') + '</div><div class="val ok">' + fmtTok(st.total_shielded_tokens) + '</div><div class="sub"><span>' + (st.runs_total || 0) + ' ' + esc(t('kpi.runs')) + '</span>' + nativeSub + lowRoiSub + '</div></div>' +
     card2Html +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.cache')) + tipIconHtml('tip.kpiCache') + '</div><div class="val ' + cacheValCls + '">' + cachePct.toFixed(1) + '%</div><div class="sub"><span>' + esc(t('kpi.fallbacks')) + ': ' + (st.fallback_runs || 0) + '</span></div></div>' +
+    '<div class="kpi"><div class="lbl">' + esc(t('kpi.directRatio')) + tipIconHtml('tip.kpiDirectRatio') + '</div><div class="val ' + directCls + '">' + directVal + '</div><div class="sub">' + directSub + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.guardrails')) + tipIconHtml('tip.kpiGuardrails') + '</div><div class="val warn">' + gCount + '</div><div class="sub">' + gSubHtml + '</div></div>' +
     '<div class="kpi"><div class="lbl">' + esc(t('kpi.spend')) + tipIconHtml('tip.kpiSpend') + '</div><div class="val">' + fmtUsd(daily.usd) + '</div><div class="sub"><span>' + fmtTok(daily.tokens) + ' ' + esc(t('kpi.tokens')) + ' · ' + esc(t('kpi.cap')) + ': ' + esc(capTxt) + '</span>' + unmSub + '</div>' + (dailyCap ? '<div class="bar-wrap"><div class="bar-fill ' + barCls + '" style="width:' + pct + '%"></div></div>' : '') + '</div>';
 }
@@ -2619,18 +3602,21 @@ function renderRecentActivity(force) {
     body.innerHTML = '<div class="empty">' + esc(t('overview.recentEmpty')) + '</div>';
     return;
   }
+  const fbMap = (snap && snap.feedback_applied) || {};
   const rows = top5.map(function (e, i) {
+    const votes = (e.run_id && fbMap[e.run_id]) || [];
+    const voteBadge = votes.map(function (v) { return '<span class="pill ' + (v === 'up' ? 'band-trusted' : 'band-degraded') + '">' + (v === 'up' ? '👍' : '👎') + '</span>'; }).join('');
     return '<tr class="row-click" tabindex="0" data-act="open-recent" data-ridx="' + i + '">' +
-      '<td class="mono num muted nowrap">' + esc(fmtLocalTs(e)) + '</td>' +
-      '<td class="trunc-cell" title="' + esc(e.cwd_name || '-') + '">' + esc(e.cwd_name || '-') + '</td>' +
-      '<td><span class="pill">' + esc(e.scene || '-') + '</span></td>' +
-      '<td class="mono trunc-cell" title="' + esc((e.backend || '-') + ' / ' + (e.model || '-')) + '">' + esc((e.backend || '-') + ' / ' + (e.model || '-')) + '</td>' +
-      '<td><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span></td>' +
-      '<td class="mono num nowrap">' + fmtMs(e.duration_ms) + '</td>' +
-      '<td class="mono num nowrap">' + fmtTok(e.shielded_tokens) + '</td>' +
+      '<td class="mono num muted nowrap" data-label="' + esc(t('audit.time')) + '">' + esc(fmtLocalTs(e)) + '</td>' +
+      '<td class="trunc-cell" data-label="' + esc(t('audit.repo')) + '" title="' + esc(e.cwd_name || '-') + '">' + esc(e.cwd_name || '-') + '</td>' +
+      '<td data-label="' + esc(t('audit.scene')) + '"><span class="pill">' + esc(e.scene || '-') + '</span></td>' +
+      '<td class="mono trunc-cell" data-label="' + esc(t('audit.backendModel')) + '" title="' + esc((e.backend || '-') + ' / ' + (e.model || '-')) + '">' + esc((e.backend || '-') + ' / ' + (e.model || '-')) + '</td>' +
+      '<td data-label="' + esc(t('audit.outcome')) + '"><div class="pill-group nowrap"><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + voteBadge + '</div></td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('drawer.duration')) + '">' + fmtMs(e.duration_ms) + '</td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('drawer.shielded')) + '">' + fmtTok(e.shielded_tokens) + '</td>' +
       '</tr>';
   }).join('');
-  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  body.innerHTML = '<table class="mobile-cards"><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('drawer.duration')) + '</th><th>' + esc(t('drawer.shielded')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
 function populateFilters(force) {
@@ -2945,19 +3931,25 @@ function renderEvents(force) {
     const nativePill = isNative ? '<span class="pill st-working">' + esc(t('kpi.native')) + '</span>' : '';
     const lowRoiPill = e.low_roi ? '<span class="pill st-partial_timeout">' + esc(t('kpi.lowRoi')) + '</span>' : '';
     const bmText = (e.backend || '-') + ' / ' + (e.model || '-');
+    const fbMap = (snap && snap.feedback_applied) || {};
+    const votes = (e.run_id && fbMap[e.run_id]) || [];
+    const voteBadge = votes.map(function (v) { return '<span class="pill ' + (v === 'up' ? 'band-trusted' : 'band-degraded') + '">' + (v === 'up' ? '👍' : '👎') + '</span>'; }).join('');
+    const msgCellTagged = msg
+      ? '<td class="msg-cell ' + msgTone + '" data-label="' + esc(t('audit.message')) + '" title="' + esc(msg) + '">' + esc(trunc(msg, 60)) + '</td>'
+      : '<td class="muted" data-label="' + esc(t('audit.message')) + '">-</td>';
     return '<tr class="row-click" tabindex="0" data-act="open-event" data-idx="' + gIdx + '">' +
-      '<td class="mono num muted nowrap" title="' + esc(e.ts_iso || '') + '">' + esc(fmtLocalTs(e)) + '</td>' +
-      '<td class="trunc-cell" title="' + esc(e.cwd_name || '-') + '">' + esc(e.cwd_name || '-') + '</td>' +
-      '<td><div class="pill-group nowrap"><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</div></td>' +
-      '<td class="mono trunc-cell" title="' + esc(bmText) + '">' + esc(bmText) + '</td>' +
-      '<td><div class="pill-group nowrap"><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + '</div></td>' +
-      '<td class="mono num nowrap">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
-      '<td class="mono num nowrap">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
-      '<td class="mono num nowrap"><div class="pill-group nowrap">' + costInner + '</div></td>' +
-      msgCell +
+      '<td class="mono num muted nowrap" data-label="' + esc(t('audit.time')) + '" title="' + esc(e.ts_iso || '') + '">' + esc(fmtLocalTs(e)) + '</td>' +
+      '<td class="trunc-cell" data-label="' + esc(t('audit.repo')) + '" title="' + esc(e.cwd_name || '-') + '">' + esc(e.cwd_name || '-') + '</td>' +
+      '<td data-label="' + esc(t('audit.scene')) + '"><div class="pill-group nowrap"><span class="pill">' + esc(e.scene || '-') + '</span>' + nativePill + '</div></td>' +
+      '<td class="mono trunc-cell" data-label="' + esc(t('audit.backendModel')) + '" title="' + esc(bmText) + '">' + esc(bmText) + '</td>' +
+      '<td data-label="' + esc(t('audit.outcome')) + '"><div class="pill-group nowrap"><span class="pill st-' + esc(e.outcome) + '">' + esc(statusLabel(e.outcome)) + '</span>' + lowRoiPill + voteBadge + '</div></td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('audit.durTurns')) + '">' + fmtMs(e.duration_ms) + ' · T' + (Number(e.turns) || 0) + '</td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('audit.cacheShielded')) + '">' + cachePct.toFixed(1) + '% · ' + fmtTok(e.shielded_tokens) + '</td>' +
+      '<td class="mono num nowrap" data-label="' + esc(t('audit.cost')) + '"><div class="pill-group nowrap">' + costInner + '</div></td>' +
+      msgCellTagged +
       '</tr>';
   }).join('');
-  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th><th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  body.innerHTML = '<table class="mobile-cards"><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th><th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
   _renderPager('activityPager', 'events', filteredEvents.length, pages.events, hasFilters ? 0 : totalWindow);
 }
 
@@ -3047,13 +4039,33 @@ function eventDetailHtml(e) {
     ? '<div class="guard-block"><div class="guard-title">' + esc(t('drawer.guardrail')) + '</div><div class="guard-msg">' + esc(msg || e.event || '') + '</div></div>'
     : '';
   const rawJson = JSON.stringify(e, null, 2);
-  return '<div class="drawer-sub mono muted">' + esc(t('drawer.eventDetail')) + '</div>' + guard +
+  const fbMap = (snap && snap.feedback_applied) || {};
+  const votes = (e.run_id && fbMap[e.run_id]) || [];
+  const upCls = votes.indexOf('up') !== -1 ? ' voted-up' : '';
+  const downCls = votes.indexOf('down') !== -1 ? ' voted-down' : '';
+  const fbBar = e.run_id
+    ? '<div class="fb-bar"><span>' + esc(t('feedback.prompt')) + '</span><div class="controls">' +
+      '<button type="button" class="fb-btn' + upCls + '" data-act="vote-feedback" data-dir="up" data-run-id="' + esc(e.run_id) + '" data-target-key="' + esc(e.target_key || '') + '" data-scene="' + esc(e.scene || '') + '" data-gray="' + (e.is_gray ? '1' : '0') + '">👍 ' + esc(t('feedback.up')) + '</button>' +
+      '<button type="button" class="fb-btn' + downCls + '" data-act="vote-feedback" data-dir="down" data-run-id="' + esc(e.run_id) + '" data-target-key="' + esc(e.target_key || '') + '" data-scene="' + esc(e.scene || '') + '" data-gray="' + (e.is_gray ? '1' : '0') + '">👎 ' + esc(t('feedback.down')) + '</button>' +
+      '</div></div>'
+    : '';
+  const cacheTokTxt = fmtTok(wt.cache_read || 0) + ' / ' + fmtTok(wt.cache_write || 0);
+  const obsTxt = e.resolved_model
+    ? (e.resolved_model + (e.resolved_model_observable === false ? ' (' + t('models.opaque') + ')' : ''))
+    : (e.resolved_model_observable === false ? t('models.opaque') : '');
+  return '<div class="drawer-sub mono muted">' + esc(t('drawer.eventDetail')) + '</div>' + fbBar + guard +
     '<div class="kv-list">' +
     kv(t('drawer.timestamp'), ts) +
+    (e.run_id ? kv(t('drawer.runId'), e.run_id) : '') +
     kv(t('drawer.repo'), e.cwd_name || '-') +
     kv(t('drawer.scene'), e.scene || '-') +
     kv(t('drawer.backend'), e.backend || '-') +
     kv(t('drawer.model'), e.model || '-') +
+    (e.thinking ? kv(t('drawer.thinking'), String(e.thinking)) : '') +
+    (e.group_id ? kv(t('drawer.routeGroup'), 'group:' + e.group_id) : '') +
+    (obsTxt ? kv(t('drawer.observable'), obsTxt) : '') +
+    (e.is_gray ? kv(t('drawer.grayZone'), 'true') : '') +
+    (e.target_key ? kv(t('drawer.targetKey'), e.target_key) : '') +
     kv(t('drawer.duration'), fmtMs(e.duration_ms)) +
     kv(t('drawer.turns'), String(e.turns || 0)) +
     kv(t('drawer.shielded'), fmtTok(e.shielded_tokens)) +
@@ -3061,6 +4073,7 @@ function eventDetailHtml(e) {
     (Number(e.wasted_usd || 0) > 0 ? kv(t('drawer.wasted'), fmtUsd(e.wasted_usd)) : '') +
     kv(t('drawer.telemetry'), (e.metered === false ? t('drawer.unmetered') : t('drawer.metered'))) +
     kv(t('drawer.cacheHit'), cache.toFixed(1) + '%') +
+    kv(t('drawer.cacheTokens'), cacheTokTxt) +
     kv(t('drawer.status'), statusLabel(e.outcome || '-')) +
     '</div><details class="raw-details"><summary>' + esc(t('drawer.rawJson')) + '</summary>' +
     codeBoxHtml('event.json', rawJson, 'drawer.copyJson') + '</details>';
@@ -3793,6 +4806,668 @@ function renderDrawer() {
   else box.innerHTML = traceDetailHtml(drawerState.data || {});
 }
 
+/* === v2.9 Control Plane Renderers & Interactive Handlers (DOM-only, zero innerHTML) === */
+let curBreakdown = 'model';
+let curScoreFilter = 'all';
+let curPluginsSub = 'plugins';
+let discoveredCandidates = [];
+const smokeResults = {};
+
+function renderModelsBadge() {
+  const scores = (snap && snap.scores) || [];
+  const alertCnt = scores.filter(function (s) { return s.band === 'degraded' || s.flagship_leak_blocked; }).length;
+  ['modelsAlertBadge', 'mobileModelsAlertBadge'].forEach(function (bid) {
+    const el = document.getElementById(bid);
+    if (el) {
+      el.textContent = String(alertCnt);
+      el.style.display = alertCnt > 0 ? 'inline-flex' : 'none';
+    }
+  });
+}
+
+function renderOnboarding(force) {
+  const host = document.getElementById('onboardingSlot');
+  if (!host) return;
+  const st = (snap && snap.stats) || {};
+  const bks = (snap && snap.backends) || [];
+  const readyCnt = bks.filter(function (b) { return (b.status || (b.available ? 'ready' : 'missing')) === 'ready'; }).length;
+  const show = Number(st.runs_total || 0) === 0 || readyCnt === 0;
+  if (!_changed('onboard', { lang: lang, show: show, ready: readyCnt }) && !force) return;
+  host.textContent = '';
+  if (!show) {
+    host.classList.add('tab-hidden');
+    return;
+  }
+  host.classList.remove('tab-hidden');
+  const card = _el('div', 'onboard-card');
+  const head = _el('div', 'card-head');
+  const titleWrap = _el('div');
+  titleWrap.appendChild(_el('h2', '', t('onboard.title')));
+  titleWrap.appendChild(_el('div', 'muted', t('onboard.sub')));
+  head.appendChild(titleWrap);
+  const acts = _el('div', 'controls');
+  const b1 = _el('button', 'primary', t('onboard.scanBtn'));
+  b1.type = 'button';
+  b1.dataset.act = 'onboard-scan';
+  const b2 = _el('button', '', t('onboard.hostBtn'));
+  b2.type = 'button';
+  b2.dataset.act = 'set-tab';
+  b2.dataset.tab = 'system';
+  acts.appendChild(b1);
+  acts.appendChild(b2);
+  head.appendChild(acts);
+  card.appendChild(head);
+  const steps = _el('div', 'onboard-steps');
+  steps.appendChild(_el('div', 'onboard-step', t('onboard.step1')));
+  steps.appendChild(_el('div', 'onboard-step', t('onboard.step2')));
+  steps.appendChild(_el('div', 'onboard-step', t('onboard.step3')));
+  card.appendChild(steps);
+  host.appendChild(card);
+}
+
+function setBreakdownMode(mode) {
+  curBreakdown = mode === 'repo' ? 'repo' : 'model';
+  const mb = document.getElementById('bd-model-btn');
+  const rb = document.getElementById('bd-repo-btn');
+  if (mb) mb.classList.toggle('active', curBreakdown === 'model');
+  if (rb) rb.classList.toggle('active', curBreakdown === 'repo');
+  renderBreakdown(true);
+}
+
+function renderBreakdown(force) {
+  const host = document.getElementById('breakdownBody');
+  const cntEl = document.getElementById('breakdownCount');
+  if (!host) return;
+  const bd = (snap && snap.breakdowns) || {};
+  const rows = curBreakdown === 'repo' ? (bd.by_repo || []) : (bd.by_model || []);
+  if (!_changed('breakdown', { lang: lang, mode: curBreakdown, n: rows.length, top: rows.slice(0, 6) }) && !force) return;
+  host.textContent = '';
+  if (cntEl) cntEl.textContent = String(rows.length);
+  if (!rows.length) {
+    host.appendChild(_el('div', 'empty', t('breakdown.empty')));
+    return;
+  }
+  const tbl = _el('table', 'mobile-cards');
+  const thead = _el('thead');
+  const htr = _el('tr');
+  const cols = curBreakdown === 'repo'
+    ? [t('breakdown.repo'), t('breakdown.runs'), t('breakdown.avgDur'), t('breakdown.shielded'), t('breakdown.cost')]
+    : [t('breakdown.model'), t('breakdown.runs'), t('breakdown.avgDur'), t('breakdown.shielded'), t('breakdown.cost'), t('breakdown.cache')];
+  cols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+  const tbody = _el('tbody');
+  rows.slice(0, 12).forEach(function (r) {
+    const tr = _el('tr');
+    const c1 = _el('td', 'mono trunc-cell', curBreakdown === 'repo' ? (r.repo || '-') : (r.key || '-'));
+    c1.dataset.label = cols[0];
+    tr.appendChild(c1);
+    const c2 = _el('td', 'mono num nowrap', String(r.runs || 0) + ' (' + String(r.ok || 0) + '/' + String(r.failed || 0) + ')');
+    c2.dataset.label = cols[1];
+    tr.appendChild(c2);
+    const c3 = _el('td', 'mono num nowrap', fmtMs(r.avg_duration_ms));
+    c3.dataset.label = cols[2];
+    tr.appendChild(c3);
+    const c4 = _el('td', 'mono num nowrap', fmtTok(r.shielded_tokens));
+    c4.dataset.label = cols[3];
+    tr.appendChild(c4);
+    const c5 = _el('td', 'mono num nowrap', fmtUsd(r.worker_cost_usd));
+    c5.dataset.label = cols[4];
+    tr.appendChild(c5);
+    if (curBreakdown !== 'repo') {
+      const c6 = _el('td', 'mono num nowrap', r.cache_hit_pct != null ? (Number(r.cache_hit_pct).toFixed(1) + '%') : '-');
+      c6.dataset.label = cols[5];
+      tr.appendChild(c6);
+    }
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  host.appendChild(tbl);
+}
+
+function _poolEntryId(entry) {
+  if (typeof entry === 'string') return entry;
+  if (entry && entry.group_id) return 'group:' + entry.group_id;
+  if (entry && entry.backend && entry.model) return entry.backend + ':' + entry.model;
+  return '';
+}
+
+function _allSelectableCandidates() {
+  const base = Array.isArray(snap && snap.available_candidates) ? snap.available_candidates : [];
+  const merged = [];
+  const seen = {};
+  base.concat(discoveredCandidates || []).forEach(function (c) {
+    if (c && !seen[c]) { seen[c] = true; merged.push(c); }
+  });
+  return merged;
+}
+
+function _scoreSummaryForEntry(entry) {
+  const scores = (snap && snap.scores) || [];
+  if (!scores.length || !entry) return null;
+  const b = String(entry.backend || '').toLowerCase();
+  const m = String(entry.model || '').toLowerCase();
+  const gid = entry.group_id ? String(entry.group_id).toLowerCase() : '';
+  const sepIdx = m.indexOf(':');
+  const mBase = sepIdx !== -1 ? m.slice(0, sepIdx) : m;
+  const hits = scores.filter(function (s) {
+    const tk = String(s.target_key || '').toLowerCase();
+    if (gid && tk === ('group:' + b + '/' + gid)) return true;
+    return tk.indexOf(':' + b + '/') !== -1 && (mBase && tk.indexOf(mBase) !== -1);
+  });
+  if (!hits.length) return null;
+  hits.sort(function (a, b2) { return Number(a.score || 0) - Number(b2.score || 0); });
+  return hits[0];
+}
+
+function renderModelsTab(force) {
+  const editorHost = document.getElementById('rolePoolsEditor');
+  const scHost = document.getElementById('scorecardBody');
+  const rgHost = document.getElementById('routeGroupsBody');
+  if (!editorHost || !scHost || !rgHost) return;
+
+  const pools = (snap && snap.role_pool) || {};
+  const scores = (snap && snap.scores) || [];
+  const rgs = (snap && snap.route_groups) || [];
+  const rPrefs = (snap && snap.routing_prefs) || {};
+  const demotion = rPrefs.quality_demotion === 'auto_same_tier' ? 'auto_same_tier' : 'warn';
+  const allCands = _allSelectableCandidates();
+
+  document.querySelectorAll('#demotionSeg button[data-mode]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.mode === demotion);
+  });
+  document.querySelectorAll('#scoreFilterChips button[data-sfilter]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.sfilter === curScoreFilter);
+  });
+
+  const sig = {
+    lang: lang,
+    pools: pools,
+    scores: scores,
+    rgs: rgs,
+    demotion: demotion,
+    sf: curScoreFilter,
+    cands: allCands,
+    smoke: smokeResults
+  };
+  if (!_changed('models_tab', sig) && !force) return;
+
+  // 1) Interactive Role Pools Editor
+  editorHost.textContent = '';
+  const roleDefs = [
+    ['worker', 'backends.workerPool'],
+    ['review_pool', 'backends.reviewPool'],
+    ['fast', 'backends.fastPool']
+  ];
+  roleDefs.forEach(function (rd) {
+    const roleKey = rd[0];
+    const titleKey = rd[1];
+    const items = Array.isArray(pools[roleKey]) ? pools[roleKey] : [];
+    const currentIds = items.map(_poolEntryId).filter(Boolean);
+    const card = _el('div', 'pool-editor');
+    const head = _el('div', 'pool-card-head');
+    head.appendChild(_el('span', 'pool-title', t(titleKey)));
+    head.appendChild(_el('span', 'badge', String(items.length)));
+    card.appendChild(head);
+
+    if (!items.length) {
+      card.appendChild(_el('div', 'muted', t('backends.poolEmpty')));
+    } else {
+      items.forEach(function (entry, idx) {
+        const cid = _poolEntryId(entry);
+        const row = _el('div', 'pool-row' + (idx === 0 ? ' primary' : ''));
+        const main = _el('div', 'pool-row-main');
+        const rankPill = _el('span', 'pill' + (idx === 0 ? ' band-trusted' : ''), idx === 0 ? t('models.primaryBadge') : t('models.backupBadge', { n: idx }));
+        main.appendChild(rankPill);
+        const labelTxt = entry.group_id
+          ? ('group:' + entry.group_id + ' → ' + (entry.backend || '-') + '/' + (entry.model || '-'))
+          : ((entry.backend || '-') + ':' + (entry.model || '-'));
+        main.appendChild(_el('span', 'mono', labelTxt));
+        if (entry.billing) main.appendChild(_el('span', 'pill', billingLabel(entry.billing)));
+        const sc = _scoreSummaryForEntry(entry);
+        if (sc) {
+          const bCls = sc.band === 'degraded' ? 'band-degraded' : (sc.band === 'trusted' ? 'band-trusted' : 'band-standard');
+          main.appendChild(_el('span', 'pill ' + bCls, Number(sc.score || 0).toFixed(0)));
+        }
+        const sm = smokeResults[cid];
+        if (sm) {
+          const smEl = _el('span', 'smoke-chip ' + (sm.ok ? 'ok' : 'err'), sm.ok ? t('models.smokeOk', { ms: fmtMs(sm.duration_ms) }) : t('models.smokeFail', { err: trunc(sm.error || 'err', 28) }));
+          main.appendChild(smEl);
+        }
+        row.appendChild(main);
+
+        const acts = _el('div', 'pool-row-acts');
+        if (idx > 0) {
+          const pBtn = _el('button', 'btn-sm', t('models.setPrimary'));
+          pBtn.type = 'button';
+          pBtn.dataset.act = 'pool-primary';
+          pBtn.dataset.role = roleKey;
+          pBtn.dataset.idx = String(idx);
+          acts.appendChild(pBtn);
+
+          const uBtn = _el('button', 'btn-sm', '▲');
+          uBtn.type = 'button';
+          uBtn.title = t('models.moveUp');
+          uBtn.dataset.act = 'pool-move';
+          uBtn.dataset.role = roleKey;
+          uBtn.dataset.idx = String(idx);
+          uBtn.dataset.delta = '-1';
+          acts.appendChild(uBtn);
+        }
+        if (idx < items.length - 1) {
+          const dBtn = _el('button', 'btn-sm', '▼');
+          dBtn.type = 'button';
+          dBtn.title = t('models.moveDown');
+          dBtn.dataset.act = 'pool-move';
+          dBtn.dataset.role = roleKey;
+          dBtn.dataset.idx = String(idx);
+          dBtn.dataset.delta = '1';
+          acts.appendChild(dBtn);
+        }
+        const tBtn = _el('button', 'btn-sm', '⚡ ' + t('models.smokeBtn'));
+        tBtn.type = 'button';
+        tBtn.dataset.act = 'pool-smoke';
+        tBtn.dataset.target = cid;
+        acts.appendChild(tBtn);
+
+        if (roleKey === 'review_pool' || items.length > 1) {
+          const rmBtn = _el('button', 'btn-sm danger', '✕');
+          rmBtn.type = 'button';
+          rmBtn.title = t('models.removeBtn');
+          rmBtn.dataset.act = 'pool-remove';
+          rmBtn.dataset.role = roleKey;
+          rmBtn.dataset.idx = String(idx);
+          acts.appendChild(rmBtn);
+        }
+        row.appendChild(acts);
+        card.appendChild(row);
+      });
+    }
+
+    // Add candidate row
+    const addChoices = allCands.filter(function (c) { return currentIds.indexOf(c) === -1; });
+    const addRow = _el('div', 'pool-add-row');
+    const sel = _el('select', 'pool-select');
+    sel.id = 'pool-add-select-' + roleKey;
+    const ph = _el('option', '', t('models.addPlaceholder'));
+    ph.value = '';
+    sel.appendChild(ph);
+    addChoices.forEach(function (c) {
+      const opt = _el('option', '', c);
+      opt.value = c;
+      sel.appendChild(opt);
+    });
+    const addBtn = _el('button', 'btn-sm', t('models.addBtn'));
+    addBtn.type = 'button';
+    addBtn.dataset.act = 'pool-add';
+    addBtn.dataset.role = roleKey;
+    if (!addChoices.length) addBtn.disabled = true;
+    addRow.appendChild(sel);
+    addRow.appendChild(addBtn);
+    card.appendChild(addRow);
+    editorHost.appendChild(card);
+  });
+
+  // 2) Empirical Model Scorecard
+  scHost.textContent = '';
+  const filteredScores = scores.filter(function (s) {
+    if (curScoreFilter === 'degraded') return s.band === 'degraded';
+    if (curScoreFilter === 'trusted') return s.band === 'trusted';
+    if (curScoreFilter === 'blocked') return !!s.flagship_leak_blocked;
+    return true;
+  }).slice().sort(function (a, b) {
+    const ab = a.flagship_leak_blocked ? 0 : (a.band === 'degraded' ? 1 : (a.band === 'standard' ? 2 : 3));
+    const bb = b.flagship_leak_blocked ? 0 : (b.band === 'degraded' ? 1 : (b.band === 'standard' ? 2 : 3));
+    if (ab !== bb) return ab - bb;
+    return Number(a.score || 0) - Number(b.score || 0);
+  });
+
+  if (!filteredScores.length) {
+    scHost.appendChild(_el('div', 'empty', t('models.noScores')));
+  } else {
+    const tbl = _el('table', 'mobile-cards');
+    const thead = _el('thead');
+    const htr = _el('tr');
+    const hCols = [
+      t('models.colTarget'), t('models.colScene'), t('models.colScore'),
+      t('models.colBand'), t('models.colSamples'), t('models.colReliability'),
+      t('models.colEwma'), t('models.colActions')
+    ];
+    hCols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+    thead.appendChild(htr);
+    tbl.appendChild(thead);
+    const tbody = _el('tbody');
+    filteredScores.forEach(function (s) {
+      const tr = _el('tr');
+      const tdT = _el('td', 'mono');
+      tdT.dataset.label = hCols[0];
+      tdT.appendChild(_el('span', '', s.target_key || '-'));
+      if (s.flagship_leak_blocked) {
+        const blk = _el('span', 'pill band-degraded', t('models.leakBlocked'));
+        blk.style.marginLeft = '6px';
+        tdT.appendChild(blk);
+      }
+      tr.appendChild(tdT);
+
+      const tdS = _el('td');
+      tdS.dataset.label = hCols[1];
+      tdS.appendChild(_el('span', 'pill', s.bucket || '-'));
+      tr.appendChild(tdS);
+
+      const scNum = clampPct(Number(s.score || 0));
+      const tdVal = _el('td', 'mono num');
+      tdVal.dataset.label = hCols[2];
+      const sw = _el('div', 'score-bar-wrap');
+      const track = _el('div', 'bar-track');
+      const fill = _el('div', 'bar-fill ' + (s.band === 'degraded' ? 'err' : (s.band === 'trusted' ? 'ok' : 'accent')));
+      fill.style.width = scNum + '%';
+      track.appendChild(fill);
+      sw.appendChild(track);
+      sw.appendChild(_el('span', '', scNum.toFixed(1)));
+      tdVal.appendChild(sw);
+      tr.appendChild(tdVal);
+
+      const tdB = _el('td');
+      tdB.dataset.label = hCols[3];
+      const bKey = 'models.band.' + (s.band || 'standard');
+      const bCls = s.band === 'trusted' ? 'band-trusted' : (s.band === 'degraded' ? 'band-degraded' : 'band-standard');
+      tdB.appendChild(_el('span', 'pill ' + bCls, t(bKey)));
+      tr.appendChild(tdB);
+
+      const tdN = _el('td', 'mono num nowrap', Number(s.n_eff || 0).toFixed(1) + ' (' + String(s.runs_total || 0) + ')');
+      tdN.dataset.label = hCols[4];
+      tr.appendChild(tdN);
+
+      const tdR = _el('td', 'mono num nowrap', String(s.reworks || 0) + ' / ' + String(s.stalls || 0));
+      tdR.dataset.label = hCols[5];
+      tr.appendChild(tdR);
+
+      const durTxt = s.ewma_duration_ms != null ? fmtMs(s.ewma_duration_ms) : '-';
+      const costTxt = s.ewma_cost_usd != null ? fmtUsd(s.ewma_cost_usd) : '-';
+      const tdE = _el('td', 'mono num nowrap', durTxt + ' · ' + costTxt);
+      tdE.dataset.label = hCols[6];
+      tr.appendChild(tdE);
+
+      const tdA = _el('td');
+      tdA.dataset.label = hCols[7];
+      const actWrap = _el('div', 'pool-row-acts');
+      if (s.flagship_leak_blocked) {
+        const ub = _el('button', 'btn-sm', t('models.unblockBtn'));
+        ub.type = 'button';
+        ub.dataset.act = 'score-unblock';
+        ub.dataset.targetKey = s.target_key || '';
+        actWrap.appendChild(ub);
+      }
+      const rb = _el('button', 'btn-sm danger', t('models.resetBtn'));
+      rb.type = 'button';
+      rb.dataset.act = 'score-reset';
+      rb.dataset.targetKey = s.target_key || '';
+      actWrap.appendChild(rb);
+      tdA.appendChild(actWrap);
+      tr.appendChild(tdA);
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    scHost.appendChild(tbl);
+  }
+
+  // 3) Route Groups
+  rgHost.textContent = '';
+  const rgCnt = document.getElementById('routeGroupsCount');
+  if (rgCnt) rgCnt.textContent = String(rgs.length);
+  if (!rgs.length) {
+    rgHost.appendChild(_el('div', 'empty', t('models.noRouteGroups')));
+  } else {
+    const grid = _el('div', 'rg-grid');
+    rgs.forEach(function (g) {
+      const card = _el('div', 'rg-card');
+      const head = _el('div', 'pool-card-head');
+      head.appendChild(_el('span', 'mono pool-title', 'group:' + (g.group_id || '-')));
+      head.appendChild(_el('span', 'pill', g.capability_band || 'read'));
+      card.appendChild(head);
+      card.appendChild(_el('div', 'mono muted', (g.backend || '-') + ' / ' + (g.model || '-')));
+      const pills = _el('div', 'pill-group');
+      if (g.billing) pills.appendChild(_el('span', 'pill', billingLabel(g.billing)));
+      if (g.cache_sticky === true) pills.appendChild(_el('span', 'pill band-trusted', t('models.sticky')));
+      if (g.resolved_model_observable === true) pills.appendChild(_el('span', 'pill band-trusted', t('models.observable')));
+      else if (g.resolved_model_observable === false) pills.appendChild(_el('span', 'pill', t('models.opaque')));
+      card.appendChild(pills);
+      grid.appendChild(card);
+    });
+    rgHost.appendChild(grid);
+  }
+}
+
+function setPluginsSub(sub) {
+  curPluginsSub = sub === 'scenes' ? 'scenes' : 'plugins';
+  const pb = document.getElementById('sub-plugins-btn');
+  const sb = document.getElementById('sub-scenes-btn');
+  const pw = document.getElementById('pluginsWrap');
+  const hc = document.getElementById('pluginsHeadControls');
+  const sc = document.getElementById('scenesBody');
+  if (pb) pb.classList.toggle('active', curPluginsSub === 'plugins');
+  if (sb) sb.classList.toggle('active', curPluginsSub === 'scenes');
+  if (pw) pw.classList.toggle('tab-hidden', curPluginsSub !== 'plugins');
+  if (hc) hc.classList.toggle('tab-hidden', curPluginsSub !== 'plugins');
+  if (sc) sc.classList.toggle('tab-hidden', curPluginsSub !== 'scenes');
+  renderScenesCatalog(true);
+}
+
+function renderScenesCatalog(force) {
+  const host = document.getElementById('scenesBody');
+  const cntEl = document.getElementById('scenesSubCount');
+  if (!host) return;
+  const list = Array.isArray(snap && snap.scenes) ? snap.scenes : [];
+  if (cntEl) cntEl.textContent = '(' + list.length + ')';
+  if (!_changed('scenes_cat', { lang: lang, sub: curPluginsSub, n: list.length }) && !force) return;
+  host.textContent = '';
+  if (!list.length) {
+    host.appendChild(_el('div', 'empty', t('scenes.empty')));
+    return;
+  }
+  const tbl = _el('table', 'mobile-cards');
+  const thead = _el('thead');
+  const htr = _el('tr');
+  const cols = [t('scenes.colName'), t('scenes.colPool'), t('scenes.colAccess'), t('scenes.colTrust'), t('scenes.colRounds'), t('scenes.colSource'), t('scenes.colDesc')];
+  cols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+  const tbody = _el('tbody');
+  list.forEach(function (sc) {
+    const tr = _el('tr');
+    const sname = sc.name || '-';
+    const poolName = sname === 'fast' ? 'fast' : ((sname === 'review-diff' || sname === 'check-plan' || sname === 'independent-plan') ? 'review_pool' : 'worker');
+    const td1 = _el('td', 'mono'); td1.dataset.label = cols[0]; td1.appendChild(_el('span', 'pill', sname)); tr.appendChild(td1);
+    const td2 = _el('td', 'mono', poolName); td2.dataset.label = cols[1]; tr.appendChild(td2);
+    const td3 = _el('td'); td3.dataset.label = cols[2]; td3.appendChild(_el('span', 'pill', sc.access || 'read')); tr.appendChild(td3);
+    const td4 = _el('td'); td4.dataset.label = cols[3]; td4.appendChild(_el('span', 'pill', sc.trust || 'read')); tr.appendChild(td4);
+    const td5 = _el('td', 'mono num', sc.max_rounds ? String(sc.max_rounds) : '-'); td5.dataset.label = cols[4]; tr.appendChild(td5);
+    const td6 = _el('td', 'mono muted', sc.source || 'builtin'); td6.dataset.label = cols[5]; tr.appendChild(td6);
+    const td7 = _el('td', '', sc.description || '-'); td7.dataset.label = cols[6]; tr.appendChild(td7);
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  host.appendChild(tbl);
+}
+
+async function submitFeedback(runId, dir, targetKey, scene, isGray, btnEl) {
+  if (!runId || !dir) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/feedback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ run_id: runId, direction: dir, target_key: targetKey || undefined, scene: scene || undefined, gray: !!isGray })
+    });
+    if (res && res.ok) {
+      const deltaStr = (Number(res.score_delta || 0) >= 0 ? '+' : '') + Number(res.score_delta || 0).toFixed(1);
+      showToast(t(dir === 'up' ? 'feedback.savedUp' : 'feedback.savedDown', { score: Number(res.score || 0).toFixed(1), delta: deltaStr }), 'ok');
+      _clearSigs();
+      await refresh(false);
+      if (drawerState && drawerState.kind === 'event') renderDrawer();
+    } else if (res && res.reason === 'already_recorded') {
+      showToast(t('feedback.already'), 'ok');
+    } else if (res && res.reason === 'local_learning_disabled') {
+      showToast(t('feedback.disabled'), 'err');
+    } else {
+      showToast((res && (res.error || res.reason)) || 'Error', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function updatePoolCandidates(role, nextIds, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/pools/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role: role, candidates: nextIds })
+    });
+    if (res && res.ok) {
+      showToast(t('models.poolSaved', { role: role }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Failed to update pool', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function runSmokeProbeUi(target, btnEl) {
+  if (!target) return;
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t('models.testing'); }
+  try {
+    const res = await api('/api/pools/smoke', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target: target })
+    });
+    smokeResults[target] = res || { ok: false, error: 'no_response' };
+    showToast(res && res.ok ? t('models.smokeOk', { ms: fmtMs(res.duration_ms) }) : t('models.smokeFail', { err: (res && res.error) || 'error' }), res && res.ok ? 'ok' : 'err');
+    renderModelsTab(true);
+  } catch (err) {
+    smokeResults[target] = { ok: false, error: String(err) };
+    showToast(String(err), 'err');
+    renderModelsTab(true);
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+async function scanInstalledModelsUi(btnEl) {
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t('models.scanning'); }
+  try {
+    const res = await api('/api/pools/discover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    if (res && res.ok) {
+      discoveredCandidates = Array.isArray(res.candidates) ? res.candidates : [];
+      showToast(t('models.scanDone', { count: discoveredCandidates.length }), 'ok');
+      renderModelsTab(true);
+    } else {
+      showToast((res && res.error) || 'Scan failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+async function saveDemotionPrefUi(mode, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/routing/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ quality_demotion: mode })
+    });
+    if (res && res.ok) {
+      showToast(t('models.demotionSaved', { mode: mode }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function resetScoreUi(targetKey, allFlag, btnEl) {
+  if (!btnEl) return;
+  if (btnEl.dataset.armed !== '1') {
+    btnEl.dataset.armed = '1';
+    btnEl.dataset.origLabel = btnEl.textContent;
+    btnEl.textContent = allFlag ? t('models.resetAllConfirm') : t('models.resetConfirm');
+    setTimeout(function () {
+      if (btnEl.dataset.armed === '1') {
+        btnEl.dataset.armed = '0';
+        btnEl.textContent = btnEl.dataset.origLabel || t('models.resetBtn');
+      }
+    }, 3500);
+    return;
+  }
+  btnEl.dataset.armed = '0';
+  btnEl.disabled = true;
+  try {
+    const res = await api('/api/scores/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(allFlag ? { all: true } : { target_key: targetKey })
+    });
+    if (res && res.ok) {
+      showToast(allFlag ? t('models.resetAllDone') : t('models.resetDone', { target: targetKey }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Reset failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    btnEl.disabled = false;
+    btnEl.textContent = btnEl.dataset.origLabel || (allFlag ? t('models.resetAllScores') : t('models.resetBtn'));
+  }
+}
+
+async function unblockScoreUi(targetKey, btnEl) {
+  if (!targetKey) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/scores/unblock', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target_key: targetKey })
+    });
+    if (res && res.ok) {
+      showToast(t('models.unblockDone', { target: targetKey }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Unblock failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
 function _formatPoolCard(titleKey, items) {
   const list = Array.isArray(items) ? items : [];
   let inner = '';
@@ -3962,7 +5637,7 @@ function restoreFromUrl() {
   const w = p.getAll('window')[0];
   curWin = (w === 'today' || w === '7d' || w === 'all') ? w : 'all';
   const tb = p.getAll('tab')[0];
-  curTab = (tb === 'activity' || tb === 'plugins' || tb === 'system') ? tb : 'overview';
+  curTab = (tb === 'models' || tb === 'activity' || tb === 'plugins' || tb === 'system') ? tb : 'overview';
   const vw = p.getAll('view')[0];
   timelineMode = (vw === 'chains' || vw === 'jobs') ? vw : 'events';
   state.repo = p.getAll('repo')[0] || '';
@@ -4118,6 +5793,48 @@ document.addEventListener('click', function (ev) {
   if (act === 'cancel-preset') { cancelPluginPreset(); return; }
   if (act === 'open-plugin') { openPluginDetail(tEl.dataset.pluginId); return; }
   if (act === 'open-cli-guide') { openCliGuide(); return; }
+  if (act === 'set-breakdown') { setBreakdownMode(tEl.dataset.mode); return; }
+  if (act === 'set-plugins-sub') { setPluginsSub(tEl.dataset.sub); return; }
+  if (act === 'set-score-filter') { curScoreFilter = tEl.dataset.sfilter || 'all'; renderModelsTab(true); return; }
+  if (act === 'set-demotion') { saveDemotionPrefUi(tEl.dataset.mode, tEl); return; }
+  if (act === 'scan-models') { scanInstalledModelsUi(tEl); return; }
+  if (act === 'onboard-scan') { setMainTab('models'); scanInstalledModelsUi(document.getElementById('scanModelsBtn')); return; }
+  if (act === 'vote-feedback') {
+    submitFeedback(tEl.dataset.runId, tEl.dataset.dir, tEl.dataset.targetKey, tEl.dataset.scene, tEl.dataset.gray === '1', tEl);
+    return;
+  }
+  if (act === 'pool-smoke') { runSmokeProbeUi(tEl.dataset.target, tEl); return; }
+  if (act === 'pool-primary' || act === 'pool-move' || act === 'pool-remove' || act === 'pool-add') {
+    const role = tEl.dataset.role || '';
+    const list = (((snap && snap.role_pool) || {})[role] || []).map(_poolEntryId).filter(Boolean);
+    const idx = parseInt(tEl.dataset.idx || '-1', 10);
+    if (act === 'pool-primary' && idx > 0 && idx < list.length) {
+      const picked = list.splice(idx, 1)[0];
+      list.unshift(picked);
+      updatePoolCandidates(role, list, tEl);
+    } else if (act === 'pool-move' && idx >= 0 && idx < list.length) {
+      const d = parseInt(tEl.dataset.delta || '0', 10);
+      const ni = idx + d;
+      if (ni >= 0 && ni < list.length) {
+        const tmp = list[idx]; list[idx] = list[ni]; list[ni] = tmp;
+        updatePoolCandidates(role, list, tEl);
+      }
+    } else if (act === 'pool-remove' && idx >= 0 && idx < list.length) {
+      list.splice(idx, 1);
+      updatePoolCandidates(role, list, tEl);
+    } else if (act === 'pool-add') {
+      const sel = document.getElementById('pool-add-select-' + role);
+      const val = sel ? String(sel.value || '').trim() : '';
+      if (val && list.indexOf(val) === -1) {
+        list.push(val);
+        updatePoolCandidates(role, list, tEl);
+      }
+    }
+    return;
+  }
+  if (act === 'score-reset') { resetScoreUi(tEl.dataset.targetKey, false, tEl); return; }
+  if (act === 'reset-all-scores') { resetScoreUi('', true, tEl); return; }
+  if (act === 'score-unblock') { unblockScoreUi(tEl.dataset.targetKey, tEl); return; }
   if (act === 'pick-pause-choice') {
     let card = tEl;
     while (card && !(card.classList && card.classList.contains('pause-card'))) {
@@ -4663,6 +6380,112 @@ def create_dashboard_server(
                     res = _pr.apply_preset(preset, config_dir=config_dir)
                     self._send_json(200, res)
                 except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/feedback":
+                try:
+                    body = self._read_json_body()
+                    res = submit_ui_feedback(
+                        str(body.get("run_id") or ""),
+                        str(body.get("direction") or ""),
+                        target_key=body.get("target_key"),
+                        scene=body.get("scene"),
+                        gray=body.get("gray") if "gray" in body else None,
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/scores/reset":
+                import routing_scores as _rs
+
+                try:
+                    body = self._read_json_body()
+                    raw_all = body.get("all", False)
+                    if not isinstance(raw_all, bool):
+                        raise ValueError("all must be a boolean")
+                    reset_all = raw_all
+                    tk = str(body.get("target_key") or "").strip()
+                    if not reset_all and not tk:
+                        raise ValueError("Provide target_key or all=true")
+                    res = _rs.reset_scores(None if reset_all else tk, state_dir=state_dir)
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/scores/unblock":
+                import routing_scores as _rs
+
+                try:
+                    body = self._read_json_body()
+                    tk = str(body.get("target_key") or "").strip()
+                    if not tk:
+                        raise ValueError("target_key is required")
+                    res = _rs.unblock_flagship_leak(tk, state_dir=state_dir)
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/pools/update":
+                try:
+                    body = self._read_json_body()
+                    res = update_role_pool_from_ui(
+                        str(body.get("role") or ""),
+                        body.get("candidates"),
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/pools/smoke":
+                try:
+                    body = self._read_json_body()
+                    res = run_ui_smoke_probe(
+                        str(body.get("target") or ""),
+                        timeout=body.get("timeout", 12),
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/pools/discover":
+                try:
+                    body = self._read_json_body()
+                    res = discover_safe_pool_candidates(
+                        timeout=body.get("timeout", 8),
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/routing/prefs":
+                try:
+                    body = self._read_json_body()
+                    res = update_routing_prefs(
+                        quality_demotion=body.get("quality_demotion"),
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
