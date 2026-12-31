@@ -3,10 +3,9 @@ import type { MatrixNodeCopy } from '../../data/landing-copy';
 
 interface Props {
   routing: {
-    index: string;
-    title: string;
-    subtitle: string;
-    hotBadge: string;
+    sectionTitle: string;
+    band1Title: string;
+    band1Sub: string;
     archLink: string;
     matrixLink: string;
     xHigh: string;
@@ -19,37 +18,44 @@ interface Props {
     betaLabel: string;
     trustedLabel: string;
     splitLabel: string;
+    band2Title: string;
+    band2Sub: string;
+    band2Link: string;
+    band2Pills: string[];
+    band2Diagram: {
+      zoneLabel: string;
+      workerLabel: string;
+      blockedLabel: string;
+      blockedList: string[];
+    };
     nodes: Record<string, MatrixNodeCopy>;
   };
   archDocsHref: string;
   matrixDocsHref: string;
+  guardDocsHref: string;
 }
 
-const { routing, archDocsHref, matrixDocsHref } = Astro.props;
+const { routing, archDocsHref, matrixDocsHref, guardDocsHref } = Astro.props;
 const safeNodes = JSON.stringify(routing.nodes).replace(/</g, '\\u003c');
 const safeMeta = JSON.stringify({
   trustedLabel: routing.trustedLabel,
   splitLabel: routing.splitLabel,
 }).replace(/</g, '\\u003c');
 const initial = routing.nodes.l1;
+const d = routing.band2Diagram;
 ---
 
-<section class="ao-sec" id="architecture" data-observe-idle>
+<!-- SECTION 3: EDITORIAL ALTERNATING CORE CAPABILITIES (Breaks All Layout Monotony!) -->
+<section class="ao-sec ao-sec-editorial" id="architecture">
   <div class="ao-inner">
     <header class="ao-sec-head">
-      <span class="ao-sec-idx">{routing.index}</span>
-      <h2 class="ao-sec-h2">{routing.title}</h2>
-      <p class="ao-sec-sub">{routing.subtitle}</p>
+      <h2 class="ao-sec-h2">{routing.sectionTitle}</h2>
     </header>
 
-    <div class="routing-meta-bar">
-      <span class="hot-badge">{routing.hotBadge}</span>
-      <a class="routing-arch-link" href={archDocsHref}>{routing.archLink}</a>
-    </div>
-
-    <div class="matrix-grid" data-matrix data-nodes={safeNodes} data-meta={safeMeta}>
-      <div class="matrix-canvas-box">
-        <svg class="matrix-svg" viewBox="0 0 640 420" role="img" aria-label={routing.title}>
+    <!-- ==================== BAND 01: FRAMELESS 2x2 INSTRUMENT + EDITORIAL 01 ==================== -->
+    <div class="ed-band ed-band-1" data-matrix data-nodes={safeNodes} data-meta={safeMeta}>
+      <div class="ed-visual">
+        <svg class="matrix-svg" viewBox="0 0 640 420" role="img" aria-label={routing.band1Title}>
           <defs>
             <pattern id="arch-grayHatch" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <line x1="0" y1="0" x2="0" y2="10" stroke="rgba(251,191,36,0.22)" stroke-width="2" />
@@ -69,109 +75,210 @@ const initial = routing.nodes.l1;
             </radialGradient>
           </defs>
 
-          <rect x="40" y="34" width="280" height="176" rx="10" fill="rgba(148,163,184,0.06)" />
-          <rect id="grayQuad" x="320" y="34" width="280" height="176" rx="10" fill="url(#arch-grayHatch)" stroke="rgba(251,191,36,0.34)" stroke-dasharray="5 5" />
-          <rect x="40" y="210" width="280" height="176" rx="10" fill="rgba(148,163,184,0.035)" />
-          <rect x="320" y="210" width="280" height="176" rx="10" fill="rgba(52,211,153,0.09)" stroke="rgba(52,211,153,0.32)" />
+          <!-- Clean subtle quadrant fields (no outer card frame!) -->
+          <rect x="32" y="34" width="288" height="176" rx="14" fill="rgba(148,163,184,0.045)" />
+          <rect id="grayQuad" x="320" y="34" width="288" height="176" rx="14" fill="url(#arch-grayHatch)" stroke="rgba(251,191,36,0.34)" stroke-dasharray="5 5" />
+          <rect x="32" y="210" width="288" height="176" rx="14" fill="rgba(148,163,184,0.025)" />
+          <rect x="320" y="210" width="288" height="176" rx="14" fill="rgba(52,211,153,0.07)" stroke="rgba(52,211,153,0.26)" />
 
-          <line x1="40" y1="210" x2="600" y2="210" stroke="var(--line-strong)" stroke-width="1.5" />
-          <line x1="320" y1="34" x2="320" y2="386" stroke="var(--line-strong)" stroke-width="1.5" />
+          <line x1="32" y1="210" x2="608" y2="210" stroke="var(--line-strong)" stroke-width="1.2" />
+          <line x1="320" y1="34" x2="320" y2="386" stroke="var(--line-strong)" stroke-width="1.2" />
 
           <text x="320" y="20" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11">{routing.yHigh}</text>
           <text x="320" y="408" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11">{routing.yLow}</text>
-          <text x="48" y="202" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.xLow}</text>
-          <text x="592" y="202" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="600">{routing.xHigh}</text>
+          <text x="44" y="202" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.xLow}</text>
+          <text x="596" y="202" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="600">{routing.xHigh}</text>
 
-          <text x="54" y="56" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.qTopLeft}</text>
-          <text x="54" y="372" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">{routing.qBottomLeft}</text>
-          <text x="586" y="372" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="700">{routing.qBottomRight}</text>
+          <text x="46" y="56" fill="var(--muted)" font-family="var(--mono)" font-size="10">{routing.qTopLeft}</text>
+          <text x="46" y="372" fill="var(--muted)" font-family="var(--mono)" font-size="10">{routing.qBottomLeft}</text>
+          <text x="594" y="372" text-anchor="end" fill="var(--mint)" font-family="var(--mono)" font-size="10" font-weight="700">{routing.qBottomRight}</text>
 
-          <!-- Dynamic collaborative split tether between 小A & 小O when inspecting G-split -->
-          <path id="archSplitBeam" d="M214 112 Q340 86 432 112" fill="none" stroke="#FBBF24" stroke-width="2" stroke-dasharray="5 6" opacity="0" />
+          <!-- Dynamic laser trajectory beams from 小A (sanctuary) and 小O (top-right Q4 launchpad) -> zero node crossings! -->
+          <path id="archBeamA" d="M74 96 Q135 106 196 118" fill="none" stroke="var(--mint)" stroke-width="2.2" stroke-dasharray="5 6" stroke-linecap="round" opacity="0" />
+          <path id="archBeamO" d="M572 254 Q492 256 410 276" fill="none" stroke="var(--coral)" stroke-width="2.4" stroke-dasharray="5 6" stroke-linecap="round" opacity="0.88" />
 
+          <!-- Quadrant Nodes (spaciously positioned away from corners) -->
           <g class="coord-node" data-node="l3" tabindex="0" role="button" aria-label="L3-arch">
-            <circle class="halo" cx="176" cy="112" r="26" fill="#a78bfa" />
-            <circle class="core" cx="176" cy="112" r="10" fill="#a78bfa" stroke="var(--bg)" stroke-width="2" />
-            <text x="176" y="150" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L3-arch</text>
+            <circle class="halo" cx="196" cy="118" r="26" fill="#A78BFA" />
+            <circle class="core" cx="196" cy="118" r="10" fill="#A78BFA" stroke="var(--bg)" stroke-width="2" />
+            <text x="196" y="156" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L3-arch</text>
           </g>
 
           <g class="coord-node" data-node="l0" tabindex="0" role="button" aria-label="L0-tiny">
-            <circle class="halo" cx="176" cy="296" r="24" fill="#94a3b8" />
-            <circle class="core" cx="176" cy="296" r="9.5" fill="#94a3b8" stroke="var(--bg)" stroke-width="2" />
-            <text x="176" y="332" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L0-tiny</text>
+            <circle class="halo" cx="196" cy="296" r="24" fill="#94A3B8" />
+            <circle class="core" cx="196" cy="296" r="9.5" fill="#94A3B8" stroke="var(--bg)" stroke-width="2" />
+            <text x="196" y="332" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L0-tiny</text>
           </g>
 
           <g class="coord-node active" data-node="l1" tabindex="0" role="button" aria-label="L1-noise">
-            <circle class="halo" cx="410" cy="276" r="28" fill="#34d399" />
-            <circle class="core" cx="410" cy="276" r="11" fill="#34d399" stroke="var(--bg)" stroke-width="2" />
+            <circle class="halo" cx="410" cy="276" r="28" fill="#34D399" />
+            <circle class="core" cx="410" cy="276" r="11" fill="#34D399" stroke="var(--bg)" stroke-width="2" />
             <text x="410" y="316" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L1-noise</text>
           </g>
 
           <g class="coord-node" data-node="l2" tabindex="0" role="button" aria-label="L2-exec">
-            <circle class="halo" cx="520" cy="316" r="26" fill="#ff4769" />
-            <circle class="core" cx="520" cy="316" r="10.5" fill="#ff4769" stroke="var(--bg)" stroke-width="2" />
-            <text x="520" y="354" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L2-exec</text>
+            <circle class="halo" cx="496" cy="316" r="26" fill="#FF4769" />
+            <circle class="core" cx="496" cy="316" r="10.5" fill="#FF4769" stroke="var(--bg)" stroke-width="2" />
+            <text x="496" y="354" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">L2-exec</text>
           </g>
 
           <g class="coord-node" data-node="gray" id="grayNode" tabindex="0" role="button" aria-label="Gray zone">
-            <circle class="halo" id="grayHalo" cx="468" cy="112" r="28" fill="#fbbf24" />
-            <circle class="core" id="grayCore" cx="468" cy="112" r="11" fill="#fbbf24" stroke="var(--bg)" stroke-width="2" />
-            <text id="grayNodeLabel" x="468" y="152" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">G-split (Beta 72)</text>
+            <circle class="halo" id="grayHalo" cx="468" cy="118" r="28" fill="#FBBF24" />
+            <circle class="core" id="grayCore" cx="468" cy="118" r="11" fill="#FBBF24" stroke="var(--bg)" stroke-width="2" />
+            <text id="grayNodeLabel" x="468" y="156" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="700">G-split (Beta 72)</text>
           </g>
 
-          <!-- Living Miniature 3D 小A Token (guards Brain quadrants Q2/Q3) -->
-          <g id="archMascotA" class="arch-mascot" transform="translate(114, 104)" style="pointer-events:none">
-            <g class="act-bob">
-              <circle cx="0" cy="0" r="21" fill="rgba(52,211,153,0.16)" stroke="rgba(52,211,153,0.45)" stroke-width="1.2" />
-              <path class="paper-safe-a" d="M11 -11 C13 -11, 14.5 -9.5, 14.5 -7.5 L14.5 7 C14.5 9, 13 10.5, 11 10.5 C9.2 10.5, 7.8 9.2, 7.5 7.5 C5.8 9.6, 3.2 10.8, 0.2 10.8 C-5.4 10.8, -9.8 6.4, -9.8 0.4 C-9.8 -5.6, -5.3 -10, 0.4 -10 C3.4 -10, 6 -8.8, 7.5 -6.8 L7.5 -7.1 C7.5 -9.2, 9 -11, 11 -11 Z" fill="url(#arch-aGrad)" />
-              <rect x="-3.4" y="-2.8" width="2.4" height="5" rx="1.2" fill="#171923" />
-              <rect x="2.2" y="-2.8" width="2.4" height="5" rx="1.2" fill="#171923" />
-              <circle cx="-2.6" cy="-1.6" r="0.75" fill="#FFFFFF" />
-              <circle cx="3" cy="-1.6" r="0.75" fill="#FFFFFF" />
-            </g>
+          <!-- Cleanly anchored Corner Guardians (NEVER overlap any node!) -->
+          <g id="archCornerA" transform="translate(74, 96)" style="pointer-events:none">
+            <path class="paper-safe-a" d="M12 -12 C14.5 -12, 16 -10.5, 16 -8.2 L16 7.5 C16 9.8, 14.3 11.4, 12 11.4 C10 11.4, 8.5 10, 8.2 8.2 C6.4 10.5, 3.6 11.8, 0.2 11.8 C-6 11.8, -10.8 7, -10.8 0.4 C-10.8 -6.2, -5.8 -11, 0.4 -11 C3.8 -11, 6.6 -9.6, 8.2 -7.4 L8.2 -7.8 C8.2 -10, 9.8 -12, 12 -12 Z" fill="url(#arch-aGrad)" />
+            <rect x="-3.8" y="-3" width="2.6" height="5.5" rx="1.3" fill="#171923" />
+            <rect x="2.4" y="-3" width="2.6" height="5.5" rx="1.3" fill="#171923" />
           </g>
 
-          <!-- Living Miniature 3D 小O Token (springs to active offload quadrant Q4 / Q1!) -->
-          <g id="archMascotO" class="arch-mascot" transform="translate(410, 240)" style="pointer-events:none">
-            <g class="act-bob d2">
-              <circle cx="0" cy="0" r="21" fill="rgba(255,71,105,0.18)" stroke="rgba(255,71,105,0.5)" stroke-width="1.2" />
-              <!-- Golden trusted halo & sparkles (visible when Beta >= 80 G-trusted!) -->
-              <g id="archCrown" opacity="0">
-                <circle cx="0" cy="1" r="24" fill="none" stroke="#FDE047" stroke-width="1.8" stroke-dasharray="4 4" />
-                <path d="M-15 -18 L-13.5 -14 L-9.5 -12.5 L-13.5 -11 L-15 -7 L-16.5 -11 L-20.5 -12.5 L-16.5 -14 Z" fill="#FDE047" />
-                <path d="M16 -16 L17.2 -13 L20.2 -11.8 L17.2 -10.6 L16 -7.6 L14.8 -10.6 L11.8 -11.8 L14.8 -13 Z" fill="#A7F3D0" />
-              </g>
-              <path d="M-1 -13 C0.5 -18.5, 4 -21.5, 8 -23 C6 -18.8, 6.6 -17.4, 9.2 -17.8 C5.8 -15.2, 3.6 -13.5, 1.8 -11.5 Z" fill="#FDE047" />
-              <circle cx="0" cy="1" r="13.5" fill="url(#arch-oGrad)" />
-              <ellipse cx="-4.5" cy="-6.8" rx="4.8" ry="2.6" transform="rotate(-25 -4.5 -6.8)" fill="#FFFFFF" opacity="0.52" />
-              <rect x="-5.2" y="-3" width="3" height="6" rx="1.5" fill="#180D14" />
-              <rect x="2.2" y="-3" width="3" height="6" rx="1.5" fill="#180D14" />
-              <circle cx="-4.2" cy="-1.6" r="0.9" fill="#FFFFFF" />
-              <circle cx="3.2" cy="-1.6" r="0.9" fill="#FFFFFF" />
-            </g>
+          <g id="archCornerO" transform="translate(572, 254)" style="pointer-events:none">
+            <path d="M-1 -14 C0.5 -20, 4.5 -23, 8.8 -24.5 C6.5 -20, 7.2 -18.5, 10 -19 C6.4 -16.2, 4 -14.5, 2 -12.4 Z" fill="#FDE047" />
+            <circle cx="0" cy="1" r="14.5" fill="url(#arch-oGrad)" />
+            <ellipse cx="-5" cy="-7" rx="5.2" ry="2.8" transform="rotate(-25 -5 -7)" fill="#FFFFFF" opacity="0.52" />
+            <rect x="-5.6" y="-3.2" width="3.2" height="6.4" rx="1.6" fill="#180D14" />
+            <rect x="2.4" y="-3.2" width="3.2" height="6.4" rx="1.6" fill="#180D14" />
           </g>
         </svg>
 
         <div class="beta-bar">
-          <span>{routing.betaLabel}:</span>
+          <span>{routing.betaLabel}</span>
           <input type="range" id="betaSlider" min="45" max="92" value="72" aria-label={routing.betaLabel} />
           <strong id="betaScore">72 / 100</strong>
           <span class="beta-pill" id="betaBadge">{routing.splitLabel}</span>
         </div>
       </div>
 
-      <div class="matrix-inspector" id="matrixInspector">
-        <span class="mi-code" id="miCode">{initial.code}</span>
-        <h3 class="mi-title" id="miTitle">{initial.title}</h3>
-        <p class="mi-desc" id="miDesc">{initial.desc}</p>
-        <div class="mi-pre" id="miCmd">$ {initial.cmd}</div>
-        <div class="mi-pre receipt" id="miReceipt">{initial.receipt}</div>
-        <div class="mi-guards" id="miGuards">
-          {initial.guards.map((g) => <span>{g}</span>)}
+      <div class="ed-copy">
+        <div class="ed-num mint" aria-hidden="true">01</div>
+        <h3 class="ed-h3">{routing.band1Title}</h3>
+        <p class="ed-p">{routing.band1Sub}</p>
+
+        <div class="ed-inspector" id="matrixInspector">
+          <div class="mi-code" id="miCode">{initial.code}</div>
+          <div class="mi-title" id="miTitle">{initial.title}</div>
+          <p class="mi-desc" id="miDesc">{initial.desc}</p>
+          <div class="mi-pre" id="miCmd">$ {initial.cmd}</div>
+          <div class="mi-pre receipt" id="miReceipt">{initial.receipt}</div>
+          <div class="mi-guards" id="miGuards">
+            {initial.guards.map((g) => <span>{g}</span>)}
+          </div>
         </div>
-        <div>
-          <a class="ao-btn ghost" href={matrixDocsHref}>{routing.matrixLink}</a>
+
+        <div class="ed-links">
+          <a class="ed-link" href={matrixDocsHref}>{routing.matrixLink}</a>
+          <a class="ed-link muted" href={archDocsHref}>{routing.archLink}</a>
         </div>
+      </div>
+    </div>
+
+    <!-- ==================== BAND 02: EDITORIAL 02 + MECHANICAL GUARDRAIL DIAGRAM ==================== -->
+    <div class="ed-band ed-band-2">
+      <div class="ed-copy">
+        <div class="ed-num coral" aria-hidden="true">02</div>
+        <h3 class="ed-h3">{routing.band2Title}</h3>
+        <p class="ed-p">{routing.band2Sub}</p>
+        <div class="ed-seal-row">
+          {routing.band2Pills.map((pill) => (
+            <span class="ed-seal-pill">✓ {pill}</span>
+          ))}
+        </div>
+        <div class="ed-links">
+          <a class="ed-link" href={guardDocsHref}>{routing.band2Link}</a>
+        </div>
+      </div>
+
+      <!-- Custom Kalino-Caliber Architectural Isolation Diagram (Zero Clutter) -->
+      <div class="ed-visual">
+        <svg class="guard-arch-svg" viewBox="0 0 600 340" role="img" aria-label={routing.band2Title}>
+          <defs>
+            <filter id="arch2-glowMint" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="5" result="b" />
+              <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <filter id="arch2-glowRed" x="-50%" y="-50%" width="200%" height="200%">
+              <feGaussianBlur stdDeviation="6" result="b" />
+              <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
+            </filter>
+            <radialGradient id="arch2-aGrad" cx="32%" cy="22%" r="76%">
+              <stop offset="0%" stop-color="#FFFFFF" />
+              <stop offset="56%" stop-color="#F2EFE8" />
+              <stop offset="100%" stop-color="#C8C2B4" />
+            </radialGradient>
+            <radialGradient id="arch2-oGrad" cx="32%" cy="24%" r="74%">
+              <stop offset="0%" stop-color="#FFABB9" />
+              <stop offset="36%" stop-color="#FF4769" />
+              <stop offset="100%" stop-color="#9A0B26" />
+            </radialGradient>
+            <linearGradient id="arch2-kv" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#A7F3D0" />
+              <stop offset="100%" stop-color="#0F766E" />
+            </linearGradient>
+          </defs>
+
+          <!-- Dashed Flagship Brain Sanctuary -->
+          <rect x="24" y="34" width="268" height="272" rx="22" fill="rgba(52,211,153,0.035)" stroke="rgba(52,211,153,0.38)" stroke-width="1.3" stroke-dasharray="6 6" />
+          <rect x="44" y="21" width="218" height="26" rx="13" fill="var(--bg)" stroke="rgba(52,211,153,0.45)" stroke-width="1" />
+          <text x="153" y="38" text-anchor="middle" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="700">{d.zoneLabel}</text>
+
+          <!-- Inside Sanctuary: 4 KV Crystals + 3D 小A -->
+          <g transform="translate(64, 122)" filter="url(#arch2-glowMint)">
+            <rect x="0" y="0" width="26" height="15" rx="4.5" fill="url(#arch2-kv)" />
+            <rect x="0" y="22" width="26" height="15" rx="4.5" fill="url(#arch2-kv)" />
+            <rect x="0" y="44" width="26" height="15" rx="4.5" fill="url(#arch2-kv)" />
+            <rect x="0" y="66" width="26" height="15" rx="4.5" fill="url(#arch2-kv)" />
+          </g>
+
+          <g transform="translate(178, 198)">
+            <path class="paper-safe-a" d="M28 -72 C35 -72, 40 -67, 40 -60 L40 -12 C40 -5, 35 0, 28 0 C22 0, 17.5 -4, 17 -10 C11.5 -3, 3 0.8, -6.5 0.8 C-24.8 0.8, -39 -13.6, -39 -33.2 C-39 -52.8, -24.5 -67, -6 -67 C3.5 -67, 11.8 -63, 17 -56.6 L17 -57.6 C17 -64.6, 22 -72, 28 -72 Z" fill="url(#arch2-aGrad)" />
+            <rect x="-16" y="-42" width="7" height="14.5" rx="3.5" fill="#171923" />
+            <rect x="0.5" y="-42" width="7" height="14.5" rx="3.5" fill="#171923" />
+            <circle cx="-13.8" cy="-38.2" r="2" fill="#FFFFFF" />
+            <circle cx="2.7" cy="-38.2" r="2" fill="#FFFFFF" />
+            <path d="M-8 -23 Q-4 -19 0 -23" fill="none" stroke="#171923" stroke-width="2.2" stroke-linecap="round" />
+          </g>
+
+          <text x="158" y="274" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11">Prefix KV 96.5% · 0 noise</text>
+
+          <!-- Clean Scoped Dispatch Line Out (Top) -->
+          <path class="flow-dash" d="M294 128 L378 128" fill="none" stroke="var(--mint)" stroke-width="2.2" />
+
+          <!-- Mechanical Red X Barrier (Bottom) blocking illegal escapes -->
+          <path d="M294 218 L378 218" fill="none" stroke="rgba(255,71,105,0.45)" stroke-width="2" stroke-dasharray="4 5" />
+          <g transform="translate(336, 218)">
+            <circle cx="0" cy="0" r="26" fill="rgba(255,71,105,0.12)" stroke="rgba(255,71,105,0.42)" stroke-width="1.2" />
+            <circle cx="0" cy="0" r="15" fill="#E11D48" filter="url(#arch2-glowRed)" />
+            <path d="M-5 -5 L5 5 M5 -5 L-5 5" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" />
+            <text x="0" y="42" text-anchor="middle" fill="var(--coral)" font-family="var(--mono)" font-size="10.5" font-weight="700">{d.blockedLabel}</text>
+          </g>
+
+          <!-- Right Side: Cheap Worker Sandbox (小O) + Blocked Threat List -->
+          <g transform="translate(382, 54)">
+            <rect x="0" y="0" width="194" height="232" rx="20" fill="var(--code-stage-bg)" stroke="var(--line-strong)" stroke-width="1.2" />
+            <text x="97" y="28" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11" font-weight="700">{d.workerLabel}</text>
+
+            <g transform="translate(97, 86)">
+              <path d="M-2 -29 C0 -37, 6 -42, 12 -44 C9 -38, 10 -36, 14 -36.5 C9 -32, 6 -29.5, 3 -26.5 Z" fill="#FDE047" />
+              <circle cx="0" cy="0" r="27" fill="url(#arch2-oGrad)" />
+              <ellipse cx="-9" cy="-15" rx="10" ry="5.5" transform="rotate(-25 -9 -15)" fill="#FFFFFF" opacity="0.5" />
+              <rect x="-10" y="-8" width="6" height="12" rx="3" fill="#180D14" />
+              <rect x="4" y="-8" width="6" height="12" rx="3" fill="#180D14" />
+              <circle cx="-8" cy="-4.8" r="1.8" fill="#FFFFFF" />
+              <circle cx="6" cy="-4.8" r="1.8" fill="#FFFFFF" />
+            </g>
+
+            {d.blockedList.map((txt, idx) => (
+              <g transform={`translate(18, ${138 + idx * 28})`}>
+                <rect x="0" y="0" width="158" height="22" rx="7" fill="rgba(255,71,105,0.1)" stroke="rgba(255,71,105,0.28)" stroke-width="0.9" />
+                <text x="12" y="14.5" fill="var(--coral)" font-family="var(--mono)" font-size="10" font-weight="700">✕</text>
+                <text x="26" y="14.5" fill="var(--slate)" font-family="var(--mono)" font-size="10.5">{txt}</text>
+              </g>
+            ))}
+          </g>
+        </svg>
       </div>
     </div>
   </div>

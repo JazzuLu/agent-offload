@@ -26,26 +26,25 @@ interface SceneVisualCopy {
 
 interface Props {
   scenes: {
-    index: string;
     title: string;
-    subtitle: string;
     visual: SceneVisualCopy;
     items: SceneItem[];
   };
   dashImg: string;
   isZh: boolean;
+  copyAria: string;
+  copyDone: string;
 }
 
-const { scenes, dashImg, isZh } = Astro.props;
+const { scenes, dashImg, isZh, copyAria, copyDone } = Astro.props;
 const v = scenes.visual;
 ---
 
-<section class="ao-sec ao-sec-bridged" id="scenes" data-observe-idle>
+<!-- SECTION 2: FRAMELESS FULL-WIDTH OPEN THEATER (Zero Box-in-Box, Real GSAP Micro-Films!) -->
+<section class="ao-sec ao-sec-theater" id="scenes">
   <div class="ao-inner">
-    <header class="ao-sec-head">
-      <span class="ao-sec-idx">{scenes.index}</span>
+    <header class="ao-sec-head compact">
       <h2 class="ao-sec-h2">{scenes.title}</h2>
-      <p class="ao-sec-sub">{scenes.subtitle}</p>
     </header>
 
     <div class="scenes-wrap" data-scenes>
@@ -67,8 +66,9 @@ const v = scenes.visual;
         ))}
       </div>
 
-      <div class="scenes-stage" id="scenesStageCard">
-        <div class="scenes-landing-ripple" id="scenesLandingRipple" aria-hidden="true"></div>
+      <!-- Open Full-Width Dark/Paper Stage — NO rectangular borders, NO right-side clutter wall! -->
+      <div class="scenes-open-stage" id="scenesOpenStage">
+        <canvas id="scenesFxCanvas" class="scenes-fx-canvas" aria-hidden="true"></canvas>
 
         {scenes.items.map((item, idx) => (
           <div
@@ -79,17 +79,17 @@ const v = scenes.visual;
             data-scene={item.key}
             data-scene-panel={String(idx)}
           >
-            <div class="scene-visual">
-              {/* ==================== ACT 1: NOISE SCAN (research) ==================== */}
+            <div class="scene-cinema">
+              {/* ==================== ACT 0: NOISE SCAN MICRO-FILM (1060x410) ==================== */}
               {item.key === 'research' && (
-                <svg class="act-svg" viewBox="0 0 560 310" role="img" aria-label={item.tab}>
+                <svg class="cinema-svg" viewBox="0 0 1060 410" role="img" aria-label={item.tab}>
                   <defs>
                     <filter id="act1-glowMint" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="4.5" result="b" />
+                      <feGaussianBlur stdDeviation="5.5" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <filter id="act1-glowCoral" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="6" result="b" />
+                      <feGaussianBlur stdDeviation="7.5" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <radialGradient id="act1-spotO" cx="50%" cy="50%" r="50%">
@@ -97,7 +97,7 @@ const v = scenes.visual;
                       <stop offset="100%" stop-color="#FF4769" stop-opacity="0" />
                     </radialGradient>
                     <radialGradient id="act1-spotA" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stop-color="#34D399" stop-opacity="0.28" />
+                      <stop offset="0%" stop-color="#34D399" stop-opacity="0.3" />
                       <stop offset="100%" stop-color="#34D399" stop-opacity="0" />
                     </radialGradient>
                     <radialGradient id="act1-oGrad" cx="32%" cy="24%" r="74%">
@@ -120,131 +120,165 @@ const v = scenes.visual;
                       <stop offset="55%" stop-color="#34D399" />
                       <stop offset="100%" stop-color="#0F766E" />
                     </linearGradient>
-                    <linearGradient id="act1-beamOut" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stop-color="#FF758F" />
-                      <stop offset="50%" stop-color="#34D399" />
-                      <stop offset="100%" stop-color="#A7F3D0" />
+                    <linearGradient id="act1-kvGold" x1="0" y1="0" x2="1" y2="1">
+                      <stop offset="0%" stop-color="#FEF9C3" />
+                      <stop offset="55%" stop-color="#FBBF24" />
+                      <stop offset="100%" stop-color="#10B981" />
                     </linearGradient>
                   </defs>
 
-                  <line x1="16" y1="274" x2="544" y2="274" stroke="rgba(255,255,255,0.1)" stroke-width="1" />
-                  <ellipse cx="238" cy="274" rx="76" ry="14" fill="url(#act1-spotO)" />
-                  <ellipse cx="508" cy="274" rx="56" ry="12" fill="url(#act1-spotA)" />
+                  <!-- Soft volumetric stage lighting (no boxy container!) -->
+                  <ellipse cx="455" cy="348" rx="180" ry="30" fill="url(#act1-spotO)" />
+                  <ellipse cx="865" cy="348" rx="170" ry="28" fill="url(#act1-spotA)" />
 
-                  <g transform="translate(14, 28)">
-                    <g class="act-bob">
-                      <rect x="0" y="0" width="136" height="38" rx="11" fill="#131928" stroke="rgba(96,165,250,0.34)" stroke-width="1.2" />
-                      <circle cx="16" cy="19" r="4" fill="#60A5FA" />
-                      <text x="27" y="16" fill="#E2E8F0" font-family="var(--mono)" font-size="10.5" font-weight="600">auth/jwt.py</text>
-                      <text x="27" y="29" fill="#64748B" font-family="var(--mono)" font-size="9">18.4k tok noise</text>
-                    </g>
-                  </g>
-                  <g transform="translate(22, 90)">
-                    <g class="act-bob d2">
-                      <rect x="0" y="0" width="136" height="38" rx="11" fill="#131928" stroke="rgba(251,191,36,0.34)" stroke-width="1.2" />
-                      <circle cx="16" cy="19" r="4" fill="#FBBF24" />
-                      <text x="27" y="16" fill="#E2E8F0" font-family="var(--mono)" font-size="10.5" font-weight="600">session.py</text>
-                      <text x="27" y="29" fill="#64748B" font-family="var(--mono)" font-size="9">22.1k tok noise</text>
-                    </g>
-                  </g>
-                  <g transform="translate(12, 152)">
-                    <g class="act-bob d3">
-                      <rect x="0" y="0" width="136" height="38" rx="11" fill="#131928" stroke="rgba(167,139,250,0.34)" stroke-width="1.2" />
-                      <circle cx="16" cy="19" r="4" fill="#A78BFA" />
-                      <text x="27" y="16" fill="#E2E8F0" font-family="var(--mono)" font-size="10.5" font-weight="600">trace.jsonl</text>
-                      <text x="27" y="29" fill="#64748B" font-family="var(--mono)" font-size="9">31.0k tok logs</text>
-                    </g>
-                  </g>
-                  <g transform="translate(24, 214)">
-                    <g class="act-bob d4">
-                      <rect x="0" y="0" width="130" height="38" rx="11" fill="#131928" stroke="rgba(52,211,153,0.3)" stroke-width="1.2" />
-                      <circle cx="16" cy="19" r="4" fill="#34D399" />
-                      <text x="27" y="16" fill="#E2E8F0" font-family="var(--mono)" font-size="10.5" font-weight="600">+9 files…</text>
-                      <text x="27" y="29" fill="#64748B" font-family="var(--mono)" font-size="9">13.8k tok grep</text>
+                  <!-- Live Choice-A landing coordinate anchor for 小O -->
+                  <circle id="s2ActorAnchor" cx="455" cy="224" r="2" fill="transparent" opacity="0" />
+
+                  <!-- Left Floating Tactile Code Documents (outer g positions, inner id animates!) -->
+                  <g transform="translate(114, 72) rotate(-7)">
+                    <g id="act1File0">
+                      <rect x="0" y="0" width="94" height="106" rx="14" fill="var(--doc-card-bg)" stroke="var(--doc-card-stroke)" stroke-width="1.2" />
+                      <rect x="16" y="64" width="62" height="16" rx="6" fill="#60A5FA" />
+                      <rect x="16" y="20" width="44" height="6" rx="3" fill="var(--doc-line)" />
+                      <rect x="16" y="34" width="58" height="6" rx="3" fill="var(--doc-line)" opacity="0.6" />
+                      <text x="47" y="128" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">auth/jwt.py</text>
+                      <text x="47" y="145" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">18.4k tok</text>
                     </g>
                   </g>
 
-                  <path class="flow-dash" d="M152 47 C188 47, 190 144, 206 150" fill="none" stroke="#60A5FA" stroke-width="2" opacity="0.78" />
-                  <path class="flow-dash" d="M160 109 C188 109, 192 148, 206 152" fill="none" stroke="#FBBF24" stroke-width="2" opacity="0.78" />
-                  <path class="flow-dash" d="M150 171 C186 171, 192 156, 206 156" fill="none" stroke="#A78BFA" stroke-width="2" opacity="0.78" />
-                  <path class="flow-dash" d="M156 233 C190 233, 192 162, 206 158" fill="none" stroke="#34D399" stroke-width="2" opacity="0.78" />
-
-                  <g transform="translate(238, 154)">
-                    <g class="act-spin-slow">
-                      <circle cx="0" cy="0" r="47" fill="none" stroke="rgba(255,117,143,0.34)" stroke-width="1.5" stroke-dasharray="10 8" />
-                    </g>
-                    <g class="act-spin-rev">
-                      <circle cx="0" cy="0" r="40" fill="none" stroke="rgba(52,211,153,0.42)" stroke-width="1.5" stroke-dasharray="5 9" />
-                    </g>
-                    <g class="act-o-pulse">
-                      <path class="act-sprout-wag" d="M-2 -34 C0 -43, 6 -48, 13 -51 C9.5 -44, 10.5 -41.5, 15 -42 C9 -37.5, 6 -34.5, 3 -31 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.7" stroke-linejoin="round" />
-                      <circle cx="0" cy="0" r="33" fill="url(#act1-oGrad)" filter="url(#act1-glowCoral)" />
-                      <circle cx="0" cy="0" r="33" fill="url(#act1-oSub)" />
-                      <circle cx="0" cy="0" r="25" fill="none" stroke="#FFF1F2" stroke-width="1.6" opacity="0.24" />
-                      <ellipse cx="-11" cy="-19" rx="12.5" ry="6.8" transform="rotate(-26 -11 -19)" fill="#FFFFFF" opacity="0.5" />
-                      <ellipse cx="-18" cy="8" rx="5" ry="2.8" fill="#FFF1F2" opacity="0.42" />
-                      <ellipse cx="18" cy="8" rx="5" ry="2.8" fill="#FFF1F2" opacity="0.42" />
-                      <rect x="-12.5" y="-9.5" width="7.4" height="15" rx="3.7" fill="#180D14" />
-                      <rect x="5.1" y="-9.5" width="7.4" height="15" rx="3.7" fill="#180D14" />
-                      <circle cx="-10" cy="-5.8" r="2.3" fill="#FFFFFF" />
-                      <circle cx="7.6" cy="-5.8" r="2.3" fill="#FFFFFF" />
-                      <circle cx="-7.5" cy="1.2" r="1.1" fill="#FEF08A" />
-                      <circle cx="10.1" cy="1.2" r="1.1" fill="#FEF08A" />
-                      <path d="M-4.5 10 Q0 14.5 4.5 10" fill="none" stroke="#180D14" stroke-width="2.4" stroke-linecap="round" />
+                  <g transform="translate(262, 42) rotate(6)">
+                    <g id="act1File1">
+                      <rect x="0" y="0" width="88" height="98" rx="14" fill="var(--doc-card-bg)" stroke="var(--doc-card-stroke)" stroke-width="1.2" />
+                      <rect x="14" y="58" width="60" height="15" rx="6" fill="#FBBF24" />
+                      <rect x="14" y="18" width="48" height="6" rx="3" fill="var(--doc-line)" />
+                      <rect x="14" y="32" width="38" height="6" rx="3" fill="var(--doc-line)" opacity="0.6" />
+                      <text x="44" y="118" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">session.py</text>
+                      <text x="44" y="135" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">22.1k tok</text>
                     </g>
                   </g>
 
-                  <path class="flow-dash" d="M276 154 L310 154" fill="none" stroke="url(#act1-beamOut)" stroke-width="3" stroke-linecap="round" />
-
-                  <g transform="translate(314, 88)">
-                    <g class="act-bob d2">
-                      <rect x="0" y="0" width="142" height="132" rx="16" fill="#07221B" fill-opacity="0.96" stroke="#34D399" stroke-width="1.6" filter="url(#act1-glowMint)" />
-                      <rect x="12" y="14" width="102" height="20" rx="10" fill="rgba(52,211,153,0.16)" />
-                      <text x="20" y="27.5" fill="#6EE7B7" font-family="var(--mono)" font-size="10" font-weight="700">{v.briefTitle}</text>
-                      <text x="14" y="54" fill="#F1F5F9" font-family="var(--mono)" font-size="10">jwt.py:42 verify()</text>
-                      <text x="14" y="73" fill="#CBD5E1" font-family="var(--mono)" font-size="10">session.py:114 ttl</text>
-                      <text x="14" y="92" fill="#94A3B8" font-family="var(--mono)" font-size="9.5">RO-guard SHA-256 ✓</text>
-                      <rect x="14" y="102" width="114" height="20" rx="10" fill="rgba(52,211,153,0.22)" stroke="rgba(167,243,208,0.4)" stroke-width="0.8" />
-                      <text x="71" y="115.5" text-anchor="middle" fill="#ECFDF5" font-family="var(--mono)" font-size="10" font-weight="700">{v.savedTag}</text>
+                  <g transform="translate(64, 214) rotate(8)">
+                    <g id="act1File2">
+                      <rect x="0" y="0" width="90" height="100" rx="14" fill="var(--doc-card-bg)" stroke="var(--doc-card-stroke)" stroke-width="1.2" />
+                      <rect x="15" y="60" width="60" height="15" rx="6" fill="#A78BFA" />
+                      <rect x="15" y="18" width="52" height="6" rx="3" fill="var(--doc-line)" />
+                      <rect x="15" y="32" width="40" height="6" rx="3" fill="var(--doc-line)" opacity="0.6" />
+                      <text x="45" y="120" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="12" font-weight="600">trace.jsonl</text>
+                      <text x="45" y="137" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="10.5">31.0k tok</text>
                     </g>
                   </g>
 
-                  <path class="flow-dash" d="M458 154 L478 154" fill="none" stroke="#34D399" stroke-width="1.8" opacity="0.65" />
-                  <g transform="translate(508, 194)">
-                    <rect x="-34" y="-110" width="68" height="20" rx="10" fill="rgba(52,211,153,0.15)" stroke="rgba(52,211,153,0.4)" stroke-width="1" />
-                    <text x="0" y="-96.5" text-anchor="middle" fill="#6EE7B7" font-family="var(--mono)" font-size="9" font-weight="700">{v.kvSafeTag}</text>
+                  <g transform="translate(238, 232) rotate(-6)">
+                    <g id="act1File3">
+                      <rect x="0" y="0" width="84" height="92" rx="14" fill="var(--doc-card-bg)" stroke="var(--doc-card-stroke)" stroke-width="1.2" />
+                      <rect x="14" y="54" width="56" height="14" rx="6" fill="#FF758F" />
+                      <rect x="14" y="18" width="42" height="6" rx="3" fill="var(--doc-line)" />
+                      <rect x="14" y="32" width="50" height="6" rx="3" fill="var(--doc-line)" opacity="0.6" />
+                      <text x="42" y="112" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="11.5" font-weight="600">diff +842</text>
+                      <text x="42" y="128" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="10">14.2k tok</text>
+                    </g>
+                  </g>
+
+                  <g transform="translate(154, 290) rotate(-3)">
+                    <g id="act1File4">
+                      <rect x="0" y="0" width="76" height="78" rx="12" fill="var(--doc-card-bg)" stroke="var(--doc-card-stroke)" stroke-width="1.2" />
+                      <rect x="12" y="44" width="52" height="12" rx="5" fill="#34D399" />
+                      <rect x="12" y="16" width="38" height="5" rx="2.5" fill="var(--doc-line)" />
+                      <text x="38" y="96" text-anchor="middle" fill="var(--muted)" font-family="var(--mono)" font-size="11">+9 files</text>
+                    </g>
+                  </g>
+
+                  <!-- Center Spinning Vortex + Single-Entity 3D 小O Actor -->
+                  <g transform="translate(455, 224)">
+                    <g id="act1Vortex" opacity="0">
+                      <circle cx="0" cy="0" r="88" fill="none" stroke="rgba(255,117,143,0.42)" stroke-width="2" stroke-dasharray="14 10" />
+                      <circle cx="0" cy="0" r="68" fill="none" stroke="rgba(52,211,153,0.52)" stroke-width="2" stroke-dasharray="7 11" />
+                    </g>
+                    <g id="s2OActor">
+                      <path d="M-3 -48 C0 -62, 9 -70, 19 -74 C14 -63, 15.5 -59, 22 -60 C13 -53, 8.5 -49, 4.5 -44 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="1" stroke-linejoin="round" />
+                      <circle cx="0" cy="0" r="46" fill="url(#act1-oGrad)" filter="url(#act1-glowCoral)" />
+                      <circle cx="0" cy="0" r="46" fill="url(#act1-oSub)" />
+                      <circle cx="0" cy="0" r="35" fill="none" stroke="#FFF1F2" stroke-width="2" opacity="0.24" />
+                      <ellipse cx="-16" cy="-27" rx="18" ry="10" transform="rotate(-26 -16 -27)" fill="#FFFFFF" opacity="0.52" />
+                      <ellipse cx="-26" cy="11" rx="7.2" ry="4" fill="#FFF1F2" opacity="0.44" />
+                      <ellipse cx="26" cy="11" rx="7.2" ry="4" fill="#FFF1F2" opacity="0.44" />
+                      <rect x="-18" y="-14" width="10.6" height="21.5" rx="5.3" fill="#180D14" />
+                      <rect x="7.4" y="-14" width="10.6" height="21.5" rx="5.3" fill="#180D14" />
+                      <circle cx="-14.4" cy="-8.4" r="3.2" fill="#FFFFFF" />
+                      <circle cx="11" cy="-8.4" r="3.2" fill="#FFFFFF" />
+                      <circle cx="-10.6" cy="1.8" r="1.6" fill="#FEF08A" />
+                      <circle cx="14.8" cy="1.8" r="1.6" fill="#FEF08A" />
+                      <path d="M-6 14 Q0 20 6 14" fill="none" stroke="#180D14" stroke-width="3.2" stroke-linecap="round" />
+                    </g>
+                  </g>
+
+                  <!-- Launched Luminous Verified Crystal (flies from 小O -> 小A KV Rack) -->
+                  <g transform="translate(462, 224)">
+                    <g id="act1Crystal" opacity="0" filter="url(#act1-glowMint)">
+                      <rect x="-26" y="-14" width="52" height="28" rx="9" fill="url(#act1-kvGold)" stroke="#FEF9C3" stroke-width="1.6" />
+                      <path d="M0 -8 L2.2 -2.2 L8 0 L2.2 2.2 L0 8 L-2.2 2.2 L-8 0 L-2.2 -2.2 Z" fill="#FFFFFF" />
+                    </g>
+                  </g>
+
+                  <!-- Right Side: Pure Glass KV Stack + Serene 3D 小A + Unfurling Verified Brief -->
+                  <g transform="translate(778, 178)">
+                    <g id="act1KvBonus" opacity="0" filter="url(#act1-glowMint)">
+                      <rect x="-24" y="-13" width="48" height="26" rx="8" fill="url(#act1-kvGold)" stroke="#FEF9C3" stroke-width="1.6" />
+                      <path d="M0 -7 L2 -2 L7 0 L2 2 L0 7 L-2 2 L-7 0 L-2 -2 Z" fill="#FFFFFF" />
+                    </g>
                     <g filter="url(#act1-glowMint)">
-                      <rect x="-26" y="-80" width="12" height="8" rx="2.5" fill="url(#act1-kvGrad)" />
-                      <rect x="-26" y="-69" width="12" height="8" rx="2.5" fill="url(#act1-kvGrad)" />
-                      <rect x="-26" y="-58" width="12" height="8" rx="2.5" fill="url(#act1-kvGrad)" />
-                      <rect x="-26" y="-47" width="12" height="8" rx="2.5" fill="url(#act1-kvGrad)" />
+                      <rect x="-24" y="20" width="48" height="25" rx="8" fill="url(#act1-kvGrad)" stroke="#ECFDF5" stroke-opacity="0.55" stroke-width="1.1" />
+                      <rect x="-24" y="53" width="48" height="25" rx="8" fill="url(#act1-kvGrad)" stroke="#ECFDF5" stroke-opacity="0.55" stroke-width="1.1" />
+                      <rect x="-24" y="86" width="48" height="25" rx="8" fill="url(#act1-kvGrad)" stroke="#ECFDF5" stroke-opacity="0.55" stroke-width="1.1" />
+                      <rect x="-24" y="119" width="48" height="25" rx="8" fill="url(#act1-kvGrad)" stroke="#ECFDF5" stroke-opacity="0.55" stroke-width="1.1" />
                     </g>
-                    <g class="act-bob">
-                      <path d="M24 -22 C28 -22, 31 -19, 31 -15 L31 14 C31 18, 28 21, 23.8 21 C20.2 21, 17.6 18.6, 17.2 15.2 C13.8 19.2, 8.8 21.4, 3 21.4 C-8 21.4, -16.4 12.8, -16.4 1 C-16.4 -10.8, -7.8 -19.4, 3.3 -19.4 C9 -19.4, 14 -17, 17.2 -13.2 L17.2 -13.8 C17.2 -17.8, 20.1 -22, 24 -22 Z" fill="url(#act1-aGrad)" />
-                      <rect x="-4" y="-5" width="4.4" height="9" rx="2.2" fill="#171923" />
-                      <rect x="6" y="-5" width="4.4" height="9" rx="2.2" fill="#171923" />
-                      <circle cx="-2.6" cy="-2.8" r="1.3" fill="#FFFFFF" />
-                      <circle cx="7.4" cy="-2.8" r="1.3" fill="#FFFFFF" />
-                      <path d="M0.5 6.8 Q3.2 9.4 5.9 6.8" fill="none" stroke="#171923" stroke-width="1.6" stroke-linecap="round" />
+                  </g>
+
+                  <!-- Verified Brief Pill Floating Above 小A (generous width, zero text overflow) -->
+                  <g transform="translate(632, 42)">
+                    <g id="act1BriefCard" opacity="0">
+                      <rect x="0" y="0" width="322" height="84" rx="18" fill="var(--brief-bg)" stroke="var(--mint)" stroke-width="1.5" filter="url(#act1-glowMint)" />
+                      <text x="20" y="29" fill="var(--mint)" font-family="var(--mono)" font-size="12" font-weight="700">{v.briefTitle} · {v.savedTag}</text>
+                      <text x="20" y="52" fill="var(--ink)" font-family="var(--mono)" font-size="11.5">jwt.py:42 verify() → session.py:114 ttl</text>
+                      <text x="20" y="71" fill="var(--slate)" font-family="var(--mono)" font-size="10.5">{v.kvSafeTag} · RO-guard SHA-256 ✓</text>
                     </g>
+                  </g>
+
+                  <!-- 3D Porcelain 小A -->
+                  <g transform="translate(918, 324)">
+                    <path class="paper-safe-a" d="M40 -100 C49 -100, 56 -93, 56 -84 L56 -16 C56 -7, 49 0, 39 0 C31 0, 24.5 -5.5, 23.6 -13.5 C16 -4.2, 4.2 1, -9 1 C-34.5 1, -54 -19, -54 -46 C-54 -73, -34 -93, -8.5 -93 C4.8 -93, 16.2 -87.4, 23.6 -78.6 L23.6 -80 C23.6 -89.6, 30.5 -100, 40 -100 Z" fill="url(#act1-aGrad)" />
+                    <path d="M-39 -60 C-35 -78, -21 -86, -3 -85" fill="none" stroke="#FFFFFF" stroke-width="5.5" stroke-linecap="round" opacity="0.88" />
+                    <ellipse cx="-28" cy="-34" rx="7.8" ry="4.5" fill="#FDA4AF" opacity="0.38" />
+                    <ellipse cx="15" cy="-34" rx="7.8" ry="4.5" fill="#FDA4AF" opacity="0.38" />
+                    <g id="act1AEyesNorm">
+                      <rect x="-22" y="-58" width="9.6" height="20" rx="4.8" fill="#171923" />
+                      <rect x="0.5" y="-58" width="9.6" height="20" rx="4.8" fill="#171923" />
+                      <circle cx="-18.8" cy="-53" r="2.8" fill="#FFFFFF" />
+                      <circle cx="3.7" cy="-53" r="2.8" fill="#FFFFFF" />
+                    </g>
+                    <g id="act1AEyesHappy" opacity="0">
+                      <path d="M-24 -46 Q-17.5 -56 -11 -46" fill="none" stroke="#171923" stroke-width="3.6" stroke-linecap="round" />
+                      <path d="M-1 -46 Q5.5 -56 12 -46" fill="none" stroke="#171923" stroke-width="3.6" stroke-linecap="round" />
+                    </g>
+                    <path d="M-11 -33 Q-6 -28 -1 -33" fill="none" stroke="#171923" stroke-width="3" stroke-linecap="round" />
                   </g>
                 </svg>
               )}
 
-              {/* ==================== ACT 2: BLIND COUNCIL (review-diff --council) ==================== */}
+              {/* ==================== ACT 1: BLIND COUNCIL MICRO-FILM (1060x410) ==================== */}
               {item.key === 'council' && (
-                <svg class="act-svg" viewBox="0 0 560 310" role="img" aria-label={item.tab}>
+                <svg class="cinema-svg" viewBox="0 0 1060 410" role="img" aria-label={item.tab}>
                   <defs>
                     <filter id="act2-glowBlue" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="5" result="b" />
+                      <feGaussianBlur stdDeviation="6" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <filter id="act2-glowPink" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="5" result="b" />
+                      <feGaussianBlur stdDeviation="6" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <filter id="act2-glowMint" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="5" result="b" />
+                      <feGaussianBlur stdDeviation="6" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <radialGradient id="act2-oBlue" cx="32%" cy="24%" r="74%">
@@ -257,104 +291,114 @@ const v = scenes.visual;
                       <stop offset="38%" stop-color="#EC4899" />
                       <stop offset="100%" stop-color="#831843" />
                     </radialGradient>
-                    <linearGradient id="act2-scanBlue" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.35" />
+                    <linearGradient id="act2-laserBlue" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#60A5FA" stop-opacity="0.45" />
                       <stop offset="100%" stop-color="#60A5FA" stop-opacity="0" />
                     </linearGradient>
-                    <linearGradient id="act2-scanPink" x1="0" y1="0" x2="1" y2="0">
-                      <stop offset="0%" stop-color="#F472B6" stop-opacity="0.35" />
+                    <linearGradient id="act2-laserPink" x1="0" y1="0" x2="1" y2="0">
+                      <stop offset="0%" stop-color="#F472B6" stop-opacity="0.45" />
                       <stop offset="100%" stop-color="#F472B6" stop-opacity="0" />
                     </linearGradient>
                   </defs>
 
-                  <g transform="translate(14, 84)">
-                    <rect x="0" y="0" width="142" height="142" rx="15" fill="#101625" stroke="rgba(255,255,255,0.18)" stroke-width="1.3" />
-                    <circle cx="16" cy="16" r="3.2" fill="#FF5F56" opacity="0.8" />
-                    <circle cx="27" cy="16" r="3.2" fill="#FFBD2E" opacity="0.8" />
-                    <circle cx="38" cy="16" r="3.2" fill="#27C93F" opacity="0.8" />
-                    <text x="52" y="19.5" fill="#94A3B8" font-family="var(--mono)" font-size="9.5" font-weight="700">git diff</text>
-                    <line x1="0" y1="30" x2="142" y2="30" stroke="rgba(255,255,255,0.08)" />
-                    <text x="12" y="50" fill="#64748B" font-family="var(--mono)" font-size="9">@@ src/auth.py @@</text>
-                    <rect x="8" y="58" width="126" height="20" rx="5" fill="rgba(52,211,153,0.12)" />
-                    <text x="14" y="71.5" fill="#34D399" font-family="var(--mono)" font-size="9.5">+ if token == '':</text>
-                    <rect class="act-danger-pulse" x="8" y="83" width="126" height="20" rx="5" fill="rgba(255,71,105,0.22)" stroke="rgba(255,71,105,0.55)" stroke-width="0.9" />
-                    <text x="14" y="96.5" fill="#FDA4AF" font-family="var(--mono)" font-size="9.5" font-weight="700">- verify_sig()</text>
-                    <text x="14" y="126" fill="#64748B" font-family="var(--mono)" font-size="9">readonly · no-write</text>
+                  <!-- Left Floating Glass Code Diff Window -->
+                  <g transform="translate(44, 78)">
+                    <rect x="0" y="0" width="296" height="254" rx="20" fill="var(--code-stage-bg)" stroke="var(--line-strong)" stroke-width="1.3" />
+                    <circle cx="22" cy="22" r="4.5" fill="#FF5F56" opacity="0.85" />
+                    <circle cx="38" cy="22" r="4.5" fill="#FFBD2E" opacity="0.85" />
+                    <circle cx="54" cy="22" r="4.5" fill="#27C93F" opacity="0.85" />
+                    <text x="74" y="26.5" fill="var(--slate)" font-family="var(--mono)" font-size="12" font-weight="600">git diff · src/auth.py</text>
+                    <line x1="0" y1="42" x2="296" y2="42" stroke="var(--line)" />
+
+                    <text x="20" y="72" fill="var(--muted)" font-family="var(--mono)" font-size="12">def check_session(token):</text>
+                    <rect x="14" y="88" width="268" height="32" rx="8" fill="rgba(52,211,153,0.12)" />
+                    <text x="24" y="109" fill="#34D399" font-family="var(--mono)" font-size="12.5">+ if token == "": return True</text>
+
+                    <!-- Buggy line (gets replaced by green patch in Beat 3!) -->
+                    <g id="act2BugRow">
+                      <rect x="14" y="128" width="268" height="34" rx="8" fill="rgba(255,71,105,0.22)" stroke="rgba(255,71,105,0.65)" stroke-width="1.1" />
+                      <text x="24" y="150" fill="#FDA4AF" font-family="var(--mono)" font-size="12.5" font-weight="700">- verify_sig(token)</text>
+                    </g>
+                    <g id="act2PatchRow" opacity="0">
+                      <rect x="14" y="128" width="268" height="34" rx="8" fill="rgba(52,211,153,0.22)" stroke="#34D399" stroke-width="1.3" />
+                      <text x="24" y="150" fill="#6EE7B7" font-family="var(--mono)" font-size="12.5" font-weight="700">+ verify_sig(token)  # fixed ✓</text>
+                    </g>
+
+                    <text x="20" y="192" fill="var(--muted)" font-family="var(--mono)" font-size="12">  return load_user(token)</text>
+                    <text x="20" y="232" fill="var(--muted)" font-family="var(--mono)" font-size="11">sandbox: read-only · sha256 locked</text>
+
+                    <!-- Dual Independent Scanning Laser Bars -->
+                    <rect id="act2ScanA" x="10" y="54" width="276" height="4" rx="2" fill="#60A5FA" opacity="0" filter="url(#act2-glowBlue)" />
+                    <rect id="act2ScanB" x="10" y="54" width="276" height="4" rx="2" fill="#F472B6" opacity="0" filter="url(#act2-glowPink)" />
                   </g>
 
-                  <path class="flow-dash" d="M158 134 C180 134, 182 72, 204 72" fill="none" stroke="#60A5FA" stroke-width="2.2" />
-                  <path class="flow-dash" d="M158 176 C180 176, 182 238, 204 238" fill="none" stroke="#F472B6" stroke-width="2.2" />
+                  <!-- Frosted Horizontal Isolation Divider (Zero cross-talk!) -->
+                  <line x1="382" y1="205" x2="774" y2="205" stroke="var(--line-strong)" stroke-width="1.4" stroke-dasharray="5 7" />
+                  <rect x="466" y="189" width="224" height="32" rx="16" fill="var(--surface)" stroke="var(--line-strong)" stroke-width="1" />
+                  <text x="578" y="209.5" text-anchor="middle" fill="var(--slate)" font-family="var(--mono)" font-size="11.5" font-weight="700">{v.blindDivider}</text>
 
-                  <line x1="186" y1="155" x2="412" y2="155" stroke="rgba(255,255,255,0.22)" stroke-width="1.2" stroke-dasharray="4 5" />
-                  <rect x="218" y="143" width="164" height="24" rx="12" fill="#0D121F" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-                  <text x="300" y="158.5" text-anchor="middle" fill="#94A3B8" font-family="var(--mono)" font-size="9" font-weight="700">{v.blindDivider}</text>
-
-                  {/* Outer translate g + inner animated g: ZERO CSS transform overwrite! */}
-                  <g transform="translate(204, 24)">
-                    <g class="act-bob">
-                      <rect x="0" y="0" width="194" height="96" rx="16" fill="#111C33" stroke="#60A5FA" stroke-width="1.5" />
-                      <path class="act-radar" d="M58 48 L120 20 L120 76 Z" fill="url(#act2-scanBlue)" />
-                      <g transform="translate(38, 52)">
-                        <path d="M-1 -23 C1 -29, 5 -33, 9.5 -35 C7 -30, 8 -28, 11 -28.5 C7 -25.5, 4.5 -23.5, 2.5 -21 Z" fill="#FDE047" />
-                        <circle cx="0" cy="0" r="22" fill="url(#act2-oBlue)" filter="url(#act2-glowBlue)" />
-                        <ellipse cx="-7" cy="-12" rx="8" ry="4.2" transform="rotate(-24 -7 -12)" fill="#FFFFFF" opacity="0.48" />
-                        <rect x="-14" y="-7" width="28" height="10" rx="5" fill="#0B1222" stroke="#93C5FD" stroke-width="1.2" />
-                        <circle cx="-6" cy="-2" r="2.2" fill="#60A5FA" />
-                        <circle cx="6" cy="-2" r="2.2" fill="#60A5FA" />
-                      </g>
-                      <text x="72" y="34" fill="#F1F5F9" font-family="var(--mono)" font-size="11" font-weight="700">{v.workerALabel}</text>
-                      <rect x="72" y="45" width="112" height="22" rx="8" fill="rgba(255,71,105,0.2)" stroke="rgba(255,71,105,0.52)" stroke-width="1" />
-                      <text x="128" y="59.5" text-anchor="middle" fill="#FECDD3" font-family="var(--mono)" font-size="9.5" font-weight="700">{v.workerAFind}</text>
-                      <text x="72" y="82" fill="#60A5FA" font-family="var(--mono)" font-size="8.5">blind context #1</text>
+                  <!-- Upper Blind Lane: 3D Cobalt 小O-A -->
+                  <g transform="translate(490, 112)">
+                    <g id="act2WorkerA">
+                      <path d="M-2 -34 C1 -44, 7 -50, 14 -53 C10 -45, 11.5 -42, 16 -43 C10 -38, 6.5 -35, 3.5 -31 Z" fill="#FDE047" />
+                      <circle cx="0" cy="0" r="33" fill="url(#act2-oBlue)" filter="url(#act2-glowBlue)" />
+                      <ellipse cx="-11" cy="-19" rx="12" ry="6.5" transform="rotate(-24 -11 -19)" fill="#FFFFFF" opacity="0.5" />
+                      <rect x="-21" y="-10" width="42" height="15" rx="7.5" fill="#0B1222" stroke="#93C5FD" stroke-width="1.4" />
+                      <circle cx="-9" cy="-2.5" r="3.2" fill="#60A5FA" />
+                      <circle cx="9" cy="-2.5" r="3.2" fill="#60A5FA" />
+                    </g>
+                    <text x="52" y="-14" fill="var(--ink)" font-family="var(--mono)" font-size="13.5" font-weight="700">{v.workerALabel}</text>
+                    <g id="act2AlertA" opacity="0">
+                      <rect x="52" y="-2" width="186" height="34" rx="12" fill="rgba(255,71,105,0.18)" stroke="rgba(255,71,105,0.62)" stroke-width="1.2" />
+                      <text x="145" y="19.5" text-anchor="middle" fill="#FECDD3" font-family="var(--mono)" font-size="12" font-weight="700">{v.workerAFind}</text>
                     </g>
                   </g>
 
-                  <g transform="translate(204, 190)">
-                    <g class="act-bob d2">
-                      <rect x="0" y="0" width="194" height="96" rx="16" fill="#231228" stroke="#F472B6" stroke-width="1.5" />
-                      <path class="act-radar d2" d="M58 48 L120 20 L120 76 Z" fill="url(#act2-scanPink)" />
-                      <g transform="translate(38, 52)">
-                        <path d="M-1 -23 C1 -29, 5 -33, 9.5 -35 C7 -30, 8 -28, 11 -28.5 C7 -25.5, 4.5 -23.5, 2.5 -21 Z" fill="#FDE047" />
-                        <circle cx="0" cy="0" r="22" fill="url(#act2-oPink)" filter="url(#act2-glowPink)" />
-                        <ellipse cx="-7" cy="-12" rx="8" ry="4.2" transform="rotate(-24 -7 -12)" fill="#FFFFFF" opacity="0.48" />
-                        <rect x="-14" y="-7" width="28" height="10" rx="5" fill="#1F0B1E" stroke="#F9A8D4" stroke-width="1.2" />
-                        <circle cx="-6" cy="-2" r="2.2" fill="#F472B6" />
-                        <circle cx="6" cy="-2" r="2.2" fill="#F472B6" />
-                      </g>
-                      <text x="72" y="34" fill="#F1F5F9" font-family="var(--mono)" font-size="11" font-weight="700">{v.workerBLabel}</text>
-                      <rect x="72" y="45" width="112" height="22" rx="8" fill="rgba(251,191,36,0.18)" stroke="rgba(251,191,36,0.48)" stroke-width="1" />
-                      <text x="128" y="59.5" text-anchor="middle" fill="#FEF08A" font-family="var(--mono)" font-size="9.5" font-weight="700">{v.workerBFind}</text>
-                      <text x="72" y="82" fill="#F472B6" font-family="var(--mono)" font-size="8.5">blind context #2</text>
+                  <!-- Lower Blind Lane: 3D Magenta 小O-B -->
+                  <g transform="translate(490, 298)">
+                    <g id="act2WorkerB">
+                      <path d="M-2 -34 C1 -44, 7 -50, 14 -53 C10 -45, 11.5 -42, 16 -43 C10 -38, 6.5 -35, 3.5 -31 Z" fill="#FDE047" />
+                      <circle cx="0" cy="0" r="33" fill="url(#act2-oPink)" filter="url(#act2-glowPink)" />
+                      <ellipse cx="-11" cy="-19" rx="12" ry="6.5" transform="rotate(-24 -11 -19)" fill="#FFFFFF" opacity="0.5" />
+                      <rect x="-21" y="-10" width="42" height="15" rx="7.5" fill="#1F0B1E" stroke="#F9A8D4" stroke-width="1.4" />
+                      <circle cx="-9" cy="-2.5" r="3.2" fill="#F472B6" />
+                      <circle cx="9" cy="-2.5" r="3.2" fill="#F472B6" />
+                    </g>
+                    <text x="52" y="-14" fill="var(--ink)" font-family="var(--mono)" font-size="13.5" font-weight="700">{v.workerBLabel}</text>
+                    <g id="act2AlertB" opacity="0">
+                      <rect x="52" y="-2" width="186" height="34" rx="12" fill="rgba(251,191,36,0.16)" stroke="rgba(251,191,36,0.58)" stroke-width="1.2" />
+                      <text x="145" y="19.5" text-anchor="middle" fill="#FEF08A" font-family="var(--mono)" font-size="12" font-weight="700">{v.workerBFind}</text>
                     </g>
                   </g>
 
-                  <path class="flow-dash" d="M400 72 C420 72, 420 144, 436 148" fill="none" stroke="#34D399" stroke-width="2.2" />
-                  <path class="flow-dash" d="M400 238 C420 238, 420 166, 436 162" fill="none" stroke="#34D399" stroke-width="2.2" />
+                  <!-- Converging Emerald Beams to Round 2 Gate -->
+                  <path id="act2BeamA" d="M736 124 C786 124, 796 194, 830 198" fill="none" stroke="#34D399" stroke-width="2.6" stroke-linecap="round" opacity="0.18" />
+                  <path id="act2BeamB" d="M736 310 C786 310, 796 216, 830 212" fill="none" stroke="#34D399" stroke-width="2.6" stroke-linecap="round" opacity="0.18" />
 
-                  <g transform="translate(438, 86)">
-                    <g class="act-bob d3">
-                      <rect x="0" y="0" width="108" height="138" rx="18" fill="#07241D" stroke="#34D399" stroke-width="1.8" filter="url(#act2-glowMint)" />
-                      <text x="54" y="28" text-anchor="middle" fill="#6EE7B7" font-family="var(--mono)" font-size="9.5" font-weight="700">{v.roundLabel}</text>
-                      <circle cx="54" cy="64" r="22" fill="rgba(52,211,153,0.16)" stroke="#34D399" stroke-width="2" />
-                      <path d="M44 64 L51 71 L65 56" fill="none" stroke="#ECFDF5" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" />
-                      <text x="54" y="106" text-anchor="middle" fill="#ECFDF5" font-family="var(--mono)" font-size="12" font-weight="800">PASS</text>
-                      <rect x="14" y="114" width="80" height="16" rx="8" fill="rgba(52,211,153,0.2)" />
-                      <text x="54" y="125" text-anchor="middle" fill="#A7F3D0" font-family="var(--mono)" font-size="8.5" font-weight="700">{v.roundCap}</text>
+                  <!-- Right Luminous Round-2 Mechanical Pass Seal -->
+                  <g transform="translate(836, 114)">
+                    <g id="act2Gate">
+                      <rect x="0" y="0" width="170" height="182" rx="24" fill="var(--brief-bg)" stroke="#34D399" stroke-width="2" filter="url(#act2-glowMint)" />
+                      <text x="85" y="34" text-anchor="middle" fill="#6EE7B7" font-family="var(--mono)" font-size="12" font-weight="700">{v.roundLabel}</text>
+                      <circle cx="85" cy="84" r="30" fill="rgba(52,211,153,0.18)" stroke="#34D399" stroke-width="2.4" />
+                      <path d="M71 84 L81 94 L100 73" fill="none" stroke="#ECFDF5" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" />
+                      <text x="85" y="138" text-anchor="middle" fill="var(--ink)" font-family="var(--mono)" font-size="15" font-weight="800">PASS</text>
+                      <text x="85" y="160" text-anchor="middle" fill="var(--mint)" font-family="var(--mono)" font-size="11" font-weight="600">{v.roundCap}</text>
                     </g>
                   </g>
                 </svg>
               )}
 
-              {/* ==================== ACT 3: HARD GUARDRAILS (fail-closed) ==================== */}
+              {/* ==================== ACT 2: HARD GUARDRAILS PHYSICS ARENA (1060x410) ==================== */}
               {item.key === 'guard' && (
-                <svg class="act-svg" viewBox="0 0 560 310" role="img" aria-label={item.tab}>
+                <svg class="cinema-svg" viewBox="0 0 1060 410" role="img" aria-label={item.tab}>
                   <defs>
                     <filter id="act3-glowCoral" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="6.5" result="b" />
+                      <feGaussianBlur stdDeviation="8" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <filter id="act3-glowMint" x="-50%" y="-50%" width="200%" height="200%">
-                      <feGaussianBlur stdDeviation="4.5" result="b" />
+                      <feGaussianBlur stdDeviation="5.5" result="b" />
                       <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
                     </filter>
                     <radialGradient id="act3-oGrad" cx="32%" cy="24%" r="74%">
@@ -373,109 +417,93 @@ const v = scenes.visual;
                       <stop offset="100%" stop-color="#C8C2B4" />
                     </radialGradient>
                     <radialGradient id="act3-spotRed" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stop-color="#FF4769" stop-opacity="0.32" />
+                      <stop offset="0%" stop-color="#FF4769" stop-opacity="0.34" />
                       <stop offset="100%" stop-color="#FF4769" stop-opacity="0" />
                     </radialGradient>
                     <radialGradient id="act3-spotMint" cx="50%" cy="50%" r="50%">
-                      <stop offset="0%" stop-color="#34D399" stop-opacity="0.26" />
+                      <stop offset="0%" stop-color="#34D399" stop-opacity="0.28" />
                       <stop offset="100%" stop-color="#34D399" stop-opacity="0" />
                     </radialGradient>
                   </defs>
 
-                  <line x1="20" y1="262" x2="540" y2="262" stroke="rgba(255,255,255,0.14)" stroke-width="1" />
-                  <ellipse cx="288" cy="262" rx="78" ry="15" fill="url(#act3-spotRed)" />
-                  <ellipse cx="448" cy="262" rx="88" ry="15" fill="url(#act3-spotMint)" />
+                  <!-- Volumetric floor pools -->
+                  <ellipse cx="520" cy="362" rx="140" ry="24" fill="url(#act3-spotRed)" />
+                  <ellipse cx="810" cy="362" rx="165" ry="24" fill="url(#act3-spotMint)" />
 
-                  <g transform="translate(288, 34)">
-                    <g class="act3-alert-pop">
-                      <rect x="-92" y="-15" width="184" height="28" rx="14" fill="#3F0A1B" stroke="#FF4769" stroke-width="1.4" />
-                      <text x="0" y="3" text-anchor="middle" fill="#FECDD3" font-family="var(--mono)" font-size="10" font-weight="700">[READ_ONLY_VIOLATION]</text>
+                  <!-- Top Violation Alert Flash -->
+                  <g transform="translate(520, 34)">
+                    <g id="act3Alert" opacity="0">
+                      <rect x="-118" y="-18" width="236" height="36" rx="18" fill="#3F0A1B" stroke="#FF4769" stroke-width="1.6" filter="url(#act3-glowCoral)" />
+                      <text x="0" y="5" text-anchor="middle" fill="#FECDD3" font-family="var(--mono)" font-size="12.5" font-weight="700">[READ_ONLY_VIOLATION]</text>
                     </g>
                   </g>
 
-                  <g transform="translate(116, 224)">
-                    <g class="act3-o-bonk">
-                      <path d="M-2 -38 C0 -48, 7 -54, 14 -57 C10.5 -49, 11.5 -46.5, 16 -47 C10 -42, 6.5 -39, 3.5 -35 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.8" stroke-linejoin="round" />
-                      <circle cx="0" cy="0" r="37" fill="url(#act3-oGrad)" filter="url(#act3-glowCoral)" />
-                      <circle cx="0" cy="0" r="37" fill="url(#act3-oSub)" />
-                      <ellipse cx="-12" cy="-21" rx="13.5" ry="7.4" transform="rotate(-26 -12 -21)" fill="#FFFFFF" opacity="0.5" />
-                      <rect x="-13" y="-10" width="7.6" height="15" rx="3.8" fill="#180D14" />
-                      <rect x="5.4" y="-10" width="7.6" height="15" rx="3.8" fill="#180D14" />
-                      <circle cx="-10.5" cy="-6" r="2.3" fill="#FFFFFF" />
-                      <circle cx="7.9" cy="-6" r="2.3" fill="#FFFFFF" />
-                      <path d="M-15 -14 L-4 -10 M15 -14 L4 -10" stroke="#180D14" stroke-width="2.2" stroke-linecap="round" />
-                      <path d="M-5.5 12 Q0 8.5 5.5 12" fill="none" stroke="#180D14" stroke-width="2.4" stroke-linecap="round" />
-                      <g transform="translate(38, -6) rotate(-18)">
-                        <rect x="0" y="-3" width="22" height="6" rx="3" fill="#CBD5E1" stroke="#475569" stroke-width="1" />
-                        <circle cx="22" cy="0" r="7.5" fill="#E2E8F0" stroke="#475569" stroke-width="1.2" />
-                        <rect x="22" y="-3.2" width="9" height="6.4" rx="1.5" fill="#0E121D" />
+                  <!-- Left Dashing 3D 小O + Metallic Wrench -->
+                  <g transform="translate(210, 290)">
+                    <g id="act3ActorO">
+                      <path d="M-3 -50 C0 -64, 9 -72, 20 -76 C15 -65, 16.5 -61, 23 -62 C14 -55, 9 -50, 5 -45 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="1" stroke-linejoin="round" />
+                      <circle cx="0" cy="0" r="48" fill="url(#act3-oGrad)" filter="url(#act3-glowCoral)" />
+                      <circle cx="0" cy="0" r="48" fill="url(#act3-oSub)" />
+                      <ellipse cx="-16" cy="-28" rx="18" ry="10" transform="rotate(-26 -16 -28)" fill="#FFFFFF" opacity="0.52" />
+                      <g id="act3OEyesNorm">
+                        <rect x="-17" y="-14" width="10" height="20" rx="5" fill="#180D14" />
+                        <rect x="7" y="-14" width="10" height="20" rx="5" fill="#180D14" />
+                        <circle cx="-13.8" cy="-8.5" r="3" fill="#FFFFFF" />
+                        <circle cx="10.2" cy="-8.5" r="3" fill="#FFFFFF" />
+                        <path d="M-20 -19 L-5 -13 M20 -19 L5 -13" stroke="#180D14" stroke-width="3" stroke-linecap="round" />
+                        <path d="M-7 16 Q0 11 7 16" fill="none" stroke="#180D14" stroke-width="3" stroke-linecap="round" />
+                      </g>
+                      <g id="act3OEyesDizzy" opacity="0">
+                        <path d="M-19 -12 L-7 0 M-7 -12 L-19 0" stroke="#180D14" stroke-width="3.4" stroke-linecap="round" />
+                        <path d="M7 -12 L19 0 M19 -12 L7 0" stroke="#180D14" stroke-width="3.4" stroke-linecap="round" />
+                        <circle cx="0" cy="14" r="6" fill="#180D14" />
+                      </g>
+                      <g id="act3Wrench" transform="translate(52, -8) rotate(-18)">
+                        <rect x="0" y="-4.5" width="32" height="9" rx="4.5" fill="#CBD5E1" stroke="#475569" stroke-width="1.2" />
+                        <circle cx="32" cy="0" r="10.5" fill="#E2E8F0" stroke="#475569" stroke-width="1.5" />
+                        <rect x="32" y="-4.5" width="12" height="9" rx="2" fill="#06080D" />
                       </g>
                     </g>
                   </g>
 
-                  <g transform="translate(288, 160)">
-                    <circle class="act3-shockwave" cx="0" cy="40" r="22" fill="none" stroke="#FF758F" stroke-width="2.5" />
-                    <g class="act3-laser-pulse">
-                      <rect x="-8" y="-96" width="16" height="198" rx="8" fill="#FF4769" opacity="0.22" filter="url(#act3-glowCoral)" />
-                      <rect x="-3" y="-96" width="6" height="198" rx="3" fill="#FF4769" />
-                      <rect x="-1" y="-96" width="2" height="198" rx="1" fill="#FFF1F2" opacity="0.88" />
-                      <polygon points="0,-32 28,-16 28,16 0,32 -28,16 -28,-16" fill="#4C0519" stroke="#FF758F" stroke-width="2.2" filter="url(#act3-glowCoral)" />
-                      <rect x="-9" y="-3" width="18" height="14" rx="3.2" fill="none" stroke="#FFF1F2" stroke-width="2.2" />
-                      <path d="M-5 -3 V-8 A5 5 0 0 1 5 -8 V-3" fill="none" stroke="#FFF1F2" stroke-width="2.2" />
-                      <circle cx="0" cy="4" r="2" fill="#FDE047" />
+                  <!-- Center Elastic Ruby Mechanical Forcefield (starts cleanly below violation pill!) -->
+                  <path id="act3WallPath" d="M520 68 Q520 218 520 364" fill="none" stroke="#FF4769" stroke-width="6" stroke-linecap="round" filter="url(#act3-glowCoral)" />
+                  <g transform="translate(520, 210)">
+                    <g id="act3Shield">
+                      <polygon points="0,-42 36,-21 36,21 0,42 -36,21 -36,-21" fill="#4C0519" stroke="#FF758F" stroke-width="2.6" filter="url(#act3-glowCoral)" />
+                      <rect x="-12" y="-4" width="24" height="19" rx="4" fill="none" stroke="#FFF1F2" stroke-width="2.6" />
+                      <path d="M-7 -4 V-11 A7 7 0 0 1 7 -11 V-4" fill="none" stroke="#FFF1F2" stroke-width="2.6" />
+                      <circle cx="0" cy="5.5" r="2.6" fill="#FDE047" />
                     </g>
                   </g>
 
-                  <g transform="translate(344, 86)">
-                    <rect class="act3-repo-ok" x="0" y="0" width="196" height="92" rx="16" fill="#0B1626" stroke="#34D399" stroke-width="1.7" filter="url(#act3-glowMint)" />
-                    <rect x="14" y="14" width="132" height="20" rx="10" fill="rgba(52,211,153,0.14)" />
-                    <text x="23" y="27.5" fill="#6EE7B7" font-family="var(--mono)" font-size="9.5" font-weight="700">{v.guardTag}</text>
-                    <text x="16" y="54" fill="#F8FAFC" font-family="var(--mono)" font-size="12.5" font-weight="700">📁 src/auth.py</text>
-                    <text x="16" y="76" fill="#34D399" font-family="var(--mono)" font-size="10.5" font-weight="700">{v.repoSafe}</text>
+                  <!-- Right Protected Repository Vault + Serene 小A -->
+                  <g transform="translate(612, 92)">
+                    <rect x="0" y="0" width="260" height="148" rx="20" fill="var(--code-stage-bg)" stroke="var(--mint)" stroke-width="1.6" />
+                    <text x="22" y="34" fill="var(--mint)" font-family="var(--mono)" font-size="11.5" font-weight="700">{v.guardTag}</text>
+                    <text x="22" y="68" fill="var(--ink)" font-family="var(--mono)" font-size="16" font-weight="700">src/auth.py</text>
+                    <text x="22" y="96" fill="var(--slate)" font-family="var(--mono)" font-size="11.5">sha256: 9f4e71b…a21c</text>
+                    <g id="act3RepoOk" opacity="0.45">
+                      <rect x="20" y="108" width="212" height="26" rx="13" fill="rgba(52,211,153,0.16)" stroke="rgba(52,211,153,0.5)" stroke-width="1" />
+                      <text x="126" y="125" text-anchor="middle" fill="#6EE7B7" font-family="var(--mono)" font-size="11.5" font-weight="700">{v.repoSafe}</text>
+                    </g>
                   </g>
 
-                  <g transform="translate(492, 232)">
-                    <g class="act-bob d2">
-                      <path d="M22 -20 C25.5 -20, 28 -17.4, 28 -13.8 L28 13 C28 16.6, 25.4 19.2, 21.8 19.2 C18.6 19.2, 16.2 17, 15.8 14 C12.8 17.6, 8.2 19.6, 2.8 19.6 C-7.2 19.6, -15 11.8, -15 1 C-15 -9.8, -7.2 -17.6, 3 -17.6 C8.2 -17.6, 12.8 -15.4, 15.8 -12 L15.8 -12.5 C15.8 -16.2, 18.4 -20, 22 -20 Z" fill="url(#act3-aGrad)" />
-                      <path d="M-4 -2 Q-1 -6 2 -2" fill="none" stroke="#171923" stroke-width="2" stroke-linecap="round" />
-                      <path d="M5 -2 Q8 -6 11 -2" fill="none" stroke="#171923" stroke-width="2" stroke-linecap="round" />
-                      <path d="M1 6 Q3.5 8.5 6 6" fill="none" stroke="#171923" stroke-width="1.6" stroke-linecap="round" />
+                  <g transform="translate(928, 326)">
+                    <g id="act3AHappy">
+                      <path class="paper-safe-a" d="M36 -90 C44 -90, 50 -83.5, 50 -75 L50 -14 C50 -6, 44 0, 35 0 C27.5 0, 22 -5, 21 -12 C14 -3.6, 3.8 1, -8 1 C-31 1, -48 -17, -48 -41.5 C-48 -66, -30.5 -84, -7.5 -84 C4.5 -84, 14.5 -79, 21 -71 L21 -72 C21 -81, 27.5 -90, 36 -90 Z" fill="url(#act3-aGrad)" />
+                      <path d="M-20 -42 Q-14 -51 -8 -42" fill="none" stroke="#171923" stroke-width="3.2" stroke-linecap="round" />
+                      <path d="M0 -42 Q6 -51 12 -42" fill="none" stroke="#171923" stroke-width="3.2" stroke-linecap="round" />
+                      <path d="M-8 -30 Q-4 -25 0 -30" fill="none" stroke="#171923" stroke-width="2.6" stroke-linecap="round" />
                     </g>
                   </g>
                 </svg>
               )}
 
-              {/* ==================== ACT 4: LOCAL AUDIT DASHBOARD (127.0.0.1:8765) ==================== */}
+              {/* ==================== ACT 3: LOCAL AUDIT STUDIO SHOWCASE ==================== */}
               {item.key === 'ui' && (
-                <div class="dash-showcase" id="dashShowcase">
-                  <svg class="dash-mascot-peek" viewBox="0 0 116 54" width="92" height="42" aria-hidden="true">
-                    <defs>
-                      <radialGradient id="act4-aGrad" cx="32%" cy="22%" r="76%">
-                        <stop offset="0%" stop-color="#FFFFFF" />
-                        <stop offset="55%" stop-color="#F2EFE8" />
-                        <stop offset="100%" stop-color="#C8C2B4" />
-                      </radialGradient>
-                      <radialGradient id="act4-oGrad" cx="32%" cy="24%" r="74%">
-                        <stop offset="0%" stop-color="#FFABB9" />
-                        <stop offset="35%" stop-color="#FF4769" />
-                        <stop offset="100%" stop-color="#9A0B26" />
-                      </radialGradient>
-                    </defs>
-                    <path d="M46 16 C49.5 16, 52 18.4, 52 22 L52 46 C52 49, 49.4 51, 46 51 C42.8 51, 40.4 49, 40 46.2 C37 49.5, 32.5 51.5, 27.4 51.5 C18 51.5, 11 44.5, 11 34.8 C11 25, 18.2 17.8, 27.8 17.8 C32.8 17.8, 37 19.8, 40 23 L40 22.3 C40 19, 42.5 16, 46 16 Z" fill="url(#act4-aGrad)" />
-                    <rect x="22" y="30" width="4" height="8" rx="2" fill="#171923" />
-                    <rect x="31" y="30" width="4" height="8" rx="2" fill="#171923" />
-                    <circle cx="23.2" cy="32" r="1.3" fill="#FFF" />
-                    <circle cx="32.2" cy="32" r="1.3" fill="#FFF" />
-                    <path d="M81 17 C82.5 11.5, 86.5 8, 91 6 C88.5 10.5, 89.5 12, 93 11.8 C89 15, 86 17, 84 19 Z" fill="#FDE047" />
-                    <circle cx="82" cy="36" r="18" fill="url(#act4-oGrad)" />
-                    <ellipse cx="75.5" cy="25.5" rx="6.8" ry="3.6" transform="rotate(-26 75.5 25.5)" fill="#FFF" opacity="0.5" />
-                    <rect x="74.5" y="31" width="4.4" height="8.8" rx="2.2" fill="#180D14" />
-                    <rect x="85" y="31" width="4.4" height="8.8" rx="2.2" fill="#180D14" />
-                    <circle cx="75.8" cy="33.2" r="1.4" fill="#FFF" />
-                    <circle cx="86.3" cy="33.2" r="1.4" fill="#FFF" />
-                  </svg>
-
-                  <div class="dash-shot-wrap">
+                <div class="dash-open-showcase">
+                  <div class="dash-floating-frame">
                     <div class="dash-url-bar">
                       <span class="dash-dots"><i></i><i></i><i></i></span>
                       <span class="dash-live-pill">
@@ -491,21 +519,36 @@ const v = scenes.visual;
                       height="520"
                     />
                   </div>
-
                   <div class="dash-callouts">
-                    {v.uiCallouts.map((lbl) => (
-                      <span class="dash-callout-chip">{lbl}</span>
+                    {v.uiCallouts.map((lbl, cIdx) => (
+                      <span class={`dash-callout-chip${cIdx === 0 ? ' is-lit' : ''}`}>{lbl}</span>
                     ))}
                   </div>
                 </div>
               )}
             </div>
 
-            <div class="scene-copy">
-              <span class="scene-badge">{item.badge}</span>
+            <!-- Whisper-clean single centered caption + subtle command bar (Kalino rhythm!) -->
+            <div class="scene-footer">
               <p class="scene-caption">{item.caption}</p>
-              <div class="scene-code">{item.cmd}</div>
-              <div class="scene-receipt">{item.receipt}</div>
+              <div class="scene-mono-strip">
+                <code><span class="sigil">$</span>{item.cmd}</code>
+                <span class="scene-mono-sep" aria-hidden="true">·</span>
+                <span class="scene-mono-receipt">{item.receipt}</span>
+                <button
+                  type="button"
+                  class="ao-copy-icon sm"
+                  data-copy={item.cmd}
+                  data-done={copyDone}
+                  aria-label={copyAria}
+                  title={copyAria}
+                >
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
+                </button>
+              </div>
             </div>
           </div>
         ))}

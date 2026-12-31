@@ -1,12 +1,8 @@
 ---
 interface Props {
   hero: {
-    btnOffload: string;
-    btnSwitch: string;
     soundOn: string;
     soundOff: string;
-    dragHint: string;
-    kvLabel: string;
     kvWarmVal: string;
     kvBoostVal: string;
     kvColdVal: string;
@@ -41,39 +37,14 @@ const stageConfig = JSON.stringify({
 
 <div class="hero-theater-wrap" data-hero-theater data-config={stageConfig}>
   <div class="hero-stage" id="heroStage">
-    <div class="hero-stage-hud">
-      <div class="hero-kv-pill">
-        <span class="hero-kv-dot"></span>
-        <span>{hero.kvLabel}</span>
-        <div class="hero-kv-track"><div class="hero-kv-fill" id="heroKvFill"></div></div>
-        <span class="hero-kv-val" id="heroKvVal">{hero.kvWarmVal}</span>
-      </div>
-      <button
-        type="button"
-        class="hero-sound-btn"
-        id="heroSoundBtn"
-        aria-label={hero.soundOff}
-        title={hero.soundOff}
-      >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-          <line class="snd-mute" x1="23" y1="9" x2="17" y2="15" />
-          <line class="snd-mute" x1="17" y1="9" x2="23" y2="15" />
-          <path class="snd-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07" opacity="0" />
-          <path class="snd-wave" d="M19.07 4.93a10 10 0 0 1 0 14.14" opacity="0" />
-        </svg>
-      </button>
-    </div>
-
-    <!-- Unified 680x430 SVG coordinate stage: zero overlap across 1440 / 1280 / 960 / 390px! -->
-    <svg id="heroSvg" class="hero-svg" viewBox="0 0 680 430" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive 小A &amp; 小O Brain-Hands KV cache physics stage">
+    <svg id="heroSvg" class="hero-svg" viewBox="0 0 700 460" preserveAspectRatio="xMidYMid meet" role="img" aria-label="Interactive 小A &amp; 小O Brain-Hands KV cache physics stage">
       <defs>
         <filter id="hGlowMint" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="4.5" result="b" />
+          <feGaussianBlur stdDeviation="5" result="b" />
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         <filter id="hGlowCoral" x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur stdDeviation="6.5" result="b" />
+          <feGaussianBlur stdDeviation="7" result="b" />
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         <filter id="hGlowIce" x="-50%" y="-50%" width="200%" height="200%">
@@ -81,25 +52,25 @@ const stageConfig = JSON.stringify({
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
         <filter id="hGlowGold" x="-60%" y="-60%" width="220%" height="220%">
-          <feGaussianBlur stdDeviation="3" result="b" />
+          <feGaussianBlur stdDeviation="3.2" result="b" />
           <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
         </filter>
 
         <radialGradient id="hSpotMint" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#34D399" stop-opacity="0.24" />
+          <stop offset="0%" stop-color="#34D399" stop-opacity="0.28" />
           <stop offset="100%" stop-color="#34D399" stop-opacity="0" />
         </radialGradient>
         <radialGradient id="hSpotIce" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.28" />
+          <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.32" />
           <stop offset="100%" stop-color="#38BDF8" stop-opacity="0" />
         </radialGradient>
         <radialGradient id="hSpotCoral" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#FF4769" stop-opacity="0.22" />
+          <stop offset="0%" stop-color="#FF4769" stop-opacity="0.26" />
           <stop offset="100%" stop-color="#FF4769" stop-opacity="0" />
         </radialGradient>
 
         <radialGradient id="hAuraWarm" cx="50%" cy="52%" r="50%">
-          <stop offset="0%" stop-color="#34D399" stop-opacity="0.25" />
+          <stop offset="0%" stop-color="#34D399" stop-opacity="0.26" />
           <stop offset="60%" stop-color="#34D399" stop-opacity="0.06" />
           <stop offset="100%" stop-color="#34D399" stop-opacity="0" />
         </radialGradient>
@@ -153,124 +124,115 @@ const stageConfig = JSON.stringify({
           <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0" />
         </radialGradient>
         <radialGradient id="hShGrad" cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stop-color="#000000" stop-opacity="0.54" />
+          <stop offset="0%" stop-color="#000000" stop-opacity="0.46" />
           <stop offset="100%" stop-color="#000000" stop-opacity="0" />
         </radialGradient>
       </defs>
 
-      <!-- Subtle floor horizon -->
-      <line x1="36" y1="378" x2="644" y2="378" stroke="rgba(255,255,255,0.12)" stroke-width="1" />
+      <ellipse cx="320" cy="276" rx="285" ry="128" transform="rotate(-11 320 276)" fill="none" stroke="var(--orbit-line)" stroke-width="1" stroke-dasharray="2 7" />
+      <ellipse cx="320" cy="276" rx="205" ry="86" transform="rotate(-11 320 276)" fill="none" stroke="var(--orbit-line-soft)" stroke-width="1" />
+      <circle cx="290" cy="86" r="2.6" fill="#6EE7B7" opacity="0.6" />
+      <circle cx="515" cy="78" r="2.2" fill="#FDA4AF" opacity="0.55" />
+      <path d="M168 128 L170.5 134 L176.5 136.5 L170.5 139 L168 145 L165.5 139 L159.5 136.5 L165.5 134 Z" fill="#A7F3D0" opacity="0.45" />
 
-      <!-- Floor Spotlights -->
-      <ellipse id="hSpotA" cx="206" cy="380" rx="108" ry="20" fill="url(#hSpotMint)" />
-      <ellipse id="hSpotO" cx="384" cy="380" rx="92" ry="18" fill="url(#hSpotCoral)" />
+      <ellipse id="hSpotA" cx="214" cy="384" rx="116" ry="22" fill="url(#hSpotMint)" />
+      <ellipse id="hSpotO" cx="396" cy="384" rx="96" ry="19" fill="url(#hSpotCoral)" />
 
-      <!-- Model Switch Toggle Pill (pure SVG — scales cleanly on every screen!) -->
+      <circle id="hOAnchor" cx="396" cy="322" r="2" fill="transparent" opacity="0" />
+
       <g id="hSwitchPill" opacity="0">
-        <rect x="44" y="64" width="188" height="30" rx="15" fill="#0d1424" stroke="#ff4769" stroke-width="1.4" />
-        <text x="95" y="83" text-anchor="middle" fill="#64748b" font-family="monospace" font-size="11" font-weight="700" text-decoration="line-through">{hero.switchOld}</text>
-        <text x="142" y="83" text-anchor="middle" fill="#ff4769" font-family="monospace" font-size="12" font-weight="800">⇄</text>
-        <text x="188" y="83" text-anchor="middle" fill="#7dd3fc" font-family="monospace" font-size="11" font-weight="700">{hero.switchNew}</text>
+        <rect x="40" y="62" width="192" height="32" rx="16" fill="#0D1424" stroke="#FF4769" stroke-width="1.4" />
+        <text x="93" y="82" text-anchor="middle" fill="#64748B" font-family="var(--mono)" font-size="11" font-weight="700" text-decoration="line-through">{hero.switchOld}</text>
+        <text x="142" y="82" text-anchor="middle" fill="#FF4769" font-family="var(--mono)" font-size="12" font-weight="800">⇄</text>
+        <text x="190" y="82" text-anchor="middle" fill="#7DD3FC" font-family="var(--mono)" font-size="11" font-weight="700">{hero.switchNew}</text>
       </g>
 
-      <!-- Lightning bolt from Switch Pill to KV Rack -->
-      <path id="hZapBolt" d="M126 94 L110 138 L122 144 L76 218" fill="none" stroke="#7dd3fc" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" opacity="0" filter="url(#hGlowIce)" />
+      <path id="hZapBolt" d="M126 94 L110 138 L122 144 L76 218" fill="none" stroke="#7DD3FC" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" opacity="0" filter="url(#hGlowIce)" />
 
-      <!-- Pure Glass KV Cache Crystal Rack (x=72) -->
       <g id="hKvRack">
-        <text id="hKvHead" x="72" y="152" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="10.5" font-weight="700">KV CACHE</text>
+        <text id="hKvHead" x="72" y="152" text-anchor="middle" fill="var(--mint)" font-family="var(--mono)" font-size="10.5" font-weight="700" letter-spacing="0.06em">KV</text>
         <g id="hKvSubPill">
-          <rect id="hKvSubRect" x="31" y="160" width="82" height="19" rx="9.5" fill="#0d1422" fill-opacity="0.9" stroke="rgba(110,231,183,0.38)" stroke-width="1" />
-          <text id="hKvSub" x="72" y="173" text-anchor="middle" fill="#6ee7b7" font-family="monospace" font-size="9.5" font-weight="700">4/4 WARM</text>
+          <rect id="hKvSubRect" x="30" y="160" width="84" height="19" rx="9.5" fill="var(--kv-pill-bg)" stroke="rgba(var(--mint-rgb),0.4)" stroke-width="1" />
+          <text id="hKvSub" x="72" y="173" text-anchor="middle" fill="var(--mint)" font-family="var(--mono)" font-size="9.5" font-weight="700">4/4 WARM</text>
         </g>
 
-        <!-- Dashed empty slots (visible ONLY when shattered!) -->
-        <g id="hKvEmpty" opacity="0" stroke="#7dd3fc" stroke-width="1.4" stroke-dasharray="4 4" fill="none">
+        <g id="hKvEmpty" opacity="0" stroke="#7DD3FC" stroke-width="1.4" stroke-dasharray="4 4" fill="none">
           <rect x="52" y="220" width="40" height="23" rx="7" />
           <rect x="52" y="251" width="40" height="23" rx="7" />
           <rect x="52" y="282" width="40" height="23" rx="7" />
           <rect x="52" y="313" width="40" height="23" rx="7" />
         </g>
 
-        <path id="hKvShieldArc" d="M100 218 Q112 278 100 340" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" opacity="0" filter="url(#hGlowMint)" />
-        <path id="hKvLink" d="M96 286 Q120 286 140 286" fill="none" stroke="#34d399" stroke-width="2" stroke-dasharray="3 6" opacity="0.52" />
+        <path id="hKvShieldArc" d="M100 218 Q112 278 100 340" fill="none" stroke="#34D399" stroke-width="2.2" stroke-linecap="round" opacity="0" filter="url(#hGlowMint)" />
+        <path id="hKvLink" d="M96 286 Q124 286 148 286" fill="none" stroke="var(--mint)" stroke-width="2" stroke-dasharray="3 6" opacity="0.52" />
 
-        <!-- 4 Pure Glass Luminous Crystals -->
         <g id="hKv0" filter="url(#hGlowMint)">
-          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ecfdf5" stroke-opacity="0.6" stroke-width="1.2" />
-          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#ffffff" opacity="0.46" />
+          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ECFDF5" stroke-opacity="0.6" stroke-width="1.2" />
+          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#FFFFFF" opacity="0.46" />
         </g>
         <g id="hKv1" filter="url(#hGlowMint)">
-          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ecfdf5" stroke-opacity="0.6" stroke-width="1.2" />
-          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#ffffff" opacity="0.46" />
+          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ECFDF5" stroke-opacity="0.6" stroke-width="1.2" />
+          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#FFFFFF" opacity="0.46" />
         </g>
         <g id="hKv2" filter="url(#hGlowMint)">
-          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ecfdf5" stroke-opacity="0.6" stroke-width="1.2" />
-          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#ffffff" opacity="0.46" />
+          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ECFDF5" stroke-opacity="0.6" stroke-width="1.2" />
+          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#FFFFFF" opacity="0.46" />
         </g>
         <g id="hKv3" filter="url(#hGlowMint)">
-          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ecfdf5" stroke-opacity="0.6" stroke-width="1.2" />
-          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#ffffff" opacity="0.46" />
+          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGlass)" stroke="#ECFDF5" stroke-opacity="0.6" stroke-width="1.2" />
+          <rect x="-13" y="-7.5" width="26" height="4.2" rx="2.1" fill="#FFFFFF" opacity="0.46" />
         </g>
 
-        <!-- 5th Bonus Gold Jewel Crystal -->
         <g id="hKvBonus" opacity="0" filter="url(#hGlowGold)">
-          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGold)" stroke="#fef9c3" stroke-width="1.5" />
-          <path d="M0 -6.5 L1.8 -1.8 L6.5 0 L1.8 1.8 L0 6.5 L-1.8 1.8 L-6.5 0 L-1.8 -1.8 Z" fill="#ffffff" opacity="0.92" />
+          <rect x="-20" y="-11.5" width="40" height="23" rx="7" fill="url(#hKvGold)" stroke="#FEF9C3" stroke-width="1.5" />
+          <path d="M0 -6.5 L1.8 -1.8 L6.5 0 L1.8 1.8 L0 6.5 L-1.8 1.8 L-6.5 0 L-1.8 -1.8 Z" fill="#FFFFFF" opacity="0.92" />
         </g>
       </g>
 
-      <!-- Floating Code Noise Cards (Pure SVG — guaranteed crisp & zero overlap!) -->
       <g id="hNoiseGroup">
         <g id="hNf0">
-          <rect x="-64" y="-14" width="128" height="28" rx="9" fill="#141926" fill-opacity="0.9" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-          <rect x="-53" y="-3.5" width="7" height="7" rx="2" fill="#60a5fa" />
-          <text x="-40" y="4" fill="#cbd5e1" font-family="monospace" font-size="10.5">auth/jwt.py · 18k</text>
+          <rect x="-64" y="-14" width="128" height="28" rx="9" fill="var(--chip-svg-bg)" stroke="var(--chip-svg-stroke)" stroke-width="1" />
+          <rect x="-53" y="-3.5" width="7" height="7" rx="2" fill="#60A5FA" />
+          <text x="-40" y="4" fill="var(--chip-svg-ink)" font-family="var(--mono)" font-size="10.5">auth/jwt.py · 18k</text>
         </g>
         <g id="hNf1">
-          <rect x="-66" y="-14" width="132" height="28" rx="9" fill="#141926" fill-opacity="0.9" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-          <rect x="-55" y="-3.5" width="7" height="7" rx="2" fill="#fbbf24" />
-          <text x="-42" y="4" fill="#cbd5e1" font-family="monospace" font-size="10.5">middleware · 14k</text>
+          <rect x="-66" y="-14" width="132" height="28" rx="9" fill="var(--chip-svg-bg)" stroke="var(--chip-svg-stroke)" stroke-width="1" />
+          <rect x="-55" y="-3.5" width="7" height="7" rx="2" fill="#FBBF24" />
+          <text x="-42" y="4" fill="var(--chip-svg-ink)" font-family="var(--mono)" font-size="10.5">middleware · 14k</text>
         </g>
         <g id="hNf2">
-          <rect x="-62" y="-14" width="124" height="28" rx="9" fill="#141926" fill-opacity="0.9" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-          <rect x="-51" y="-3.5" width="7" height="7" rx="2" fill="#a78bfa" />
-          <text x="-38" y="4" fill="#cbd5e1" font-family="monospace" font-size="10.5">session.py · 22k</text>
+          <rect x="-62" y="-14" width="124" height="28" rx="9" fill="var(--chip-svg-bg)" stroke="var(--chip-svg-stroke)" stroke-width="1" />
+          <rect x="-51" y="-3.5" width="7" height="7" rx="2" fill="#A78BFA" />
+          <text x="-38" y="4" fill="var(--chip-svg-ink)" font-family="var(--mono)" font-size="10.5">session.py · 22k</text>
         </g>
         <g id="hNf3">
-          <rect x="-60" y="-14" width="120" height="28" rx="9" fill="#141926" fill-opacity="0.9" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-          <rect x="-49" y="-3.5" width="7" height="7" rx="2" fill="#ff4769" />
-          <text x="-36" y="4" fill="#cbd5e1" font-family="monospace" font-size="10.5">diff +842 / -91</text>
+          <rect x="-60" y="-14" width="120" height="28" rx="9" fill="var(--chip-svg-bg)" stroke="var(--chip-svg-stroke)" stroke-width="1" />
+          <rect x="-49" y="-3.5" width="7" height="7" rx="2" fill="#FF4769" />
+          <text x="-36" y="4" fill="var(--chip-svg-ink)" font-family="var(--mono)" font-size="10.5">diff +842 / -91</text>
         </g>
         <g id="hNf4">
-          <rect x="-64" y="-14" width="128" height="28" rx="9" fill="#141926" fill-opacity="0.9" stroke="rgba(255,255,255,0.16)" stroke-width="1" />
-          <rect x="-53" y="-3.5" width="7" height="7" rx="2" fill="#34d399" />
-          <text x="-40" y="4" fill="#cbd5e1" font-family="monospace" font-size="10.5">trace.jsonl · 31k</text>
+          <rect x="-64" y="-14" width="128" height="28" rx="9" fill="var(--chip-svg-bg)" stroke="var(--chip-svg-stroke)" stroke-width="1" />
+          <rect x="-53" y="-3.5" width="7" height="7" rx="2" fill="#34D399" />
+          <text x="-40" y="4" fill="var(--chip-svg-ink)" font-family="var(--mono)" font-size="10.5">trace.jsonl · 31k</text>
         </g>
       </g>
 
-      <!-- Rolling Odometer Bill Card (Pure SVG — right column, ZERO overlap!) -->
       <g id="hBillCard" opacity="0">
-        <rect x="468" y="128" width="184" height="94" rx="16" fill="#3b0918" fill-opacity="0.95" stroke="#ff4769" stroke-width="1.6" filter="url(#hGlowCoral)" />
-        <text x="484" y="150" fill="#fda4af" font-family="monospace" font-size="10" font-weight="700">{hero.billTitle}</text>
-        <text x="636" y="150" text-anchor="end" fill="#fda4af" font-family="sans-serif" font-size="10" font-weight="700">🔥 {hero.billTag}</text>
-        <text id="hBillNum" x="484" y="184" fill="#fff1f2" font-family="monospace" font-size="27" font-weight="800">+$0.08</text>
-        <text id="hBillSub" x="484" y="206" fill="#fecdd3" font-family="monospace" font-size="10.5">6{hero.billSubSuffix}</text>
+        <rect x="480" y="128" width="188" height="96" rx="16" fill="#3B0918" fill-opacity="0.96" stroke="#FF4769" stroke-width="1.6" filter="url(#hGlowCoral)" />
+        <text x="496" y="150" fill="#FDA4AF" font-family="var(--mono)" font-size="10" font-weight="700">{hero.billTitle}</text>
+        <text x="652" y="150" text-anchor="end" fill="#FDA4AF" font-family="var(--sans)" font-size="10" font-weight="700">🔥 {hero.billTag}</text>
+        <text id="hBillNum" x="496" y="185" fill="#FFF1F2" font-family="var(--mono)" font-size="27" font-weight="800">+$0.08</text>
+        <text id="hBillSub" x="496" y="207" fill="#FECDD3" font-family="var(--mono)" font-size="10.5">6{hero.billSubSuffix}</text>
       </g>
 
-      <!-- Energy tether between 小A and 小O -->
-      <path id="hTether" d="M262 322 Q300 322 332 322" fill="none" stroke="#34d399" stroke-width="2.2" stroke-dasharray="5 8" stroke-linecap="round" opacity="0.45" />
+      <path id="hTether" d="M270 322 Q308 322 344 322" fill="none" stroke="var(--mint)" stroke-width="2.2" stroke-dasharray="5 8" stroke-linecap="round" opacity="0.45" />
 
-      <!-- Shadows -->
-      <ellipse id="hShA" cx="206" cy="376" rx="58" ry="10.5" fill="url(#hShGrad)" />
-      <ellipse id="hShO" cx="384" cy="376" rx="48" ry="9.5" fill="url(#hShGrad)" />
+      <ellipse id="hShA" cx="214" cy="378" rx="60" ry="11" fill="url(#hShGrad)" />
+      <ellipse id="hShO" cx="396" cy="378" rx="50" ry="10" fill="url(#hShGrad)" />
+      <circle id="hAuraA" cx="214" cy="316" r="96" fill="url(#hAuraWarm)" />
 
-      <!-- Aura behind 小A -->
-      <circle id="hAuraA" cx="206" cy="316" r="92" fill="url(#hAuraWarm)" />
-
-      <!-- 小A (Flagship Agent) -->
       <g id="hNodeA" style="cursor:pointer">
-        <path id="hAShape" d="M43 -108 C53 -108, 60 -100, 60 -90 L60 -18 C60 -7.5, 52.5 0, 42 0 C33 0, 26.5 -6, 25.4 -14.5 C17.2 -4.6, 4.6 1, -9.8 1 C-37 1, -58 -20.5, -58 -49.8 C-58 -79, -36.8 -100.5, -9 -100.5 C5.2 -100.5, 17.5 -94.4, 25.4 -85 L25.4 -86.5 C25.4 -96.8, 32.8 -108, 43 -108 Z" fill="url(#hAGrad)" />
+        <path id="hAShape" class="paper-safe-a" d="M43 -108 C53 -108, 60 -100, 60 -90 L60 -18 C60 -7.5, 52.5 0, 42 0 C33 0, 26.5 -6, 25.4 -14.5 C17.2 -4.6, 4.6 1, -9.8 1 C-37 1, -58 -20.5, -58 -49.8 C-58 -79, -36.8 -100.5, -9 -100.5 C5.2 -100.5, 17.5 -94.4, 25.4 -85 L25.4 -86.5 C25.4 -96.8, 32.8 -108, 43 -108 Z" fill="url(#hAGrad)" />
         <path d="M43 -108 C53 -108, 60 -100, 60 -90 L60 -18 C60 -7.5, 52.5 0, 42 0 C33 0, 26.5 -6, 25.4 -14.5 C17.2 -4.6, 4.6 1, -9.8 1 C-37 1, -58 -20.5, -58 -49.8 C-58 -79, -36.8 -100.5, -9 -100.5 C5.2 -100.5, 17.5 -94.4, 25.4 -85 L25.4 -86.5 C25.4 -96.8, 32.8 -108, 43 -108 Z" fill="url(#hARim)" />
         <path d="M-42 -64 C-37.8 -84, -22.8 -93, -3.5 -92" fill="none" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round" opacity="0.86" />
         <circle cx="-44" cy="-52" r="3.2" fill="#FFFFFF" opacity="0.72" />
@@ -291,28 +253,26 @@ const stageConfig = JSON.stringify({
             <path d="M-1 -50 Q6 -60 13 -50" fill="none" stroke="#171923" stroke-width="3.8" stroke-linecap="round" />
           </g>
           <g id="hEyesAConfused" opacity="0">
-            <circle cx="-19" cy="-52" r="10.2" fill="#FFFFFF" stroke="#0f172a" stroke-width="2.8" />
-            <circle cx="-19" cy="-52" r="3.3" fill="#0f172a" />
-            <circle cx="6" cy="-52" r="10.2" fill="#FFFFFF" stroke="#0f172a" stroke-width="2.8" />
-            <circle cx="6" cy="-52" r="3.3" fill="#0f172a" />
+            <circle cx="-19" cy="-52" r="10.2" fill="#FFFFFF" stroke="#0F172A" stroke-width="2.8" />
+            <circle cx="-19" cy="-52" r="3.3" fill="#0F172A" />
+            <circle cx="6" cy="-52" r="10.2" fill="#FFFFFF" stroke="#0F172A" stroke-width="2.8" />
+            <circle cx="6" cy="-52" r="3.3" fill="#0F172A" />
           </g>
           <path id="hMouthA" d="M-12 -35.5 Q-6.5 -30 -1 -35.5" fill="none" stroke="#171923" stroke-width="3.2" stroke-linecap="round" opacity="0.8" />
         </g>
 
-        <!-- Comic Amnesia Bubble -->
         <g id="hAmnesia" opacity="0">
-          <path d="M-40 -174 H48 A17 17 0 0 1 65 -157 V-141 A17 17 0 0 1 48 -124 H8 L-4 -112 L-10 -124 H-40 A17 17 0 0 1 -57 -141 V-157 A17 17 0 0 1 -40 -174 Z" fill="#0c1929" stroke="#38bdf8" stroke-width="2.2" filter="url(#hGlowIce)" />
-          <g transform="translate(-32, -149)" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round">
+          <path d="M-40 -174 H48 A17 17 0 0 1 65 -157 V-141 A17 17 0 0 1 48 -124 H8 L-4 -112 L-10 -124 H-40 A17 17 0 0 1 -57 -141 V-157 A17 17 0 0 1 -40 -174 Z" fill="#0C1929" stroke="#38BDF8" stroke-width="2.2" filter="url(#hGlowIce)" />
+          <g transform="translate(-32, -149)" stroke="#7DD3FC" stroke-width="2" stroke-linecap="round">
             <line x1="0" y1="-9" x2="0" y2="9" />
             <line x1="-7.8" y1="-4.5" x2="7.8" y2="4.5" />
             <line x1="-7.8" y1="4.5" x2="7.8" y2="-4.5" />
-            <circle cx="0" cy="0" r="2" fill="#e0f2fe" stroke="none" />
+            <circle cx="0" cy="0" r="2" fill="#E0F2FE" stroke="none" />
           </g>
-          <text x="16" y="-143.5" text-anchor="middle" fill="#e0f2fe" font-family="Inter, PingFang SC, sans-serif" font-size="14.5" font-weight="800">{hero.amnesiaText}</text>
+          <text x="16" y="-143.5" text-anchor="middle" fill="#E0F2FE" font-family="var(--sans)" font-size="14.5" font-weight="800">{hero.amnesiaText}</text>
         </g>
       </g>
 
-      <!-- Mini O Clones -->
       <g id="hMini1" opacity="0">
         <circle cx="0" cy="-21" r="21" fill="url(#hOGrad)" filter="url(#hGlowCoral)" />
         <circle cx="0" cy="-21" r="21" fill="url(#hOSub)" />
@@ -332,13 +292,11 @@ const stageConfig = JSON.stringify({
         <circle cx="5.8" cy="-20" r="1.1" fill="#FFF" />
       </g>
 
-      <!-- Verified Capsule -->
       <g id="hCapsule" opacity="0" filter="url(#hGlowMint)">
-        <rect x="-60" y="-16" width="120" height="32" rx="16" fill="#064e3b" stroke="#34d399" stroke-width="2.2" />
-        <text x="0" y="4.5" text-anchor="middle" fill="#ecfdf5" font-family="monospace" font-size="12" font-weight="700">{hero.capsuleText}</text>
+        <rect x="-64" y="-16" width="128" height="32" rx="16" fill="#064E3B" stroke="#34D399" stroke-width="2.2" />
+        <text x="0" y="4.5" text-anchor="middle" fill="#ECFDF5" font-family="var(--mono)" font-size="11.5" font-weight="700">{hero.capsuleText}</text>
       </g>
 
-      <!-- 小O (Bouncy Offload Worker) -->
       <g id="hNodeO" style="cursor:grab">
         <g id="hAhogeO" filter="url(#hGlowGold)">
           <path d="M-2 -98 C1 -112, 10 -120, 19 -124 C14 -114, 15.5 -110, 22 -111 C13 -104, 8.5 -100, 4.5 -95 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="1" stroke-linejoin="round" />
@@ -370,14 +328,5 @@ const stageConfig = JSON.stringify({
     </svg>
 
     <canvas id="heroFx" class="hero-fx" aria-hidden="true"></canvas>
-    <div class="hero-drag-hint" id="heroDragHint">{hero.dragHint}</div>
-  </div>
-
-  <div class="hero-controls">
-    <div class="hero-play-group">
-      <button type="button" class="hero-play-btn" data-hero-mode="offload">{hero.btnOffload}</button>
-      <button type="button" class="hero-play-btn danger" data-hero-mode="break">{hero.btnSwitch}</button>
-    </div>
-    <div class="hero-receipt" id="heroReceipt">{hero.receiptIdle}</div>
   </div>
 </div>

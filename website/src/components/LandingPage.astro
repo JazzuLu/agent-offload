@@ -21,6 +21,7 @@ const docsHref = isZh ? '/zh/docs/' : '/docs/';
 const quickstartHref = isZh ? '/zh/docs/quickstart/' : '/docs/quickstart/';
 const archDocsHref = isZh ? '/zh/docs/architecture/' : '/docs/architecture/';
 const matrixDocsHref = isZh ? '/zh/docs/matrix/' : '/docs/matrix/';
+const guardDocsHref = isZh ? '/zh/docs/guardrails/' : '/docs/guardrails/';
 const changelogHref = isZh ? '/zh/docs/changelog/' : '/docs/changelog/';
 const pluginsHref = isZh ? '/zh/plugins/' : '/plugins/';
 const dashImg = isZh ? '/assets/dashboard-zh.png' : '/assets/dashboard.png';
@@ -65,7 +66,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>{copy.hero.metaTitle}</title>
     <meta name="description" content={copy.hero.metaDesc} />
-    <meta name="theme-color" content="#07080B" />
+    <meta name="theme-color" content="#06080D" />
     <link rel="canonical" href={canonicalUrl} />
     <link rel="alternate" hreflang="en" href={`${origin}/`} />
     <link rel="alternate" hreflang="zh-CN" href={`${origin}/zh/`} />
@@ -87,7 +88,7 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Serif:ital,wght@0,600;1,600&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
     <script type="application/ld+json" set:html={safeJson(softwareLd)} />
@@ -96,74 +97,54 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
       (() => {
         try {
           const saved = localStorage.getItem('ao-theme') || localStorage.getItem('starlight-theme');
-          if (saved === 'light' || saved === 'dark') {
-            document.documentElement.dataset.theme = saved;
-          } else {
-            document.documentElement.dataset.theme = 'dark';
-          }
+          document.documentElement.dataset.theme = saved === 'light' ? 'light' : 'dark';
         } catch (_) {}
       })();
     </script>
   </head>
   <body>
-    <canvas id="aoRippleBg" class="ao-ripple-bg" aria-hidden="true"></canvas>
-
-    <!-- Sticky Glass Topbar -->
+    <!-- Minimal Transparent Topbar (Zero Neon Sticker Boxes) -->
     <header class="ao-top">
       <div class="ao-inner ao-top-in">
         <a class="ao-brand" href={isZh ? '/zh/' : '/'} aria-label="agent-offload">
           <span class="ao-brand-mark" aria-hidden="true">
-            <svg viewBox="0 0 96 56" width="54" height="32">
+            <!-- Bare iconic 3D 小A + 小O silhouette (no heavy box around it!) -->
+            <svg viewBox="0 0 92 52" width="46" height="26">
               <defs>
-                <linearGradient id="navLogoBg" x1="0" y1="0" x2="96" y2="56" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#192030" />
-                  <stop offset="100%" stop-color="#0B0E16" />
-                </linearGradient>
-                <linearGradient id="navLogoRim" x1="0" y1="0" x2="96" y2="56" gradientUnits="userSpaceOnUse">
-                  <stop offset="0%" stop-color="#34D399" stop-opacity="0.72" />
-                  <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.22" />
-                  <stop offset="100%" stop-color="#FF4769" stop-opacity="0.72" />
-                </linearGradient>
-                <radialGradient id="navLogoA" cx="32%" cy="22%" r="76%">
+                <radialGradient id="navBareA" cx="32%" cy="22%" r="76%">
                   <stop offset="0%" stop-color="#FFFFFF" />
-                  <stop offset="55%" stop-color="#F2EFE8" />
+                  <stop offset="56%" stop-color="#F2EFE8" />
                   <stop offset="100%" stop-color="#C8C2B4" />
                 </radialGradient>
-                <radialGradient id="navLogoO" cx="32%" cy="24%" r="74%">
+                <radialGradient id="navBareO" cx="32%" cy="24%" r="74%">
                   <stop offset="0%" stop-color="#FFABB9" />
                   <stop offset="36%" stop-color="#FF4769" />
                   <stop offset="100%" stop-color="#9A0B26" />
                 </radialGradient>
               </defs>
-              <rect x="1.5" y="1.5" width="93" height="53" rx="15" fill="url(#navLogoBg)" stroke="url(#navLogoRim)" stroke-width="1.6" />
-              <ellipse cx="30" cy="46.5" rx="16" ry="3.2" fill="#34D399" opacity="0.22" />
-              <ellipse cx="69" cy="46.5" rx="15" ry="3.2" fill="#FF4769" opacity="0.25" />
-              <!-- 3D Porcelain 小A -->
               <g class="mini-a">
                 <path
-                  d="M42.5 13 C45.8 13, 48 15.2, 48 18.4 L48 40 C48 43, 45.6 45.2, 42.4 45.2 C39.5 45.2, 37.3 43.3, 36.9 40.8 C34.1 43.9, 30 45.8, 25.2 45.8 C16.4 45.8, 10 39.2, 10 30 C10 20.8, 16.6 14, 25.5 14 C30.1 14, 34.1 15.8, 36.9 18.8 L36.9 18.2 C36.9 15.2, 39.2 13, 42.5 13 Z"
-                  fill="url(#navLogoA)"
+                  class="paper-safe-a"
+                  d="M36 10 C39.6 10, 42 12.4, 42 16 L42 39.5 C42 42.8, 39.4 45.2, 35.8 45.2 C32.6 45.2, 30.2 43.2, 29.8 40.4 C26.8 43.8, 22.3 45.8, 17 45.8 C7.5 45.8, 0.5 38.6, 0.5 28.6 C0.5 18.6, 7.6 11.2, 17.4 11.2 C22.4 11.2, 26.8 13.2, 29.8 16.4 L29.8 15.8 C29.8 12.5, 32.4 10, 36 10 Z"
+                  fill="url(#navBareA)"
                 />
-                <path d="M15.4 25 C17 19.6, 21.8 16.8, 27.6 17.2" fill="none" stroke="#FFFFFF" stroke-width="2.2" stroke-linecap="round" opacity="0.88" />
-                <rect x="20.4" y="25.6" width="3.7" height="7.6" rx="1.85" fill="#171923" />
-                <rect x="28.6" y="25.6" width="3.7" height="7.6" rx="1.85" fill="#171923" />
-                <circle cx="21.6" cy="27.6" r="1.2" fill="#FFFFFF" />
-                <circle cx="29.8" cy="27.6" r="1.2" fill="#FFFFFF" />
+                <rect x="12.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923" />
+                <rect x="21.2" y="23.8" width="4" height="8.2" rx="2" fill="#171923" />
+                <circle cx="13.5" cy="26" r="1.3" fill="#FFFFFF" />
+                <circle cx="22.5" cy="26" r="1.3" fill="#FFFFFF" />
               </g>
-              <!-- 3D Jelly 小O + Golden Lightning Sprout -->
               <g class="mini-o">
-                <path class="mini-sprout" d="M68 13.8 C69 9.2, 72.4 6.5, 76 4.8 C74 8.6, 74.8 10.1, 77.6 9.8 C74.4 12.4, 71.8 14, 70.3 15.8 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.6" stroke-linejoin="round" />
-                <circle cx="69" cy="30.5" r="15.8" fill="url(#navLogoO)" />
-                <ellipse cx="63.2" cy="21.4" rx="6" ry="3.2" transform="rotate(-26 63.2 21.4)" fill="#FFFFFF" opacity="0.52" />
-                <rect x="62.2" y="26" width="3.9" height="8" rx="1.95" fill="#180D14" />
-                <rect x="71.4" y="26" width="3.9" height="8" rx="1.95" fill="#180D14" />
-                <circle cx="63.5" cy="28" r="1.25" fill="#FFFFFF" />
-                <circle cx="72.7" cy="28" r="1.25" fill="#FFFFFF" />
+                <path class="mini-sprout" d="M68 11.5 C69.2 6.5, 72.8 3.6, 76.8 1.8 C74.6 6, 75.5 7.5, 78.6 7.2 C75.2 10.2, 72.2 12, 70.6 13.8 Z" fill="#FDE047" />
+                <circle cx="69.5" cy="29.5" r="17.2" fill="url(#navBareO)" />
+                <ellipse cx="63" cy="19.6" rx="6.6" ry="3.5" transform="rotate(-26 63 19.6)" fill="#FFFFFF" opacity="0.52" />
+                <rect x="62" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14" />
+                <rect x="72" y="24.6" width="4.2" height="8.6" rx="2.1" fill="#180D14" />
+                <circle cx="63.4" cy="26.8" r="1.35" fill="#FFFFFF" />
+                <circle cx="73.4" cy="26.8" r="1.35" fill="#FFFFFF" />
               </g>
             </svg>
           </span>
           <span class="ao-brand-word">agent-offload</span>
-          <span class="ao-ver">v{ssot.version}</span>
         </a>
 
         <nav class="ao-nav" aria-label="Main navigation">
@@ -175,19 +156,22 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
         </nav>
 
         <div class="ao-nav-side">
-          <a class="ao-icon-btn" href={altLangHref} hreflang={isZh ? 'en' : 'zh-CN'}>{copy.nav.langSwitch}</a>
-          <button type="button" class="ao-icon-btn" id="aoThemeToggle" aria-label={copy.nav.themeAria} title={copy.nav.themeAria}>◐</button>
+          <a class="ao-plain-btn" href={altLangHref} hreflang={isZh ? 'en' : 'zh-CN'}>{copy.nav.langSwitch}</a>
+          <button type="button" class="ao-plain-btn ao-theme-btn" id="aoThemeToggle" aria-label={copy.nav.themeAria} title={copy.nav.themeAria}>◐</button>
           <a
-            class="ao-icon-btn ao-gh-desktop"
+            class="ao-gh-pill ao-gh-desktop"
             href="https://github.com/JazzuLu/agent-offload"
             target="_blank"
             rel="noopener noreferrer"
           >
-            GitHub ↗
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.1.78-.25.78-.55 0-.27-.01-1.17-.02-2.12-3.2.7-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.36.96.1-.75.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.25.45-2.28 1.19-3.08-.12-.29-.52-1.47.11-3.06 0 0 .97-.31 3.17 1.18a11.02 11.02 0 0 1 5.78 0c2.2-1.49 3.17-1.18 3.17-1.18.63 1.59.23 2.77.11 3.06.74.8 1.19 1.83 1.19 3.08 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.66.79.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
+            </svg>
+            <span>GitHub</span>
           </a>
           <button
             type="button"
-            class="ao-icon-btn ao-burger"
+            class="ao-plain-btn ao-burger"
             id="aoBurger"
             aria-label={copy.nav.menuAria}
             aria-expanded="false"
@@ -208,27 +192,12 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
     </header>
 
     <main>
-      <!-- Section 1: HERO (Unified Field Reaction + Live 小A & 小O Physics) -->
+      <!-- SECTION 1: 100svh FRAMELESS GRAVITY-MESH HERO -->
       <section class="ao-hero" id="heroSection" data-atmo="warm">
-        <div class="ao-hero-glow" aria-hidden="true"></div>
+        <canvas id="aoHeroMesh" class="ao-gravity-mesh" aria-hidden="true"></canvas>
+
         <div class="ao-inner ao-hero-grid">
           <div class="ao-hero-copy">
-            <div class="ao-eyebrow">
-              <span class="ao-eyebrow-dot" aria-hidden="true"></span>
-              <span>
-                {copy.hero.eyebrowPrefix}
-                <strong
-                  class="ao-eyebrow-kv"
-                  id="heroEyebrowKv"
-                  data-warm={copy.hero.eyebrowKvWarm}
-                  data-cold={copy.hero.eyebrowKvCold}
-                >
-                  {copy.hero.eyebrowKvWarm}
-                </strong>
-                {copy.hero.eyebrowSuffix}
-              </span>
-            </div>
-
             <h1 class="ao-h1">
               {copy.hero.h1Line1}
               <span class="ao-h1-accent">{copy.hero.h1Accent}</span>
@@ -238,73 +207,71 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
             <div class="ao-cta-row">
               <a class="ao-btn primary" href="#start">{copy.hero.ctaPrimary} →</a>
-              <div class="ao-copy-pill">
+              <div class="ao-cmd-pill">
                 <code><span class="sigil">$</span>{copy.hero.cliCmd}</code>
                 <button
                   type="button"
-                  class="ao-copy-btn"
+                  class="ao-copy-icon"
                   data-copy={copy.hero.cliCmd}
                   data-done={copy.hero.copyDone}
                   aria-label={copy.hero.copyAria}
+                  title={copy.hero.copyAria}
                 >
-                  {copy.hero.copyAria}
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <rect x="9" y="9" width="13" height="13" rx="2" />
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+                  </svg>
                 </button>
               </div>
             </div>
 
-            <a class="ao-hero-sublink" href={docsHref}>{copy.hero.docsLink} →</a>
+            <!-- Whisper-quiet Live Stage Triggers (Kalino-style subtle bottom-left controls) -->
+            <div class="ao-hero-playbar">
+              <div class="ao-hero-play-pills">
+                <button type="button" class="hero-play-btn" data-hero-mode="offload">{copy.hero.btnOffload}</button>
+                <button type="button" class="hero-play-btn danger" data-hero-mode="break">{copy.hero.btnSwitch}</button>
+                <button
+                  type="button"
+                  class="hero-sound-btn"
+                  id="heroSoundBtn"
+                  aria-label={copy.hero.soundOff}
+                  title={copy.hero.soundOff}
+                >
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                    <line class="snd-mute" x1="23" y1="9" x2="17" y2="15" />
+                    <line class="snd-mute" x1="17" y1="9" x2="23" y2="15" />
+                    <path class="snd-wave" d="M15.54 8.46a5 5 0 0 1 0 7.07" opacity="0" />
+                    <path class="snd-wave" d="M19.07 4.93a10 10 0 0 1 0 14.14" opacity="0" />
+                  </svg>
+                </button>
+              </div>
+              <div class="hero-telemetry-line">
+                <span class="hero-tel-dot" aria-hidden="true"></span>
+                <span id="heroReceipt">{copy.hero.receiptIdle}</span>
+              </div>
+            </div>
           </div>
 
           <HeroTheater hero={copy.hero} />
         </div>
-
-        <!-- Living Scroll Cue (normal flow, zero overlap across all viewports) -->
-        <div class="ao-hero-cue-wrap">
-          <a class="ao-scroll-cue" href="#scenes" aria-label={copy.hero.scrollCue}>
-            <span class="ao-cue-orb" aria-hidden="true"></span>
-            <span class="ao-cue-text">{copy.hero.scrollCue}</span>
-            <svg class="ao-cue-chev" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M3.5 6.25L8 10.75L12.5 6.25" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-          </a>
-        </div>
       </section>
 
-      <!-- Story Conduit 1 -> 2 (Hero to Scenes Theater) -->
-      <div class="ao-conduit ao-conduit-12" id="conduitHeroScenes" aria-hidden="true">
-        <svg viewBox="0 0 320 72" preserveAspectRatio="none">
-          <path class="conduit-track" d="M160 0 C160 28, 160 44, 160 72" fill="none" stroke-width="2" />
-          <path class="conduit-glow" id="conduitPath12" d="M160 0 C160 28, 160 44, 160 72" fill="none" stroke-width="3" stroke-linecap="round" />
-          <circle class="conduit-dot" id="conduitDot12" cx="160" cy="36" r="4.5" />
-        </svg>
-      </div>
+      <!-- SECTION 2: FRAMELESS FULL-WIDTH 4-ACT LIVE MICRO-FILM THEATER -->
+      <ScenesTheater scenes={copy.scenes} dashImg={dashImg} isZh={isZh} copyAria={copy.hero.copyAria} copyDone={copy.hero.copyDone} />
 
-      <!-- Section 2: 4-Act Interactive Scenes Theater -->
-      <ScenesTheater scenes={copy.scenes} dashImg={dashImg} isZh={isZh} />
+      <!-- SECTION 3: EDITORIAL CORE ARCHITECTURE (01 Frameless 2x2 + 02 Mechanical Guardrails) -->
+      <ArchitectureStage
+        routing={copy.routing}
+        archDocsHref={archDocsHref}
+        matrixDocsHref={matrixDocsHref}
+        guardDocsHref={guardDocsHref}
+      />
 
-      <!-- Story Conduit 2 -> 3 (Scenes split into Brain Q2 + Offload Q4) -->
-      <div class="ao-conduit ao-conduit-23" id="conduitScenesArch" aria-hidden="true">
-        <svg viewBox="0 0 640 84" preserveAspectRatio="xMidYMid meet">
-          <path class="conduit-track" d="M320 0 C320 40, 172 34, 172 84" fill="none" stroke-width="1.8" />
-          <path class="conduit-track" d="M320 0 C320 40, 468 34, 468 84" fill="none" stroke-width="1.8" />
-          <path class="conduit-glow mint" id="conduitPath23A" d="M320 0 C320 40, 172 34, 172 84" fill="none" stroke-width="2.8" stroke-linecap="round" />
-          <path class="conduit-glow coral" id="conduitPath23O" d="M320 0 C320 40, 468 34, 468 84" fill="none" stroke-width="2.8" stroke-linecap="round" />
-          <g class="conduit-pills">
-            <rect x="74" y="42" width="132" height="24" rx="12" class="conduit-pill-bg mint" />
-            <text x="140" y="57.5" text-anchor="middle" class="conduit-pill-txt mint">{copy.story.splitBrain}</text>
-            <rect x="434" y="42" width="132" height="24" rx="12" class="conduit-pill-bg coral" />
-            <text x="500" y="57.5" text-anchor="middle" class="conduit-pill-txt coral">{copy.story.splitWorker}</text>
-          </g>
-        </svg>
-      </div>
-
-      <!-- Section 3: Exclusive Interactive 2x2 Routing Matrix -->
-      <ArchitectureStage routing={copy.routing} archDocsHref={archDocsHref} matrixDocsHref={matrixDocsHref} />
-
-      <!-- Section 4: Any Brain x Any Worker Interactive Orbit -->
+      <!-- SECTION 4: TRUE 3D PERSPECTIVE ELLIPTICAL ORBIT -->
       <EcosystemOrbit ecosystem={copy.ecosystem} copyAria={copy.hero.copyAria} copyDone={copy.hero.copyDone} />
 
-      <!-- Section 5: Sleeping 小A & 小O Closing CTA -->
+      <!-- SECTION 5: EMOTIONAL GRAVITY-MESH FINALE -->
       <ClosingCta
         closing={copy.closing}
         quickstartHref={quickstartHref}
@@ -316,58 +283,60 @@ const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
 
     <footer class="ao-foot">
       <div class="ao-inner ao-foot-in">
-        <span>{copy.closing.footerNote}</span>
+        <a class="ao-foot-brand" href={isZh ? '/zh/' : '/'}>
+          <svg viewBox="0 0 92 52" width="32" height="18" aria-hidden="true">
+            <path class="paper-safe-a" d="M36 10 C39.6 10, 42 12.4, 42 16 L42 39.5 C42 42.8, 39.4 45.2, 35.8 45.2 C32.6 45.2, 30.2 43.2, 29.8 40.4 C26.8 43.8, 22.3 45.8, 17 45.8 C7.5 45.8, 0.5 38.6, 0.5 28.6 C0.5 18.6, 7.6 11.2, 17.4 11.2 C22.4 11.2, 26.8 13.2, 29.8 16.4 L29.8 15.8 C29.8 12.5, 32.4 10, 36 10 Z" fill="#EFECE6" />
+            <circle cx="69.5" cy="29.5" r="17.2" fill="#FF4769" />
+            <path d="M68 11.5 C69.2 6.5, 72.8 3.6, 76.8 1.8 C74.6 6, 75.5 7.5, 78.6 7.2 C75.2 10.2, 72.2 12, 70.6 13.8 Z" fill="#FDE047" />
+          </svg>
+          <span>agent-offload</span>
+        </a>
         <nav aria-label="Footer links">
           <a href={docsHref}>{copy.closing.footerDocs}</a>
           <a href={pluginsHref}>{copy.closing.footerPlugins}</a>
           <a href={changelogHref}>{copy.closing.footerChangelog}</a>
           <a href="/llms.txt">llms.txt</a>
-          <a href="/llms-full.txt">llms-full.txt</a>
-          <a href="/sitemap-index.xml">sitemap</a>
           <a href="https://github.com/JazzuLu/agent-offload" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
       </div>
     </footer>
 
-    <!-- Desktop Cross-Screen Story Traveler (mounted on body, z-index 40, pointer-events: none) -->
-    <div class="ao-story-traveler" id="aoStoryTraveler" aria-hidden="true">
-      <div class="traveler-actor" id="travelerActor">
-        <div class="traveler-tag" id="travelerTag">{copy.story.leapTag}</div>
-        <svg viewBox="0 0 112 118" width="76" height="80">
+    <!-- Choice-A True Single-Entity Handoff Layer (mounted on body, zero speech bubble, real Canvas stardust!) -->
+    <div class="ao-single-actor-layer" id="aoSingleActorLayer" aria-hidden="true">
+      <canvas id="aoHandoffFx" class="handoff-fx"></canvas>
+      <div class="handoff-o" id="aoSingleO">
+        <svg viewBox="0 0 112 118" width="92" height="96">
           <defs>
-            <radialGradient id="storyOGrad" cx="32%" cy="24%" r="74%">
+            <radialGradient id="handoffOGrad" cx="32%" cy="24%" r="74%">
               <stop offset="0%" stop-color="#FFABB9" />
-              <stop offset="32%" stop-color="#FF4769" />
+              <stop offset="30%" stop-color="#FF4769" />
               <stop offset="72%" stop-color="#DA1B40" />
               <stop offset="100%" stop-color="#8B0922" />
             </radialGradient>
-            <radialGradient id="storyOSub" cx="56%" cy="90%" r="50%">
-              <stop offset="0%" stop-color="#FFA8BE" stop-opacity="0.65" />
+            <radialGradient id="handoffOSub" cx="56%" cy="90%" r="50%">
+              <stop offset="0%" stop-color="#FFA8BE" stop-opacity="0.62" />
               <stop offset="100%" stop-color="#FFA8BE" stop-opacity="0" />
             </radialGradient>
-            <filter id="storyOGlow" x="-45%" y="-45%" width="190%" height="190%">
-              <feGaussianBlur stdDeviation="5" result="b" />
+            <filter id="handoffOGlow" x="-45%" y="-45%" width="190%" height="190%">
+              <feGaussianBlur stdDeviation="5.5" result="b" />
               <feMerge><feMergeNode in="b" /><feMergeNode in="SourceGraphic" /></feMerge>
             </filter>
           </defs>
-          <!-- Golden sparkle trail dots -->
-          <circle class="traveler-spark s1" cx="22" cy="24" r="3.4" fill="#FDE047" />
-          <circle class="traveler-spark s2" cx="88" cy="26" r="2.6" fill="#6EE7B7" />
-          <circle class="traveler-spark s3" cx="28" cy="94" r="2.2" fill="#FDA4AF" />
-          <g id="travelerBody" filter="url(#storyOGlow)">
-            <path d="M55 24 C57 14, 64 8, 71 5 C67 13, 68 16, 73 15 C66 20, 62 24, 59 28 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.8" stroke-linejoin="round" />
-            <circle cx="56" cy="60" r="34" fill="url(#storyOGrad)" />
-            <circle cx="56" cy="60" r="34" fill="url(#storyOSub)" />
-            <ellipse cx="44" cy="40" rx="13" ry="7" transform="rotate(-26 44 40)" fill="#FFFFFF" opacity="0.52" />
-            <ellipse cx="37" cy="68" rx="5.4" ry="3" fill="#FFF1F2" opacity="0.45" />
-            <ellipse cx="75" cy="68" rx="5.4" ry="3" fill="#FFF1F2" opacity="0.45" />
-            <rect x="42" y="49" width="8" height="16" rx="4" fill="#180D14" />
-            <rect x="62" y="49" width="8" height="16" rx="4" fill="#180D14" />
-            <circle cx="44.8" cy="53.4" r="2.5" fill="#FFFFFF" />
-            <circle cx="64.8" cy="53.4" r="2.5" fill="#FFFFFF" />
-            <circle cx="47.4" cy="60.4" r="1.2" fill="#FEF08A" />
-            <circle cx="67.4" cy="60.4" r="1.2" fill="#FEF08A" />
-            <path d="M51 70 Q56 75 61 70" fill="none" stroke="#180D14" stroke-width="2.6" stroke-linecap="round" />
+          <g filter="url(#handoffOGlow)">
+            <path d="M55 24 C57 13, 64 7, 72 4 C68 12.5, 69 15.5, 74.5 14.8 C67 20, 62.5 24, 59.5 28 Z" fill="#FDE047" stroke="#FEF9C3" stroke-width="0.8" stroke-linejoin="round" />
+            <circle cx="56" cy="62" r="36" fill="url(#handoffOGrad)" />
+            <circle cx="56" cy="62" r="36" fill="url(#handoffOSub)" />
+            <circle cx="56" cy="62" r="27" fill="none" stroke="#FFF1F2" stroke-width="1.6" opacity="0.22" />
+            <ellipse cx="43.5" cy="41" rx="14" ry="7.6" transform="rotate(-26 43.5 41)" fill="#FFFFFF" opacity="0.52" />
+            <ellipse cx="36" cy="70" rx="5.8" ry="3.2" fill="#FFF1F2" opacity="0.44" />
+            <ellipse cx="76" cy="70" rx="5.8" ry="3.2" fill="#FFF1F2" opacity="0.44" />
+            <rect x="41.5" y="50" width="8.6" height="17" rx="4.3" fill="#180D14" />
+            <rect x="62" y="50" width="8.6" height="17" rx="4.3" fill="#180D14" />
+            <circle cx="44.4" cy="54.6" r="2.6" fill="#FFFFFF" />
+            <circle cx="64.9" cy="54.6" r="2.6" fill="#FFFFFF" />
+            <circle cx="47.2" cy="62.2" r="1.25" fill="#FEF08A" />
+            <circle cx="67.7" cy="62.2" r="1.25" fill="#FEF08A" />
+            <path d="M51 72 Q56 77 61 72" fill="none" stroke="#180D14" stroke-width="2.6" stroke-linecap="round" />
           </g>
         </svg>
       </div>
