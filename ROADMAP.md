@@ -246,6 +246,38 @@
 
 - [x] **Pure CSS Progress Bars, Custom Popover Menus, Plugin Chips & Global Tooltips (`#259`, PR #260)**: eliminated stretched SVGs and raw native `<select>` dropdowns in `scripts/ui.py`, added live-count Plugin category chips + 3-way preset segmented control, unified `32px` control heights, single-line Audit rows, safe inline `<code>` rendering, Drawer copy buttons, plain-language copy, and viewport-clamped `?` Tooltips
 
+---
+
+## Shipped · v2.8.0 — "Living Gravity Portal v5 & Single-Instance Auto-Start Local UI" ✅
+
+- [x] **Living Gravity Portal v5 & Local UI Daemon (`#269`, `#270`, PRs #269, #271)**: unified `agentoffload.dev` v5 Living Gravity Theater + Marketplace/Docs, upgraded local dashboard visual system, and added zero-dep single-instance detached `ui_service` (`ui_daemon.json`, idle watchdog, `/api/health`, `/api/ui/prefs`, `/api/ui/stop`)
+
+---
+
+## Planned · v2.9.0 — "Local Web UI Interactive Control Plane & Mobile Redesign"
+
+*Goal: Upgrade the local `127.0.0.1:8765` dashboard from a passive ledger into a human-first Control Plane across desktop and `<640px` mobile / IDE narrow side-panels (`docs/specs/local-ui-control-plane.md`).*
+
+- [ ] **5-Tab Control Plane, Model Switching, 👍/👎 Scoring Loop & Mobile Redesign (`#273`, `p1`)**: `Overview / Models & Routing / Activity / Plugins / System` 5-tab IA, Overview Action Center + `hook_observed_direct_ratio` + per-model/per-repo breakdown + 3-step empty-state onboarding, Role Pool primary/reorder/bind/2s smoke probe + `quality_demotion` switch, Empirical Scorecard + Reset/Unblock, Route Groups + Scenes Catalog, inline/drawer 👍/👎 user feedback loop, and `<640px` mobile bottom-bar / card-list / bottom-sheet / `44px` touch redesign
+
+---
+
+## Planned · v3.0.0 — "Local/Remote Dual-Mode Web UI & Full Configuration Center"
+
+*Goal: Unlock safe remote/mobile access to the local dashboard with context-aware privilege gating (inspired by Magpie) and complete visual configuration coverage.*
+
+- [ ] **Local vs Remote Dual-Mode Web UI & Dynamic Privilege Gating**: loopback-only by default; opt-in `--lan` / `--tls-cert` / high-entropy `AGENT_OFFLOAD_WEB_KEY` / reverse-proxy `AGENT_OFFLOAD_WEB_URL` + mobile direct link & key rotation; automatic privilege lock on high-risk host/security mutations when accessed remotely
+- [ ] **Full Backend, Policy, Budget & Diagnostics Workbench**: API/ACP/Custom backend setup (env-only secrets, 6-tier RO matrix badges), read-only Playground / A-B smoke compare, multi-workspace `guard_policy` & `exempt_read/edit_globs` + `stall_guard`/cooldown/budget editors, live `doctor` panel, `clarification` in-UI resume, plugin billing/trust filters & Layer-2 ratings, and Update Snooze
+
+---
+
+## Planned · v3.1.0 — "Bidirectional Remote CLI Peer Offload & Ecosystem Polish"
+
+*Goal: Enable symmetric peer-to-peer CLI worker offloading across user-owned machines without exporting accounts, cookies, or provider credentials.*
+
+- [ ] **Bidirectional Peer-to-Peer Remote CLI Offload (L1 Stateless MVP → L2 Patch)**: opt-in `offload.py serve` (capability allowlist, per-peer quota, flagship block) + symmetric `backend="remote"` / `peer:<id>` consumer integrated into `role_pool`, `routing_scores`, outage fallback, and Web UI Peer cards
+- [ ] **Council Visual Diff, Host Setup Builder & Storage Hygiene**: multi-role Council verdict comparison, 4-host live status + interactive `init-host` command builder, trace/session storage cleanup + sanitized config export/rollback, `Cmd+K` palette, and shareable sanitized ROI card
+
 ## Next · Deferred Backlog
   - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 

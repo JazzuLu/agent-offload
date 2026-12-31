@@ -1096,5 +1096,256 @@ class LocalDashboardDaemonTests(unittest.TestCase):
             self.assertIn(token, html_doc)
 
 
+class ControlPlaneAndMobileUiTests(unittest.TestCase):
+    """v2.9 Interactive Control Plane API, security gates, snapshot enrichment & mobile markup tests."""
+
+    def test_snapshot_includes_v29_control_plane_fields(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            st = root / "state"
+            cfg_dir = root / "cfg"
+            st.mkdir()
+            cfg_dir.mkdir()
+            cfg = {
+                "backends": {"gemini": {"worker_model": "gemini-2.5-flash"}},
+                "role_pool": {"worker": [{"backend": "gemini", "model": "gemini-2.5-flash"}]},
+                "fallback": {"quality_demotion": "auto_same_tier"},
+            }
+            (cfg_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+            ev = {
+                "event": "run",
+                "run_id": "run-abc123",
+                "ts": time.time(),
+                "cwd_name": "demo-repo",
+                "scene": "research",
+                "backend": "gemini",
+                "model": "gemini-2.5-flash",
+                "outcome": "ok",
+                "duration_ms": 1500,
+                "turns": 2,
+                "shielded_tokens": 12000,
+                "worker_cost_usd": 0.01,
+                "worker_tokens": {"input": 500, "cache_read": 1500, "cache_write": 0, "output": 200, "total": 2200},
+            }
+            (root / "audit.jsonl").write_text(json.dumps(ev) + "\n", encoding="utf-8")
+            snap = ui.collect_dashboard_snapshot(state_dir=st, log_dir=root / "logs", config_dir=cfg_dir)
+            self.assertIn("feedback_applied", snap)
+            self.assertIn("breakdowns", snap)
+            self.assertEqual(snap["breakdowns"]["by_model"][0]["key"], "gemini/gemini-2.5-flash")
+            self.assertEqual(snap["breakdowns"]["by_repo"][0]["repo"], "demo-repo")
+            self.assertEqual(snap["routing_prefs"]["quality_demotion"], "auto_same_tier")
+            self.assertIn("gemini:gemini-2.5-flash", snap["available_candidates"])
+            self.assertTrue(snap["events"][0]["target_key"].startswith("ext:gemini/"))
+
+    def test_control_plane_http_routes_csrf_and_guardrails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            st = root / "state"
+            cfg_dir = root / "cfg"
+            st.mkdir()
+            cfg_dir.mkdir()
+            cfg = {
+                "backends": {
+                    "gemini": {"worker_model": "gemini-2.5-flash"},
+                    "codex": {"worker_model": "gpt-5.4-mini"},
+                },
+                "role_pool": {
+                    "worker": [
+                        {"backend": "gemini", "model": "gemini-2.5-flash"},
+                        {"backend": "codex", "model": "gpt-5.4-mini"},
+                    ],
+                    "fast": [{"backend": "gemini", "model": "gemini-2.5-flash"}],
+                    "review_pool": [{"backend": "codex", "model": "gpt-5.4-mini"}],
+                },
+                "route_groups": {
+                    "safe-gw": {
+                        "backend": "pi",
+                        "model": "magpie/group/worker",
+                        "capability_band": "exec",
+                    }
+                },
+            }
+            (cfg_dir / "config.json").write_text(json.dumps(cfg), encoding="utf-8")
+            ev = {
+                "event": "run",
+                "run_id": "run-fb-01",
+                "ts": time.time(),
+                "cwd_name": "demo-repo",
+                "scene": "review-diff",
+                "backend": "gemini",
+                "model": "gemini-2.5-flash",
+                "outcome": "ok",
+                "duration_ms": 2200,
+                "turns": 3,
+                "shielded_tokens": 25000,
+                "worker_cost_usd": 0.02,
+            }
+            (root / "audit.jsonl").write_text(json.dumps(ev) + "\n", encoding="utf-8")
+
+            server, tok = ui.create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                state_dir=st,
+                log_dir=root / "logs",
+                config_dir=cfg_dir,
+            )
+            port = server.server_address[1]
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+
+            def _post(path: str, body: dict, *, with_csrf: bool = True):
+                raw = json.dumps(body).encode("utf-8")
+                hdrs = {"Content-Type": "application/json", "Content-Length": str(len(raw))}
+                if with_csrf:
+                    hdrs["X-Offload-Token"] = tok
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("POST", path, body=raw, headers=hdrs)
+                resp = conn.getresponse()
+                data = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                return resp.status, data
+
+            try:
+                # 1) CSRF rejected without header on all new routes
+                for route in (
+                    "/api/feedback",
+                    "/api/scores/reset",
+                    "/api/scores/unblock",
+                    "/api/pools/update",
+                    "/api/pools/smoke",
+                    "/api/pools/discover",
+                    "/api/routing/prefs",
+                ):
+                    code, _ = _post(route, {}, with_csrf=False)
+                    self.assertEqual(code, 403, f"Expected 403 without CSRF on {route}")
+
+                # 2) POST /api/feedback resolves run_id from audit.jsonl and deduplicates
+                code, fb1 = _post("/api/feedback", {"run_id": "run-fb-01", "direction": "up"})
+                self.assertEqual(code, 200)
+                self.assertTrue(fb1["ok"])
+                self.assertEqual(fb1["source"], "user")
+                code, fb_dup = _post("/api/feedback", {"run_id": "run-fb-01", "direction": "up"})
+                self.assertEqual(code, 200)
+                self.assertFalse(fb_dup["ok"])
+                self.assertEqual(fb_dup["reason"], "already_recorded")
+                code, _ = _post("/api/feedback", {"run_id": "run-fb-01", "direction": "sideways"})
+                self.assertEqual(code, 400)
+
+                # Snapshot reflects applied feedback
+                snap_after_fb = ui.collect_dashboard_snapshot(state_dir=st, log_dir=root / "logs", config_dir=cfg_dir)
+                self.assertEqual(snap_after_fb["feedback_applied"].get("run-fb-01"), ["up"])
+
+                # 3) POST /api/scores/unblock & /api/scores/reset
+                code, _ = _post("/api/scores/unblock", {"target_key": ""})
+                self.assertEqual(code, 400)
+                code, ub = _post("/api/scores/unblock", {"target_key": fb1["target_key"]})
+                self.assertEqual(code, 200)
+                self.assertTrue(ub["ok"])
+                code, _ = _post("/api/scores/reset", {})
+                self.assertEqual(code, 400)
+                code, _ = _post("/api/scores/reset", {"all": "false"})
+                self.assertEqual(code, 400)
+                code, rs_one = _post("/api/scores/reset", {"target_key": fb1["target_key"]})
+                self.assertEqual(code, 200)
+                self.assertTrue(rs_one["ok"])
+                code, rs_all = _post("/api/scores/reset", {"all": True})
+                self.assertEqual(code, 200)
+                self.assertEqual(rs_all["scope"], "all")
+
+                # 4) POST /api/pools/update reorders primary, accepts route_group, rejects flagship & invalid
+                code, up_ok = _post(
+                    "/api/pools/update",
+                    {"role": "worker", "candidates": ["codex:gpt-5.4-mini", "group:safe-gw", "gemini:gemini-2.5-flash"]},
+                )
+                self.assertEqual(code, 200)
+                self.assertTrue(up_ok["ok"])
+                self.assertEqual(up_ok["pool"][0]["backend"], "codex")
+                self.assertEqual(up_ok["pool"][1]["group_id"], "safe-gw")
+                # Reject flagship model fail-closed
+                code, _ = _post("/api/pools/update", {"role": "worker", "candidates": ["claude:claude-opus-4-6"]})
+                self.assertEqual(code, 400)
+                # Reject unknown route group
+                code, _ = _post("/api/pools/update", {"role": "worker", "candidates": ["group:does-not-exist"]})
+                self.assertEqual(code, 400)
+                # Reject empty worker pool, allow empty review_pool
+                code, _ = _post("/api/pools/update", {"role": "worker", "candidates": []})
+                self.assertEqual(code, 400)
+                code, rp_empty = _post("/api/pools/update", {"role": "review_pool", "candidates": []})
+                self.assertEqual(code, 200)
+                self.assertEqual(rp_empty["pool"], [])
+
+                # 5) POST /api/routing/prefs
+                code, rp_ok = _post("/api/routing/prefs", {"quality_demotion": "auto_same_tier"})
+                self.assertEqual(code, 200)
+                self.assertEqual(rp_ok["routing_prefs"]["quality_demotion"], "auto_same_tier")
+                code, _ = _post("/api/routing/prefs", {"quality_demotion": "bogus"})
+                self.assertEqual(code, 400)
+
+                # 6) POST /api/pools/smoke rejects flagship model
+                code, _ = _post("/api/pools/smoke", {"target": "claude:claude-opus-4-6"})
+                self.assertEqual(code, 400)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_smoke_probe_and_discover_helpers_mocked(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_p = pathlib.Path(tmp) / "config.json"
+            cfg_p.write_text("{}", encoding="utf-8")
+            res = ui.run_ui_smoke_probe(
+                "gemini:gemini-2.5-flash",
+                config_path=cfg_p,
+                smoke_probe_fn=lambda b, m, timeout=12: {"ok": True, "backend": b, "model": m, "duration_ms": 840, "reply": "ok"},
+            )
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["duration_ms"], 840)
+
+            with self.assertRaises(ValueError):
+                ui.run_ui_smoke_probe("claude:claude-opus-4-6", config_path=cfg_p)
+
+            disc = ui.discover_safe_pool_candidates(
+                config_path=cfg_p,
+                scan_all_backends_fn=lambda timeout=8: [
+                    {"name": "claude", "installed": True, "auth_status": "ok", "models": ["claude-opus-4-6", "claude-haiku-4-5"]},
+                    {"name": "gemini", "installed": True, "auth_status": "ok", "models": ["gemini-2.5-flash"]},
+                ],
+            )
+            self.assertTrue(disc["ok"])
+            self.assertIn("gemini:gemini-2.5-flash", disc["candidates"])
+            self.assertIn("claude:claude-haiku-4-5", disc["candidates"])
+            self.assertNotIn("claude:claude-opus-4-6", disc["candidates"])
+
+    def test_v29_five_tab_control_plane_and_mobile_markup(self) -> None:
+        html_doc = ui.render_dashboard_html("tok-v29", csp_nonce="nonce-v29")
+        for token in (
+            'id="tab-btn-models"',
+            'id="tab-models"',
+            'id="mobileBottomNav"',
+            'id="rolePoolsEditor"',
+            'id="scorecardBody"',
+            'id="routeGroupsBody"',
+            'id="breakdownCard"',
+            'id="onboardingSlot"',
+            'id="scenesBody"',
+            'id="demotionSeg"',
+            "/api/feedback",
+            "/api/pools/update",
+            "/api/pools/smoke",
+            "/api/pools/discover",
+            "/api/routing/prefs",
+            "/api/scores/reset",
+            "/api/scores/unblock",
+            "table.mobile-cards",
+            "@media (max-width: 640px)",
+            "safe-area-inset-bottom",
+            "touch-action: manipulation",
+            "vote-feedback",
+            "function t(key, vars)",
+        ):
+            self.assertIn(token, html_doc, f"Missing v2.9 token: {token}")
+        for stale in ("backends.poolWorker", "backends.poolReview", "backends.poolFast"):
+            self.assertNotIn(stale, html_doc)
+
+
 if __name__ == "__main__":
     unittest.main()
