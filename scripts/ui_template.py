@@ -485,6 +485,19 @@ I18N: dict[str, dict[str, str]] = {
         "nav.group.system": "System",
         "nav.collapse": "Collapse sidebar",
         "nav.menu": "Open menu",
+        "models.scoreFilterActive": "Active in Pool",
+        "models.scoreSearchPlaceholder": "Filter target or scene…",
+        "models.noScoresMatch": "No scores match the current filter.",
+        "models.resetNone": "No score entry found for {target}.",
+        "models.historicalBadge": "Historical",
+        "breakdown.searchPlaceholder": "Filter model or repo…",
+        "funnel.searchPlaceholder": "Filter scene…",
+        "scenes.searchPlaceholder": "Filter scenes…",
+        "scenes.filterAll": "All",
+        "backends.filterAll": "All",
+        "backends.empty": "No backends match the current filter.",
+        "jobs.noMatch": "No jobs match the current filter.",
+        "chains.noMatch": "No task chains match the current filter.",
         "drawer.thinking": "Thinking",
         "drawer.cacheTokens": "Cache Read / Write",
         "drawer.grayZone": "Gray Zone",
@@ -963,6 +976,19 @@ I18N: dict[str, dict[str, str]] = {
         "nav.group.system": "系统",
         "nav.collapse": "收起侧边栏",
         "nav.menu": "打开菜单",
+        "models.scoreFilterActive": "仅活跃池",
+        "models.scoreSearchPlaceholder": "按模型或场景搜索…",
+        "models.noScoresMatch": "当前筛选下暂无评分记录。",
+        "models.resetNone": "未找到 {target} 的评分记录。",
+        "models.historicalBadge": "历史",
+        "breakdown.searchPlaceholder": "按模型或仓库搜索…",
+        "funnel.searchPlaceholder": "按场景搜索…",
+        "scenes.searchPlaceholder": "搜索场景名称或说明…",
+        "scenes.filterAll": "全部",
+        "backends.filterAll": "全部",
+        "backends.empty": "当前筛选下暂无后端。",
+        "jobs.noMatch": "当前筛选下暂无异步任务。",
+        "chains.noMatch": "当前筛选下暂无任务链。",
         "drawer.thinking": "思考档位",
         "drawer.cacheTokens": "缓存读 / 写 Token",
         "drawer.grayZone": "灰区卸载",
@@ -1073,7 +1099,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .tab-btn { display: inline-flex; align-items: center; gap: 6px; height: 26px; background: transparent; border: 1px solid transparent; color: var(--muted); border-radius: 7px; padding: 0 12px; font-size: 12px; font-weight: 500; cursor: pointer; transition: color .14s ease, background .14s ease, border-color .14s ease; }
   .tab-btn:hover { color: var(--text); background: var(--hover); }
   .tab-btn.active { background: var(--accent-soft); color: var(--accent-fg); border-color: rgba(var(--accent-rgb), 0.36); font-weight: 600; }
-  .tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 16px; padding: 0 5px; border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700; background: var(--warn); color: #07090f; font-variant-numeric: tabular-nums; }
+  .tab-count { display: none; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 5px; border-radius: 999px; font-family: var(--mono); font-size: 10px; font-weight: 700; line-height: 1; background: var(--warn); color: #07090f; font-variant-numeric: tabular-nums; flex-shrink: 0; }
+  .tab-count.has-count { display: inline-flex; }
   [data-theme="light"] .tab-count { color: #ffffff; }
   .controls { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
   .seg-group { display: inline-flex; align-items: center; gap: 2px; height: var(--ctrl-h); padding: 2px; border-radius: 9px; background: var(--panel2); border: 1px solid var(--border); }
@@ -1083,6 +1110,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   button, input[type="search"] { height: var(--ctrl-h); background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 0 11px; font-size: 12px; font-family: inherit; display: inline-flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; transition: border-color .15s ease, background .15s ease, color .15s ease, opacity .15s ease; }
   button.btn-sm { height: 26px; padding: 0 9px; font-size: 11.5px; border-radius: 6px; }
   .search-wrap { position: relative; display: inline-flex; align-items: center; flex: 1 1 180px; max-width: 240px; min-width: 150px; }
+  .card-head .search-wrap { flex: 0 1 188px; max-width: 188px; min-width: 140px; }
   .search-wrap svg { position: absolute; left: 10px; width: 14px; height: 14px; color: var(--muted); pointer-events: none; }
   .search-wrap input[type="search"] { width: 100%; padding: 0 10px 0 30px; cursor: text; justify-content: flex-start; }
   button:hover:not(:disabled), input[type="search"]:focus { border-color: var(--border-strong); outline: none; }
@@ -1163,13 +1191,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .sidebar-nav { display: flex; flex-direction: column; gap: var(--space-4); flex: 1 1 auto; }
   .nav-group { display: flex; flex-direction: column; gap: var(--space-1); }
   .nav-group-label { font-size: 10.5px; font-weight: 650; text-transform: uppercase; letter-spacing: .07em; color: var(--muted-dim); padding: 0 var(--space-2) var(--space-1); }
-  .sidebar-item { width: 100%; height: 36px; padding: 0 var(--space-3); border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); cursor: pointer; text-align: left; transition: background .14s ease, color .14s ease, border-color .14s ease; }
+  .sidebar-item { position: relative; width: 100%; height: 36px; padding: 0 var(--space-3); border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); font-size: 13px; font-weight: 500; display: flex; align-items: center; justify-content: flex-start; gap: var(--space-3); cursor: pointer; text-align: left; transition: background .14s ease, color .14s ease, border-color .14s ease; }
   .sidebar-item:hover { background: var(--hover); color: var(--text); border-color: transparent; }
   .sidebar-item.active { background: var(--accent-soft); color: var(--accent-fg); border-color: rgba(var(--accent-rgb), 0.32); font-weight: 600; }
   .sidebar-item .nav-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sidebar-footer { margin-top: auto; padding-top: var(--space-3); border-top: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--space-2); }
   .sidebar-util-row { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; padding-top: var(--space-1); }
-  .sidebar-util-row .auto { flex: 1 1 auto; justify-content: center; }
+  .sidebar-util-row .auto { width: 100%; justify-content: center; }
   .app-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
   header.page-topbar { display: block; padding: 0; height: var(--topbar-h); border-bottom: 1px solid var(--border); background: var(--header-bg); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); position: sticky; top: 0; z-index: 25; }
   .page-topbar-inner { max-width: 1180px; width: 100%; height: 100%; margin: 0 auto; padding: 0 var(--space-7); display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); }
@@ -1179,10 +1207,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .sidebar-collapse-btn { width: 28px; height: 28px; padding: 0; border-radius: 7px; flex-shrink: 0; }
   /* Collapsed desktop rail (64px) */
   .app-shell.rail .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
-  .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-item .tab-count, .app-shell.rail .sidebar-util-row .auto span:last-child, .app-shell.rail #lang-toggle { display: none; }
+  .app-shell.rail .brand-text, .app-shell.rail .sidebar-brand-meta, .app-shell.rail .nav-group-label, .app-shell.rail .nav-label, .app-shell.rail .sidebar-util-row .auto span:last-child { display: none; }
   .app-shell.rail .sidebar-head { justify-content: center; flex-direction: column; gap: var(--space-2); padding: 0; }
   .app-shell.rail .sidebar-item { justify-content: center; padding: 0; }
-  .app-shell.rail .sidebar-util-row { flex-direction: column; }
+  .app-shell.rail .sidebar-item .tab-count.has-count { position: absolute; top: 2px; right: 5px; min-width: 14px; height: 14px; padding: 0 3px; font-size: 9px; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+  .app-shell.rail .sidebar-util-row { justify-content: center; }
   .app-shell.rail .sidebar-util-row .auto { width: 36px; padding: 0; flex: 0 0 auto; }
   main { max-width: 1180px; width: 100%; margin: 0 auto; padding: var(--space-6) var(--space-7) 64px; display: flex; flex-direction: column; gap: var(--space-5); }
   .view-panel { display: flex; flex-direction: column; gap: var(--space-5); min-width: 0; }
@@ -1228,6 +1257,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   table { width: 100%; border-collapse: collapse; font-size: 12px; }
   th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border); vertical-align: middle; }
   th { color: var(--muted); font-weight: 600; font-size: 11px; letter-spacing: .035em; white-space: nowrap; }
+  th.sortable { padding: 4px 5px; }
+  .th-sort-btn { height: 24px; padding: 0 5px; border: none; background: transparent; color: inherit; font: inherit; letter-spacing: inherit; display: inline-flex; align-items: center; gap: 4px; border-radius: 5px; cursor: pointer; }
+  .th-sort-btn:hover { background: var(--hover); color: var(--text); border-color: transparent; }
+  .th-sort-btn.is-sorted { color: var(--accent-fg); }
+  .th-sort-btn .sort-ico { width: 11px; height: 11px; opacity: .35; transition: opacity .12s ease; }
+  .th-sort-btn.is-sorted .sort-ico { opacity: 1; }
   .table-scroll thead th { position: sticky; top: 0; background: var(--panel); z-index: 2; box-shadow: inset 0 -1px 0 var(--border); }
   tbody tr:hover { background: var(--hover); }
   tr.row-click { cursor: pointer; }
@@ -1411,10 +1446,11 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   @media (min-width: 721px) and (max-width: 1023px) {
     .grid-2 { grid-template-columns: 1fr; }
     .app-sidebar { width: var(--sidebar-rail-w); flex-basis: var(--sidebar-rail-w); padding: var(--space-4) var(--space-2); }
-    .app-sidebar .brand-text, .app-sidebar .sidebar-brand-meta, .app-sidebar .nav-group-label, .app-sidebar .nav-label, .app-sidebar .sidebar-item .tab-count, .app-sidebar .sidebar-util-row .auto span:last-child, .app-sidebar #lang-toggle, .sidebar-collapse-btn { display: none; }
+    .app-sidebar .brand-text, .app-sidebar .sidebar-brand-meta, .app-sidebar .nav-group-label, .app-sidebar .nav-label, .app-sidebar .sidebar-util-row .auto span:last-child, .sidebar-collapse-btn { display: none; }
     .app-sidebar .sidebar-head { justify-content: center; padding: 0; }
     .app-sidebar .sidebar-item { justify-content: center; padding: 0; }
-    .app-sidebar .sidebar-util-row { flex-direction: column; }
+    .app-sidebar .sidebar-item .tab-count.has-count { position: absolute; top: 2px; right: 5px; min-width: 14px; height: 14px; padding: 0 3px; font-size: 9px; box-shadow: 0 0 0 2px var(--panel); pointer-events: none; }
+    .app-sidebar .sidebar-util-row { justify-content: center; }
     .app-sidebar .sidebar-util-row .auto { width: 36px; padding: 0; flex: 0 0 auto; }
     .page-topbar-inner { padding: 0 var(--space-4); }
     main { padding: var(--space-5) var(--space-4) 56px; }
@@ -1432,7 +1468,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .app-shell.sidebar-open .app-sidebar { transform: translateX(0); }
     header.page-topbar { height: 52px; }
     .page-topbar-inner { padding: 0 var(--space-3); gap: var(--space-2); }
-    .page-topbar #winControls, .hide-narrow, .hints { display: none !important; }
+    .page-topbar #winControls, .page-topbar #theme-toggle, .page-topbar #lang-toggle, .hide-narrow, .hints { display: none !important; }
     .mobile-settings-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); padding-bottom: var(--space-3); border-bottom: 1px solid var(--border); }
     main { padding: var(--space-4) var(--space-3) calc(76px + env(safe-area-inset-bottom, 0px)); gap: var(--space-4); }
     .view-panel, #expertModelsView { gap: var(--space-4); }
@@ -1459,7 +1495,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     .mobile-nav-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 48px; padding: 4px 2px; border: none; border-radius: 8px; background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 500; position: relative; }
     .mobile-nav-btn svg { width: 18px; height: 18px; }
     .mobile-nav-btn.active { color: var(--accent-fg); background: var(--accent-soft); font-weight: 600; }
-    .mobile-nav-btn .tab-count { position: absolute; top: 3px; right: 16%; }
+    .mobile-nav-btn .tab-count.has-count { position: absolute; top: 3px; right: 16%; min-width: 14px; height: 14px; padding: 0 3px; font-size: 9px; box-shadow: 0 0 0 2px var(--panel); }
     /* Responsive Table -> Stacked Cards on <=720px */
     .table-scroll { overflow-x: visible; }
     table.mobile-cards thead { display: none; }
@@ -1528,12 +1564,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div class="nav-group">
         <div class="nav-group-label" data-i18n="nav.group.workspace">Workspace</div>
         <button id="tab-btn-overview" class="sidebar-item active" type="button" role="tab" aria-selected="true" data-act="set-tab" data-tab="overview" data-i18n-title="nav.overview"><svg class="ao-ico" aria-hidden="true"><use href="#ico-home"/></svg><span class="nav-label" data-i18n="nav.overview">Overview</span></button>
-        <button id="tab-btn-activity" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity" data-i18n-title="nav.activity"><svg class="ao-ico" aria-hidden="true"><use href="#ico-activity"/></svg><span class="nav-label" data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count" style="display:none;">0</span></button>
+        <button id="tab-btn-activity" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity" data-i18n-title="nav.activity"><svg class="ao-ico" aria-hidden="true"><use href="#ico-activity"/></svg><span class="nav-label" data-i18n="nav.activity">Activity</span><span id="activityLiveBadge" class="tab-count">0</span></button>
       </div>
 
       <div class="nav-group">
         <div class="nav-group-label" data-i18n="nav.group.routing">Models &amp; Routing</div>
-        <button id="tab-btn-models" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models" data-i18n-title="nav.models"><svg class="ao-ico" aria-hidden="true"><use href="#ico-models"/></svg><span class="nav-label" data-i18n="nav.models">Models</span><span id="modelsAlertBadge" class="tab-count" style="display:none;">0</span></button>
+        <button id="tab-btn-models" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models" data-i18n-title="nav.models"><svg class="ao-ico" aria-hidden="true"><use href="#ico-models"/></svg><span class="nav-label" data-i18n="nav.models">Models</span><span id="modelsAlertBadge" class="tab-count">0</span></button>
       </div>
 
       <div class="nav-group">
@@ -1547,8 +1583,6 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <button id="tab-btn-system" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="system" data-i18n-title="settings.title"><svg class="ao-ico" aria-hidden="true"><use href="#ico-gear"/></svg><span class="nav-label" data-i18n="nav.system">System</span></button>
       <div class="sidebar-util-row">
         <label class="auto" title="Live 3s"><input type="checkbox" id="autoPoll" checked /><span class="live-dot" aria-hidden="true"></span><span data-i18n="header.auto">Live 3s</span></label>
-        <button id="theme-toggle" class="icon-btn" type="button" data-act="toggle-theme" data-i18n-title="header.theme" aria-label="Theme"><svg class="ao-ico" aria-hidden="true"><use href="#ico-moon"/></svg></button>
-        <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
       </div>
     </div>
   </aside>
@@ -1568,6 +1602,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
           </div>
           <button type="button" class="icon-btn" data-act="refresh" data-i18n-title="header.refresh" aria-label="Refresh"><svg class="ao-ico" aria-hidden="true"><use href="#ico-refresh"/></svg><span class="hide-narrow" data-i18n="header.refresh">Refresh</span></button>
+          <button id="theme-toggle" class="icon-btn" type="button" data-act="toggle-theme" data-i18n-title="header.theme" aria-label="Theme"><svg class="ao-ico" aria-hidden="true"><use href="#ico-moon"/></svg></button>
+          <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
         </div>
       </div>
     </header>
@@ -1632,14 +1668,22 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <h2 data-i18n="models.scorecardTitle">Empirical Model Scorecard</h2>
             <div id="scoreFilterChips" class="chip-bar">
               <button class="chip-btn active" type="button" data-act="set-score-filter" data-sfilter="all" data-i18n="models.scoreFilterAll">All</button>
+              <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="active" data-i18n="models.scoreFilterActive">Active in Pool</button>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="degraded" data-i18n="models.scoreFilterDegraded">Degraded</button>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="trusted" data-i18n="models.scoreFilterTrusted">Trusted</button>
               <button class="chip-btn" type="button" data-act="set-score-filter" data-sfilter="blocked" data-i18n="models.scoreFilterBlocked">Blocked</button>
             </div>
           </div>
-          <button id="resetAllScoresBtn" class="danger btn-sm" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
+          <div class="controls">
+            <span class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
+              <input id="scorecard-search" type="search" data-i18n-placeholder="models.scoreSearchPlaceholder" placeholder="Filter target or scene…" />
+            </span>
+            <button id="resetAllScoresBtn" class="danger btn-sm" type="button" data-act="reset-all-scores" data-i18n="models.resetAllScores">Reset All Scores</button>
+          </div>
         </div>
         <div id="scorecardBody" class="table-scroll"></div>
+        <div id="scorecardPager" class="pager tab-hidden"></div>
       </section>
 
       <section class="card" id="breakdownCard">
@@ -1651,7 +1695,13 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
               <button id="bd-repo-btn" class="seg-btn" type="button" data-act="set-breakdown" data-mode="repo" data-i18n="breakdown.byRepo">By Repo</button>
             </div>
           </div>
-          <span class="muted mono num" id="breakdownCount"></span>
+          <div class="controls">
+            <span class="search-wrap">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
+              <input id="breakdown-search" type="search" data-i18n-placeholder="breakdown.searchPlaceholder" placeholder="Filter model or repo…" />
+            </span>
+            <span class="muted mono num" id="breakdownCount"></span>
+          </div>
         </div>
         <div id="breakdownBody" class="table-scroll"></div>
       </section>
@@ -1667,6 +1717,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <section class="card">
         <div class="card-head">
           <h2><span data-i18n="backends.title">Backends &amp; Model Pools</span><button type="button" class="tip-btn" data-tip-key="tip.pools" aria-label="Model pools help">?</button></h2>
+          <div id="backendsFilterChips" class="chip-bar">
+            <button class="chip-btn active" type="button" data-act="set-backends-filter" data-bfilter="all" data-i18n="backends.filterAll">All</button>
+            <button class="chip-btn" type="button" data-act="set-backends-filter" data-bfilter="ready" data-i18n="status.ready">ready</button>
+            <button class="chip-btn" type="button" data-act="set-backends-filter" data-bfilter="unbound" data-i18n="status.unbound">unbound</button>
+            <button class="chip-btn" type="button" data-act="set-backends-filter" data-bfilter="missing" data-i18n="status.missing">missing</button>
+          </div>
         </div>
         <div id="backendsBody"></div>
       </section>
@@ -1720,6 +1776,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="eventsBody" class="table-scroll tall"></div>
     <div id="jobsBody" class="table-scroll tall tab-hidden"></div>
     <div id="funnelCard" class="tab-hidden">
+      <div class="filters">
+        <span class="search-wrap">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
+          <input id="funnel-search" type="search" data-i18n-placeholder="funnel.searchPlaceholder" placeholder="Filter scene…" />
+        </span>
+      </div>
       <div id="funnelBody" class="table-scroll"></div>
     </div>
     <div id="activityPager" class="pager tab-hidden"></div>
@@ -1768,7 +1830,22 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="pluginsBody"></div>
     <div id="pluginsPager" class="pager tab-hidden"></div>
     </div>
-    <div id="scenesBody" class="table-scroll tab-hidden"></div>
+    <div id="scenesWrap" class="tab-hidden">
+      <div class="filters">
+        <span class="search-wrap">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
+          <input id="scenes-search" type="search" data-i18n-placeholder="scenes.searchPlaceholder" placeholder="Filter scenes…" />
+        </span>
+        <div id="scenesFilterChips" class="chip-bar">
+          <button class="chip-btn active" type="button" data-act="set-scenes-filter" data-scfilter="all" data-i18n="scenes.filterAll">All</button>
+          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="worker">worker</button>
+          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="review_pool">review_pool</button>
+          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="fast">fast</button>
+          <button class="chip-btn" type="button" data-act="set-scenes-filter" data-scfilter="write">write</button>
+        </div>
+      </div>
+      <div id="scenesBody" class="table-scroll"></div>
+    </div>
   </section>
 
   <!-- SETTINGS SHEET (opened via Header Gear #tab-btn-system or ?tab=system) -->
@@ -1817,12 +1894,12 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="models">
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-models"/></svg>
     <span data-i18n="nav.short.models">Models</span>
-    <span id="mobileModelsAlertBadge" class="tab-count" style="display:none;">0</span>
+    <span id="mobileModelsAlertBadge" class="tab-count">0</span>
   </button>
   <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="activity">
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-activity"/></svg>
     <span data-i18n="nav.short.activity">Logs</span>
-    <span id="mobileActivityLiveBadge" class="tab-count" style="display:none;">0</span>
+    <span id="mobileActivityLiveBadge" class="tab-count">0</span>
   </button>
   <button class="mobile-nav-btn" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins">
     <svg class="ao-ico ao-ico-lg" aria-hidden="true"><use href="#ico-plugins"/></svg>
@@ -1843,7 +1920,7 @@ if (window.history && window.location && window.location.search.indexOf('token='
 
 const PAGE_SIZE = 15;
 const state = { repo: '', scene: '', backend: '', outcome: '', q: '', jobsQ: '', jobFilter: 'all', pluginsQ: '', pluginsKind: '' };
-const pages = { events: 1, chains: 1, jobs: 1, plugins: 1 };
+const pages = { events: 1, chains: 1, jobs: 1, plugins: 1, scores: 1 };
 let curWin = 'all';
 let curTab = 'overview';
 let timelineMode = 'events';
@@ -1851,6 +1928,7 @@ let activeSnipKey = 'antigravity';
 let selectedTraceName = '';
 let openMenuId = '';
 let snap = null;
+let refreshSeq = 0;
 let filteredEvents = [];
 let filteredChains = [];
 let filteredJobs = [];
@@ -1858,11 +1936,15 @@ let drawerState = null;
 let lastFocusedEl = null;
 let armedResetTarget = '';
 let armedResetTimer = null;
+let armedScoreResetKey = '';
+let armedScoreResetTimer = null;
 let pendingPreset = '';
 let toastTimer = null;
 let lang = 'en';
 let theme = 'dark';
 const _sigs = {};
+const sortState = {};
+const tableFilter = { scoresQ: '', breakdownQ: '', funnelQ: '', scenesQ: '', scenesF: 'all', backendsF: 'all' };
 
 function readLs(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
 function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -1925,6 +2007,7 @@ function fmtLocalTs(e) {
 }
 function _userInteracting() {
   if (openMenuId) return true;
+  if (armedScoreResetKey || armedResetTarget || (typeof armedStopUi !== 'undefined' && armedStopUi)) return true;
   const tip = document.getElementById('ao-tooltip');
   if (tip && tip.classList.contains('show')) return true;
   const ae = document.activeElement;
@@ -2081,11 +2164,70 @@ function setMainTab(tab, skipSync) {
   if (!skipSync) syncUrl();
 }
 
+function _sortRows(rows, tableId, getters, defaultKey, defaultDir) {
+  const st = sortState[tableId] || (defaultKey ? { key: defaultKey, dir: defaultDir || 'desc' } : null);
+  if (!st || !st.key || !getters || !getters[st.key]) return rows.slice();
+  const getter = getters[st.key];
+  const mul = st.dir === 'asc' ? 1 : -1;
+  return rows.slice().sort(function (a, b) {
+    const va = getter(a);
+    const vb = getter(b);
+    if (va === vb) return 0;
+    if (va == null || va === '') return 1;
+    if (vb == null || vb === '') return -1;
+    if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * mul;
+    return String(va).localeCompare(String(vb), undefined, { numeric: true, sensitivity: 'base' }) * mul;
+  });
+}
+function sortThHtml(tableId, colKey, label, defaultKey, defaultDir) {
+  const st = sortState[tableId] || (defaultKey ? { key: defaultKey, dir: defaultDir || 'desc' } : null);
+  const active = !!(st && st.key === colKey);
+  const dir = active ? st.dir : '';
+  const aria = active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none';
+  const ico = active ? (dir === 'asc' ? 'up' : 'down') : 'down';
+  return '<th class="sortable" aria-sort="' + aria + '"><button type="button" class="th-sort-btn' + (active ? ' is-sorted' : '') + '" data-act="sort-table" data-table="' + esc(tableId) + '" data-col="' + esc(colKey) + '"><span>' + esc(label) + '</span>' + icoHtml(ico, 'sort-ico') + '</button></th>';
+}
+function _sortThEl(tableId, colKey, label, defaultKey, defaultDir) {
+  const st = sortState[tableId] || (defaultKey ? { key: defaultKey, dir: defaultDir || 'desc' } : null);
+  const active = !!(st && st.key === colKey);
+  const dir = active ? st.dir : '';
+  const th = _el('th', 'sortable');
+  th.setAttribute('aria-sort', active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none');
+  const btn = _el('button', 'th-sort-btn' + (active ? ' is-sorted' : ''));
+  btn.type = 'button';
+  btn.dataset.act = 'sort-table';
+  btn.dataset.table = tableId;
+  btn.dataset.col = colKey;
+  btn.appendChild(_el('span', '', label));
+  btn.appendChild(icoEl(active ? (dir === 'asc' ? 'up' : 'down') : 'down', 'sort-ico'));
+  th.appendChild(btn);
+  return th;
+}
+function toggleTableSort(tableId, colKey) {
+  const cur = sortState[tableId];
+  const nextDir = (cur && cur.key === colKey && cur.dir === 'desc') ? 'asc' : 'desc';
+  sortState[tableId] = { key: colKey, dir: nextDir };
+  if (tableId === 'events') { pages.events = 1; renderEvents(true); }
+  else if (tableId === 'chains') { pages.chains = 1; renderChains(true); }
+  else if (tableId === 'jobs') { pages.jobs = 1; renderJobs(true); }
+  else if (tableId === 'funnel') { renderFunnel(true); }
+  else if (tableId === 'scorecard') { pages.scores = 1; renderModelsTab(true); }
+  else if (tableId === 'breakdown') { renderBreakdown(true); }
+  else if (tableId === 'plugins_ext' || tableId === 'plugins_builtin') { renderPlugins(true); }
+  else if (tableId === 'scenes') { renderScenesCatalog(true); }
+  else if (tableId === 'backends') { renderBackends(true); }
+}
+
 async function api(path, opts) {
   opts = opts || {};
   const headers = Object.assign({ 'X-Offload-Token': CSRF_TOKEN }, opts.headers || {});
   const res = await fetch(path, Object.assign({}, opts, { headers: headers }));
-  return res.json();
+  const txt = await res.text();
+  let data = null;
+  try { data = txt ? JSON.parse(txt) : {}; } catch (e) { data = { ok: false, error: 'HTTP ' + res.status }; }
+  if (!res.ok && data && data.ok === undefined) data.ok = false;
+  if (!res.ok && data && !data.error) data.error = 'HTTP ' + res.status;
+  return data;
 }
 function renderAll(force) {
   renderUpdateBadge();
@@ -2109,8 +2251,14 @@ function renderAll(force) {
 }
 async function refresh(isPoll) {
   if (isPoll && _userInteracting()) return;
+  const mySeq = ++refreshSeq;
   try {
     const nextSnap = await api('/api/overview?window=' + encodeURIComponent(curWin));
+    if (mySeq !== refreshSeq) return;
+    if (!nextSnap || nextSnap.ok === false) {
+      if (!isPoll) showToast((nextSnap && nextSnap.error) || t('toast.refreshFailed'), 'err');
+      return;
+    }
     snap = nextSnap;
     renderAll(!isPoll);
     if (drawerState && drawerState.kind === 'job' && drawerState.data && drawerState.data.job_id) {
@@ -2159,7 +2307,7 @@ function renderActivityBadge() {
     const badge = document.getElementById(bid);
     if (badge) {
       badge.textContent = String(activeCount);
-      badge.style.display = activeCount > 0 ? 'inline-flex' : 'none';
+      badge.classList.toggle('has-count', activeCount > 0);
     }
   });
   const jcnt = document.getElementById('jobCount');
@@ -2510,9 +2658,22 @@ function renderFunnel(force) {
   const cnt = document.getElementById('funnelCount');
   if (!body) return;
   const attr = (snap && snap.attribution) || {};
-  const list = attr.scene_funnel || [];
-  if (!_changed('funnel', { lang: lang, list: list, brain: (snap && snap.billing && snap.billing.brain) || '' }) && !force) return;
-  if (cnt) cnt.textContent = '(' + list.length + ')';
+  const rawList = attr.scene_funnel || [];
+  const fq = (tableFilter.funnelQ || '').toLowerCase();
+  const list = _sortRows(
+    rawList.filter(function (it) { return !fq || String(it.scene || '').toLowerCase().indexOf(fq) >= 0; }),
+    'funnel',
+    {
+      scene: function (x) { return String(x.scene || ''); },
+      duration: function (x) { return Number(x.duration_ms || 0); },
+      tokens: function (x) { return Number(x.shielded_tokens || x.total_tokens || 0); },
+      waste: function (x) { return Number(x.waste_share_pct || 0); }
+    },
+    'duration',
+    'desc'
+  );
+  if (cnt) cnt.textContent = '(' + rawList.length + ')';
+  if (!_changed('funnel', { lang: lang, fq: fq, sort: sortState.funnel || null, list: list, brain: (snap && snap.billing && snap.billing.brain) || '' }) && !force) return;
   if (!list.length) {
     body.innerHTML = '<div class="empty">' + esc(t('funnel.empty')) + '</div>';
     return;
@@ -2534,10 +2695,10 @@ function renderFunnel(force) {
       '</tr>';
   }).join('');
   body.innerHTML = '<table><thead><tr>' +
-    '<th>' + esc(t('funnel.scene')) + '</th>' +
-    '<th><span class="with-tip">' + esc(t('funnel.duration')) + tipIconHtml('tip.funnelDuration') + '</span></th>' +
-    '<th><span class="with-tip">' + esc(t('funnel.tokens')) + tipIconHtml('tip.funnelTokens') + '</span></th>' +
-    '<th><span class="with-tip">' + esc(t('funnel.waste')) + tipIconHtml('tip.funnelWaste') + '</span></th>' +
+    sortThHtml('funnel', 'scene', t('funnel.scene'), 'duration', 'desc') +
+    sortThHtml('funnel', 'duration', t('funnel.duration'), 'duration', 'desc') +
+    sortThHtml('funnel', 'tokens', t('funnel.tokens'), 'duration', 'desc') +
+    sortThHtml('funnel', 'waste', t('funnel.waste'), 'duration', 'desc') +
     '</tr></thead><tbody>' + rows + '</tbody></table>';
 }
 
@@ -2615,7 +2776,9 @@ function populateFilters(force) {
   const host = document.getElementById('customFilterMenus');
   if (!host) return;
   host.textContent = '';
+  const isChains = timelineMode === 'chains';
   spec.forEach(function (row) {
+    if (isChains && (row[0] === 'fBackend' || row[0] === 'fOutcome')) return;
     const opts = [{ value: '', label: t(row[1]) }];
     if (row[0] === 'fOutcome') {
       opts.push({ value: '__guardrail__', label: t('filters.guardrailOnly') });
@@ -2626,9 +2789,11 @@ function populateFilters(force) {
     const curVal = state[row[2]] || '';
     host.appendChild(_buildCustomSelect(row[0], t(row[1]), opts, curVal, 'select-filter', false));
   });
-  const traceOpts = traces.map(function (tr) { return { value: tr.name, label: tr.name }; });
-  const traceLabel = t('audit.pickTrace') + (traces.length ? (' (' + traces.length + ')') : '');
-  host.appendChild(_buildCustomSelect('trace-picker', traceLabel, traceOpts, '', 'select-trace', true));
+  if (!isChains) {
+    const traceOpts = traces.map(function (tr) { return { value: tr.name, label: tr.name }; });
+    const traceLabel = t('audit.pickTrace') + (traces.length ? (' (' + traces.length + ')') : '');
+    host.appendChild(_buildCustomSelect('trace-picker', traceLabel, traceOpts, '', 'select-trace', true));
+  }
 }
 
 function setTimelineMode(mode, skipSync) {
@@ -2638,6 +2803,7 @@ function setTimelineMode(mode, skipSync) {
     const b = document.getElementById('view-' + m);
     if (b) b.classList.toggle('active', timelineMode === m);
   });
+  populateFilters(true);
   const ef = document.getElementById('eventsFilterBar');
   const jf = document.getElementById('jobsFilterBar');
   const jp = document.getElementById('jobsPauseList');
@@ -2712,31 +2878,40 @@ function renderJobs(force) {
 
   const q = (state.jobsQ || '').toLowerCase();
   const f = state.jobFilter || 'all';
-  const list = raw.filter(function (j) {
+  const filteredJ = raw.filter(function (j) {
     const st = String(j.status || '');
     if (f === 'active' && st !== 'working' && st !== 'needs_input') return false;
     if (f === 'completed' && st !== 'completed') return false;
     if (f === 'failed' && (st === 'working' || st === 'needs_input' || st === 'completed')) return false;
     if (q) {
-      const hay = [j.job_id, j.status, j.scene, j.error, j.cwd].join(' ').toLowerCase();
+      const hay = [j.job_id, j.status, j.scene, j.pid, j.error, j.cwd].join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) return false;
     }
     return true;
-  }).sort(function (a, b) {
-    const prio = function (j) { return (j.status === 'needs_input') ? 0 : (j.status === 'working' ? 1 : 2); };
-    const pa = prio(a), pb = prio(b);
-    if (pa !== pb) return pa - pb;
-    return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
   });
+  const list = sortState.jobs
+    ? _sortRows(filteredJ, 'jobs', {
+        id: function (j) { return String(j.job_id || ''); },
+        status: function (j) { return String(j.status || ''); },
+        scene: function (j) { return String(j.scene || ''); },
+        pid: function (j) { return Number(j.pid || 0); }
+      })
+    : filteredJ.sort(function (a, b) {
+        const prio = function (j) { return (j.status === 'needs_input') ? 0 : (j.status === 'working' ? 1 : 2); };
+        const pa = prio(a), pb = prio(b);
+        if (pa !== pb) return pa - pb;
+        return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
+      });
   filteredJobs = list;
   const totalPages = Math.max(1, Math.ceil(list.length / PAGE_SIZE));
   if (pages.jobs > totalPages) pages.jobs = totalPages;
   if (pages.jobs < 1) pages.jobs = 1;
 
-  if (!_changed('jobs_tbl', { lang: lang, f: f, q: q, p: pages.jobs, ids: list.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) }) && !force) return;
+  if (!_changed('jobs_tbl', { lang: lang, f: f, q: q, sort: sortState.jobs || null, p: pages.jobs, ids: list.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) }) && !force) return;
   const body = document.getElementById('jobsBody');
   if (!list.length) {
-    body.innerHTML = '<div class="empty">' + renderInlineCodeHtml(t('jobs.empty')) + '</div>';
+    const emptyMsg = (q || f !== 'all') && raw.length ? esc(t('jobs.noMatch')) : renderInlineCodeHtml(t('jobs.empty'));
+    body.innerHTML = '<div class="empty">' + emptyMsg + '</div>';
     _renderPager('activityPager', 'jobs', 0, 1, 0);
     return;
   }
@@ -2756,7 +2931,12 @@ function renderJobs(force) {
       '<td><div class="controls"><button class="btn-sm" type="button" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.brief')) + '</button>' + cancelBtn + '</div></td>' +
       '</tr>';
   }).join('');
-  body.innerHTML = '<table><thead><tr><th>' + esc(t('jobs.jobId')) + '</th><th>' + esc(t('jobs.status')) + '</th><th>' + esc(t('jobs.scene')) + '</th><th>' + esc(t('jobs.pid')) + '</th><th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  body.innerHTML = '<table><thead><tr>' +
+    sortThHtml('jobs', 'id', t('jobs.jobId')) +
+    sortThHtml('jobs', 'status', t('jobs.status')) +
+    sortThHtml('jobs', 'scene', t('jobs.scene')) +
+    sortThHtml('jobs', 'pid', t('jobs.pid')) +
+    '<th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
   _renderPager('activityPager', 'jobs', list.length, pages.jobs, 0);
 }
 
@@ -2777,15 +2957,27 @@ async function cancelJob(id, btn) {
 function renderChains(force) {
   const body = document.getElementById('eventsBody');
   const q = (state.q || '').toLowerCase();
-  const chains = (((snap && snap.attribution) || {}).task_chains || []).filter(function (c) {
-    if (state.repo && c.cwd_name !== state.repo) return false;
-    if (state.scene && (c.stages || []).indexOf(state.scene) < 0) return false;
-    if (q) {
-      const hay = [c.chain_id, c.cwd_name].concat(c.stages || []).join(' ').toLowerCase();
-      if (hay.indexOf(q) < 0) return false;
+  const rawChains = ((snap && snap.attribution) || {}).task_chains || [];
+  const chains = _sortRows(
+    rawChains.filter(function (c) {
+      if (state.repo && c.cwd_name !== state.repo) return false;
+      if (state.scene && (c.stages || []).indexOf(state.scene) < 0) return false;
+      if (q) {
+        const hay = [c.chain_id, c.cwd_name].concat(c.stages || []).join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    }),
+    'chains',
+    {
+      id: function (c) { return String(c.chain_id || ''); },
+      repo: function (c) { return String(c.cwd_name || ''); },
+      steps: function (c) { return Number(c.steps_count || 0); },
+      dur: function (c) { return Number(c.total_duration_ms || 0); },
+      shielded: function (c) { return Number(c.total_shielded_tokens || 0); },
+      cost: function (c) { return Number(c.total_cost_usd || 0); }
     }
-    return true;
-  });
+  );
   filteredChains = chains;
   const totalPages = Math.max(1, Math.ceil(chains.length / PAGE_SIZE));
   if (pages.chains > totalPages) pages.chains = totalPages;
@@ -2793,9 +2985,10 @@ function renderChains(force) {
   const offset = (pages.chains - 1) * PAGE_SIZE;
   const pageChains = chains.slice(offset, offset + PAGE_SIZE);
   const cSig = pageChains.map(function (c) { return [c.chain_id, c.steps_count, c.total_duration_ms, c.total_cost_usd]; });
-  if (!_changed('chains_tbl', { lang: lang, p: pages.chains, q: q, repo: state.repo, sc: state.scene, n: chains.length, rows: cSig }) && !force) return;
+  if (!_changed('chains_tbl', { lang: lang, p: pages.chains, q: q, repo: state.repo, sc: state.scene, sort: sortState.chains || null, n: chains.length, rows: cSig }) && !force) return;
   if (!chains.length) {
-    body.innerHTML = '<div class="empty">' + esc(t('audit.chainsEmpty')) + '</div>';
+    const emptyKey = (q || state.repo || state.scene) && rawChains.length ? 'chains.noMatch' : 'audit.chainsEmpty';
+    body.innerHTML = '<div class="empty">' + esc(t(emptyKey)) + '</div>';
     _renderPager('activityPager', 'chains', 0, 1, 0);
     return;
   }
@@ -2818,7 +3011,15 @@ function renderChains(force) {
       '<td class="mono num nowrap">' + esc(costTxt) + '</td>' +
       '</tr>';
   }).join('');
-  body.innerHTML = '<table><thead><tr><th>' + esc(t('audit.chainId')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.chainStages')) + '</th><th>' + esc(t('audit.chainSteps')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  body.innerHTML = '<table><thead><tr>' +
+    sortThHtml('chains', 'id', t('audit.chainId')) +
+    sortThHtml('chains', 'repo', t('audit.repo')) +
+    '<th>' + esc(t('audit.chainStages')) + '</th>' +
+    sortThHtml('chains', 'steps', t('audit.chainSteps')) +
+    sortThHtml('chains', 'dur', t('drawer.duration')) +
+    sortThHtml('chains', 'shielded', t('audit.cacheShielded')) +
+    sortThHtml('chains', 'cost', t('audit.cost')) +
+    '</tr></thead><tbody>' + rows + '</tbody></table>';
   _renderPager('activityPager', 'chains', chains.length, pages.chains, 0);
 }
 
@@ -2833,21 +3034,36 @@ function openChainRow(el) {
 function renderEvents(force) {
   const q = (state.q || '').toLowerCase();
   const rawEvs = (snap && snap.events) || [];
-  const evs = rawEvs.filter(function (e) {
-    if (state.repo && e.cwd_name !== state.repo) return false;
-    if (state.scene && e.scene !== state.scene) return false;
-    if (state.backend && e.backend !== state.backend) return false;
-    if (state.outcome === '__guardrail__') {
-      if (e.event !== 'guardrail') return false;
-    } else if (state.outcome && e.outcome !== state.outcome) {
-      return false;
-    }
-    if (q) {
-      const hay = [e.cwd_name, e.scene, e.backend, e.model, e.outcome, e.event, e.message, e.error].join(' ').toLowerCase();
-      if (hay.indexOf(q) < 0) return false;
-    }
-    return true;
-  });
+  const evs = _sortRows(
+    rawEvs.filter(function (e) {
+      if (state.repo && e.cwd_name !== state.repo) return false;
+      if (state.scene && e.scene !== state.scene) return false;
+      if (state.backend && e.backend !== state.backend) return false;
+      if (state.outcome === '__guardrail__') {
+        if (e.event !== 'guardrail') return false;
+      } else if (state.outcome && e.outcome !== state.outcome) {
+        return false;
+      }
+      if (q) {
+        const hay = [e.cwd_name, e.scene, e.backend, e.model, e.outcome, e.event, e.message, e.error].join(' ').toLowerCase();
+        if (hay.indexOf(q) < 0) return false;
+      }
+      return true;
+    }),
+    'events',
+    {
+      time: function (e) { return Number(e.ts || 0); },
+      repo: function (e) { return String(e.cwd_name || ''); },
+      scene: function (e) { return String(e.scene || ''); },
+      model: function (e) { return String((e.backend || '') + '/' + (e.model || '')); },
+      outcome: function (e) { return String(e.outcome || ''); },
+      dur: function (e) { return Number(e.duration_ms || 0); },
+      shielded: function (e) { return Number(e.shielded_tokens || 0); },
+      cost: function (e) { return Number(e.worker_cost_usd || 0); }
+    },
+    'time',
+    'desc'
+  );
   filteredEvents = evs;
   const totalPages = Math.max(1, Math.ceil(evs.length / PAGE_SIZE));
   if (pages.events > totalPages) pages.events = totalPages;
@@ -2856,7 +3072,7 @@ function renderEvents(force) {
   const offset = (pages.events - 1) * PAGE_SIZE;
   const pageEvs = filteredEvents.slice(offset, offset + PAGE_SIZE);
   const eSig = pageEvs.map(function (e) { return [e.ts, e.outcome, e.duration_ms, e.message || '']; });
-  if (!_changed('events_tbl', { lang: lang, p: pages.events, st: [state.repo, state.scene, state.backend, state.outcome, q], n: evs.length, rows: eSig }) && !force) return;
+  if (!_changed('events_tbl', { lang: lang, p: pages.events, sort: sortState.events || null, st: [state.repo, state.scene, state.backend, state.outcome, q], n: evs.length, rows: eSig }) && !force) return;
   const body = document.getElementById('eventsBody');
   const totalWindow = Number((snap && snap.total_events != null) ? snap.total_events : rawEvs.length);
   const hasFilters = !!(state.repo || state.scene || state.backend || state.outcome || q);
@@ -2907,7 +3123,16 @@ function renderEvents(force) {
       msgCellTagged +
       '</tr>';
   }).join('');
-  body.innerHTML = '<table class="mobile-cards"><thead><tr><th>' + esc(t('audit.time')) + '</th><th>' + esc(t('audit.repo')) + '</th><th>' + esc(t('audit.scene')) + '</th><th>' + esc(t('audit.backendModel')) + '</th><th>' + esc(t('audit.outcome')) + '</th><th>' + esc(t('audit.durTurns')) + '</th><th>' + esc(t('audit.cacheShielded')) + '</th><th>' + esc(t('audit.cost')) + '</th><th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
+  body.innerHTML = '<table class="mobile-cards"><thead><tr>' +
+    sortThHtml('events', 'time', t('audit.time'), 'time', 'desc') +
+    sortThHtml('events', 'repo', t('audit.repo'), 'time', 'desc') +
+    sortThHtml('events', 'scene', t('audit.scene'), 'time', 'desc') +
+    sortThHtml('events', 'model', t('audit.backendModel'), 'time', 'desc') +
+    sortThHtml('events', 'outcome', t('audit.outcome'), 'time', 'desc') +
+    sortThHtml('events', 'dur', t('audit.durTurns'), 'time', 'desc') +
+    sortThHtml('events', 'shielded', t('audit.cacheShielded'), 'time', 'desc') +
+    sortThHtml('events', 'cost', t('audit.cost'), 'time', 'desc') +
+    '<th>' + esc(t('audit.message')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
   _renderPager('activityPager', 'events', filteredEvents.length, pages.events, hasFilters ? 0 : totalWindow);
 }
 
@@ -3398,19 +3623,25 @@ function _pluginGlyphCode(p) {
   return 'PK';
 }
 
-function _buildPluginTable(items) {
+function _buildPluginTable(items, tableId) {
   const wrap = _el('div', 'table-scroll');
   const tbl = _el('table');
   const thead = _el('thead');
   const hr = _el('tr');
-  [t('plugins.colName'), t('plugins.colToggle'), t('plugins.colHealth'), t('plugins.colActions')].forEach(function (lbl) {
-    hr.appendChild(_el('th', '', lbl));
+  const sorted = _sortRows(items, tableId, {
+    name: function (p) { return _pluginDisplayName(p); },
+    status: function (p) { return p.enabled ? 1 : 0; },
+    health: function (p) { return String(p.health || 'ready'); }
   });
+  hr.appendChild(_sortThEl(tableId, 'name', t('plugins.colName')));
+  hr.appendChild(_sortThEl(tableId, 'status', t('plugins.colToggle')));
+  hr.appendChild(_sortThEl(tableId, 'health', t('plugins.colHealth')));
+  hr.appendChild(_el('th', '', t('plugins.colActions')));
   thead.appendChild(hr);
   tbl.appendChild(thead);
 
   const tbody = _el('tbody');
-  items.forEach(function (p) {
+  sorted.forEach(function (p) {
     const tr = _el('tr');
     const tdName = _el('td');
     const idWrap = _el('div', 'plug-id-wrap');
@@ -3523,7 +3754,7 @@ function renderPlugins(force) {
   const hasFilter = !!(q || kindF);
   if (externals.length) {
     body.appendChild(_el('h3', '', t('plugins.externalGroup') + ' (' + externals.length + ')'));
-    body.appendChild(_buildPluginTable(externals));
+    body.appendChild(_buildPluginTable(externals, 'plugins_ext'));
   } else {
     const extStrip = _el('div', 'ext-empty-strip');
     extStrip.appendChild(_el('span', '', t('plugins.externalGroup') + ' (0) · ' + (hasFilter ? t('plugins.noMatch') : t('plugins.noExternal'))));
@@ -3532,9 +3763,14 @@ function renderPlugins(force) {
 
   body.appendChild(_el('h3', '', t('plugins.builtinGroup') + ' (' + builtins.length + ')'));
   if (builtins.length) {
+    const sortedBuiltins = _sortRows(builtins, 'plugins_builtin', {
+      name: function (p) { return _pluginDisplayName(p); },
+      status: function (p) { return p.enabled ? 1 : 0; },
+      health: function (p) { return String(p.health || 'ready'); }
+    });
     const offset = (pages.plugins - 1) * PAGE_SIZE;
-    body.appendChild(_buildPluginTable(builtins.slice(offset, offset + PAGE_SIZE)));
-    _renderPager('pluginsPager', 'plugins', builtins.length, pages.plugins, 0);
+    body.appendChild(_buildPluginTable(sortedBuiltins.slice(offset, offset + PAGE_SIZE), 'plugins_builtin'));
+    _renderPager('pluginsPager', 'plugins', sortedBuiltins.length, pages.plugins, 0);
   } else {
     body.appendChild(_el('div', 'empty', t('plugins.noMatch')));
     _renderPager('pluginsPager', 'plugins', 0, 1, 0);
@@ -3980,12 +4216,14 @@ function renderSimpleModels(force) {
 
 function renderModelsBadge() {
   const scores = (snap && snap.scores) || [];
-  const alertCnt = scores.filter(function (s) { return s.band === 'degraded' || s.flagship_leak_blocked; }).length;
+  const alertCnt = scores.filter(function (s) {
+    return (s.in_active_pool !== false) && (s.band === 'degraded' || s.flagship_leak_blocked);
+  }).length;
   ['modelsAlertBadge', 'mobileModelsAlertBadge'].forEach(function (bid) {
     const el = document.getElementById(bid);
     if (el) {
       el.textContent = String(alertCnt);
-      el.style.display = alertCnt > 0 ? 'inline-flex' : 'none';
+      el.classList.toggle('has-count', alertCnt > 0);
     }
   });
 }
@@ -4044,8 +4282,27 @@ function renderBreakdown(force) {
   const cntEl = document.getElementById('breakdownCount');
   if (!host) return;
   const bd = (snap && snap.breakdowns) || {};
-  const rows = curBreakdown === 'repo' ? (bd.by_repo || []) : (bd.by_model || []);
-  if (!_changed('breakdown', { lang: lang, mode: curBreakdown, n: rows.length, top: rows.slice(0, 6) }) && !force) return;
+  const rawRows = curBreakdown === 'repo' ? (bd.by_repo || []) : (bd.by_model || []);
+  const bq = (tableFilter.breakdownQ || '').toLowerCase();
+  const rows = _sortRows(
+    rawRows.filter(function (r) {
+      if (!bq) return true;
+      const hay = curBreakdown === 'repo' ? String(r.repo || '') : String(r.key || '');
+      return hay.toLowerCase().indexOf(bq) >= 0;
+    }),
+    'breakdown',
+    {
+      name: function (r) { return curBreakdown === 'repo' ? String(r.repo || '') : String(r.key || ''); },
+      runs: function (r) { return Number(r.runs || 0); },
+      dur: function (r) { return Number(r.avg_duration_ms || 0); },
+      shielded: function (r) { return Number(r.shielded_tokens || 0); },
+      cost: function (r) { return Number(r.worker_cost_usd || 0); },
+      cache: function (r) { return r.cache_hit_pct != null ? Number(r.cache_hit_pct) : -1; }
+    },
+    'runs',
+    'desc'
+  );
+  if (!_changed('breakdown', { lang: lang, mode: curBreakdown, bq: bq, sort: sortState.breakdown || null, rows: rows }) && !force) return;
   host.textContent = '';
   if (cntEl) cntEl.textContent = String(rows.length);
   if (!rows.length) {
@@ -4055,33 +4312,33 @@ function renderBreakdown(force) {
   const tbl = _el('table', 'mobile-cards');
   const thead = _el('thead');
   const htr = _el('tr');
-  const cols = curBreakdown === 'repo'
-    ? [t('breakdown.repo'), t('breakdown.runs'), t('breakdown.avgDur'), t('breakdown.shielded'), t('breakdown.cost')]
-    : [t('breakdown.model'), t('breakdown.runs'), t('breakdown.avgDur'), t('breakdown.shielded'), t('breakdown.cost'), t('breakdown.cache')];
-  cols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+  const colSpecs = curBreakdown === 'repo'
+    ? [['name', t('breakdown.repo')], ['runs', t('breakdown.runs')], ['dur', t('breakdown.avgDur')], ['shielded', t('breakdown.shielded')], ['cost', t('breakdown.cost')]]
+    : [['name', t('breakdown.model')], ['runs', t('breakdown.runs')], ['dur', t('breakdown.avgDur')], ['shielded', t('breakdown.shielded')], ['cost', t('breakdown.cost')], ['cache', t('breakdown.cache')]];
+  colSpecs.forEach(function (cs) { htr.appendChild(_sortThEl('breakdown', cs[0], cs[1], 'runs', 'desc')); });
   thead.appendChild(htr);
   tbl.appendChild(thead);
   const tbody = _el('tbody');
-  rows.slice(0, 12).forEach(function (r) {
+  rows.forEach(function (r) {
     const tr = _el('tr');
     const c1 = _el('td', 'mono trunc-cell', curBreakdown === 'repo' ? (r.repo || '-') : (r.key || '-'));
-    c1.dataset.label = cols[0];
+    c1.dataset.label = colSpecs[0][1];
     tr.appendChild(c1);
     const c2 = _el('td', 'mono num nowrap', String(r.runs || 0) + ' (' + String(r.ok || 0) + '/' + String(r.failed || 0) + ')');
-    c2.dataset.label = cols[1];
+    c2.dataset.label = colSpecs[1][1];
     tr.appendChild(c2);
     const c3 = _el('td', 'mono num nowrap', fmtMs(r.avg_duration_ms));
-    c3.dataset.label = cols[2];
+    c3.dataset.label = colSpecs[2][1];
     tr.appendChild(c3);
     const c4 = _el('td', 'mono num nowrap', fmtTok(r.shielded_tokens));
-    c4.dataset.label = cols[3];
+    c4.dataset.label = colSpecs[3][1];
     tr.appendChild(c4);
     const c5 = _el('td', 'mono num nowrap', fmtUsd(r.worker_cost_usd));
-    c5.dataset.label = cols[4];
+    c5.dataset.label = colSpecs[4][1];
     tr.appendChild(c5);
     if (curBreakdown !== 'repo') {
       const c6 = _el('td', 'mono num nowrap', r.cache_hit_pct != null ? (Number(r.cache_hit_pct).toFixed(1) + '%') : '-');
-      c6.dataset.label = cols[5];
+      c6.dataset.label = colSpecs[5][1];
       tr.appendChild(c6);
     }
     tbody.appendChild(tr);
@@ -4145,13 +4402,25 @@ function renderModelsTab(force) {
     b.classList.toggle('active', b.dataset.sfilter === curScoreFilter);
   });
 
+  // Round decaying floats in diff signature so 3s time-decay never causes spurious DOM wipes
+  const stableScores = scores.map(function (s) {
+    return [
+      s.target_key, s.bucket, s.band, !!s.flagship_leak_blocked, s.in_active_pool !== false,
+      Math.round(Number(s.score || 0) * 10), Math.round(Number(s.n_eff || 0) * 10),
+      s.runs_total || 0, s.reworks || 0, s.stalls || 0
+    ];
+  });
   const sig = {
     lang: lang,
     pools: pools,
-    scores: scores,
+    scores: stableScores,
     rgs: rgs,
     demotion: demotion,
     sf: curScoreFilter,
+    sq: tableFilter.scoresQ || '',
+    sp: pages.scores,
+    sort: sortState.scorecard || null,
+    armed: armedScoreResetKey,
     cands: allCands,
     smoke: smokeResults
   };
@@ -4281,22 +4550,45 @@ function renderModelsTab(force) {
     editorHost.appendChild(card);
   });
 
-  // 2) Empirical Model Scorecard
+  // 2) Empirical Model Scorecard (with search, Active-in-Pool filter, clickable sort & pager)
   scHost.textContent = '';
-  const filteredScores = scores.filter(function (s) {
-    if (curScoreFilter === 'degraded') return s.band === 'degraded';
-    if (curScoreFilter === 'trusted') return s.band === 'trusted';
-    if (curScoreFilter === 'blocked') return !!s.flagship_leak_blocked;
+  const sq = (tableFilter.scoresQ || '').toLowerCase();
+  const baseFiltered = scores.filter(function (s) {
+    if (curScoreFilter === 'active' && s.in_active_pool === false) return false;
+    if (curScoreFilter === 'degraded' && s.band !== 'degraded') return false;
+    if (curScoreFilter === 'trusted' && s.band !== 'trusted') return false;
+    if (curScoreFilter === 'blocked' && !s.flagship_leak_blocked) return false;
+    if (sq) {
+      const hay = [s.target_key, s.bucket, s.band, s.last_resolved_model].join(' ').toLowerCase();
+      if (hay.indexOf(sq) < 0) return false;
+    }
     return true;
-  }).slice().sort(function (a, b) {
-    const ab = a.flagship_leak_blocked ? 0 : (a.band === 'degraded' ? 1 : (a.band === 'standard' ? 2 : 3));
-    const bb = b.flagship_leak_blocked ? 0 : (b.band === 'degraded' ? 1 : (b.band === 'standard' ? 2 : 3));
-    if (ab !== bb) return ab - bb;
-    return Number(a.score || 0) - Number(b.score || 0);
   });
+  const bandRank = function (s) { return s.flagship_leak_blocked ? 0 : (s.band === 'degraded' ? 1 : (s.band === 'standard' ? 2 : 3)); };
+  const filteredScores = sortState.scorecard
+    ? _sortRows(baseFiltered, 'scorecard', {
+        target: function (s) { return String(s.target_key || ''); },
+        scene: function (s) { return String(s.bucket || ''); },
+        score: function (s) { return Number(s.score || 0); },
+        band: function (s) { return bandRank(s); },
+        samples: function (s) { return Number(s.n_eff || 0); },
+        reliability: function (s) { return Number(s.reworks || 0) + Number(s.stalls || 0); },
+        ewma: function (s) { return Number(s.ewma_duration_ms || 0); }
+      })
+    : baseFiltered.slice().sort(function (a, b) {
+        const ab = bandRank(a), bb = bandRank(b);
+        if (ab !== bb) return ab - bb;
+        return Number(a.score || 0) - Number(b.score || 0);
+      });
+
+  const scTotalPages = Math.max(1, Math.ceil(filteredScores.length / PAGE_SIZE));
+  if (pages.scores > scTotalPages) pages.scores = scTotalPages;
+  if (pages.scores < 1) pages.scores = 1;
 
   if (!filteredScores.length) {
-    scHost.appendChild(_el('div', 'empty', t('models.noScores')));
+    const scEmptyKey = (scores.length && (sq || curScoreFilter !== 'all')) ? 'models.noScoresMatch' : 'models.noScores';
+    scHost.appendChild(_el('div', 'empty', t(scEmptyKey)));
+    _renderPager('scorecardPager', 'scores', 0, 1, 0);
   } else {
     const tbl = _el('table', 'mobile-cards');
     const thead = _el('thead');
@@ -4306,15 +4598,23 @@ function renderModelsTab(force) {
       t('models.colBand'), t('models.colSamples'), t('models.colReliability'),
       t('models.colEwma'), t('models.colActions')
     ];
-    hCols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+    const sortKeys = ['target', 'scene', 'score', 'band', 'samples', 'reliability', 'ewma'];
+    sortKeys.forEach(function (sk, idx) { htr.appendChild(_sortThEl('scorecard', sk, hCols[idx])); });
+    htr.appendChild(_el('th', '', hCols[7]));
     thead.appendChild(htr);
     tbl.appendChild(thead);
     const tbody = _el('tbody');
-    filteredScores.forEach(function (s) {
+    const scOffset = (pages.scores - 1) * PAGE_SIZE;
+    filteredScores.slice(scOffset, scOffset + PAGE_SIZE).forEach(function (s) {
       const tr = _el('tr');
       const tdT = _el('td', 'mono');
       tdT.dataset.label = hCols[0];
       tdT.appendChild(_el('span', '', s.target_key || '-'));
+      if (s.in_active_pool === false) {
+        const hist = _el('span', 'pill', t('models.historicalBadge'));
+        hist.style.marginLeft = '6px';
+        tdT.appendChild(hist);
+      }
       if (s.flagship_leak_blocked) {
         const blk = _el('span', 'pill band-degraded', t('models.leakBlocked'));
         blk.style.marginLeft = '6px';
@@ -4371,7 +4671,8 @@ function renderModelsTab(force) {
         ub.dataset.targetKey = s.target_key || '';
         actWrap.appendChild(ub);
       }
-      const rb = _el('button', 'btn-sm danger', t('models.resetBtn'));
+      const isArmedRow = armedScoreResetKey === ('one:' + (s.target_key || ''));
+      const rb = _el('button', 'btn-sm danger' + (isArmedRow ? ' armed' : ''), isArmedRow ? t('models.resetConfirm') : t('models.resetBtn'));
       rb.type = 'button';
       rb.dataset.act = 'score-reset';
       rb.dataset.targetKey = s.target_key || '';
@@ -4382,6 +4683,7 @@ function renderModelsTab(force) {
     });
     tbl.appendChild(tbody);
     scHost.appendChild(tbl);
+    _renderPager('scorecardPager', 'scores', filteredScores.length, pages.scores, 0);
   }
 
   // 3) Route Groups
@@ -4417,12 +4719,12 @@ function setPluginsSub(sub) {
   const sb = document.getElementById('sub-scenes-btn');
   const pw = document.getElementById('pluginsWrap');
   const hc = document.getElementById('pluginsHeadControls');
-  const sc = document.getElementById('scenesBody');
+  const sw = document.getElementById('scenesWrap');
   if (pb) pb.classList.toggle('active', curPluginsSub === 'plugins');
   if (sb) sb.classList.toggle('active', curPluginsSub === 'scenes');
   if (pw) pw.classList.toggle('tab-hidden', curPluginsSub !== 'plugins');
   if (hc) hc.classList.toggle('tab-hidden', curPluginsSub !== 'plugins');
-  if (sc) sc.classList.toggle('tab-hidden', curPluginsSub !== 'scenes');
+  if (sw) sw.classList.toggle('tab-hidden', curPluginsSub !== 'scenes');
   renderScenesCatalog(true);
 }
 
@@ -4430,9 +4732,36 @@ function renderScenesCatalog(force) {
   const host = document.getElementById('scenesBody');
   const cntEl = document.getElementById('scenesSubCount');
   if (!host) return;
-  const list = Array.isArray(snap && snap.scenes) ? snap.scenes : [];
-  if (cntEl) cntEl.textContent = '(' + list.length + ')';
-  if (!_changed('scenes_cat', { lang: lang, sub: curPluginsSub, n: list.length }) && !force) return;
+  const rawList = Array.isArray(snap && snap.scenes) ? snap.scenes : [];
+  if (cntEl) cntEl.textContent = '(' + rawList.length + ')';
+  document.querySelectorAll('#scenesFilterChips button[data-scfilter]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.scfilter === tableFilter.scenesF);
+  });
+  const sq = (tableFilter.scenesQ || '').toLowerCase();
+  const sf = tableFilter.scenesF || 'all';
+  const enriched = rawList.map(function (sc) {
+    const sname = sc.name || '-';
+    const poolName = sname === 'fast' ? 'fast' : ((sname === 'review-diff' || sname === 'check-plan' || sname === 'independent-plan') ? 'review_pool' : 'worker');
+    return Object.assign({}, sc, { _pool: poolName });
+  }).filter(function (sc) {
+    if (sf === 'write' && sc.access !== 'write') return false;
+    if (sf !== 'all' && sf !== 'write' && sc._pool !== sf) return false;
+    if (sq) {
+      const hay = [sc.name, sc._pool, sc.access, sc.trust, sc.source, sc.description].join(' ').toLowerCase();
+      if (hay.indexOf(sq) < 0) return false;
+    }
+    return true;
+  });
+  const list = _sortRows(enriched, 'scenes', {
+    name: function (s) { return String(s.name || ''); },
+    pool: function (s) { return String(s._pool || ''); },
+    access: function (s) { return String(s.access || 'read'); },
+    trust: function (s) { return String(s.trust || 'read'); },
+    rounds: function (s) { return Number(s.max_rounds || 0); },
+    source: function (s) { return String(s.source || 'builtin'); }
+  }, 'name', 'asc');
+  const scSig = list.map(function (s) { return [s.name, s.access, s.trust, s.max_rounds, s.source, s.description]; });
+  if (!_changed('scenes_cat', { lang: lang, sub: curPluginsSub, sq: sq, sf: sf, sort: sortState.scenes || null, rows: scSig }) && !force) return;
   host.textContent = '';
   if (!list.length) {
     host.appendChild(_el('div', 'empty', t('scenes.empty')));
@@ -4442,16 +4771,17 @@ function renderScenesCatalog(force) {
   const thead = _el('thead');
   const htr = _el('tr');
   const cols = [t('scenes.colName'), t('scenes.colPool'), t('scenes.colAccess'), t('scenes.colTrust'), t('scenes.colRounds'), t('scenes.colSource'), t('scenes.colDesc')];
-  cols.forEach(function (c) { htr.appendChild(_el('th', '', c)); });
+  ['name', 'pool', 'access', 'trust', 'rounds', 'source'].forEach(function (k, idx) {
+    htr.appendChild(_sortThEl('scenes', k, cols[idx], 'name', 'asc'));
+  });
+  htr.appendChild(_el('th', '', cols[6]));
   thead.appendChild(htr);
   tbl.appendChild(thead);
   const tbody = _el('tbody');
   list.forEach(function (sc) {
     const tr = _el('tr');
-    const sname = sc.name || '-';
-    const poolName = sname === 'fast' ? 'fast' : ((sname === 'review-diff' || sname === 'check-plan' || sname === 'independent-plan') ? 'review_pool' : 'worker');
-    const td1 = _el('td', 'mono'); td1.dataset.label = cols[0]; td1.appendChild(_el('span', 'pill', sname)); tr.appendChild(td1);
-    const td2 = _el('td', 'mono', poolName); td2.dataset.label = cols[1]; tr.appendChild(td2);
+    const td1 = _el('td', 'mono'); td1.dataset.label = cols[0]; td1.appendChild(_el('span', 'pill', sc.name || '-')); tr.appendChild(td1);
+    const td2 = _el('td', 'mono', sc._pool); td2.dataset.label = cols[1]; tr.appendChild(td2);
     const td3 = _el('td'); td3.dataset.label = cols[2]; td3.appendChild(_el('span', 'pill', sc.access || 'read')); tr.appendChild(td3);
     const td4 = _el('td'); td4.dataset.label = cols[3]; td4.appendChild(_el('span', 'pill', sc.trust || 'read')); tr.appendChild(td4);
     const td5 = _el('td', 'mono num', sc.max_rounds ? String(sc.max_rounds) : '-'); td5.dataset.label = cols[4]; tr.appendChild(td5);
@@ -4580,22 +4910,30 @@ async function saveDemotionPrefUi(mode, btnEl) {
   }
 }
 
+function clearArmedScoreReset() {
+  armedScoreResetKey = '';
+  if (armedScoreResetTimer) { clearTimeout(armedScoreResetTimer); armedScoreResetTimer = null; }
+  document.querySelectorAll('button[data-act="score-reset"], button[data-act="reset-all-scores"]').forEach(function (b) {
+    b.classList.remove('armed');
+    if (b.dataset.act === 'reset-all-scores') b.textContent = t('models.resetAllScores');
+    else b.textContent = t('models.resetBtn');
+  });
+}
+
 async function resetScoreUi(targetKey, allFlag, btnEl) {
   if (!btnEl) return;
-  if (btnEl.dataset.armed !== '1') {
-    btnEl.dataset.armed = '1';
-    btnEl.dataset.origLabel = btnEl.textContent;
+  const armId = allFlag ? '__ALL__' : ('one:' + String(targetKey || ''));
+  if (armedScoreResetKey !== armId) {
+    clearArmedScoreReset();
+    armedScoreResetKey = armId;
+    btnEl.classList.add('armed');
     btnEl.textContent = allFlag ? t('models.resetAllConfirm') : t('models.resetConfirm');
-    setTimeout(function () {
-      if (btnEl.dataset.armed === '1') {
-        btnEl.dataset.armed = '0';
-        btnEl.textContent = btnEl.dataset.origLabel || t('models.resetBtn');
-      }
-    }, 3500);
+    armedScoreResetTimer = setTimeout(clearArmedScoreReset, 5000);
     return;
   }
-  btnEl.dataset.armed = '0';
+  clearArmedScoreReset();
   btnEl.disabled = true;
+  refreshSeq++;
   try {
     const res = await api('/api/scores/reset', {
       method: 'POST',
@@ -4603,7 +4941,11 @@ async function resetScoreUi(targetKey, allFlag, btnEl) {
       body: JSON.stringify(allFlag ? { all: true } : { target_key: targetKey })
     });
     if (res && res.ok) {
-      showToast(allFlag ? t('models.resetAllDone') : t('models.resetDone', { target: targetKey }), 'ok');
+      if (!allFlag && Number(res.removed || 0) === 0) {
+        showToast(t('models.resetNone', { target: targetKey }), 'err');
+      } else {
+        showToast(allFlag ? t('models.resetAllDone') : t('models.resetDone', { target: targetKey }), 'ok');
+      }
       _clearSigs();
       await refresh(false);
     } else {
@@ -4613,7 +4955,6 @@ async function resetScoreUi(targetKey, allFlag, btnEl) {
     showToast(String(err), 'err');
   } finally {
     btnEl.disabled = false;
-    btnEl.textContent = btnEl.dataset.origLabel || (allFlag ? t('models.resetAllScores') : t('models.resetBtn'));
   }
 }
 
@@ -4661,27 +5002,48 @@ function _formatPoolCard(titleKey, items) {
 function renderBackends(force) {
   const list = (snap && snap.backends) || [];
   const pools = (snap && snap.role_pool) || {};
-  if (!_changed('backends', { lang: lang, list: list, pools: pools }) && !force) return;
-  const sorted = list.slice().sort(function (a, b) {
-    const sa = (a.status || (a.available ? 'ready' : 'missing')) === 'ready' ? 0 : 1;
-    const sb = (b.status || (b.available ? 'ready' : 'missing')) === 'ready' ? 0 : 1;
-    return sa - sb;
+  const bf = tableFilter.backendsF || 'all';
+  document.querySelectorAll('#backendsFilterChips button[data-bfilter]').forEach(function (b) {
+    b.classList.toggle('active', b.dataset.bfilter === bf);
   });
-  const rows = sorted.map(function (b) {
+  if (!_changed('backends', { lang: lang, bf: bf, sort: sortState.backends || null, list: list, pools: pools }) && !force) return;
+  const filtered = list.filter(function (b) {
     const st = b.status || (b.available ? 'ready' : 'missing');
-    const rowCls = st === 'ready' ? '' : ' class="row-dim"';
-    const billPill = (b.billing && b.billing !== 'api') ? ('<span class="pill">' + esc(billingLabel(b.billing)) + '</span>') : '';
-    return '<tr' + rowCls + '><td><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
-      '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
-      '<td class="mono nowrap">' + esc(b.default_worker_model || '-') + '</td>' +
-      '<td class="muted">' + renderInlineCodeHtml(b.cold_start_note || '') + '</td></tr>';
-  }).join('');
+    return bf === 'all' || st === bf;
+  });
+  const sorted = sortState.backends
+    ? _sortRows(filtered, 'backends', {
+        name: function (b) { return String(b.name || ''); },
+        status: function (b) { return String(b.status || (b.available ? 'ready' : 'missing')); },
+        worker: function (b) { return String(b.default_worker_model || ''); }
+      })
+    : filtered.slice().sort(function (a, b) {
+        const sa = (a.status || (a.available ? 'ready' : 'missing')) === 'ready' ? 0 : 1;
+        const sb = (b.status || (b.available ? 'ready' : 'missing')) === 'ready' ? 0 : 1;
+        return sa - sb;
+      });
+  const tblHtml = !sorted.length
+    ? '<div class="empty">' + esc(t('backends.empty')) + '</div>'
+    : ('<div class="table-scroll"><table><thead><tr>' +
+      sortThHtml('backends', 'name', t('backends.backend')) +
+      sortThHtml('backends', 'status', t('backends.status')) +
+      sortThHtml('backends', 'worker', t('backends.boundWorker')) +
+      '<th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' +
+      sorted.map(function (b) {
+        const st = b.status || (b.available ? 'ready' : 'missing');
+        const rowCls = st === 'ready' ? '' : ' class="row-dim"';
+        const billPill = (b.billing && b.billing !== 'api') ? ('<span class="pill">' + esc(billingLabel(b.billing)) + '</span>') : '';
+        return '<tr' + rowCls + '><td><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
+          '<td><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
+          '<td class="mono nowrap">' + esc(b.default_worker_model || '-') + '</td>' +
+          '<td class="muted">' + renderInlineCodeHtml(b.cold_start_note || '') + '</td></tr>';
+      }).join('') + '</tbody></table></div>');
   const poolCards = '<h3 style="margin-top:16px;">' + esc(t('backends.poolsHeading')) + '</h3><div class="pool-grid">' +
     _formatPoolCard('backends.workerPool', pools.worker) +
     _formatPoolCard('backends.reviewPool', pools.review_pool) +
     _formatPoolCard('backends.fastPool', pools.fast) +
     '</div><details class="raw-details"><summary>' + esc(t('backends.rawPools')) + '</summary><pre class="mono">' + esc(JSON.stringify(pools, null, 2)) + '</pre></details>';
-  document.getElementById('backendsBody').innerHTML = '<div class="table-scroll"><table><thead><tr><th>' + esc(t('backends.backend')) + '</th><th>' + esc(t('backends.status')) + '</th><th>' + esc(t('backends.boundWorker')) + '</th><th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + poolCards;
+  document.getElementById('backendsBody').innerHTML = tblHtml + poolCards;
 }
 
 function renderGuardrails(force) {
@@ -4811,7 +5173,7 @@ function restoreFromUrl() {
   const tb = p.getAll('tab')[0];
   curTab = (tb === 'models' || tb === 'activity' || tb === 'plugins' || tb === 'system') ? tb : 'overview';
   const vw = p.getAll('view')[0];
-  timelineMode = (vw === 'chains' || vw === 'jobs') ? vw : 'events';
+  timelineMode = (vw === 'chains' || vw === 'jobs' || vw === 'scenes') ? vw : 'events';
   state.repo = p.getAll('repo')[0] || '';
   state.scene = p.getAll('scene')[0] || '';
   state.backend = p.getAll('backend')[0] || '';
@@ -4942,10 +5304,14 @@ document.addEventListener('click', function (ev) {
       pages[tgt] = nextP;
       syncUrl();
       if (tgt === 'plugins') renderPlugins(true);
+      else if (tgt === 'scores') renderModelsTab(true);
       else renderActivityView(true);
     }
     return;
   }
+  if (act === 'sort-table') { toggleTableSort(tEl.dataset.table || '', tEl.dataset.col || ''); return; }
+  if (act === 'set-scenes-filter') { tableFilter.scenesF = tEl.dataset.scfilter || 'all'; renderScenesCatalog(true); return; }
+  if (act === 'set-backends-filter') { tableFilter.backendsF = tEl.dataset.bfilter || 'all'; renderBackends(true); return; }
   if (act === 'reset-filters') { resetFilters(); return; }
   if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target, tEl); return; }
   if (act === 'toggle-ui-autostart') { saveUiPrefs({ auto_start: tEl.dataset.nextEnabled === '1' }, tEl); return; }
@@ -4967,7 +5333,7 @@ document.addEventListener('click', function (ev) {
   if (act === 'open-cli-guide') { openCliGuide(); return; }
   if (act === 'set-breakdown') { setBreakdownMode(tEl.dataset.mode); return; }
   if (act === 'set-plugins-sub') { setPluginsSub(tEl.dataset.sub); return; }
-  if (act === 'set-score-filter') { curScoreFilter = tEl.dataset.sfilter || 'all'; renderModelsTab(true); return; }
+  if (act === 'set-score-filter') { curScoreFilter = tEl.dataset.sfilter || 'all'; pages.scores = 1; renderModelsTab(true); return; }
   if (act === 'set-demotion') { saveDemotionPrefUi(tEl.dataset.mode, tEl); return; }
   if (act === 'scan-models') { scanInstalledModelsUi(tEl); return; }
   if (act === 'onboard-scan') { setMainTab('models'); setExpertMode(true); scanInstalledModelsUi(document.getElementById('scanModelsBtn')); return; }
@@ -5065,6 +5431,10 @@ document.addEventListener('input', function (ev) {
   if (id === 'filter-search') { onSearch(); return; }
   if (id === 'jobs-search') { state.jobsQ = ev.target.value || ''; pages.jobs = 1; syncUrl(); renderJobs(true); return; }
   if (id === 'plugins-search') { state.pluginsQ = ev.target.value || ''; pages.plugins = 1; syncUrl(); renderPlugins(true); return; }
+  if (id === 'scorecard-search') { tableFilter.scoresQ = ev.target.value || ''; pages.scores = 1; renderModelsTab(true); return; }
+  if (id === 'breakdown-search') { tableFilter.breakdownQ = ev.target.value || ''; renderBreakdown(true); return; }
+  if (id === 'funnel-search') { tableFilter.funnelQ = ev.target.value || ''; renderFunnel(true); return; }
+  if (id === 'scenes-search') { tableFilter.scenesQ = ev.target.value || ''; renderScenesCatalog(true); return; }
 });
 
 document.addEventListener('keydown', function (ev) {
@@ -5101,6 +5471,7 @@ document.addEventListener('keydown', function (ev) {
     hideTooltip();
     closeDrawer();
     clearArmedReset();
+    clearArmedScoreReset();
     clearArmedStopUi();
     cancelPluginPreset();
     return;
@@ -5113,14 +5484,22 @@ document.addEventListener('keydown', function (ev) {
   if (ev.key === '/' && !typing) {
     ev.preventDefault();
     if (curTab === 'plugins') {
-      const ps = document.getElementById('plugins-search');
+      const targetId = curPluginsSub === 'scenes' ? 'scenes-search' : 'plugins-search';
+      const ps = document.getElementById(targetId);
       if (ps) ps.focus();
       return;
+    }
+    if (curTab === 'models' && expertMode) {
+      const sc = document.getElementById('scorecard-search');
+      if (sc) { sc.focus(); return; }
     }
     if (curTab !== 'activity') setMainTab('activity');
     if (timelineMode === 'jobs') {
       const js = document.getElementById('jobs-search');
       if (js) js.focus();
+    } else if (timelineMode === 'scenes') {
+      const fs = document.getElementById('funnel-search');
+      if (fs) fs.focus();
     } else {
       const s = document.getElementById('filter-search');
       if (s) s.focus();

@@ -422,8 +422,19 @@ def compute_overview_verdict(
         except (TypeError, ValueError, ZeroDivisionError):
             daily_pct = 0.0
 
+    active_target_keys: set[str] = set()
+    for _rk in ("worker", "review_pool", "fast"):
+        for _ent in pools.get(_rk) or []:
+            if isinstance(_ent, dict):
+                active_target_keys.add(role_pool.candidate_target_key(_ent))
+
     issues: list[dict[str, Any]] = []
-    degraded_rows = [s for s in scores_rows if s.get("flagship_leak_blocked") or s.get("band") == "degraded"]
+    degraded_rows = [
+        s
+        for s in scores_rows
+        if (s.get("flagship_leak_blocked") or s.get("band") == "degraded")
+        and (not active_target_keys or str(s.get("target_key") or "") in active_target_keys)
+    ]
     for s in degraded_rows[:4]:
         if s.get("flagship_leak_blocked"):
             issues.append(
@@ -645,7 +656,14 @@ def collect_dashboard_snapshot(
     }
 
     attribution = audit.compute_attribution_from_events(raw_events, window=win)
+    active_target_keys: set[str] = set()
+    for _rk in ("worker", "review_pool", "fast"):
+        for _ent in pools.get(_rk) or []:
+            if isinstance(_ent, dict):
+                active_target_keys.add(role_pool.candidate_target_key(_ent))
     scores_rows = _rs.list_scores(state_dir=sdir, user_config=cfg)
+    for _sr in scores_rows:
+        _sr["in_active_pool"] = str(_sr.get("target_key") or "") in active_target_keys
     feedback_applied = _read_feedback_applied(sdir)
     breakdowns = _compute_breakdowns(windowed_events)
     avail_candidates = _collect_available_candidates(cfg, discovered, pools)
