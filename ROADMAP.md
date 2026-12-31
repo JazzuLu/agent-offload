@@ -262,11 +262,11 @@
 
 ---
 
-## Planned · v2.10.0 — "Simplicity Without Losing Depth: Modular UI, 4-Tab + Gear Sheet, Simple/Expert Dual Mode & SVG Iconfont"
+## Shipped · v2.10.0 — "Simplicity Without Losing Depth: Modular UI, 4-Tab + Gear Sheet, Simple/Expert Dual Mode & SVG Iconfont" ✅
 
 *Goal: Compress cognitive load to 3-second comprehension and 1-action workflows while splitting the 6.5k-line `ui.py` monolith into clean flat stdlib modules (`docs/specs/ui-simple-yet-deep.md`).*
 
-- [ ] **Modular 4-File Split, 4-Tab + Gear Settings Sheet, Simple/Expert Models, Zero-Emoji SVG Iconfont & `<=720px` Narrow-Pane UX (`#279`, `p1`)**: split `scripts/ui.py` into `ui.py` / `ui_snapshot.py` / `ui_control.py` / `ui_template.py`, replace every emoji with an offline SVG `<symbol>` iconfont sprite, compress Overview to Verdict Hero + 4 clean KPIs + Recent Activity, default Models to 3 plain-language intent cards with 2-line per-scene truth behind an Expert Mode toggle, move System to Header Gear sheet, and unify `<=720px` mobile & IDE side-panel layout
+- [x] **Modular 4-File Split, 4-Tab + Gear Settings Sheet, Simple/Expert Models, Zero-Emoji SVG Iconfont & `<=720px` Narrow-Pane UX (`#279`, PR #280)**: split `scripts/ui.py` into `ui.py` / `ui_snapshot.py` / `ui_control.py` / `ui_template.py`, replace every emoji with an offline SVG `<symbol>` iconfont sprite, compress Overview to Verdict Hero + 4 clean KPIs + Recent Activity, default Models to 3 plain-language intent cards with 2-line per-scene truth behind an Expert Mode toggle, move System to Header Gear sheet, and unify `<=720px` mobile & IDE side-panel layout
 
 ---
 
