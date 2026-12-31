@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.13.0] — 2026-12-31
+
+**Minor Release — Deterministic Hot Path, 4-Channel Contract & SLO Diagnostics & Real Diagnose & Fix Control Plane (#296, PR #297)**
+
+### Added & Changed
+- **Deterministic Hot Path & Scene Pins (`scripts/role_pool.py`, `scripts/runner.py`, `scripts/routing_tune.py`, #296, PR #297)**: wired `routing_pins.<scene>` prepend ahead of `role_pool.<role>` (retaining pool backups to avoid SPOF and protecting pinned scenes from sticky-reorder/auto-demotion), prevented legacy Beta `auto_same_tier` from silently demoting delegated upstream `route_groups` (`group:*`), and added declarative `timeouts.{read,write,fast,scenes.<name>}` + `route_groups.<id>.min_timeout_sec`.
+- **4-Channel Cold-Path SLO Engine & Non-Destructive Watermarks (`scripts/routing_health.py`, `scripts/routing_slos.py`, #296, PR #297)**: evaluates both direct models and delegated `route_groups` uniformly across 4 orthogonal channels (`safety`, `availability`, transport-aware `contract` vs MCP 165s sync clamp, `integrity`) from the bounded tail of `audit.jsonl` (+ `audit.jsonl.1` rotation backfill), with `resolved_models` sub-breakdown for `group:*` and non-destructive `reset_after_ts` watermarks preserving savings history and flagship-leak breakers.
+- **Lossless Target Identity (`scripts/routing_scores.py`, `scripts/catalog.py`, #296, PR #297)**: decoupled `make_target_key()` from fuzzy catalog pricing-family prefix matching via `catalog.parse_model_ref()` (fixing `kimi-k2.7-code` → `kimi-k2` collision), added `kimi-k2.5` & `kimi-k2.7-code` catalog entries, and added per-`bucket` + `preserve_leak_breaker` support to `reset_scores()`.
+- **First-Class Web UI Overhaul & Real Diagnose & Fix (`scripts/ui_control.py`, `scripts/ui.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, #296, PR #297)**: replaced placebo `Smart Optimize` tab-jumping with preview-then-apply `GET /api/optimize/plan` + `POST /api/optimize/apply` (TOCTOU-locked `plan_hash`, HTTP 409 on stale, `.bak` backup) plus `POST /api/slo/reset` and `POST /api/routing/pin`; upgraded Overview Hero to calm Primary+owned-scene severity, Simple Mode 3 Intent Cards to factual SLO metrics & `Pinned` badges, and Expert Mode to a 4-Channel SLO Health Diagnostics table with `group:*` sub-model chips and Scene Pins management.
+
 ## [2.12.2] — 2026-12-31
 
 **Patch Release — Tokenless Loopback Dashboard Entry & Persistent Session Cookie (#293, PR #294)**
