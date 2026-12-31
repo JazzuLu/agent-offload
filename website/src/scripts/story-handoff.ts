@@ -230,7 +230,7 @@ export function initSingleEntityHandoff() {
   }
 
   const mm = gsap.matchMedia();
-  mm.add('(min-width: 1024px)', () => {
+  mm.add('(min-width: 820px)', () => {
     const st = ScrollTrigger.create({
       trigger: scenesSec,
       start: 'top 72%',

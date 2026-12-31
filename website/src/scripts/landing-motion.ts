@@ -196,12 +196,12 @@ function initMatrix() {
     const showA = key === 'l3' || key === 'l0' || (key === 'gray' && !trusted);
     const showO = key === 'l1' || key === 'l2' || key === 'gray';
 
-    const colA = key === 'gray' ? '#FBBF24' : 'var(--mint)';
-    const colO = key === 'gray' ? (trusted ? 'var(--mint)' : '#FBBF24') : 'var(--coral)';
+    const colA = key === 'gray' ? 'var(--amber)' : 'var(--mint)';
+    const colO = key === 'gray' ? (trusted ? 'var(--mint)' : 'var(--amber)') : 'var(--coral)';
     beamA?.setAttribute('stroke', colA);
     beamO?.setAttribute('stroke', colO);
-    orbA?.setAttribute('fill', key === 'gray' ? '#FBBF24' : '#4AD8A8');
-    orbO?.setAttribute('fill', key === 'gray' ? (trusted ? '#4AD8A8' : '#FBBF24') : '#FF4F73');
+    orbA?.setAttribute('fill', key === 'gray' ? 'var(--amber)' : 'var(--mint)');
+    orbO?.setAttribute('fill', key === 'gray' ? (trusted ? 'var(--mint)' : 'var(--amber)') : 'var(--coral)');
     beamA?.setAttribute('opacity', showA ? '0.88' : '0');
     beamO?.setAttribute('opacity', showO ? '0.88' : '0');
   }
@@ -238,7 +238,7 @@ function initMatrix() {
 
     if (fromUser && !reduced) {
       const pt = coords[key] || coords.l1;
-      const col = key === 'l3' ? '#A78BFA' : key === 'l2' ? '#FF4F73' : key === 'gray' ? (trusted ? '#4AD8A8' : '#FBBF24') : '#4AD8A8';
+      const col = key === 'l3' ? '#A78BFA' : key === 'l2' ? 'var(--coral)' : key === 'gray' ? (trusted ? 'var(--mint)' : 'var(--amber)') : 'var(--mint)';
       pulseWaveAt(pt[0], pt[1], col);
       // Living corner guardian reaction!
       if ((key === 'l3' || key === 'l0') && cornerA) {
@@ -273,7 +273,7 @@ function initMatrix() {
     }
 
     // Continuous smooth live feedback on EVERY slider tick!
-    const color = trusted ? '#4AD8A8' : '#FBBF24';
+    const color = trusted ? 'var(--mint)' : 'var(--amber)';
     if (grayProgressRing) {
       const circ = 220;
       const offset = circ * (1 - score / 100);
@@ -287,7 +287,7 @@ function initMatrix() {
     grayCore?.setAttribute('fill', color);
     if (grayQuad) {
       grayQuad.setAttribute('fill', trusted ? 'url(#arch-trustedHatch)' : 'url(#arch-grayHatch)');
-      grayQuad.setAttribute('stroke', trusted ? 'rgba(74,216,168,0.58)' : 'rgba(251,191,36,0.38)');
+      grayQuad.setAttribute('stroke', trusted ? 'rgba(var(--mint-rgb),0.58)' : 'rgba(var(--amber-rgb),0.45)');
     }
     if (grayLabel) grayLabel.textContent = `${trusted ? 'G-trusted' : 'G-split'} (${score})`;
 
@@ -315,7 +315,7 @@ function initMatrix() {
           );
         }
       } else {
-        pulseWaveAt(456, 112, '#FBBF24');
+        pulseWaveAt(456, 112, 'var(--amber)');
         if (grayLockBadge) {
           gsap.to(grayLockBadge, { scale: 1, opacity: 1, duration: 0.36, ease: 'back.out(2)', transformOrigin: '50% 50%' });
         }

@@ -466,9 +466,10 @@ export function initHeroPhysics() {
     kvShieldArc.setAttribute('opacity', '0');
     kvEmpty.setAttribute('opacity', '0');
     kvLink.setAttribute('opacity', '0.52');
-    kvHead.setAttribute('fill', '#6ee7b7');
-    kvSub.setAttribute('fill', '#6ee7b7');
-    kvSubRect?.setAttribute('stroke', 'rgba(110,231,183,0.38)');
+    kvHead.setAttribute('fill', 'var(--mint)');
+    kvSub.setAttribute('fill', 'var(--mint)');
+    kvSubRect?.setAttribute('fill', 'var(--kv-pill-bg)');
+    kvSubRect?.setAttribute('stroke', 'var(--kv-pill-stroke)');
     kvSub.textContent = '4/4 WARM';
     kvTiles.forEach((t) => {
       t.x.snap(t.bx);
@@ -606,9 +607,11 @@ export function initHeroPhysics() {
         kvBonus.y.kick(190);
 
         kvTiles.forEach((t, i) => timers.push(window.setTimeout(() => t.scale.kick(2.8), 80 + i * 60)));
+        kvHead.setAttribute('fill', 'var(--mint)');
         kvSub.textContent = '5/5 +1 FACT!';
-        kvSub.setAttribute('fill', '#fde047');
-        kvSubRect?.setAttribute('stroke', 'rgba(253,224,71,0.58)');
+        kvSub.setAttribute('fill', 'var(--amber)');
+        kvSubRect?.setAttribute('fill', 'var(--amber-pill-bg)');
+        kvSubRect?.setAttribute('stroke', 'rgba(var(--amber-rgb),0.55)');
         hud.kvTarget = 97.8;
         setAtmosphere('boost');
         spawnSparkles(82, 162, 12, ['#FDE047', '#34D399', '#FFFFFF'], 140);
@@ -637,9 +640,10 @@ export function initHeroPhysics() {
 
         kvEmpty.setAttribute('opacity', '0.72');
         kvLink.setAttribute('opacity', '0.14');
-        kvHead.setAttribute('fill', '#7dd3fc');
-        kvSub.setAttribute('fill', '#fb7185');
-        kvSubRect?.setAttribute('stroke', 'rgba(251,113,133,0.62)');
+        kvHead.setAttribute('fill', 'var(--kv-cold)');
+        kvSub.setAttribute('fill', 'var(--kv-err)');
+        kvSubRect?.setAttribute('fill', 'var(--kv-pill-bg)');
+        kvSubRect?.setAttribute('stroke', 'rgba(var(--kv-err-rgb),0.58)');
         kvSub.textContent = '0/4 COLD!';
         kvTiles.forEach((t) => t.el.setAttribute('opacity', '0'));
 
@@ -1024,7 +1028,7 @@ export function initHeroPhysics() {
     const my = (ay + oy) / 2 + Math.min(40, Math.hypot(ox - ax, oy - ay) * 0.14);
     tether.setAttribute('d', `M${ax.toFixed(1)} ${ay.toFixed(1)} Q${mx.toFixed(1)} ${my.toFixed(1)} ${ox.toFixed(1)} ${oy.toFixed(1)}`);
     tether.setAttribute('stroke-dashoffset', (-tNow * 30).toFixed(1));
-    tether.setAttribute('stroke', mode === 'break' ? '#38bdf8' : '#34d399');
+    tether.setAttribute('stroke', mode === 'break' ? 'var(--kv-cold)' : 'var(--mint)');
 
     mini1.x.step(dt);
     mini1.y.step(dt);
