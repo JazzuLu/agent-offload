@@ -814,11 +814,11 @@ class PluginsCenterAndCspTests(unittest.TestCase):
                 server.server_close()
 
     def test_porsche_chalk_alignment_drawer_containment_and_bundled_catalog_fallback(self) -> None:
-        """Issue #251: align palette/badge to 13-PorscheChalk, prevent closed-drawer horizontal overflow,
-        and fall back read-only to bundled registry/dist/index.json when local cache is missing."""
+        """Issue #251 -> v5 Living Gravity alignment: verify dark/light palette tokens, 3D duo brand mark,
+        closed-drawer horizontal overflow containment, and bundled registry/dist/index.json fallback."""
         html = ui.render_dashboard_html("tok-251", csp_nonce="nonce-251")
-        # 13-PorscheChalk dark & light palette tokens + ao brand badge
-        for token in ("#131314", "#eae8e1", "#c8102e", "#f6f5f0", "#b30e29", "ao-mark", "ao-dot"):
+        # v5 Living Gravity dark & light palette tokens + ao duo brand mark
+        for token in ("#06080d", "#f3f5fa", "#4ad8a8", "#f5f4ef", "#0d9488", "ao-mark", "ao-dot", "duoPulseRibbon"):
             self.assertIn(token, html)
         # Drawer overflow containment
         self.assertIn("overflow-x: clip", html)
@@ -972,7 +972,8 @@ class DashboardV2RedesignTests(unittest.TestCase):
                     self.assertIn("default-src 'none'", csp, path)
                     self.assertIn("sandbox", csp, path)
                     self.assertIn("<svg", body, path)
-                    self.assertIn("#C8102E", body, path)
+                    self.assertIn("#FF4769", body, path)
+                    self.assertIn("#06080D", body, path)
             finally:
                 server.shutdown()
                 server.server_close()
