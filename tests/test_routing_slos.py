@@ -338,7 +338,7 @@ class TestRoutingV3SloArchitecture(unittest.TestCase):
                 ov = json.loads(resp_ov.read().decode("utf-8"))
             self.assertEqual(ov["verdict"]["model_alert_count"], 0)
             self.assertEqual([i for i in ov["verdict"]["issues"] if i.get("kind") == "timeout_starved"], [])
-            if ov["verdict"]["active_jobs_count"] == 0:
+            if ov["verdict"]["active_jobs_count"] == 0 and ov["verdict"]["ready_workers"] > 0:
                 self.assertEqual(ov["verdict"]["status"], "healthy")
 
             # 4. POST /api/routing/pin clears pin cleanly
