@@ -3,6 +3,13 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.12.2] — 2026-12-31
+
+**Patch Release — Tokenless Loopback Dashboard Entry & Persistent Session Cookie (#293, PR #294)**
+
+### Fixed
+- **Loopback Dashboard Auth & Persistent Cookie (`scripts/ui.py`, #293, PR #294)**: allowed direct loopback `GET /` and `GET /index.html` (`127.0.0.1` / `::1` with valid loopback `Host`, no invalid explicit `?token=`, and `Sec-Fetch-Site != cross-site`) without returning `403 Forbidden`, and added `Max-Age=31536000` to the `HttpOnly; SameSite=Strict` session cookie so bookmarks and tabs survive browser restarts. Non-loopback clients, `Sec-Fetch-Site: cross-site`, DNS Rebinding (`Host`), and all `/api/*` GET/POST CSRF & Origin protections remain strictly enforced.
+
 ## [2.12.1] — 2026-12-31
 
 **Patch Release — Web UI Responsive, i18n & Layout Polish (#290, PR #291)**
