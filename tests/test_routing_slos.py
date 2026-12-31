@@ -332,10 +332,11 @@ class TestRoutingV3SloArchitecture(unittest.TestCase):
             self.assertEqual(disk_cfg["routing_pins"]["exec"], "grok:grok-4.7-build-fast")
             self.assertEqual(disk_cfg["fallback"]["quality_demotion"], "off")
 
-            # Verify Overview verdict cleared all model alerts (and is healthy when no host active jobs exist)
+            # Verify Overview verdict cleared all model alerts AND routing_prefs.quality_demotion preserves "off"
             ov_req = urllib.request.Request(f"{base}/api/overview?window=all", headers={"X-Offload-Token": token})
             with urllib.request.urlopen(ov_req) as resp_ov:
                 ov = json.loads(resp_ov.read().decode("utf-8"))
+            self.assertEqual(ov["routing_prefs"]["quality_demotion"], "off")
             self.assertEqual(ov["verdict"]["model_alert_count"], 0)
             self.assertEqual([i for i in ov["verdict"]["issues"] if i.get("kind") == "timeout_starved"], [])
             if ov["verdict"]["active_jobs_count"] == 0 and ov["verdict"]["ready_workers"] > 0:
