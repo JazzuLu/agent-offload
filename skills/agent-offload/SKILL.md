@@ -14,7 +14,7 @@ compatibility: >-
   MCP hosts.
 metadata:
   author: JazzuLu
-  version: "2.12.0"
+  version: "2.12.1"
   repository: https://github.com/JazzuLu/agent-offload
   mcp-name: io.github.JazzuLu/agent-offload
 ---

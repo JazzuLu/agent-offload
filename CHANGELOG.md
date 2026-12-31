@@ -3,6 +3,15 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.12.1] — 2026-12-31
+
+**Patch Release — Web UI Responsive, i18n & Layout Polish (#290, PR #291)**
+
+### Fixed
+- **Mobile Drawer & Narrow-Viewport Overflow (`scripts/ui_template.py`, #290, PR #291)**: overrode desktop 64px collapsed rail state inside `@media (max-width: 720px)` so the slide-in drawer always opens full-width (`272px`) with visible labels and a mobile close button (`#sidebarCloseBtn`), converted the Expert Backends table to `.mobile-cards` to eliminate 77–107px horizontal overflow at 390px/420px, and hid `"Manage in Expert"` when Expert Mode is already active (with smooth scroll when triggered from Simple Mode).
+- **ZH Localization, Scene Descriptions & Desktop/Mobile Table Layout (`scripts/backends.py`, `scripts/scenes.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, #290, PR #291)**: added missing `acp` cold-start note and full ZH translations for all 10 CLI backend notes; populated built-in scene descriptions in Scene Catalog with localized ZH access/trust/source badges; fixed 1440px Activity Events rightmost `Note` column clipping and `.mobile-cards` truncation/alignment; removed orphan leading `·` on wrapped KPI cards; aligned mobile bottom nav order (`Overview → Activity → Models → Plugins`) and added `#mobileWinBar` (`Today / 7d / All`) directly on mobile Overview & Activity views.
+- **Models Expert, Settings & Detail Drawer Polish (`scripts/ui_template.py`, #290, PR #291)**: removed stray floating slider icon and duplicate read-only fallback pool cards, normalized role-pool card layout and Unicode `→` arrows, added low-sample (`n_eff < 5`) tooltip on Scorecard `Standard` badges, removed legacy Settings `Done` button with unified ZH title and State Directory copy button, added dynamic `#drawer-title` context and per-turn summary (`count · avg · max`), separated `Trace Logs` picker from filters, cleaned blocked-row `T0`/`$0.0000` noise, fixed EN singular/plural copy, and replaced `#ico-gear` with a distinct cog icon.
+
 ## [2.12.0] — 2026-12-31
 
 **Minor Release — Reliable 3s-Poll Scorecard Reset & Active-Pool Verdict, Topbar Theme/Lang + Crisp 64px Rail Micro-Badges & Unified Table Search/Filter/Sorting (#285, #286, #287)**
