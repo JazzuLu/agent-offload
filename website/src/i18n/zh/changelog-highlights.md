@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v2.13.0 — 2026-12-31
+
+**功能版本：确定性热路径调度、四通道契约 SLO 诊断与真实「诊断与修复」控制面（`#296`，PR #297）**
+
+- **确定性热路径与场景固定 Pin（`#296`，PR #297）**：正式接线 `routing_pins.<scene>` 前置调度（保留池内备选防单点、免受重排与降级干扰）；委托路由组（`group:*`，如 Magpie 路由组）永不被旧版 Beta 分数静默降级；新增声明式 `timeouts` 与 `route_groups.<id>.min_timeout_sec` 超时配置。
+- **四通道冷路径 SLO 引擎与无损身份（`#296`，PR #297）**：新增 `routing_health.py` 与 `routing_slos.py`，基于 `audit.jsonl` 尾部与 `.1` 轮转续读统一评估单模型与路由组的四条正交通道（`安全拦截 / 传输可用性 / 传输感知的同步时间契约（区分 MCP 165s 硬顶）/ 真实执行缺陷`），支持 `group:*` 按 `resolved_model` 下钻与无损 `reset_after_ts` 窗口重置；`make_target_key` 与模糊定价前缀彻底脱钩，根治 `kimi-k2.7-code` 撞 `kimi-k2` 历史烂分。
+- **Web UI 全面升级与真实「诊断与修复」（`#296`，PR #297）**：删掉只跳页不改配置的假「智能优化」，上线 `GET /api/optimize/plan` + `POST /api/optimize/apply` 预览→确认应用抽屉（单锁 `plan_hash` 防竞态、`.bak` 自动备份持久化）；首页结论卡按主力和归属场景严格分级、简版意图卡与专家四通道 SLO 诊断表全面展示真实指标与场景 Pin 管理。
+
 ## v2.12.2 — 2026-12-31
 
 **补丁版本：本机回环直开面板免 403 与持久化会话 Cookie（`#293`，PR #294）**
