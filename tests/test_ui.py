@@ -100,8 +100,23 @@ class LocalWebDashboardTests(unittest.TestCase):
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            # 0. Unauthenticated GET / and /api/* rejected (403) without leaking token
-            for unauth_path in ("/", "/api/overview?window=all", "/api/jobs", "/api/jobs/deadbeef", "/api/trace?name=20261210-trace-research-abc.md"):
+            # 0. Direct loopback GET / works without token and mints persistent HttpOnly SameSite=Strict cookie (#293)
+            with urllib.request.urlopen(f"{base}/") as resp_local:
+                self.assertEqual(resp_local.status, 200)
+                local_cookie = resp_local.headers.get("Set-Cookie", "")
+                self.assertIn(f"{ui.SESSION_COOKIE_NAME}={token}", local_cookie)
+                self.assertIn("HttpOnly", local_cookie)
+                self.assertIn("SameSite=Strict", local_cookie)
+                self.assertIn("Max-Age=31536000", local_cookie)
+
+            # 0a. Cross-site GET / without token and all unauthenticated /api/* rejected (403) without leaking token
+            with self.assertRaises(urllib.error.HTTPError) as ctx_xsite:
+                urllib.request.urlopen(urllib.request.Request(f"{base}/", headers={"Sec-Fetch-Site": "cross-site"}))
+            self.assertEqual(ctx_xsite.exception.code, 403)
+            self.assertNotIn(token, ctx_xsite.exception.read().decode("utf-8"))
+            ctx_xsite.exception.close()
+
+            for unauth_path in ("/api/overview?window=all", "/api/jobs", "/api/jobs/deadbeef", "/api/trace?name=20261210-trace-research-abc.md"):
                 with self.assertRaises(urllib.error.HTTPError) as ctx_unauth:
                     urllib.request.urlopen(f"{base}{unauth_path}")
                 self.assertEqual(ctx_unauth.exception.code, 403, f"expected 403 for {unauth_path}")
