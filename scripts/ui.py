@@ -9,6 +9,7 @@ No build step, no resident daemon, no external network calls.
 from __future__ import annotations
 
 import html
+import http.client
 import http.cookies
 import http.server
 import json
@@ -16,7 +17,11 @@ import os
 import pathlib
 import re
 import secrets
+import signal
+import socket
+import subprocess
 import sys
+import threading
 import time
 import urllib.parse
 import webbrowser
@@ -28,11 +33,16 @@ import audit  # noqa: E402
 import backends  # noqa: E402
 import budget  # noqa: E402
 import jobs  # noqa: E402
+import platform_io  # noqa: E402
 import role_pool  # noqa: E402
 import scenes  # noqa: E402
 import update_check  # noqa: E402
 
 ALLOWED_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+DEFAULT_UI_PORT = 8765
+DEFAULT_UI_AUTO_START = True
+DEFAULT_UI_IDLE_SHUTDOWN_MIN = 0  # 0 = always-on until user stops or turns off
+_UI_TOKEN_RE = re.compile(r"^[0-9a-fA-F]{16,128}$")
 
 
 def _load_ui_version() -> str:
@@ -54,6 +64,411 @@ except Exception:
     RUNNING_VERSION = _UI_VERSION
 SESSION_COOKIE_NAME = "offload_session"
 _TURN_LINE_RE = re.compile(r"T(\d+)[^\d]*?([\d.]+)\s*(ms|s)", re.IGNORECASE)
+
+
+def _atomic_write_text(path: pathlib.Path, content: str, *, private: bool = False) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
+    tmp.write_text(content, encoding="utf-8")
+    if private and os.name == "posix":
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+    platform_io.atomic_replace(tmp, path)
+
+
+def _is_test_env() -> bool:
+    """Skip automatic background UI spawning during unit tests unless explicitly forced."""
+    if os.environ.get("AGENT_OFFLOAD_NO_UI_AUTOSTART", "").strip().lower() in ("1", "true", "yes"):
+        return True
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return True
+    if "unittest" in sys.modules:
+        return True
+    return False
+
+
+def get_ui_prefs(config: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Read local dashboard preferences from user config (default: auto_start=True, always-on)."""
+    cfg = config if isinstance(config, dict) else backends.load_user_config()
+    raw = cfg.get("ui") if isinstance(cfg, dict) else None
+    ui_cfg = raw if isinstance(raw, dict) else {}
+    auto_start = ui_cfg.get("auto_start")
+    if not isinstance(auto_start, bool):
+        auto_start = DEFAULT_UI_AUTO_START
+    idle_min = ui_cfg.get("idle_shutdown_min")
+    try:
+        idle_val = int(idle_min) if idle_min is not None and not isinstance(idle_min, bool) else DEFAULT_UI_IDLE_SHUTDOWN_MIN
+    except (TypeError, ValueError):
+        idle_val = DEFAULT_UI_IDLE_SHUTDOWN_MIN
+    idle_val = max(0, min(1440, idle_val))
+    port_raw = ui_cfg.get("port")
+    try:
+        port_val = int(port_raw) if port_raw is not None and not isinstance(port_raw, bool) else DEFAULT_UI_PORT
+    except (TypeError, ValueError):
+        port_val = DEFAULT_UI_PORT
+    if not (1024 <= port_val <= 65535):
+        port_val = DEFAULT_UI_PORT
+    return {
+        "auto_start": auto_start,
+        "idle_shutdown_min": idle_val,
+        "port": port_val,
+        "host": "127.0.0.1",
+    }
+
+
+def update_ui_prefs(
+    *,
+    auto_start: bool | None = None,
+    idle_shutdown_min: int | None = None,
+    port: int | None = None,
+    config_path: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Atomically persist `ui` preferences in user config.json."""
+    if auto_start is not None and not isinstance(auto_start, bool):
+        raise ValueError("auto_start must be a boolean")
+    if idle_shutdown_min is not None:
+        if isinstance(idle_shutdown_min, bool) or not isinstance(idle_shutdown_min, int):
+            raise ValueError("idle_shutdown_min must be an integer (0..1440)")
+        if not (0 <= idle_shutdown_min <= 1440):
+            raise ValueError("idle_shutdown_min must be between 0 and 1440")
+    if port is not None:
+        if isinstance(port, bool) or not isinstance(port, int) or not (1024 <= port <= 65535):
+            raise ValueError("port must be an integer between 1024 and 65535")
+
+    cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
+    data: dict[str, Any] = {}
+    if cfg_p.is_file():
+        try:
+            loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                data = loaded
+        except Exception:
+            data = {}
+    ui_sec = data.get("ui")
+    if not isinstance(ui_sec, dict):
+        ui_sec = {}
+        data["ui"] = ui_sec
+    if auto_start is not None:
+        ui_sec["auto_start"] = auto_start
+    if idle_shutdown_min is not None:
+        ui_sec["idle_shutdown_min"] = idle_shutdown_min
+    if port is not None:
+        ui_sec["port"] = port
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write_text(cfg_p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+    return {"ok": True, "ui": get_ui_prefs(data), "config_path": str(cfg_p)}
+
+
+def _ui_daemon_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
+    import job_store
+
+    return (state_dir or job_store.STATE_DIR) / "ui_daemon.json"
+
+
+def _ui_token_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
+    import job_store
+
+    return (state_dir or job_store.STATE_DIR) / "ui_token"
+
+
+def _get_or_create_persistent_token(state_dir: pathlib.Path | None = None) -> str:
+    """Reuse a 0600-protected per-machine token so browser tabs survive restarts without 403."""
+    tpath = _ui_token_path(state_dir)
+    try:
+        if tpath.is_file():
+            existing = tpath.read_text(encoding="utf-8").strip()
+            if _UI_TOKEN_RE.match(existing):
+                return existing
+    except Exception:
+        pass
+    tok = secrets.token_hex(16)
+    try:
+        _atomic_write_text(tpath, tok + "\n", private=True)
+    except Exception:
+        pass
+    return tok
+
+
+def _write_daemon_state(
+    state_dir: pathlib.Path | None,
+    *,
+    pid: int,
+    host: str,
+    port: int,
+    token: str,
+) -> pathlib.Path:
+    dpath = _ui_daemon_path(state_dir)
+    display_host = f"[{host}]" if ":" in str(host) else str(host)
+    payload = {
+        "pid": int(pid),
+        "host": str(host),
+        "port": int(port),
+        "token": str(token),
+        "url": f"http://{display_host}:{int(port)}/?token={token}",
+        "version": RUNNING_VERSION,
+        "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    _atomic_write_text(dpath, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", private=True)
+    return dpath
+
+
+def _clear_daemon_state_if_owned(state_dir: pathlib.Path | None, pid: int) -> None:
+    dpath = _ui_daemon_path(state_dir)
+    try:
+        if not dpath.is_file():
+            return
+        cur = _safe_read_json(dpath)
+        if not cur or int(cur.get("pid") or 0) == int(pid):
+            dpath.unlink(missing_ok=True)
+    except Exception:
+        pass
+
+
+def _http_health_check(host: str, port: int, token: str, timeout: float = 0.45) -> dict[str, Any] | None:
+    conn = None
+    try:
+        conn = http.client.HTTPConnection(str(host), int(port), timeout=timeout)
+        conn.request("GET", "/api/health", headers={"X-Offload-Token": str(token)})
+        resp = conn.getresponse()
+        raw = resp.read().decode("utf-8", errors="replace")
+        if resp.status != 200:
+            return None
+        data = json.loads(raw)
+        if isinstance(data, dict) and data.get("ok") is True:
+            return data
+    except Exception:
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.close()
+            except Exception:
+                pass
+    return None
+
+
+def _pick_available_port(host: str, preferred_port: int, max_offset: int = 10) -> int:
+    if preferred_port == 0:
+        return 0
+    for offset in range(max_offset + 1):
+        cand = preferred_port + offset
+        if cand > 65535:
+            break
+        with socket.socket(socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind((host, cand))
+                return cand
+            except OSError:
+                continue
+    return preferred_port
+
+
+def probe_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: float = 0.45) -> dict[str, Any]:
+    """Check whether the single-instance local dashboard daemon is alive and healthy."""
+    dpath = _ui_daemon_path(state_dir)
+    info = _safe_read_json(dpath)
+    if not info:
+        return {"running": False, "state_path": str(dpath)}
+    pid = int(info.get("pid") or 0)
+    host = str(info.get("host") or "127.0.0.1")
+    port = int(info.get("port") or 0)
+    token = str(info.get("token") or "")
+    if pid <= 0 or port <= 0 or not token:
+        try:
+            dpath.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return {"running": False, "state_path": str(dpath)}
+    if not platform_io.pid_alive(pid):
+        try:
+            dpath.unlink(missing_ok=True)
+        except Exception:
+            pass
+        return {"running": False, "state_path": str(dpath)}
+    health = _http_health_check(host, port, token, timeout=timeout)
+    if not health:
+        return {"running": False, "pid": pid, "port": port, "unresponsive": True, "state_path": str(dpath)}
+    display_host = f"[{host}]" if ":" in host else host
+    ver = str(health.get("version") or info.get("version") or "")
+    return {
+        "running": True,
+        "pid": int(health.get("pid") or pid),
+        "host": host,
+        "port": int(health.get("port") or port),
+        "token": token,
+        "url": f"http://{display_host}:{int(health.get('port') or port)}/?token={token}",
+        "version": ver,
+        "stale": bool(ver and ver != RUNNING_VERSION),
+        "started_at": info.get("started_at"),
+        "state_path": str(dpath),
+    }
+
+
+def stop_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: float = 2.5) -> dict[str, Any]:
+    """Gracefully stop the running single-instance dashboard daemon."""
+    dpath = _ui_daemon_path(state_dir)
+    info = _safe_read_json(dpath)
+    if not info:
+        return {"ok": True, "stopped": False, "was_running": False}
+    pid = int(info.get("pid") or 0)
+    host = str(info.get("host") or "127.0.0.1")
+    port = int(info.get("port") or 0)
+    token = str(info.get("token") or "")
+    was_alive = pid > 0 and platform_io.pid_alive(pid)
+    if was_alive and port > 0 and token:
+        conn = None
+        try:
+            conn = http.client.HTTPConnection(host, port, timeout=0.8)
+            conn.request(
+                "POST",
+                "/api/ui/stop",
+                body=b"{}",
+                headers={"X-Offload-Token": token, "Content-Type": "application/json", "Content-Length": "2"},
+            )
+            conn.getresponse().read()
+        except Exception:
+            pass
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:
+                    pass
+    deadline = time.monotonic() + max(0.3, timeout)
+    while was_alive and time.monotonic() < deadline:
+        if not platform_io.pid_alive(pid):
+            break
+        time.sleep(0.08)
+    if was_alive and platform_io.pid_alive(pid):
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except OSError:
+            pass
+        t2 = time.monotonic() + 1.0
+        while time.monotonic() < t2 and platform_io.pid_alive(pid):
+            time.sleep(0.08)
+    try:
+        dpath.unlink(missing_ok=True)
+    except Exception:
+        pass
+    return {"ok": True, "stopped": was_alive, "was_running": was_alive, "pid": pid or None}
+
+
+def ensure_dashboard_running(
+    *,
+    host: str = "127.0.0.1",
+    port: int | None = None,
+    cwd: str | None = None,
+    state_dir: pathlib.Path | None = None,
+    config: dict[str, Any] | None = None,
+    force: bool = False,
+    wait_ready: bool = True,
+) -> dict[str, Any]:
+    """Ensure exactly one detached local dashboard daemon is running (never spawns duplicates)."""
+    if host not in ALLOWED_LOOPBACK_HOSTS:
+        raise ValueError(f"Dashboard host must be loopback ({sorted(ALLOWED_LOOPBACK_HOSTS)}), got {host!r}")
+    prefs = get_ui_prefs(config)
+    if not force:
+        if _is_test_env() or not prefs["auto_start"]:
+            st = probe_dashboard_daemon(state_dir=state_dir)
+            st["auto_start"] = prefs["auto_start"]
+            st["skipped"] = True
+            return st
+
+    import job_store
+
+    sdir = state_dir or job_store.STATE_DIR
+    sdir.mkdir(parents=True, exist_ok=True)
+    lock_path = sdir / "ui_daemon.lock"
+    with platform_io.file_lock(lock_path):
+        st = probe_dashboard_daemon(state_dir=sdir)
+        if st.get("running"):
+            st["reused"] = True
+            st["auto_start"] = prefs["auto_start"]
+            return st
+
+        target_port = int(port) if port is not None else int(prefs["port"])
+        bound_port = _pick_available_port(host, target_port)
+        offload_py = pathlib.Path(__file__).resolve().parent / "offload.py"
+        cmd = [
+            sys.executable,
+            str(offload_py),
+            "ui",
+            "start",
+            "--foreground",
+            "--no-open",
+            "--daemon-child",
+            "--host",
+            str(host),
+            "--port",
+            str(bound_port),
+        ]
+        if cwd:
+            cmd.extend(["--cwd", str(cwd)])
+        env = os.environ.copy()
+        if state_dir is not None:
+            env["AGENT_OFFLOAD_STATE_DIR"] = str(sdir)
+        popen_kw: dict[str, Any] = {
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "env": env,
+            "close_fds": True,
+        }
+        if os.name == "posix":
+            popen_kw["start_new_session"] = True
+        elif hasattr(subprocess, "CREATE_NEW_PROCESS_GROUP"):
+            popen_kw["creationflags"] = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "DETACHED_PROCESS", 0)
+        proc = subprocess.Popen(cmd, **popen_kw)
+
+        if not wait_ready:
+            return {
+                "running": True,
+                "starting": True,
+                "pid": proc.pid,
+                "host": host,
+                "port": bound_port,
+                "auto_start": prefs["auto_start"],
+            }
+
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            cur = probe_dashboard_daemon(state_dir=sdir, timeout=0.35)
+            if cur.get("running"):
+                cur["reused"] = False
+                cur["auto_start"] = prefs["auto_start"]
+                return cur
+            if proc.poll() is not None:
+                break
+            time.sleep(0.1)
+        return {
+            "running": False,
+            "pid": proc.pid,
+            "host": host,
+            "port": bound_port,
+            "error": "daemon_start_timeout",
+            "auto_start": prefs["auto_start"],
+        }
+
+
+def maybe_autostart_dashboard(*, cwd: str | None = None, config: dict[str, Any] | None = None) -> None:
+    """Fast, non-blocking fire-and-forget autostart for CLI & MCP entrypoints."""
+    try:
+        if _is_test_env():
+            return
+        prefs = get_ui_prefs(config)
+        if not prefs["auto_start"]:
+            return
+        # Fast path: skip locking/spawning if PID in ui_daemon.json is already alive
+        info = _safe_read_json(_ui_daemon_path())
+        pid = int(info.get("pid") or 0) if info else 0
+        if pid > 0 and platform_io.pid_alive(pid):
+            return
+        ensure_dashboard_running(cwd=cwd, config=config, force=False, wait_ready=False)
+    except Exception:
+        return
 
 
 def _safe_read_json(path: pathlib.Path) -> dict[str, Any]:
@@ -404,6 +819,11 @@ def collect_dashboard_snapshot(
             config=cfg,
             trigger_async="thread",
         ),
+        "ui_service": {
+            **get_ui_prefs(cfg),
+            "pid": os.getpid(),
+            "running": True,
+        },
     }
 
 
@@ -750,6 +1170,18 @@ I18N: dict[str, dict[str, str]] = {
         "pulse.workersReady": "workers ready",
         "pulse.noWorkers": "No ready workers",
         "pulse.sceneHint": "Click a scene to inspect runs",
+        "uiSvc.title": "Local Dashboard Service",
+        "uiSvc.statusRunning": "Running",
+        "uiSvc.autoStart": "Auto-start with agent-offload",
+        "uiSvc.autoStartHint": "Keep a single local instance ready on CLI/MCP use (zero duplicate ports).",
+        "uiSvc.idleLabel": "Auto-stop when idle",
+        "uiSvc.idleAlways": "Always on",
+        "uiSvc.idle30": "30m",
+        "uiSvc.idle60": "60m",
+        "uiSvc.stopBtn": "Stop Service",
+        "uiSvc.stopConfirm": "Confirm Stop?",
+        "uiSvc.stoppedToast": "Dashboard service stopping — run `offload.py ui` to reopen.",
+        "uiSvc.savedToast": "Dashboard service settings saved",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1068,6 +1500,18 @@ I18N: dict[str, dict[str, str]] = {
         "pulse.workersReady": "个后端就绪",
         "pulse.noWorkers": "暂无就绪后端",
         "pulse.sceneHint": "点击场景可直达对应流水",
+        "uiSvc.title": "本地监控服务",
+        "uiSvc.statusRunning": "运行中",
+        "uiSvc.autoStart": "随 agent-offload 自动开启",
+        "uiSvc.autoStartHint": "使用 CLI / MCP 时自动保活单实例后台服务（防重复占端口）。",
+        "uiSvc.idleLabel": "无访问自动关闭",
+        "uiSvc.idleAlways": "常驻",
+        "uiSvc.idle30": "30 分钟",
+        "uiSvc.idle60": "60 分钟",
+        "uiSvc.stopBtn": "停止服务",
+        "uiSvc.stopConfirm": "确认停止？",
+        "uiSvc.stoppedToast": "监控服务正在关闭，随时运行 offload.py ui 可重新打开。",
+        "uiSvc.savedToast": "监控服务设置已保存",
     },
 }
 
@@ -1558,6 +2002,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <div class="card-head">
           <h2><span data-i18n="guard.title">Safety, Updates &amp; Host Setup</span><button type="button" class="tip-btn" data-tip-key="tip.guardrails" aria-label="Safety help">?</button></h2>
         </div>
+        <div id="uiServiceBody"></div>
         <div id="updatePolicyBody"></div>
         <h3 data-i18n="guard.sectionGuardrails">Safety State &amp; Resets</h3>
         <div class="controls" style="margin-bottom:10px;">
@@ -1796,6 +2241,7 @@ function renderAll(force) {
   populateFilters(force);
   renderActivityView(force);
   renderBackends(force);
+  renderUiService(force);
   renderUpdatePolicy(force);
   renderGuardrails(force);
   renderPlugins(force);
@@ -3120,6 +3566,120 @@ function renderPlugins(force) {
   }
 }
 
+let armedStopUi = false;
+let armedStopUiTimer = null;
+
+function clearArmedStopUi() {
+  armedStopUi = false;
+  if (armedStopUiTimer) { clearTimeout(armedStopUiTimer); armedStopUiTimer = null; }
+  const b = document.getElementById('stopUiSvcBtn');
+  if (b) { b.classList.remove('armed'); b.textContent = t('uiSvc.stopBtn'); }
+}
+
+function renderUiService(force) {
+  const host = document.getElementById('uiServiceBody');
+  if (!host) return;
+  const svc = (snap && snap.ui_service) || {};
+  const autoStart = svc.auto_start !== false;
+  const idleMin = Number(svc.idle_shutdown_min || 0);
+  if (!_changed('ui_svc', { lang: lang, a: autoStart, i: idleMin, pid: svc.pid }) && !force) return;
+  clearArmedStopUi();
+  host.textContent = '';
+
+  const box = _el('div', 'upd-policy');
+  const head = _el('div', 'upd-row');
+  head.appendChild(_el('strong', '', t('uiSvc.title')));
+  const stBadge = _el('span', 'badge ver-badge', t('uiSvc.statusRunning') + (svc.pid ? (' · PID ' + svc.pid) : ''));
+  head.appendChild(stBadge);
+  box.appendChild(head);
+
+  const autoRow = _el('div', 'upd-row');
+  const autoLeft = _el('div', '');
+  autoLeft.appendChild(_el('div', '', t('uiSvc.autoStart')));
+  autoLeft.appendChild(_el('div', 'upd-msg', t('uiSvc.autoStartHint')));
+  autoRow.appendChild(autoLeft);
+  autoRow.appendChild(_buildSwitchBtn(autoStart, 'toggle-ui-autostart', { nextEnabled: autoStart ? '0' : '1' }));
+  box.appendChild(autoRow);
+
+  const idleRow = _el('div', 'upd-row');
+  idleRow.appendChild(_el('span', 'muted', t('uiSvc.idleLabel')));
+  const seg = _el('div', 'seg-group');
+  [
+    { v: 0, key: 'uiSvc.idleAlways' },
+    { v: 30, key: 'uiSvc.idle30' },
+    { v: 60, key: 'uiSvc.idle60' },
+  ].forEach(function (opt) {
+    const b = _el('button', 'seg-btn' + (idleMin === opt.v ? ' active' : ''), t(opt.key));
+    b.type = 'button';
+    b.dataset.act = 'set-ui-idle';
+    b.dataset.idleMin = String(opt.v);
+    seg.appendChild(b);
+  });
+  idleRow.appendChild(seg);
+  box.appendChild(idleRow);
+
+  const actRow = _el('div', 'upd-row');
+  const cliNote = _el('span', 'upd-msg');
+  cliNote.appendChild(_el('code', 'inline-code', 'offload.py ui on | off | stop'));
+  actRow.appendChild(cliNote);
+  const stopBtn = _el('button', 'btn-sm danger', t('uiSvc.stopBtn'));
+  stopBtn.id = 'stopUiSvcBtn';
+  stopBtn.type = 'button';
+  stopBtn.dataset.act = 'stop-ui-service';
+  actRow.appendChild(stopBtn);
+  box.appendChild(actRow);
+
+  host.appendChild(box);
+}
+
+async function saveUiPrefs(patch, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/ui/prefs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch || {}),
+    });
+    if (!res || !res.ok) {
+      showToast(t('update.saveFailed') + ': ' + String((res && res.error) || 'error'), 'err');
+      return;
+    }
+    if (snap && res.ui) {
+      snap.ui_service = Object.assign({}, snap.ui_service || {}, res.ui);
+    }
+    _clearSigs();
+    renderUiService(true);
+    showToast(t('uiSvc.savedToast'), 'ok');
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function stopUiService(btn) {
+  if (!armedStopUi) {
+    armedStopUi = true;
+    if (btn) { btn.classList.add('armed'); btn.textContent = t('uiSvc.stopConfirm'); }
+    armedStopUiTimer = setTimeout(clearArmedStopUi, 4000);
+    return;
+  }
+  clearArmedStopUi();
+  if (btn) btn.disabled = true;
+  try {
+    const box = document.getElementById('autoPoll');
+    if (box) box.checked = false;
+    await api('/api/ui/stop', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    showToast(t('uiSvc.stoppedToast'), 'ok');
+  } catch (err) {
+    showToast(t('uiSvc.stoppedToast'), 'ok');
+  }
+}
+
 function renderUpdatePolicy(force) {
   const host = document.getElementById('updatePolicyBody');
   if (!host) return;
@@ -3541,6 +4101,9 @@ document.addEventListener('click', function (ev) {
   }
   if (act === 'reset-filters') { resetFilters(); return; }
   if (act === 'reset-guardrail') { resetGuardrail(tEl.dataset.target, tEl); return; }
+  if (act === 'toggle-ui-autostart') { saveUiPrefs({ auto_start: tEl.dataset.nextEnabled === '1' }, tEl); return; }
+  if (act === 'set-ui-idle') { saveUiPrefs({ idle_shutdown_min: parseInt(tEl.dataset.idleMin || '0', 10) || 0 }, tEl); return; }
+  if (act === 'stop-ui-service') { stopUiService(tEl); return; }
   if (act === 'set-update-mode') { saveUpdatePrefs({ mode: tEl.dataset.mode }, tEl); return; }
   if (act === 'toggle-plugins-auto') { saveUpdatePrefs({ plugins_auto_update: tEl.dataset.nextEnabled === '1' }, tEl); return; }
   if (act === 'cancel-job') { ev.stopPropagation(); cancelJob(tEl.dataset.jobId, tEl); return; }
@@ -3639,6 +4202,7 @@ document.addEventListener('keydown', function (ev) {
     hideTooltip();
     closeDrawer();
     clearArmedReset();
+    clearArmedStopUi();
     cancelPluginPreset();
     return;
   }
@@ -3714,6 +4278,8 @@ def create_dashboard_server(
     token = csrf_token or secrets.token_hex(16)
     token_bytes = token.encode("utf-8")
     st_root = _derive_state_root(state_dir)
+    last_activity = [time.monotonic()]
+    cfg_path_override = (config_dir / "config.json") if config_dir is not None else None
 
     class DashboardHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -3894,6 +4460,21 @@ def create_dashboard_server(
             if path.startswith("/api/"):
                 if not self._require_api_auth():
                     return
+                last_activity[0] = time.monotonic()
+
+            if path == "/api/health":
+                b_host, b_port = self.server.server_address[:2]
+                self._send_json(
+                    200,
+                    {
+                        "ok": True,
+                        "pid": os.getpid(),
+                        "version": RUNNING_VERSION,
+                        "host": str(b_host),
+                        "port": int(b_port),
+                    },
+                )
+                return
 
             if path == "/api/overview":
                 win = (qs.get("window") or ["all"])[0]
@@ -4039,6 +4620,40 @@ def create_dashboard_server(
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/ui/prefs":
+                try:
+                    body = self._read_json_body()
+                    auto_arg = body.get("auto_start") if "auto_start" in body else None
+                    idle_arg = body.get("idle_shutdown_min") if "idle_shutdown_min" in body else None
+                    port_arg = body.get("port") if "port" in body else None
+                    if auto_arg is None and idle_arg is None and port_arg is None:
+                        raise ValueError("Provide auto_start, idle_shutdown_min, or port")
+                    res = update_ui_prefs(
+                        auto_start=auto_arg,
+                        idle_shutdown_min=idle_arg,
+                        port=port_arg,
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/ui/stop":
+                self._send_json(200, {"ok": True, "stopping": True, "pid": os.getpid()})
+                srv_ref = self.server
+
+                def _delayed_stop() -> None:
+                    time.sleep(0.12)
+                    try:
+                        srv_ref.shutdown()
+                    except Exception:
+                        pass
+
+                threading.Thread(target=_delayed_stop, daemon=True).start()
+                return
+
             if path == "/api/plugins/preset":
                 import plugin_registry as _pr
 
@@ -4054,6 +4669,7 @@ def create_dashboard_server(
             self._send_json(404, {"ok": False, "error": "not_found"})
 
     server = http.server.ThreadingHTTPServer((host, int(port)), DashboardHandler)
+    server._ao_last_activity = last_activity  # type: ignore[attr-defined]
     return server, token
 
 
@@ -4063,22 +4679,56 @@ def serve_dashboard(
     port: int = 8765,
     open_browser: bool = True,
     cwd: str | None = None,
+    write_daemon_state: bool = False,
+    state_dir: pathlib.Path | None = None,
+    config_dir: pathlib.Path | None = None,
+    idle_check_interval_s: float = 15.0,
 ) -> int:
-    """Launch the on-demand local dashboard until Ctrl+C."""
-    server, token = create_dashboard_server(host=host, port=port, cwd=cwd)
+    """Launch the local dashboard server until Ctrl+C, /api/ui/stop, or idle timeout."""
+    srv_kw: dict[str, Any] = {"host": host, "port": port, "cwd": cwd}
+    if write_daemon_state:
+        srv_kw["csrf_token"] = _get_or_create_persistent_token(state_dir)
+    if state_dir is not None:
+        srv_kw["state_dir"] = state_dir
+    if config_dir is not None:
+        srv_kw["config_dir"] = config_dir
+    server, token = create_dashboard_server(**srv_kw)
     bound_host, bound_port = server.server_address[:2]
     display_host = f"[{bound_host}]" if ":" in str(bound_host) else str(bound_host)
     url = f"http://{display_host}:{bound_port}/?token={token}"
+    if write_daemon_state:
+        _write_daemon_state(state_dir, pid=os.getpid(), host=str(bound_host), port=int(bound_port), token=token)
     print(f"agent-offload local dashboard running at {url} (Ctrl+C to stop)", flush=True)
     if open_browser:
         try:
             webbrowser.open(url)
         except Exception:
             pass
+
+    stop_ev = threading.Event()
+    last_act = getattr(server, "_ao_last_activity", None)
+
+    def _idle_watchdog() -> None:
+        while not stop_ev.wait(max(1.0, float(idle_check_interval_s))):
+            try:
+                cfg_override = _safe_read_json(config_dir / "config.json") if config_dir is not None else None
+                idle_min = get_ui_prefs(cfg_override)["idle_shutdown_min"]
+                if idle_min > 0 and isinstance(last_act, list) and (time.monotonic() - last_act[0]) >= idle_min * 60:
+                    server.shutdown()
+                    return
+            except Exception:
+                pass
+
+    if isinstance(last_act, list):
+        threading.Thread(target=_idle_watchdog, daemon=True).start()
+
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nDashboard stopped.", flush=True)
     finally:
+        stop_ev.set()
+        if write_daemon_state:
+            _clear_daemon_state_if_owned(state_dir, os.getpid())
         server.server_close()
     return 0

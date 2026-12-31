@@ -979,5 +979,122 @@ class DashboardV2RedesignTests(unittest.TestCase):
                 server.server_close()
 
 
+class LocalDashboardDaemonTests(unittest.TestCase):
+    """Single-instance auto-start dashboard daemon, persistent token, prefs & stop endpoints."""
+
+    def test_ui_prefs_defaults_and_atomic_update(self) -> None:
+        defaults = ui.get_ui_prefs({})
+        self.assertTrue(defaults["auto_start"])
+        self.assertEqual(defaults["idle_shutdown_min"], 0)
+        self.assertEqual(defaults["port"], 8765)
+
+        with tempfile.TemporaryDirectory() as td:
+            cfg_p = pathlib.Path(td) / "config.json"
+            res = ui.update_ui_prefs(auto_start=False, idle_shutdown_min=30, config_path=cfg_p)
+            self.assertTrue(res["ok"])
+            self.assertFalse(res["ui"]["auto_start"])
+            self.assertEqual(res["ui"]["idle_shutdown_min"], 30)
+            loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
+            self.assertEqual(loaded["ui"]["auto_start"], False)
+            self.assertEqual(loaded["ui"]["idle_shutdown_min"], 30)
+
+            with self.assertRaises(ValueError):
+                ui.update_ui_prefs(auto_start="yes", config_path=cfg_p)  # type: ignore[arg-type]
+            with self.assertRaises(ValueError):
+                ui.update_ui_prefs(idle_shutdown_min=9999, config_path=cfg_p)
+
+    def test_persistent_token_health_prefs_stop_and_single_instance_reuse(self) -> None:
+        import os
+
+        with tempfile.TemporaryDirectory() as td:
+            st = pathlib.Path(td) / "state"
+            ld = pathlib.Path(td) / "logs"
+            cfg_dir = pathlib.Path(td) / "cfg"
+            st.mkdir()
+            ld.mkdir()
+            cfg_dir.mkdir()
+
+            t1 = ui._get_or_create_persistent_token(st)
+            t2 = ui._get_or_create_persistent_token(st)
+            self.assertEqual(t1, t2)
+            self.assertGreaterEqual(len(t1), 32)
+
+            server, tok = ui.create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                state_dir=st,
+                log_dir=ld,
+                config_dir=cfg_dir,
+                cwd=td,
+                csrf_token=t1,
+            )
+            port = server.server_address[1]
+            ui._write_daemon_state(st, pid=os.getpid(), host="127.0.0.1", port=port, token=tok)
+            th = threading.Thread(target=server.serve_forever, daemon=True)
+            th.start()
+            try:
+                # 1) Unauthenticated /api/health rejected
+                c0 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c0.request("GET", "/api/health")
+                self.assertEqual(c0.getresponse().status, 403)
+                c0.close()
+
+                # 2) probe_dashboard_daemon detects running healthy server & ensure reuses it without spawning
+                probed = ui.probe_dashboard_daemon(state_dir=st)
+                self.assertTrue(probed["running"])
+                self.assertEqual(probed["port"], port)
+
+                reused = ui.ensure_dashboard_running(state_dir=st, config={"ui": {"auto_start": True}}, force=True)
+                self.assertTrue(reused["running"])
+                self.assertTrue(reused.get("reused"))
+                self.assertEqual(reused["port"], port)
+
+                # 3) POST /api/ui/prefs persists auto_start & idle_shutdown_min
+                payload = json.dumps({"auto_start": False, "idle_shutdown_min": 60}).encode("utf-8")
+                c1 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c1.request(
+                    "POST",
+                    "/api/ui/prefs",
+                    body=payload,
+                    headers={"X-Offload-Token": tok, "Content-Type": "application/json", "Content-Length": str(len(payload))},
+                )
+                r1 = c1.getresponse()
+                b1 = json.loads(r1.read().decode("utf-8"))
+                c1.close()
+                self.assertEqual(r1.status, 200)
+                self.assertFalse(b1["ui"]["auto_start"])
+                self.assertEqual(b1["ui"]["idle_shutdown_min"], 60)
+
+                # 4) POST /api/ui/stop triggers graceful shutdown
+                c2 = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c2.request(
+                    "POST",
+                    "/api/ui/stop",
+                    body=b"{}",
+                    headers={"X-Offload-Token": tok, "Content-Type": "application/json", "Content-Length": "2"},
+                )
+                r2 = c2.getresponse()
+                b2 = json.loads(r2.read().decode("utf-8"))
+                c2.close()
+                self.assertEqual(r2.status, 200)
+                self.assertTrue(b2["stopping"])
+                th.join(timeout=3.0)
+                self.assertFalse(th.is_alive())
+            finally:
+                server.shutdown()
+                server.server_close()
+
+            # 5) Stale daemon state (dead PID) is cleaned up automatically
+            ui._write_daemon_state(st, pid=999999, host="127.0.0.1", port=port, token=tok)
+            dead = ui.probe_dashboard_daemon(state_dir=st)
+            self.assertFalse(dead["running"])
+            self.assertFalse((st / "ui_daemon.json").exists())
+
+    def test_ui_service_card_markup_present(self) -> None:
+        html_doc = ui.render_dashboard_html("tok-svc", csp_nonce="nonce-svc")
+        for token in ('id="uiServiceBody"', "renderUiService", "toggle-ui-autostart", "set-ui-idle", "stop-ui-service", "/api/ui/prefs", "/api/ui/stop"):
+            self.assertIn(token, html_doc)
+
+
 if __name__ == "__main__":
     unittest.main()
