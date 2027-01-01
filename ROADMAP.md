@@ -279,15 +279,25 @@
 ## Shipped · v2.12.0 — "UI Functional Reliability, Topbar/Rail Polish & Unified Table Filter/Sort" ✅
 
 - [x] **3s-Poll Reset & Active-Pool Verdict Fix, Topbar Lang/Theme + 64px Rail Micro-Badges & All-Table Search/Filter/Sort (`#285`, `#286`, `#287`, PR #288)**: JS-state 2-click arming + poll pause + `refreshSeq` guard, active-pool filtering for Overview Verdict & sidebar badges, topbar `#theme-toggle`/`#lang-toggle`, centered 64px rail micro-badges, and zero-emoji SVG clickable column sorting + search/filter across all 9 dashboard tables
+- [x] **v2.12.1 & v2.12.2 — Responsive Polish & Tokenless Loopback Entry (`#290` PR #291, `#293` PR #294)**: mobile drawer & 390px/420px zero-overflow fixes, full ZH backend/scene localization, tokenless loopback `GET /` entry (`127.0.0.1`/`::1`, `Sec-Fetch-Site != cross-site`), and persistent `HttpOnly; SameSite=Strict` session cookie
 
 ---
 
-## Planned · v2.13.0 — "One-Verb Deterministic Auto-Tune Engine & Hardened AI Copilot Skill"
+## Shipped · v2.13.0 — "Deterministic Hot Path, 4-Channel SLO Diagnostics & Real Diagnose & Fix Control Plane" ✅
 
-*Goal: Ship a deterministic `<100ms` One-Click Auto-Tune engine with anti-trap attribution gates & hysteresis, plus an opt-in `agent-offload-tune` Skill with passive-banner `Before → After` approval and zero-trust `tune --stage` hardening (`docs/specs/ui-simple-yet-deep.md`).*
+*Goal: Replace heuristic hot-path demotion with declarative scene pins & timeouts, introduce a 4-channel cold-path SLO engine with lossless target identity, and turn Web UI `Smart Optimize` into a real TOCTOU-locked preview-then-apply Diagnose & Fix control plane (`docs/specs/routing-slo-and-control-plane.md`).*
 
-- [ ] **Deterministic Auto-Tune Engine + `agent-offload-tune` Skill & `tune --stage` Approval Loop**: single-verb `Smart Optimize` entry, transport/account/quality signal separation, `>=15`-point hysteresis + 24h cooldown, `routing_tune.py` pin/price hardening, `DEPTH>=1` stage ban, passive approval banner, and 1-click rollback
-- [ ] **Upstream Anomaly Attribution Research & Implementation (`#278`, `p2`)**: two-stage research + execution spike for suspected upstream degradation, model substitution, account/quota limits, and cross-host gateway/network faults
+- [x] **Deterministic Hot Path, 4-Channel SLO Engine & Diagnose & Fix Control Plane (`#296`, PR #297)**: `routing_pins.<scene>` prepend with pool backup preservation, declarative `timeouts` + `route_groups.<id>.min_timeout_sec`, leaf `routing_health.py` & `routing_slos.py` 4-channel (`safety`/`availability`/`contract`/`integrity`) diagnostics with non-destructive `reset_after_ts` watermarks, lossless `make_target_key()` via `catalog.parse_model_ref()`, and `GET /api/optimize/plan` + `POST /api/optimize/apply` (`plan_hash` CAS, HTTP 409)
+- [x] **v2.13.1 — Snapshot `quality_demotion=off` & Role Pool SLO Ranking (`#299`, PR #299)**: preserved `quality_demotion="off"` on snapshot refresh and scoped Role Pool SLO badges with proven `healthy` ranked ahead of `warming_up`
+
+---
+
+## Shipped · v2.14.0 — "Conflict-Safe Auto-Optimization Control Plane, In-Agent CLI Parity & `needs_input` Lifecycle" ✅
+
+*Goal: Unify CLI and Web UI optimization under a single lock hierarchy with billing-tier safety gates, append-only audit journaling, surgical 3-way conflict-safe rollback, and a complete `needs_input` dismiss/stale lifecycle (`docs/specs/v214-auto-optimize-and-job-lifecycle.md`).*
+
+- [x] **Conflict-Safe Auto-Optimization Control Plane & In-Agent CLI Parity (`#301`, PR #303)**: strict-leaf `scripts/routing_optimizer.py` + `offload.py optimize` (`--plan`/`--apply --hash`/`--history`/`--rollback`/`--mode`), three-mode `optimization.mode` (`notify`/`auto`/`off`) with explicit billing-tier safety gates, unspoofable TTY vs agent authority (`AGENT_OFFLOAD_DEPTH>=1` blocked), unified `config.json.lock` + re-entrant `file_lock()`, append-only `optimization_history.jsonl` + surgical 3-way conflict-safe rollback (`409` / `keep_current` / `force`) with 14-day suppression tombstones, and Web UI history/conflict drawer
+- [x] **Async Job `needs_input` Lifecycle & Ghost Badge Fix (`#302`, PR #303) + v2.14.1 (`PR #305`)**: `updated_epoch` + `parse_job_ts()`, 24h stale decay (`is_stale_needs_input`), `dismiss_job()` / `dismiss_stale_jobs()` (`[JOB_DISMISSED]`), `cancel --stale`, CSRF-protected dismiss endpoints & UI controls, and explicit `Failed & Stopped` filter excluding already-resumed `needs_input` parents
 
 ---
 
@@ -308,7 +318,9 @@
 - [ ] **Council Visual Diff, Host Setup Builder & Storage Hygiene**: multi-role Council verdict comparison, 4-host live status + interactive `init-host` command builder, trace/session storage cleanup + sanitized config export/rollback, `Cmd+K` palette, and shareable sanitized ROI card
 
 ## Next · Deferred Backlog
-  - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
+- [ ] **Upstream Anomaly Attribution Research & Implementation (`#278`, `p2`)**: two-stage research + execution spike for suspected upstream degradation, model substitution, account/quota limits, and cross-host gateway/network faults
+- [ ] **Mira Plugin Package (`#127`, `p2`)**: package `agent-offload` for Mira workspace distribution
+- [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 
 ---
 
