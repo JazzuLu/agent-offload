@@ -1,7 +1,7 @@
 ---
 name: agent-offload
 description: >-
-  CLI-First, Host-Native Subagent & optional-MCP Brain-Hands task offloading playbook (v2.13): keep
+  CLI-First, Host-Native Subagent & optional-MCP Brain-Hands task offloading playbook (v2.14): keep
   your flagship Brain pinned with an unbroken KV cache while offloading heavy
   reads, blind plans, plan audits, adversarial diff reviews, fact-checks, and
   scoped edits to cheap local CLIs, ACP agents, or <1s HTTP APIs under
