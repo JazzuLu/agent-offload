@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.0.0] — 2027-01-01
+
+**Major Release — Local/Remote Dual-Mode Web UI, Dynamic Privilege Gating & Full Visual Configuration Center (#308, #309, #310; PRs #311, #312, #313)**
+
+*100% backward-compatible on CLI, 3-tool MCP (`<3,600` chars), `runner.py` (`<=130KB`), and default loopback `127.0.0.1:8765` entry; zero third-party dependencies.*
+
+### Added & Changed
+- **Local/Remote Dual-Mode Web UI, TLS/Proxy Auth & Dynamic Privilege Gating (`scripts/ui_auth.py`, `scripts/ui.py`, `scripts/offload.py`, `scripts/ui_template.py`, #308, PR #311)**: added strict-leaf `ui_auth.py` with opt-in `--lan`, `--tls-cert`/`--tls-key` (TLS >= 1.2 + leaf SHA-256 pinning), `--public-url`/`AGENT_OFFLOAD_WEB_URL`, `--trust-proxy`, `--allow-host`, high-entropy `AGENT_OFFLOAD_WEB_KEY` / persisted `0o600` `ui_web_key` with lock-free hot-reload & `offload.py ui rotate-key`; unspoofable `local` vs `remote` classification (disabling tokenless loopback when remote modes are active), stateless HMAC remote session cookies + derived CSRF + bot-safe 5-minute `?ticket=` bootstrap links, `/64`-bucketed IP rate limiting, declarative fail-closed `ENDPOINT_POLICY` locking Tier L1 mutations remotely (`403 remote_privilege_locked`), recursive key+value remote path/secret redaction, and Remote & Mobile Access UI controls.
+- **Full Configuration Workbench, 6-Tier RO Matrix & Isolated Playground A/B (`scripts/ui_workbench.py`, `scripts/guard_policy.py`, `scripts/ui_snapshot.py`, `scripts/ui.py`, `scripts/ui_template.py`, #309, PR #312)**: added strict-leaf `ui_workbench.py` (`GET /api/config/workbench`, Tier L1 `POST /api/backends/config` for env-only `api` & `acp` while keeping `custom` CLI-only, multi-workspace `guard_policy.json` CRUD with `guard_policy.json.lock` hardening, and runtime `stall_guard`/cooldown/`budget` caps editor), surfaced 6-tier `READ_ONLY_GUARD_TIERS` badges on Backends, and shipped Read-Only Playground / A-B Compare (`POST /api/playground/run`, isolated empty temp dir, `scene='fast'`, atomic `budget.reserve_budget`, concurrency semaphore, remote pure-HTTP `api` only).
+- **Live Doctor Panel, In-UI Clarification Resume, Plugin Billing/Trust/Ratings & Update Snooze (`scripts/ui.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, #310, PR #313)**: added coalesced 10s-cached `GET /api/doctor` with remote path redaction & SVG check rows, `POST /api/jobs/{id}/resume` strictly for `clarification` (hard-blocking `approval`/`auth_login`/`captcha` with `403 human_approval_cli_only` always and restricting remote resume to read-only non-external jobs), local registry Layer-2 ratings (strict GitHub Discussions URL validation) + Billing/Trust filter chips, and `POST /api/update/snooze` with auto-upgrade safety gating.
+
 ## [2.14.1] — 2027-01-01
 
 **Patch Release — Exclude Already-Resumed `needs_input` Parents from Jobs `Failed & Stopped` Filter (PR #305)**

@@ -301,12 +301,12 @@
 
 ---
 
-## Planned · v3.0.0 — "Local/Remote Dual-Mode Web UI & Full Configuration Center"
+## Shipped · v3.0.0 — "Local/Remote Dual-Mode Web UI & Full Configuration Center" ✅
 
-*Goal: Unlock safe remote/mobile access to the local dashboard with context-aware privilege gating (inspired by Magpie) and complete visual configuration coverage.*
+*Goal: Unlock safe remote/mobile access to the local dashboard with context-aware privilege gating (inspired by Magpie) and complete visual configuration coverage (`docs/specs/v300-dual-mode-ui-and-config-center.md`).*
 
-- [ ] **Local vs Remote Dual-Mode Web UI & Dynamic Privilege Gating**: loopback-only by default; opt-in `--lan` / `--tls-cert` / high-entropy `AGENT_OFFLOAD_WEB_KEY` / reverse-proxy `AGENT_OFFLOAD_WEB_URL` + mobile direct link & key rotation; automatic privilege lock on high-risk host/security mutations when accessed remotely
-- [ ] **Full Backend, Policy, Budget & Diagnostics Workbench**: API/ACP/Custom backend setup (env-only secrets, 6-tier RO matrix badges), read-only Playground / A-B smoke compare, multi-workspace `guard_policy` & `exempt_read/edit_globs` + `stall_guard`/cooldown/budget editors, live `doctor` panel, `clarification` in-UI resume, plugin billing/trust filters & Layer-2 ratings, and Update Snooze
+- [x] **Local vs Remote Dual-Mode Web UI & Dynamic Privilege Gating (`#308`, PR #311)**: loopback-only by default; opt-in `--lan` / `--tls-cert` + `--tls-key` (TLS >= 1.2 + SHA-256 cert pinning) / high-entropy `AGENT_OFFLOAD_WEB_KEY` & `ui_web_key` / reverse-proxy `AGENT_OFFLOAD_WEB_URL` + `--trust-proxy` + bot-safe 5-min `?ticket=` mobile bootstrap link & `rotate-key` instant revocation; unspoofable `local`/`remote` classification + declarative `ENDPOINT_POLICY` automatic privilege lock & recursive remote redaction
+- [x] **Full Backend, Policy, Budget & Diagnostics Workbench (`#309`, `#310`, PRs #312, #313)**: strict-leaf `ui_workbench.py` for API (env-only secrets) & ACP setup (`custom` CLI-only), 6-tier RO matrix badges, isolated read-only Playground / A-B compare (atomic budget reservation, remote pure-HTTP `api` only), multi-workspace `guard_policy` & globs + `stall_guard`/cooldown/budget editors, live coalesced `doctor` panel, `clarification` in-UI resume (`approval`/`auth_login`/`captcha` permanently CLI-only), plugin billing/trust filters & Layer-2 ratings, and Update Snooze
 
 ---
 
