@@ -27,7 +27,6 @@ from catalog import (  # noqa: E402
     get_brain_billing,
     get_reference_brain,
     get_worker_billing,
-    lookup_model,
     normalize_billing_mode,
     resolve_model_pricing,
 )
