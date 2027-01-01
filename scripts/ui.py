@@ -21,10 +21,12 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
 import webbrowser
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -40,6 +42,7 @@ import ui_auth  # noqa: E402
 import ui_control  # noqa: E402
 import ui_snapshot  # noqa: E402
 import ui_template  # noqa: E402
+import ui_workbench  # noqa: E402
 import update_check  # noqa: E402
 
 # Re-exported public & test-contract symbols (100% backward compatible)
@@ -644,6 +647,8 @@ def create_dashboard_server(
     trust_proxy: bool = False,
     allow_hosts: tuple[str, ...] = (),
     web_key_env: dict[str, str] | None = None,
+    policy_path: pathlib.Path | None = None,
+    playground_runner_fn: Any = None,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
     """Create a loopback-default or opt-in dual-mode LAN/TLS/proxy dashboard server."""
     import job_store
@@ -678,6 +683,8 @@ def create_dashboard_server(
     st_root = _derive_state_root(state_dir)
     last_activity = [time.monotonic()]
     cfg_path_override = (config_dir / "config.json") if config_dir is not None else None
+    policy_path_override = policy_path or ((config_dir / "guard_policy.json") if config_dir is not None else None)
+    playground_sem = threading.Semaphore(2)
     tokenless_local_ok = ui_auth.tokenless_loopback_allowed(
         lan=listen_cfg["lan"],
         trust_proxy=listen_cfg["trust_proxy"],
@@ -1170,6 +1177,17 @@ def create_dashboard_server(
                     self._send_json_ctx(200, jobs.job_result(job_id), access_context=access_context)
                 except jobs.JobError as exc:
                     self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/config/workbench":
+                try:
+                    wb = ui_workbench.collect_workbench_config(
+                        config_path=cfg_path_override,
+                        policy_path=policy_path_override,
+                    )
+                    self._send_json_ctx(200, wb, access_context=access_context)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/trace":
@@ -1671,6 +1689,171 @@ def create_dashboard_server(
                     self._send_json(200, res)
                 except (ValueError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/backends/config":
+                try:
+                    body = self._read_json_body()
+                    bname = str(body.get("backend") or "")
+                    res = ui_workbench.update_backend_config_from_ui(
+                        bname,
+                        body.get("config") if isinstance(body.get("config"), dict) else body,
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except PermissionError as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/policy/update":
+                try:
+                    body = self._read_json_body()
+                    res = ui_workbench.update_guard_policy_from_ui(
+                        body,
+                        policy_path=policy_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/policy/clear":
+                try:
+                    body = self._read_json_body()
+                    res = ui_workbench.clear_guard_policy_from_ui(
+                        str(body.get("workspace_path") or ""),
+                        policy_path=policy_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/guardrails/config":
+                try:
+                    body = self._read_json_body()
+                    res = ui_workbench.update_guardrails_config_from_ui(
+                        body,
+                        config_path=cfg_path_override,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/playground/run":
+                if not playground_sem.acquire(blocking=False):
+                    self._send_json(429, {"ok": False, "error": "playground_busy"})
+                    return
+                try:
+                    body = self._read_json_body(max_bytes=16384)
+                    resolved_targets, clean_prompt = ui_workbench.validate_playground_request(
+                        body.get("targets"),
+                        body.get("prompt"),
+                        access_context=access_context,
+                        config_path=cfg_path_override,
+                    )
+                    cfg_pg = ui_control._load_config_at(cfg_path_override)
+                    b_path_pg = budget.resolve_budget_path(eff_state_dir)
+                    b_res = budget.reserve_budget(
+                        cfg_pg,
+                        cwd=cwd or os.getcwd(),
+                        budget_path=b_path_pg,
+                        ttl_sec=60.0,
+                    )
+                    if not b_res.get("allowed", True):
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "budget_exceeded",
+                                "message": str(b_res.get("hard_block_reason") or "Budget cap reached"),
+                            },
+                        )
+                        return
+                    res_id = b_res.get("reservation_id")
+                    try:
+                        import runner as _runner
+
+                        run_fn = playground_runner_fn or _runner.run_offload
+
+                        def _exec_one(t_info: dict[str, Any], tmp_cwd: str) -> dict[str, Any]:
+                            t0 = time.monotonic()
+                            try:
+                                r = run_fn(
+                                    clean_prompt,
+                                    scene="fast",
+                                    cwd=tmp_cwd,
+                                    backend=t_info["backend"],
+                                    model=t_info["model"],
+                                    thinking="off",
+                                    allow_brain=False,
+                                    allow_default_model=False,
+                                    max_chars=2000,
+                                    timeout=20,
+                                    web=False,
+                                    allow_external=False,
+                                    _route_group_def=t_info.get("route_group_def"),
+                                )
+                                return {
+                                    "target": t_info["target"],
+                                    "backend": t_info["backend"],
+                                    "model": getattr(r, "model", t_info["model"]),
+                                    "billing": t_info["billing"],
+                                    "ok": bool(getattr(r, "ok", False)),
+                                    "latency_ms": int(getattr(r, "duration_ms", 0) or round((time.monotonic() - t0) * 1000)),
+                                    "tokens_in": int(getattr(r, "input_tokens", 0) or 0),
+                                    "tokens_out": int(getattr(r, "output_tokens", 0) or 0),
+                                    "cost_usd": float(getattr(r, "cost_usd", 0.0) or 0.0),
+                                    "output_preview": str(getattr(r, "text", "") or "")[:2000],
+                                    "error": str(getattr(r, "error", "") or ""),
+                                }
+                            except Exception as exc_one:
+                                return {
+                                    "target": t_info["target"],
+                                    "backend": t_info["backend"],
+                                    "model": t_info["model"],
+                                    "billing": t_info["billing"],
+                                    "ok": False,
+                                    "latency_ms": round((time.monotonic() - t0) * 1000),
+                                    "tokens_in": 0,
+                                    "tokens_out": 0,
+                                    "cost_usd": 0.0,
+                                    "output_preview": "",
+                                    "error": str(exc_one),
+                                }
+
+                        with tempfile.TemporaryDirectory(prefix="ao-playground-") as empty_dir:
+                            with ThreadPoolExecutor(max_workers=len(resolved_targets)) as pool:
+                                futs = [pool.submit(_exec_one, ti, empty_dir) for ti in resolved_targets]
+                                results = [f.result(timeout=25) for f in futs]
+                    finally:
+                        if res_id:
+                            budget.release_budget_reservation(res_id, budget_path=b_path_pg)
+                    last_activity[0] = time.monotonic()
+                    self._send_json_ctx(200, {"ok": True, "results": results}, access_context=access_context)
+                except PermissionError as exc:
+                    self._send_json(403, {"ok": False, "error": "remote_privilege_locked", "message": str(exc)})
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                finally:
+                    playground_sem.release()
                 return
 
             self._send_json(404, {"ok": False, "error": "not_found"})

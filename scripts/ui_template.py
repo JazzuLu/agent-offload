@@ -680,6 +680,60 @@ I18N: dict[str, dict[str, str]] = {
         "remote.cliLabel": "CLI Launch Example",
         "remote.remoteHiddenNote": "Bootstrap link and key rotation are hidden in remote sessions and available only from localhost (127.0.0.1).",
         "remote.snippetsHiddenNote": "Host MCP/Hook setup snippets are hidden in remote sessions.",
+        "ro.col": "RO Guard",
+        "ro.os_sandbox": "OS Sandbox",
+        "ro.runtime_hook": "Runtime Hook",
+        "ro.acp_permission": "ACP Permission",
+        "ro.cli_plan": "CLI Plan Mode",
+        "ro.toolless_api": "Tool-less API",
+        "ro.post_run_audit": "Post-Run Audit",
+        "pg.title": "Read-Only Playground & A/B Compare",
+        "pg.desc": "Compare 1–2 bound cheap workers side-by-side in an isolated read-only tool-less fast probe (max 20s, budget-checked).",
+        "pg.targetA": "Model A",
+        "pg.targetB": "Model B (optional)",
+        "pg.noneOpt": "None (single run)",
+        "pg.promptPlaceholder": "Enter a short read-only prompt (e.g. Summarize the difference between TCP and UDP in 2 bullets)…",
+        "pg.runBtn": "Run Compare",
+        "pg.running": "Running…",
+        "pg.emptyTargets": "Bind at least one cheap worker first to use Playground.",
+        "pg.promptRequired": "Enter a prompt (1–1000 chars).",
+        "wb.backendsTitle": "Backends Setup (API & ACP)",
+        "wb.apiSub": "HTTP API Backend (Env-Only Secrets)",
+        "wb.provider": "Provider",
+        "wb.baseUrl": "Base URL",
+        "wb.apiKeyEnv": "API Key Env Var",
+        "wb.envSet": "Env Set",
+        "wb.envUnset": "Env Unset",
+        "wb.workerModel": "Worker Model",
+        "wb.fastModel": "Fast Model",
+        "wb.billing": "Billing",
+        "wb.acpSub": "ACP Backend",
+        "wb.acpAgent": "Default Agent",
+        "wb.customNote": "Custom backend command (`backends.custom.cmd`) is strictly CLI-only for host safety.",
+        "wb.saveBtn": "Save",
+        "wb.saved": "Configuration saved.",
+        "wb.policyTitle": "Multi-Workspace Guard Policy",
+        "wb.policyDesc": "Configure PreToolUse guard profiles and exempt read/edit globs per workspace (`guard_policy.json`).",
+        "wb.scopeDefault": "Global Default",
+        "wb.profile": "Profile",
+        "wb.dispatch": "Dispatch Mode",
+        "wb.allowFrontier": "Allow Clean Frontier Subagent",
+        "wb.readGlobs": "Exempt Read Globs (comma-separated)",
+        "wb.editGlobs": "Exempt Edit Globs (comma-separated)",
+        "wb.wsPath": "Workspace Directory Path",
+        "wb.addWsBtn": "Save Workspace Override",
+        "wb.removeBtn": "Remove",
+        "wb.guardrailsTitle": "Runtime Guardrails & Budget Caps",
+        "wb.repeatFail": "Stall Repeat-Fail Limit (0–10)",
+        "wb.zeroProg": "Stall Zero-Progress Limit (0–20)",
+        "wb.outageCd": "Outage Cooldown (sec)",
+        "wb.rateCd": "Rate-Limit Cooldown (sec)",
+        "wb.dailyUsd": "Daily USD Cap (blank = none)",
+        "wb.sessionUsd": "Session USD Cap (blank = none)",
+        "wb.dailyTok": "Daily Token Cap (blank = none)",
+        "wb.sessionTok": "Session Token Cap (blank = none)",
+        "wb.warnRatio": "Warn Ratio (0.10–0.99)",
+        "wb.envOverride": "ENV override active",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1336,6 +1390,60 @@ I18N: dict[str, dict[str, str]] = {
         "remote.cliLabel": "命令行启动示例",
         "remote.remoteHiddenNote": "移动端直连链接与密钥轮换仅在本机 (127.0.0.1) 可见和操作。",
         "remote.snippetsHiddenNote": "宿主 MCP / Hook 接入配置在远程会话中已自动隐藏。",
+        "ro.col": "只读护栏等级",
+        "ro.os_sandbox": "OS 沙箱",
+        "ro.runtime_hook": "运行时 Hook",
+        "ro.acp_permission": "ACP 权限拦截",
+        "ro.cli_plan": "CLI 规划模式",
+        "ro.toolless_api": "无工具 API",
+        "ro.post_run_audit": "事后盘点审计",
+        "pg.title": "只读演练场 & A/B 对比",
+        "pg.desc": "在隔离空目录与无工具 fast 模式下并发对比 1–2 个已绑定便宜 Worker（最长 20s，受预算门禁约束）。",
+        "pg.targetA": "模型 A",
+        "pg.targetB": "模型 B（可选）",
+        "pg.noneOpt": "无（单模型测试）",
+        "pg.promptPlaceholder": "输入简短只读测试词（如：用两句话总结 TCP 与 UDP 的区别）…",
+        "pg.runBtn": "开始对比",
+        "pg.running": "执行中…",
+        "pg.emptyTargets": "请先绑定至少一个便宜 Worker 后再使用演练场。",
+        "pg.promptRequired": "请输入 1–1000 字测试提示词。",
+        "wb.backendsTitle": "后端配置中心（API & ACP）",
+        "wb.apiSub": "HTTP API 后端（仅引用环境变量密钥）",
+        "wb.provider": "协议提供方",
+        "wb.baseUrl": "接口地址 (Base URL)",
+        "wb.apiKeyEnv": "密钥环境变量名",
+        "wb.envSet": "环境变量已设",
+        "wb.envUnset": "环境变量未设",
+        "wb.workerModel": "Worker 模型",
+        "wb.fastModel": "Fast 模型",
+        "wb.billing": "计费模式",
+        "wb.acpSub": "ACP 协议后端",
+        "wb.acpAgent": "默认 ACP Agent",
+        "wb.customNote": "自定义命令后端（`backends.custom.cmd`）因涉及命令执行，仅限本机终端配置。",
+        "wb.saveBtn": "保存配置",
+        "wb.saved": "配置已保存。",
+        "wb.policyTitle": "多工作区护栏策略 (Guard Policy)",
+        "wb.policyDesc": "按全局或具体工作区目录配置 PreToolUse 护栏档位与读写豁免 Glob（`guard_policy.json`）。",
+        "wb.scopeDefault": "全局默认",
+        "wb.profile": "策略档位",
+        "wb.dispatch": "调度模式",
+        "wb.allowFrontier": "允许干净上下文旗舰子 Agent",
+        "wb.readGlobs": "只读豁免 Glob（逗号分隔）",
+        "wb.editGlobs": "编辑豁免 Glob（逗号分隔）",
+        "wb.wsPath": "工作区目录绝对路径",
+        "wb.addWsBtn": "保存工作区策略",
+        "wb.removeBtn": "移除",
+        "wb.guardrailsTitle": "运行时防卡死、冷却与预算阈值",
+        "wb.repeatFail": "重复报错熔断次数 (0–10)",
+        "wb.zeroProg": "零进展循环熔断次数 (0–20)",
+        "wb.outageCd": "宕机冷却时间（秒）",
+        "wb.rateCd": "限流冷却时间（秒）",
+        "wb.dailyUsd": "日预算上限 USD（留空不限）",
+        "wb.sessionUsd": "会话预算上限 USD（留空不限）",
+        "wb.dailyTok": "日 Token 上限（留空不限）",
+        "wb.sessionTok": "会话 Token 上限（留空不限）",
+        "wb.warnRatio": "预警比例 (0.10–0.99)",
+        "wb.envOverride": "环境变量优先覆盖中",
     },
 }
 
@@ -2049,6 +2157,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="optHistoryBody"></div>
     </section>
 
+    <section class="card" id="playgroundCard">
+      <div class="card-head">
+        <h3 data-i18n="pg.title">Read-Only Playground &amp; A/B Compare</h3>
+      </div>
+      <div class="muted" style="font-size:12px;margin-bottom:10px;" data-i18n="pg.desc">Compare 1–2 bound cheap workers side-by-side in an isolated read-only tool-less fast probe (max 20s, budget-checked).</div>
+      <div id="playgroundBody"></div>
+    </section>
+
     <div id="expertModelsView" class="tab-hidden">
       <section class="card">
         <div class="card-head">
@@ -2274,6 +2390,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div id="uiServiceBody"></div>
       <div id="remoteAccessBody"></div>
+      <div id="backendsConfigBody"></div>
+      <div id="guardPolicyBody"></div>
+      <div id="guardrailsConfigBody"></div>
       <div id="updatePolicyBody"></div>
       <div id="optPolicyBody"></div>
       <h3 data-i18n="guard.sectionGuardrails">Safety State &amp; Resets</h3>
@@ -2653,6 +2772,7 @@ function renderAll(force) {
   renderBreakdown(force);
   renderRecentActivity(force);
   renderSimpleModels(force);
+  renderPlayground(force);
   renderOptimizationHistory(force);
   renderModelsTab(force);
   populateFilters(force);
@@ -2661,6 +2781,7 @@ function renderAll(force) {
   renderAccessContext();
   renderUiService(force);
   renderRemoteAccess(force);
+  renderWorkbench(force);
   renderUpdatePolicy(force);
   renderOptPolicy(force);
   renderGuardrails(force);
@@ -6096,15 +6217,20 @@ function renderBackends(force) {
     : ('<div class="table-scroll"><table class="mobile-cards"><thead><tr>' +
       sortThHtml('backends', 'name', t('backends.backend')) +
       sortThHtml('backends', 'status', t('backends.status')) +
+      '<th>' + esc(t('ro.col')) + '</th>' +
       sortThHtml('backends', 'worker', t('backends.boundWorker')) +
       '<th>' + esc(t('backends.notes')) + '</th></tr></thead><tbody>' +
       sorted.map(function (b) {
         const st = b.status || (b.available ? 'ready' : 'missing');
         const rowCls = st === 'ready' ? '' : ' class="row-dim"';
         const billPill = (b.billing && b.billing !== 'api') ? ('<span class="pill">' + esc(billingLabel(b.billing)) + '</span>') : '';
+        const roTier = String(b.ro_guard_tier || 'post_run_audit');
+        const roCls = (roTier === 'os_sandbox' || roTier === 'runtime_hook' || roTier === 'toolless_api') ? ' band-trusted' : '';
+        const roLabel = t('ro.' + roTier) !== ('ro.' + roTier) ? t('ro.' + roTier) : roTier;
         const locNote = (lang === 'zh' && I18N.zh['backends.note.' + b.name]) ? I18N.zh['backends.note.' + b.name] : (b.cold_start_note || '-');
         return '<tr' + rowCls + '><td data-label="' + esc(t('backends.backend')) + '"><div class="pill-group"><span class="mono">' + esc(b.name) + '</span>' + billPill + '</div></td>' +
           '<td data-label="' + esc(t('backends.status')) + '"><span class="pill st-' + esc(st) + '">' + esc(statusLabel(st)) + '</span></td>' +
+          '<td data-label="' + esc(t('ro.col')) + '"><span class="pill' + roCls + '">' + esc(roLabel) + '</span></td>' +
           '<td class="mono nowrap" data-label="' + esc(t('backends.boundWorker')) + '">' + esc(b.default_worker_model || '-') + '</td>' +
           '<td class="muted" data-label="' + esc(t('backends.notes')) + '">' + renderInlineCodeHtml(locNote) + '</td></tr>';
       }).join('') + '</tbody></table></div>');
@@ -6353,6 +6479,495 @@ async function logoutRemoteUi() {
   } catch (_e) {}
   window.location.replace('/');
 }
+
+let pgState = { targetA: '', targetB: '', prompt: '', running: false, results: [] };
+let wbData = null;
+let wbLoaded = false;
+
+function _boundCheapTargetsForPg() {
+  const out = [];
+  const seen = {};
+  const pools = (snap && snap.pools) || {};
+  ['fast', 'worker', 'review_pool'].forEach(function (rk) {
+    (pools[rk] || []).forEach(function (ent) {
+      const id = ent.group_id ? ('group:' + ent.group_id) : ((ent.backend && ent.model) ? (ent.backend + ':' + ent.model) : '');
+      if (id && !seen[id]) { seen[id] = true; out.push(id); }
+    });
+  });
+  return out;
+}
+
+function renderPlayground(force) {
+  const host = document.getElementById('playgroundBody');
+  if (!host) return;
+  const targets = _boundCheapTargetsForPg();
+  if (!pgState.targetA && targets.length) pgState.targetA = targets[0];
+  if (!pgState.targetB && targets.length > 1) pgState.targetB = targets[1];
+  const sig = { lang: lang, targets: targets, a: pgState.targetA, b: pgState.targetB, run: pgState.running, res: pgState.results };
+  if (!_changed('playground', sig) && !force) return;
+  host.textContent = '';
+  if (!targets.length) {
+    host.appendChild(_el('div', 'muted', t('pg.emptyTargets')));
+    return;
+  }
+  const row = _el('div', 'controls');
+  row.style.flexWrap = 'wrap';
+  row.style.gap = '10px';
+  row.style.marginBottom = '10px';
+
+  function mkSel(id, labelKey, val, allowEmpty) {
+    const wrap = _el('label', '');
+    wrap.style.display = 'flex';
+    wrap.style.flexDirection = 'column';
+    wrap.style.gap = '4px';
+    wrap.style.fontSize = '12px';
+    wrap.appendChild(_el('span', 'muted', t(labelKey)));
+    const sel = _el('select', '');
+    sel.id = id;
+    if (allowEmpty) {
+      const opt0 = _el('option', '', t('pg.noneOpt'));
+      opt0.value = '';
+      sel.appendChild(opt0);
+    }
+    targets.forEach(function (tg) {
+      const opt = _el('option', '', tg);
+      opt.value = tg;
+      if (tg === val) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    if (allowEmpty && !val) sel.value = '';
+    wrap.appendChild(sel);
+    return wrap;
+  }
+  row.appendChild(mkSel('pgTargetA', 'pg.targetA', pgState.targetA, false));
+  row.appendChild(mkSel('pgTargetB', 'pg.targetB', pgState.targetB, true));
+  host.appendChild(row);
+
+  const ta = _el('textarea', '');
+  ta.id = 'pgPromptInput';
+  ta.rows = 2;
+  ta.maxLength = 1000;
+  ta.placeholder = t('pg.promptPlaceholder');
+  ta.value = pgState.prompt || '';
+  ta.style.width = '100%';
+  ta.style.marginBottom = '8px';
+  host.appendChild(ta);
+
+  const actRow = _el('div', 'controls');
+  const runBtn = _el('button', 'primary btn-sm', pgState.running ? t('pg.running') : t('pg.runBtn'));
+  runBtn.type = 'button';
+  runBtn.id = 'pgRunBtn';
+  runBtn.dataset.act = 'run-playground';
+  runBtn.disabled = Boolean(pgState.running);
+  actRow.appendChild(runBtn);
+  host.appendChild(actRow);
+
+  if (pgState.results && pgState.results.length) {
+    const grid = _el('div', 'grid-2');
+    grid.style.marginTop = '12px';
+    pgState.results.forEach(function (r) {
+      const card = _el('div', 'policy-card');
+      const head = _el('div', 'card-head');
+      head.appendChild(_el('span', 'mono', String(r.target || '')));
+      head.appendChild(_el('span', 'pill ' + (r.ok ? 'st-ready' : 'st-missing'), r.ok ? fmtMs(r.latency_ms) : 'ERR'));
+      card.appendChild(head);
+      const meta = _el('div', 'muted mono', 'tok ' + (r.tokens_in || 0) + '/' + (r.tokens_out || 0) + ' · $' + Number(r.cost_usd || 0).toFixed(4));
+      meta.style.fontSize = '11px';
+      meta.style.margin = '4px 0 8px';
+      card.appendChild(meta);
+      const pre = _el('pre', 'mono', r.ok ? String(r.output_preview || '') : String(r.error || 'error'));
+      pre.style.whiteSpace = 'pre-wrap';
+      pre.style.fontSize = '12px';
+      pre.style.maxHeight = '180px';
+      pre.style.overflow = 'auto';
+      card.appendChild(pre);
+      grid.appendChild(card);
+    });
+    host.appendChild(grid);
+  }
+}
+
+async function runPlaygroundUi(btnEl) {
+  const selA = document.getElementById('pgTargetA');
+  const selB = document.getElementById('pgTargetB');
+  const ta = document.getElementById('pgPromptInput');
+  const tA = selA ? selA.value : '';
+  const tB = selB ? selB.value : '';
+  const pr = ta ? ta.value.trim() : '';
+  pgState.targetA = tA;
+  pgState.targetB = tB;
+  pgState.prompt = pr;
+  if (!pr) { showToast(t('pg.promptRequired'), 'err'); return; }
+  const tgs = tB && tB !== tA ? [tA, tB] : [tA];
+  pgState.running = true;
+  renderPlayground(true);
+  try {
+    const res = await api('/api/playground/run', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targets: tgs, prompt: pr })
+    });
+    if (res && res.ok) {
+      pgState.results = Array.isArray(res.results) ? res.results : [];
+    } else {
+      showToast((res && (res.message || res.error)) || 'Playground failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    pgState.running = false;
+    renderPlayground(true);
+  }
+}
+
+async function loadWorkbenchConfig(force) {
+  if (wbLoaded && !force) return;
+  try {
+    const res = await api('/api/config/workbench');
+    if (res && res.ok) {
+      wbData = res;
+      wbLoaded = true;
+      renderWorkbench(true);
+      applyRemotePrivilegeLocks();
+    }
+  } catch (_e) {}
+}
+
+function renderWorkbench(force) {
+  const bHost = document.getElementById('backendsConfigBody');
+  const pHost = document.getElementById('guardPolicyBody');
+  const gHost = document.getElementById('guardrailsConfigBody');
+  if (!bHost || !pHost || !gHost) return;
+  if (!wbData) {
+    if (curTab === 'system') loadWorkbenchConfig(false);
+    return;
+  }
+  const sig = { lang: lang, ctx: (snap && snap.access_context) || 'local', wb: wbData };
+  if (!_changed('workbench', sig) && !force) return;
+
+  // 1) Backends Setup Card (API + ACP; Custom CLI-only)
+  bHost.textContent = '';
+  const bc = wbData.backends_config || {};
+  const apiC = bc.api || {};
+  const acpC = bc.acp || {};
+  const bCard = _el('div', 'policy-card');
+  bCard.style.marginBottom = '14px';
+  bCard.appendChild(_el('h3', '', t('wb.backendsTitle')));
+  const apiHead = _el('div', 'card-head');
+  apiHead.appendChild(_el('strong', '', t('wb.apiSub')));
+  apiHead.appendChild(_el('span', 'pill ' + (apiC.api_key_env_set ? 'st-ready' : 'st-missing'), apiC.api_key_env_set ? t('wb.envSet') : t('wb.envUnset')));
+  bCard.appendChild(apiHead);
+
+  const apiGrid = _el('div', 'grid-2');
+  apiGrid.style.gap = '8px';
+  apiGrid.style.margin = '8px 0';
+  function mkField(id, labelKey, val, type) {
+    const lb = _el('label', '');
+    lb.style.display = 'flex';
+    lb.style.flexDirection = 'column';
+    lb.style.gap = '3px';
+    lb.style.fontSize = '12px';
+    lb.appendChild(_el('span', 'muted', t(labelKey)));
+    const inp = _el('input', '');
+    inp.id = id;
+    inp.type = type || 'text';
+    inp.value = val != null ? String(val) : '';
+    inp.dataset.localOnly = '1';
+    lb.appendChild(inp);
+    return lb;
+  }
+  function mkSelectField(id, labelKey, val, options) {
+    const lb = _el('label', '');
+    lb.style.display = 'flex';
+    lb.style.flexDirection = 'column';
+    lb.style.gap = '3px';
+    lb.style.fontSize = '12px';
+    lb.appendChild(_el('span', 'muted', t(labelKey)));
+    const sel = _el('select', '');
+    sel.id = id;
+    sel.dataset.localOnly = '1';
+    options.forEach(function (o) {
+      const opt = _el('option', '', o);
+      opt.value = o;
+      if (o === val) opt.selected = true;
+      sel.appendChild(opt);
+    });
+    lb.appendChild(sel);
+    return lb;
+  }
+  apiGrid.appendChild(mkSelectField('wbApiProvider', 'wb.provider', apiC.provider || 'openai', ['openai', 'anthropic', 'gemini', 'ollama']));
+  apiGrid.appendChild(mkField('wbApiBaseUrl', 'wb.baseUrl', apiC.base_url || ''));
+  apiGrid.appendChild(mkField('wbApiKeyEnv', 'wb.apiKeyEnv', apiC.api_key_env || ''));
+  apiGrid.appendChild(mkSelectField('wbApiBilling', 'wb.billing', apiC.billing || 'api', ['api', 'subscription', 'free']));
+  apiGrid.appendChild(mkField('wbApiWorkerModel', 'wb.workerModel', apiC.worker_model || ''));
+  apiGrid.appendChild(mkField('wbApiFastModel', 'wb.fastModel', apiC.fast_model || ''));
+  bCard.appendChild(apiGrid);
+  const saveApiBtn = _el('button', 'primary btn-sm', t('wb.saveBtn'));
+  saveApiBtn.type = 'button';
+  saveApiBtn.dataset.act = 'wb-save-api';
+  saveApiBtn.dataset.localOnly = '1';
+  bCard.appendChild(saveApiBtn);
+
+  const acpSep = _el('div', 'muted', t('wb.acpSub'));
+  acpSep.style.fontWeight = '600';
+  acpSep.style.margin = '14px 0 6px';
+  bCard.appendChild(acpSep);
+  const acpGrid = _el('div', 'grid-2');
+  acpGrid.style.gap = '8px';
+  acpGrid.style.marginBottom = '8px';
+  const acpIds = [''].concat((acpC.agents || []).map(function (a) { return a.id; }));
+  acpGrid.appendChild(mkSelectField('wbAcpAgent', 'wb.acpAgent', acpC.agent || '', acpIds));
+  acpGrid.appendChild(mkField('wbAcpWorkerModel', 'wb.workerModel', acpC.worker_model || ''));
+  acpGrid.appendChild(mkField('wbAcpFastModel', 'wb.fastModel', acpC.fast_model || ''));
+  bCard.appendChild(acpGrid);
+  const saveAcpBtn = _el('button', 'btn-sm', t('wb.saveBtn'));
+  saveAcpBtn.type = 'button';
+  saveAcpBtn.dataset.act = 'wb-save-acp';
+  saveAcpBtn.dataset.localOnly = '1';
+  bCard.appendChild(saveAcpBtn);
+  const custNote = _el('div', 'muted', t('wb.customNote'));
+  custNote.style.fontSize = '11px';
+  custNote.style.marginTop = '8px';
+  bCard.appendChild(custNote);
+  bHost.appendChild(bCard);
+
+  // 2) Multi-Workspace Guard Policy Card
+  pHost.textContent = '';
+  const gp = wbData.guard_policy || {};
+  const defP = gp.default || {};
+  const pCard = _el('div', 'policy-card');
+  pCard.style.marginBottom = '14px';
+  pCard.appendChild(_el('h3', '', t('wb.policyTitle')));
+  const pDesc = _el('div', 'muted', t('wb.policyDesc'));
+  pDesc.style.fontSize = '12px';
+  pDesc.style.marginBottom = '8px';
+  pCard.appendChild(pDesc);
+  const defGrid = _el('div', 'grid-2');
+  defGrid.style.gap = '8px';
+  defGrid.style.marginBottom = '8px';
+  defGrid.appendChild(mkSelectField('wbDefProfile', 'wb.profile', defP.profile || 'balanced', gp.valid_profiles || ['balanced', 'prose', 'bypass', 'permissive-read']));
+  defGrid.appendChild(mkSelectField('wbDefDispatch', 'wb.dispatch', defP.dispatch_mode || 'external', gp.valid_dispatch_modes || ['external', 'native', 'hybrid']));
+  defGrid.appendChild(mkField('wbDefReadGlobs', 'wb.readGlobs', (defP.exempt_read_globs || []).join(', ')));
+  defGrid.appendChild(mkField('wbDefEditGlobs', 'wb.editGlobs', (defP.exempt_edit_globs || []).join(', ')));
+  pCard.appendChild(defGrid);
+  const defChkWrap = _el('label', '');
+  defChkWrap.style.display = 'inline-flex';
+  defChkWrap.style.alignItems = 'center';
+  defChkWrap.style.gap = '6px';
+  defChkWrap.style.fontSize = '12px';
+  defChkWrap.style.marginRight = '12px';
+  const defChk = _el('input', '');
+  defChk.id = 'wbDefFrontier';
+  defChk.type = 'checkbox';
+  defChk.checked = Boolean(defP.allow_frontier_subagent);
+  defChk.dataset.localOnly = '1';
+  defChkWrap.appendChild(defChk);
+  defChkWrap.appendChild(_el('span', '', t('wb.allowFrontier')));
+  pCard.appendChild(defChkWrap);
+  const saveDefBtn = _el('button', 'primary btn-sm', t('wb.saveBtn') + ' (' + t('wb.scopeDefault') + ')');
+  saveDefBtn.type = 'button';
+  saveDefBtn.dataset.act = 'wb-save-policy-default';
+  saveDefBtn.dataset.localOnly = '1';
+  pCard.appendChild(saveDefBtn);
+
+  const wsList = Array.isArray(gp.workspaces) ? gp.workspaces : [];
+  if (wsList.length) {
+    const tblWrap = _el('div', 'table-scroll');
+    tblWrap.style.marginTop = '10px';
+    const tbl = _el('table', 'mobile-cards');
+    const tb = _el('tbody', '');
+    wsList.forEach(function (w) {
+      const tr = _el('tr', '');
+      tr.appendChild(_el('td', 'mono', String(w.path || '')));
+      tr.appendChild(_el('td', '', String(w.profile || 'balanced') + ' · ' + String(w.dispatch_mode || 'external')));
+      const actTd = _el('td', '');
+      const rmBtn = _el('button', 'danger btn-sm', t('wb.removeBtn'));
+      rmBtn.type = 'button';
+      rmBtn.dataset.act = 'wb-clear-policy';
+      rmBtn.dataset.wsPath = String(w.path || '');
+      rmBtn.dataset.localOnly = '1';
+      actTd.appendChild(rmBtn);
+      tr.appendChild(actTd);
+      tb.appendChild(tr);
+    });
+    tbl.appendChild(tb);
+    tblWrap.appendChild(tbl);
+    pCard.appendChild(tblWrap);
+  }
+  const wsGrid = _el('div', 'grid-2');
+  wsGrid.style.gap = '8px';
+  wsGrid.style.margin = '10px 0 8px';
+  wsGrid.appendChild(mkField('wbWsPath', 'wb.wsPath', ''));
+  wsGrid.appendChild(mkSelectField('wbWsProfile', 'wb.profile', 'balanced', gp.valid_profiles || ['balanced', 'prose', 'bypass', 'permissive-read']));
+  wsGrid.appendChild(mkField('wbWsReadGlobs', 'wb.readGlobs', ''));
+  wsGrid.appendChild(mkField('wbWsEditGlobs', 'wb.editGlobs', ''));
+  pCard.appendChild(wsGrid);
+  const saveWsBtn = _el('button', 'btn-sm', t('wb.addWsBtn'));
+  saveWsBtn.type = 'button';
+  saveWsBtn.dataset.act = 'wb-save-policy-ws';
+  saveWsBtn.dataset.localOnly = '1';
+  pCard.appendChild(saveWsBtn);
+  pHost.appendChild(pCard);
+
+  // 3) Runtime Guardrails & Budget Caps Card
+  gHost.textContent = '';
+  const gc = wbData.guardrails_config || {};
+  const sg = gc.stall_guard || {};
+  const fb = gc.fallback || {};
+  const bd = gc.budget || {};
+  const gCard = _el('div', 'policy-card');
+  gCard.style.marginBottom = '14px';
+  gCard.appendChild(_el('h3', '', t('wb.guardrailsTitle')));
+  const gGrid = _el('div', 'grid-2');
+  gGrid.style.gap = '8px';
+  gGrid.style.margin = '8px 0';
+  gGrid.appendChild(mkField('wbRepeatFail', 'wb.repeatFail', sg.repeat_fail_threshold, 'number'));
+  gGrid.appendChild(mkField('wbZeroProg', 'wb.zeroProg', sg.zero_progress_threshold, 'number'));
+  gGrid.appendChild(mkField('wbOutageCd', 'wb.outageCd', fb.outage_cooldown_sec, 'number'));
+  gGrid.appendChild(mkField('wbRateCd', 'wb.rateCd', fb.rate_limit_cooldown_sec, 'number'));
+  gGrid.appendChild(mkField('wbDailyUsd', 'wb.dailyUsd', bd.daily_usd != null ? bd.daily_usd : '', 'number'));
+  gGrid.appendChild(mkField('wbSessionUsd', 'wb.sessionUsd', bd.session_usd != null ? bd.session_usd : '', 'number'));
+  gGrid.appendChild(mkField('wbDailyTok', 'wb.dailyTok', bd.daily_tokens != null ? bd.daily_tokens : '', 'number'));
+  gGrid.appendChild(mkField('wbSessionTok', 'wb.sessionTok', bd.session_tokens != null ? bd.session_tokens : '', 'number'));
+  gGrid.appendChild(mkField('wbWarnRatio', 'wb.warnRatio', bd.warn_ratio, 'number'));
+  gCard.appendChild(gGrid);
+  const envOv = bd.env_overrides || {};
+  const activeOv = Object.keys(envOv).filter(function (k) { return envOv[k]; });
+  if (activeOv.length) {
+    const ovNote = _el('div', 'muted mono', t('wb.envOverride') + ': ' + activeOv.join(', '));
+    ovNote.style.fontSize = '11px';
+    ovNote.style.marginBottom = '8px';
+    gCard.appendChild(ovNote);
+  }
+  const saveGBtn = _el('button', 'primary btn-sm', t('wb.saveBtn'));
+  saveGBtn.type = 'button';
+  saveGBtn.dataset.act = 'wb-save-guardrails';
+  saveGBtn.dataset.localOnly = '1';
+  gCard.appendChild(saveGBtn);
+  gHost.appendChild(gCard);
+}
+
+function _parseCsvGlobs(id) {
+  const el = document.getElementById(id);
+  const raw = el ? el.value : '';
+  return raw.split(",").map(function (s) { return s.trim(); }).filter(Boolean);
+}
+
+async function saveApiBackendUi(btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/backends/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        backend: 'api',
+        provider: (document.getElementById('wbApiProvider') || {}).value || 'openai',
+        base_url: (document.getElementById('wbApiBaseUrl') || {}).value || '',
+        api_key_env: (document.getElementById('wbApiKeyEnv') || {}).value || '',
+        billing: (document.getElementById('wbApiBilling') || {}).value || 'api',
+        worker_model: (document.getElementById('wbApiWorkerModel') || {}).value || '',
+        fast_model: (document.getElementById('wbApiFastModel') || {}).value || ''
+      })
+    });
+    if (res && res.ok) { showToast(t('wb.saved'), 'ok'); await loadWorkbenchConfig(true); _clearSigs(); await refresh(false); }
+    else showToast((res && (res.message || res.error)) || 'Save failed', 'err');
+  } finally { if (btnEl) btnEl.disabled = false; }
+}
+
+async function saveAcpBackendUi(btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/backends/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        backend: 'acp',
+        agent: (document.getElementById('wbAcpAgent') || {}).value || '',
+        worker_model: (document.getElementById('wbAcpWorkerModel') || {}).value || '',
+        fast_model: (document.getElementById('wbAcpFastModel') || {}).value || ''
+      })
+    });
+    if (res && res.ok) { showToast(t('wb.saved'), 'ok'); await loadWorkbenchConfig(true); _clearSigs(); await refresh(false); }
+    else showToast((res && (res.message || res.error)) || 'Save failed', 'err');
+  } finally { if (btnEl) btnEl.disabled = false; }
+}
+
+async function saveGuardPolicyUi(scope, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const body = scope === 'default'
+      ? {
+          scope: 'default',
+          profile: (document.getElementById('wbDefProfile') || {}).value || 'balanced',
+          dispatch_mode: (document.getElementById('wbDefDispatch') || {}).value || 'external',
+          allow_frontier_subagent: Boolean((document.getElementById('wbDefFrontier') || {}).checked),
+          exempt_read_globs: _parseCsvGlobs('wbDefReadGlobs'),
+          exempt_edit_globs: _parseCsvGlobs('wbDefEditGlobs')
+        }
+      : {
+          scope: 'workspace',
+          workspace_path: ((document.getElementById('wbWsPath') || {}).value || '').trim(),
+          profile: (document.getElementById('wbWsProfile') || {}).value || 'balanced',
+          exempt_read_globs: _parseCsvGlobs('wbWsReadGlobs'),
+          exempt_edit_globs: _parseCsvGlobs('wbWsEditGlobs')
+        };
+    const res = await api('/api/policy/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (res && res.ok) { showToast(t('wb.saved'), 'ok'); await loadWorkbenchConfig(true); }
+    else showToast((res && (res.message || res.error)) || 'Save failed', 'err');
+  } finally { if (btnEl) btnEl.disabled = false; }
+}
+
+async function clearGuardPolicyUi(wsPath, btnEl) {
+  if (!wsPath) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/policy/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspace_path: wsPath })
+    });
+    if (res && res.ok) { showToast(t('wb.saved'), 'ok'); await loadWorkbenchConfig(true); }
+    else showToast((res && (res.message || res.error)) || 'Remove failed', 'err');
+  } finally { if (btnEl) btnEl.disabled = false; }
+}
+
+async function saveGuardrailsConfigUi(btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  function numOrNull(id, isInt) {
+    const v = ((document.getElementById(id) || {}).value || '').trim();
+    if (!v) return null;
+    return isInt ? parseInt(v, 10) : parseFloat(v);
+  }
+  try {
+    const res = await api('/api/guardrails/config', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        stall_guard: {
+          repeat_fail_threshold: numOrNull('wbRepeatFail', true),
+          zero_progress_threshold: numOrNull('wbZeroProg', true)
+        },
+        fallback: {
+          outage_cooldown_sec: numOrNull('wbOutageCd', false),
+          rate_limit_cooldown_sec: numOrNull('wbRateCd', false)
+        },
+        budget: {
+          daily_usd: numOrNull('wbDailyUsd', false),
+          session_usd: numOrNull('wbSessionUsd', false),
+          daily_tokens: numOrNull('wbDailyTok', true),
+          session_tokens: numOrNull('wbSessionTok', true),
+          warn_ratio: numOrNull('wbWarnRatio', false)
+        }
+      })
+    });
+    if (res && res.ok) { showToast(t('wb.saved'), 'ok'); await loadWorkbenchConfig(true); _clearSigs(); await refresh(false); }
+    else showToast((res && (res.message || res.error)) || 'Save failed', 'err');
+  } finally { if (btnEl) btnEl.disabled = false; }
+}
 function showSnip(k) {
   activeSnipKey = k || 'antigravity';
   renderGuardrails(true);
@@ -6523,7 +7138,14 @@ document.addEventListener('click', function (ev) {
   if (act === 'remote-logout') { logoutRemoteUi(); return; }
   if (act === 'toggle-mobile-link') { mobileLinkRevealed = !mobileLinkRevealed; renderRemoteAccess(true); return; }
   if (act === 'rotate-web-key') { rotateWebKeyUi(tEl); return; }
-  if (act === 'set-tab') { setMainTab(tEl.dataset.tab); return; }
+  if (act === 'run-playground') { runPlaygroundUi(tEl); return; }
+  if (act === 'wb-save-api') { saveApiBackendUi(tEl); return; }
+  if (act === 'wb-save-acp') { saveAcpBackendUi(tEl); return; }
+  if (act === 'wb-save-policy-default') { saveGuardPolicyUi('default', tEl); return; }
+  if (act === 'wb-save-policy-ws') { saveGuardPolicyUi('workspace', tEl); return; }
+  if (act === 'wb-clear-policy') { clearGuardPolicyUi(tEl.dataset.wsPath, tEl); return; }
+  if (act === 'wb-save-guardrails') { saveGuardrailsConfigUi(tEl); return; }
+  if (act === 'set-tab') { setMainTab(tEl.dataset.tab); if (tEl.dataset.tab === 'system') loadWorkbenchConfig(false); return; }
   if (act === 'set-win') { setWin(tEl.dataset.win); return; }
   if (act === 'refresh') { _clearSigs(); refresh(false); return; }
   if (act === 'toggle-theme') { toggleTheme(); return; }
