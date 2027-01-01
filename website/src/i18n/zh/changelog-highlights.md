@@ -2,6 +2,13 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.2.0 — 2027-01-01
+
+**功能版本：跨机双向远程 CLI 对等卸载（Peer Offload）与 Web 看板生态打磨（`#317`、`#318`；PR #319、#320）**
+
+- **双向远程 CLI 对等卸载（`#317`，PR #319）**：新增严格叶模块 `peer_offload.py`（零第三方依赖），支持显式 `offload.py serve`（SHA-256 恒定时间鉴权 + `AuthRateLimiter`、`X-AO-Peer-Hop` 与线程级跨节点防环、场景能力白名单、子进程环境变量清洗、L2 沙箱后端白名单与严格 `git diff` 越权/符号链接拦截、旗舰模型硬拦、原子 `peer_quota.json` 日/分钟配额预扣）与对称消费端 `backend="remote"` / `peer:<id>`（仅环境变量 `token_env`、TLS 证书指纹固定、建连后 `getpeername()` 防 DNS 重绑定 SSRF、响应密钥脱敏、原生接入 `role_pool`/`routing_scores`/故障回退与 Web UI Peer 探活卡片），不修改 23 个内置插件契约且将 `runner.py` CRLF 体积压缩至 `127,855 B`。
+- **Web 看板生态打磨（`#318`，PR #320）**：新增严格叶模块 `ui_polish.py` 并落地 4 项高频能力——① **多模型 Council 并排 Visual Diff**（`council.py` 写入不重复计数的 `event="council"` 审计摘要，抽屉并排对比各评审模型结论/严重级别/分歧）；② **4 宿主实时状态与交互式 `init-host` 命令生成器**（只读检查 Antigravity / Claude Code / Codex / Cursor 钩子与漂移状态）；③ **存储清理、脱敏配置导出与安全备份恢复**（`POST /api/storage/cleanup` 保护活跃任务与 `prompt_cache` 租约且拒符号链接，`GET /api/config/export` 白名单剥离 `custom.cmd`/`peers.clients`/密钥并做远程 `gw#`/`ws#` 脱敏，`POST /api/config/restore-backup` 锚定文件名正则、拦截明文密钥与 `backends.custom` 变更并记入配置锁审计账本）；④ **`Cmd+K`/`Ctrl+K` 键盘命令面板与脱敏矢量 SVG ROI 分享卡片**（零路径/仓库/密钥泄漏、符合 nonce CSP）。并在 `ego-browser` 真机多端实测中定位并修复 2 处 JS 运行期引用错误。
+
 ## v3.1.0 — 2027-01-01
 
 **功能版本：上游异常归因引擎、优化器防拉锯门禁与真机浏览器 TestLoop 修复（`#278`，PR #315）**
