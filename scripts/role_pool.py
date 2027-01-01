@@ -172,9 +172,37 @@ def parse_pool_spec(
         return []
 
     route_groups = get_route_groups(user_config)
+    import peer_offload as _po
+
+    remote_peers = _po.get_remote_peers(user_config)
     out: list[dict[str, Any]] = []
     seen: set[tuple[str, str]] = set()
     for item in items:
+        if isinstance(item, str) and item.strip().startswith("peer:"):
+            rest = item.strip()[len("peer:") :].strip()
+            pid_raw, _, mod_override = rest.partition("/")
+            pid = pid_raw.strip().lower()
+            pcfg = remote_peers.get(pid)
+            if not pcfg:
+                continue
+            mod = mod_override.strip() or str(pcfg.get("default_model") or pid)
+            pkey = ("peer", f"{pid}/{mod}")
+            if pkey in seen:
+                continue
+            seen.add(pkey)
+            out.append(
+                {
+                    "kind": "peer",
+                    "peer_id": pid,
+                    "backend": "remote",
+                    "model": f"{pid}/{mod}" if mod != pid else pid,
+                    "peer_model": mod_override.strip() or str(pcfg.get("default_model") or ""),
+                    "base_url": str(pcfg.get("url") or ""),
+                    "capability_band": str(pcfg.get("capability_band") or "read"),
+                    "billing": str(pcfg.get("billing") or "subscription"),
+                }
+            )
+            continue
         if isinstance(item, str) and item.strip().startswith("group:"):
             gid = item.strip()[len("group:") :].strip()
             gdef = route_groups.get(gid)
@@ -311,6 +339,12 @@ def should_respect_cooldown(user_config: dict[str, Any] | None = None) -> bool:
 
 
 def candidate_target_key(cand: dict[str, Any]) -> str:
+    if cand.get("kind") == "peer" or cand.get("peer_id"):
+        return routing_scores.make_target_key(
+            "remote",
+            str(cand.get("peer_model") or cand.get("model") or "default"),
+            peer_id=str(cand.get("peer_id") or "") or None,
+        )
     return routing_scores.make_target_key(
         str(cand.get("backend") or ""),
         str(cand.get("model") or ""),

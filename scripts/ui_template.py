@@ -762,6 +762,15 @@ I18N: dict[str, dict[str, str]] = {
         "anom.task_capability_mismatch": "Task Capability Mismatch",
         "anom.conf.high": "High",
         "anom.conf.medium": "Medium",
+        "peers.title": "Remote CLI Peers (Bidirectional)",
+        "peers.empty": "No remote peers configured (`config.peers.remotes`). Run `offload.py serve` on another machine you own to share cheap CLIs without exporting credentials.",
+        "peers.probeBtn": "Probe",
+        "peers.probeOk": "Online ({ms})",
+        "peers.probeFail": "Offline: {err}",
+        "peers.l2On": "L2 Patch",
+        "peers.l1Only": "L1 Read-Only",
+        "peers.tokenSet": "Token Env Set",
+        "peers.tokenMissing": "Token Env Missing",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1500,6 +1509,15 @@ I18N: dict[str, dict[str, str]] = {
         "anom.task_capability_mismatch": "疑似任务超纲",
         "anom.conf.high": "高置信",
         "anom.conf.medium": "中置信",
+        "peers.title": "远程对等 CLI 节点 (Peers)",
+        "peers.empty": "尚未配置远程对等节点（`config.peers.remotes`）。在另一台自有机器运行 `offload.py serve` 即可免导凭据安全共享便宜 CLI。",
+        "peers.probeBtn": "探活",
+        "peers.probeOk": "在线 ({ms})",
+        "peers.probeFail": "离线：{err}",
+        "peers.l2On": "允许 L2 补丁",
+        "peers.l1Only": "L1 仅只读",
+        "peers.tokenSet": "令牌变量已设",
+        "peers.tokenMissing": "缺少令牌变量",
     },
 }
 
@@ -2292,6 +2310,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <span class="muted mono num" id="routeGroupsCount"></span>
         </div>
         <div id="routeGroupsBody"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2 data-i18n="peers.title">Remote CLI Peers (Bidirectional)</h2>
+          <span class="muted mono num" id="peersCount"></span>
+        </div>
+        <div id="peersBody"></div>
       </section>
 
       <section class="card">
@@ -6070,6 +6096,66 @@ function renderModelsTab(force) {
     });
     rgHost.appendChild(grid);
   }
+  renderPeersCards(force);
+}
+
+let peerProbeResults = {};
+function renderPeersCards(force) {
+  const host = document.getElementById('peersBody');
+  const cnt = document.getElementById('peersCount');
+  if (!host) return;
+  const peers = Array.isArray(snap && snap.peers) ? snap.peers : [];
+  if (cnt) cnt.textContent = String(peers.length);
+  if (!_changed('peers_cards', { lang: lang, peers: peers, probes: peerProbeResults }) && !force) return;
+  host.textContent = '';
+  if (!peers.length) {
+    const emp = _el('div', 'empty');
+    _appendInlineCode(emp, t('peers.empty'));
+    host.appendChild(emp);
+    return;
+  }
+  const grid = _el('div', 'rg-grid');
+  peers.forEach(function (p) {
+    const card = _el('div', 'rg-card');
+    const head = _el('div', 'pool-card-head');
+    head.appendChild(_el('span', 'mono pool-title', 'peer:' + (p.id || '-')));
+    const pBtn = _el('button', 'btn-sm', t('peers.probeBtn'));
+    pBtn.type = 'button';
+    pBtn.dataset.act = 'probe-peer';
+    pBtn.dataset.peerId = String(p.id || '');
+    pBtn.dataset.localOnly = '1';
+    head.appendChild(pBtn);
+    card.appendChild(head);
+    card.appendChild(_el('div', 'mono muted', String(p.url || '-') + (p.default_model ? (' · ' + p.default_model) : '')));
+    const pills = _el('div', 'pill-group');
+    pills.appendChild(_el('span', 'pill', p.capability_band || 'read'));
+    pills.appendChild(_el('span', 'pill', p.allow_l2_patch ? t('peers.l2On') : t('peers.l1Only')));
+    pills.appendChild(_el('span', 'pill ' + (p.token_env_set ? 'band-trusted' : 'st-missing'), p.token_env_set ? t('peers.tokenSet') : t('peers.tokenMissing')));
+    const pr = peerProbeResults[p.id];
+    if (pr) {
+      pills.appendChild(_el('span', 'pill ' + (pr.ok ? 'band-trusted' : 'band-degraded'), pr.ok ? t('peers.probeOk', { ms: fmtMs(pr.latency_ms) }) : t('peers.probeFail', { err: trunc(pr.error || 'err', 30) })));
+    }
+    card.appendChild(pills);
+    grid.appendChild(card);
+  });
+  host.appendChild(grid);
+}
+
+async function probePeerUi(peerId, btnEl) {
+  if (!peerId) return;
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/peers/probe', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ peer_id: peerId })
+    });
+    peerProbeResults[peerId] = res || { ok: false, error: 'no_response' };
+    renderPeersCards(true);
+    showToast(res && res.ok ? t('peers.probeOk', { ms: fmtMs(res.latency_ms) }) : t('peers.probeFail', { err: (res && res.error) || 'err' }), res && res.ok ? 'ok' : 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
 }
 
 function setPluginsSub(sub) {
@@ -7469,6 +7555,7 @@ document.addEventListener('click', function (ev) {
   if (act === 'wb-save-policy-ws') { saveGuardPolicyUi('workspace', tEl); return; }
   if (act === 'wb-clear-policy') { clearGuardPolicyUi(tEl.dataset.wsPath, tEl); return; }
   if (act === 'wb-save-guardrails') { saveGuardrailsConfigUi(tEl); return; }
+  if (act === 'probe-peer') { probePeerUi(tEl.dataset.peerId, tEl); return; }
   if (act === 'run-doctor') { loadDoctorReport(true); return; }
   if (act === 'resume-job') { resumeClarificationJobUi(tEl.dataset.jobId, tEl); return; }
   if (act === 'snooze-update') { snoozeUpdateUi(tEl.dataset.version, false, tEl); return; }

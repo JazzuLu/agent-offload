@@ -1131,9 +1131,14 @@ def create_dashboard_server(
                 }
                 snap["remote_access"] = self._build_remote_access_summary(access_context)
                 if access_context == "remote":
+                    import peer_offload as _po
                     import routing_attribution as _ra
 
                     snap["snippets"] = {}
+                    snap["peers"] = _po.collect_peers_ui_summary(
+                        user_config=ui_control._load_config_at(cfg_path_override),
+                        access_context="remote",
+                    )
                     if isinstance(snap.get("anomalies"), list):
                         snap["anomalies"] = [_ra.sanitize_anomaly_for_remote(a) for a in snap["anomalies"]]
                     for _sr in snap.get("slo_rows") or []:
@@ -1886,6 +1891,25 @@ def create_dashboard_server(
                     self._send_json(200, res)
                 except (ValueError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/peers/probe":
+                import peer_offload as _po
+
+                try:
+                    body = self._read_json_body()
+                    pid = str(body.get("peer_id") or "").strip()
+                    res = _po.probe_remote_peer(
+                        pid,
+                        user_config=ui_control._load_config_at(cfg_path_override),
+                        timeout=4.0,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/routing/prefs":

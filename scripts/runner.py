@@ -1642,20 +1642,24 @@ def _run_offload_impl_body(
     at_files: list[str] = []
     warnings: list[str] = list(extra_warnings or []) + policy_warnings
 
-    if backend_info.name == "api":
+    if backend_info.name in ("api", "remote"):
         try:
-            api_res = call_api_backend(
-                sys_prompt=sys_prompt,
-                user_prompt=final_prompt,
-                model=resolved_model or "",
-                cwd=work_dir,
-                files=files,
-                max_chars=effective_max_chars,
-                timeout=effective_timeout,
-                user_config=_user_cfg_pc,
-                prompt_cache_key=_pc.compute_prompt_cache_key(work_dir, scene_spec.name),
-            )
-        except ApiPolicyError as exc:
+            if backend_info.name == "remote":
+                import peer_offload as _po
+                api_res = _po.dispatch_remote_peer(
+                    backend=backend, resolved_model=resolved_model, scene=scene_spec.name, access=scene_spec.access,
+                    prompt=prompt.strip(), cwd=work_dir, files=files, max_chars=effective_max_chars,
+                    timeout=effective_timeout, user_config=_user_cfg_pc,
+                )
+            else:
+                api_res = call_api_backend(
+                    sys_prompt=sys_prompt, user_prompt=final_prompt, model=resolved_model or "",
+                    cwd=work_dir, files=files, max_chars=effective_max_chars, timeout=effective_timeout,
+                    user_config=_user_cfg_pc, prompt_cache_key=_pc.compute_prompt_cache_key(work_dir, scene_spec.name),
+                )
+        except Exception as exc:
+            if type(exc).__name__ not in ("ApiPolicyError", "PeerOffloadError"):
+                raise
             if round_key:
                 decrement_round(round_key)
             raise OffloadPolicyError(str(exc)) from exc
@@ -1664,89 +1668,39 @@ def _run_offload_impl_body(
         parsed_api = api_res["parsed"]
         dur_ms = int(api_res.get("duration_ms") or parsed_api.get("duration_ms") or 0)
         stop_reason_api = parsed_api.get("stop_reason")
-        api_err, stop_truncated = _apply_stop_reason_status(
-            stop_reason_api, api_res.get("error"), warnings
-        )
+        api_err, stop_truncated = _apply_stop_reason_status(stop_reason_api, api_res.get("error"), warnings)
         obs_api_model, obs_api_flag = resolve_observed_model(
-            parsed_api.get("resolved_model"),
-            requested_model=resolved_model,
-            is_route_group=bool(_route_group_def),
+            parsed_api.get("resolved_model"), requested_model=resolved_model, is_route_group=bool(_route_group_def)
+        )
+        _common = dict(
+            scene=scene_spec.name, access=scene_spec.access, backend=backend_info.name,
+            model=resolved_model or "default", thinking=resolved_thinking, duration_ms=dur_ms,
+            session_id=clean_session, warnings=warnings, resolved_model=obs_api_model,
+            resolved_model_observable=obs_api_flag,
         )
         if api_res.get("config_error"):
             if round_key:
                 decrement_round(round_key)
-            cfg_msg = f"Non-retryable configuration/auth error on backend 'api': {api_res['config_error']}."
             return OffloadResult(
-                ok=False,
-                scene=scene_spec.name,
-                access=scene_spec.access,
-                backend="api",
-                model=resolved_model or "default",
-                thinking=resolved_thinking,
-                text=cfg_msg,
-                duration_ms=dur_ms,
-                session_id=clean_session,
-                config_error=True,
-                error="config_error",
-                warnings=warnings,
-                resolved_model=obs_api_model,
-                resolved_model_observable=obs_api_flag,
+                ok=False, text=f"Non-retryable configuration/auth error on backend '{backend_info.name}': {api_res['config_error']}.",
+                config_error=True, error="config_error", **_common,
             )
         if api_res.get("timed_out"):
             err_msg = str(api_res.get("error") or f"API request timed out after {effective_timeout}s")
-            record_breaker_outcome(
-                fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg),
-                err_msg=err_msg, access=scene_spec.access, cwd=work_dir,
-            )
-            return OffloadResult(
-                ok=False,
-                scene=scene_spec.name,
-                access=scene_spec.access,
-                backend="api",
-                model=resolved_model or "default",
-                thinking=resolved_thinking,
-                text=err_msg,
-                duration_ms=dur_ms,
-                session_id=clean_session,
-                timed_out=True,
-                error=err_msg,
-                warnings=warnings,
-                resolved_model=obs_api_model,
-                resolved_model_observable=obs_api_flag,
-            )
+            record_breaker_outcome(fp, session_key, ok=False, err_sig=_error_signature("timeout", err_msg), err_msg=err_msg, access=scene_spec.access, cwd=work_dir)
+            return OffloadResult(ok=False, text=err_msg, timed_out=True, error=err_msg, **_common)
         if not api_res.get("ok") or is_refusal_stop_reason(stop_reason_api):
             err_msg = str(api_err or "api_error")
-            record_breaker_outcome(
-                fp, session_key, ok=False, err_sig=_error_signature(err_msg, ""),
-                err_msg=err_msg, access=scene_spec.access, cwd=work_dir,
-            )
+            record_breaker_outcome(fp, session_key, ok=False, err_sig=_error_signature(err_msg, ""), err_msg=err_msg, access=scene_spec.access, cwd=work_dir)
             err_body = (parsed_api.get("text") or "").strip() or err_msg
             trimmed, char_truncated, _ = truncate_output(err_body, effective_max_chars, f"{scene_spec.name}-err-txt")
             return OffloadResult(
-                ok=False,
-                scene=scene_spec.name,
-                access=scene_spec.access,
-                backend="api",
-                model=resolved_model or "default",
-                thinking=resolved_thinking,
-                text=trimmed,
-                duration_ms=dur_ms,
-                turns=parsed_api.get("turns", 0),
-                tool_calls=0,
-                input_tokens=parsed_api.get("input_tokens", 0),
-                output_tokens=parsed_api.get("output_tokens", 0),
-                cache_read_tokens=parsed_api.get("cache_read_tokens", 0),
-                cache_write_tokens=parsed_api.get("cache_write_tokens", 0),
-                reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0),
-                cost_usd=parsed_api.get("cost_usd", 0.0),
-                cost_from_provider=parsed_api.get("cost_from_provider"),
-                stop_reason=stop_reason_api,
-                session_id=clean_session,
-                truncated=char_truncated or stop_truncated,
-                error=err_msg,
-                warnings=warnings,
-                resolved_model=obs_api_model,
-                resolved_model_observable=obs_api_flag,
+                ok=False, text=trimmed, turns=parsed_api.get("turns", 0), tool_calls=0,
+                input_tokens=parsed_api.get("input_tokens", 0), output_tokens=parsed_api.get("output_tokens", 0),
+                cache_read_tokens=parsed_api.get("cache_read_tokens", 0), cache_write_tokens=parsed_api.get("cache_write_tokens", 0),
+                reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0), cost_usd=parsed_api.get("cost_usd", 0.0),
+                cost_from_provider=parsed_api.get("cost_from_provider"), stop_reason=stop_reason_api,
+                truncated=char_truncated or stop_truncated, error=err_msg, **_common,
             )
         text = parsed_api["text"]
         unverified_paths = verify_cited_paths(text, work_dir) if scene_spec.tier != "fast" else []
@@ -1756,35 +1710,15 @@ def _run_offload_impl_body(
             record_breaker_outcome(fp, session_key, ok=True, access=scene_spec.access, cwd=work_dir)
         trimmed, char_truncated, log_path = truncate_output(text, effective_max_chars, scene_spec.name)
         return OffloadResult(
-            ok=True,
-            scene=scene_spec.name,
-            access=scene_spec.access,
-            backend="api",
-            model=resolved_model or "default",
-            thinking=resolved_thinking,
-            text=trimmed,
-            duration_ms=dur_ms,
-            turns=parsed_api["turns"],
-            tool_calls=0,
-            input_tokens=parsed_api["input_tokens"],
-            output_tokens=parsed_api["output_tokens"],
-            cache_read_tokens=parsed_api["cache_read_tokens"],
-            cache_write_tokens=parsed_api["cache_write_tokens"],
-            reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0),
-            cost_usd=parsed_api["cost_usd"],
-            cost_from_provider=parsed_api.get("cost_from_provider"),
-            stop_reason=stop_reason_api,
-            session_id=clean_session,
-            truncated=char_truncated or stop_truncated,
-            log_path=log_path,
-            needs_brain_decision=needs_decision,
+            ok=True, text=trimmed, turns=parsed_api["turns"], tool_calls=0,
+            input_tokens=parsed_api["input_tokens"], output_tokens=parsed_api["output_tokens"],
+            cache_read_tokens=parsed_api["cache_read_tokens"], cache_write_tokens=parsed_api["cache_write_tokens"],
+            reasoning_tokens=int(parsed_api.get("reasoning_tokens") or 0), cost_usd=parsed_api["cost_usd"],
+            cost_from_provider=parsed_api.get("cost_from_provider"), stop_reason=stop_reason_api,
+            truncated=char_truncated or stop_truncated, log_path=log_path, needs_brain_decision=needs_decision,
             after_note=scene_spec.after if getattr(scene_spec, "trusted", True) else "",
-            warnings=warnings,
-            unverified_paths=unverified_paths,
-            proxy_masking_notes=proxy_masking_notes,
-            round_num=active_round if scene_spec.max_rounds > 0 else 0,
-            resolved_model=obs_api_model,
-            resolved_model_observable=obs_api_flag,
+            unverified_paths=unverified_paths, proxy_masking_notes=proxy_masking_notes,
+            round_num=active_round if scene_spec.max_rounds > 0 else 0, **_common,
         )
 
     wt_info: dict[str, Any] | None = (

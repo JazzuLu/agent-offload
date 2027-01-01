@@ -959,6 +959,7 @@ def collect_dashboard_snapshot(
         "backends": discovered,
         "role_pool": pools,
         "route_groups": rg_rows,
+        "peers": __import__("peer_offload").collect_peers_ui_summary(user_config=cfg),
         "scores": scores_rows,
         "slo_rows": slo_rows,
         "anomalies": anomalies,

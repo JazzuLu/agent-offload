@@ -55,7 +55,15 @@ def _validate_backend_arg(raw: Any) -> None:
     if not isinstance(raw, str):
         raise ValueError(f"[CONFIG_ERROR] backend must be a string, got {type(raw).__name__}")
     s = raw.strip().lower()
-    if s in _BACKENDS:
+    if s in _BACKENDS or s == "remote":
+        return
+    if s.startswith("peer:"):
+        import peer_offload as _po
+
+        try:
+            _po.validate_peer_id(s[5:])
+        except ValueError as exc:
+            raise ValueError(f"[CONFIG_ERROR] {exc}") from exc
         return
     if s.startswith("plugin:"):
         if not plugin_registry.validate_plugin_id(s[7:]):
