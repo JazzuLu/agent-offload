@@ -160,6 +160,62 @@ def _collect_plugins_snapshot(
                     "bucket": row.get("bucket"),
                 }
 
+    # Load Layer-2 community ratings from local bundled or cached registry index (zero network calls)
+    ratings_by_id: dict[str, dict[str, Any]] = {}
+    reg_cache = dump.get("registry_cache") or {"exists": False, "entry_count": 0}
+    idx_candidates: list[pathlib.Path] = []
+    if state_root is not None:
+        idx_candidates.append(pathlib.Path(state_root) / "registry_cache.json")
+    idx_candidates.append(pathlib.Path(__file__).resolve().parent.parent / "registry" / "dist" / "index.json")
+    for idx_p in idx_candidates:
+        try:
+            if not idx_p.is_file():
+                continue
+            raw_idx = json.loads(idx_p.read_text(encoding="utf-8"))
+            if isinstance(raw_idx, dict) and isinstance(raw_idx.get("plugins"), list):
+                if not reg_cache.get("exists") and idx_p.name == "index.json":
+                    reg_cache = {
+                        "exists": True,
+                        "source": "bundled",
+                        "fetched_at": str(raw_idx.get("generated_at") or "bundled"),
+                        "entry_count": len(raw_idx["plugins"]),
+                    }
+                for entry in raw_idx["plugins"]:
+                    if not isinstance(entry, dict):
+                        continue
+                    eid = str(entry.get("id") or "")
+                    if not eid or eid in ratings_by_id:
+                        continue
+                    rat = entry.get("ratings")
+                    if isinstance(rat, dict):
+                        avg = rat.get("average")
+                        cnt = rat.get("count")
+                        ref = str(rat.get("ratings_ref") or "").strip()
+                        if ref:
+                            try:
+                                import urllib.parse as _up
+
+                                pr = _up.urlparse(ref)
+                                if not (
+                                    pr.scheme == "https"
+                                    and (pr.hostname or "").lower() == "github.com"
+                                    and not pr.username
+                                    and not pr.password
+                                    and not pr.query
+                                    and not pr.fragment
+                                    and re.match(r"^/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/discussions(?:/[0-9]+)?$", pr.path or "")
+                                ):
+                                    ref = ""
+                            except ValueError:
+                                ref = ""
+                        ratings_by_id[eid] = {
+                            "average": round(float(avg), 2) if isinstance(avg, (int, float)) else None,
+                            "count": int(cnt) if isinstance(cnt, int) and cnt >= 0 else 0,
+                            "ratings_ref": ref or None,
+                        }
+        except (OSError, ValueError, TypeError):
+            continue
+
     plugins: list[dict[str, Any]] = []
     for item in dump.get("plugins") or []:
         pid = str(item.get("id") or "")
@@ -185,26 +241,11 @@ def _collect_plugins_snapshot(
             "permissions": item.get("permissions") or {},
             "name": meta.get("name") or {"en": pid},
             "summary": meta.get("summary") or {"en": ""},
+            "ratings": ratings_by_id.get(pid) or {"average": None, "count": 0, "ratings_ref": None},
             "local_score": score_by_prefix.get(f"plugin:{enc}") if enc else None,
             "cli_manage_cmd": cli_manage,
             "cli_remove_cmd": cli_remove,
         })
-
-    reg_cache = dump.get("registry_cache") or {"exists": False, "entry_count": 0}
-    if not reg_cache.get("exists"):
-        bundled_idx = pathlib.Path(__file__).resolve().parent.parent / "registry" / "dist" / "index.json"
-        try:
-            if bundled_idx.is_file():
-                raw_idx = json.loads(bundled_idx.read_text(encoding="utf-8"))
-                if isinstance(raw_idx, dict) and isinstance(raw_idx.get("plugins"), list):
-                    reg_cache = {
-                        "exists": True,
-                        "source": "bundled",
-                        "fetched_at": str(raw_idx.get("generated_at") or "bundled"),
-                        "entry_count": len(raw_idx["plugins"]),
-                    }
-        except (OSError, ValueError):
-            pass
 
     return {
         "preset": dump.get("preset", "essentials"),

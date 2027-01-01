@@ -649,6 +649,8 @@ def create_dashboard_server(
     web_key_env: dict[str, str] | None = None,
     policy_path: pathlib.Path | None = None,
     playground_runner_fn: Any = None,
+    doctor_fn: Any = None,
+    resume_job_fn: Any = None,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
     """Create a loopback-default or opt-in dual-mode LAN/TLS/proxy dashboard server."""
     import job_store
@@ -685,6 +687,9 @@ def create_dashboard_server(
     cfg_path_override = (config_dir / "config.json") if config_dir is not None else None
     policy_path_override = policy_path or ((config_dir / "guard_policy.json") if config_dir is not None else None)
     playground_sem = threading.Semaphore(2)
+    doctor_cache_lock = threading.Lock()
+    doctor_run_lock = threading.Lock()
+    doctor_cache: dict[str, Any] = {"ts": 0.0, "force_ts": 0.0, "mcp": False, "report": None}
     tokenless_local_ok = ui_auth.tokenless_loopback_allowed(
         lan=listen_cfg["lan"],
         trust_proxy=listen_cfg["trust_proxy"],
@@ -1190,6 +1195,54 @@ def create_dashboard_server(
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/doctor":
+                try:
+                    import doctor as _doctor
+
+                    force_flag = (qs.get("force") or ["0"])[0] in ("1", "true", "yes")
+                    want_mcp = ((qs.get("mcp") or ["0"])[0] in ("1", "true", "yes")) and (access_context == "local")
+
+                    def _check_doc_cache() -> dict[str, Any] | None:
+                        now_m = time.monotonic()
+                        with doctor_cache_lock:
+                            if (
+                                doctor_cache["report"] is not None
+                                and doctor_cache["mcp"] == want_mcp
+                                and (not force_flag or (now_m - doctor_cache["force_ts"]) < 2.0)
+                                and (now_m - doctor_cache["ts"]) < 10.0
+                            ):
+                                return doctor_cache["report"]
+                        return None
+
+                    report = _check_doc_cache()
+                    if report is None:
+                        with doctor_run_lock:
+                            report = _check_doc_cache()
+                            if report is None:
+                                run_doc = doctor_fn or _doctor.run_doctor
+                                report = run_doc(cwd=cwd, mcp_self_test=want_mcp, timeout=4.0)
+                                with doctor_cache_lock:
+                                    doctor_cache["report"] = report
+                                    doctor_cache["mcp"] = want_mcp
+                                    doctor_cache["ts"] = time.monotonic()
+                                    if force_flag:
+                                        doctor_cache["force_ts"] = doctor_cache["ts"]
+                    out_doc = dict(report) if isinstance(report, dict) else report
+                    if access_context == "remote" and isinstance(out_doc, dict):
+                        for pk in ("config_path", "state_dir", "cwd"):
+                            if pk in out_doc:
+                                out_doc[pk] = ui_auth.redact_remote_text(str(out_doc[pk] or ""))
+                                if out_doc[pk].startswith("/") or (len(out_doc[pk]) > 2 and out_doc[pk][1] == ":"):
+                                    out_doc[pk] = "<redacted>"
+                    self._send_json_ctx(200, out_doc, access_context=access_context)
+                except Exception as exc:
+                    self._send_json_ctx(
+                        500,
+                        {"ok": False, "error": "doctor_failed" if access_context == "remote" else str(exc)},
+                        access_context=access_context,
+                    )
+                return
+
             if path == "/api/trace":
                 name = (qs.get("name") or [""])[0]
                 ldir = log_dir or job_store.LOG_DIR
@@ -1454,6 +1507,98 @@ def create_dashboard_server(
                     self._send_json(404, {"ok": False, "error": str(exc)})
                 return
 
+            if path.startswith("/api/jobs/") and path.endswith("/resume"):
+                job_id = urllib.parse.unquote(path[len("/api/jobs/"):-len("/resume")]).strip("/")
+                try:
+                    body = self._read_json_body(max_bytes=16384)
+                    raw_input = body.get("user_input")
+                    if not isinstance(raw_input, str) or not (1 <= len(raw_input.strip()) <= 4000):
+                        self._send_json(400, {"ok": False, "error": "invalid_user_input"})
+                        return
+                    clean_input = raw_input.strip()
+                    clean_id = job_store.validate_job_id(job_id)
+                    jpath = job_store.job_path(clean_id)
+                    if not jpath.is_file():
+                        self._send_json(404, {"ok": False, "error": "job_not_found"})
+                        return
+                    parent = job_store.read_job(jpath)
+                    if (
+                        parent.get("status") != "needs_input"
+                        or parent.get("dismissed_at")
+                        or parent.get("resumed_by")
+                        or parent.get("checkpoint_consumed")
+                    ):
+                        self._send_json(409, {"ok": False, "error": "job_not_resumable"})
+                        return
+                    ir = job_store.normalize_input_request(parent.get("input_request"))
+                    if ir is None:
+                        self._send_json(400, {"ok": False, "error": "missing_input_request"})
+                        return
+                    kind = str(ir.get("kind") or "")
+                    if kind in job_store.HUMAN_APPROVAL_KINDS or kind != "clarification":
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "human_approval_cli_only",
+                                "message": "Human approval, auth login, and captcha checkpoints can only be resumed in an interactive terminal TTY.",
+                            },
+                        )
+                        return
+                    if access_context == "remote":
+                        preq = parent.get("request") if isinstance(parent.get("request"), dict) else {}
+                        try:
+                            sc_spec = scenes.get_scene(str(preq.get("scene") or "research"), cwd=preq.get("cwd"))
+                        except Exception:
+                            sc_spec = None
+                        if (
+                            sc_spec is None
+                            or sc_spec.access != "read"
+                            or sc_spec.trust == "external"
+                            or bool(preq.get("allow_external"))
+                            or bool(preq.get("allow_brain"))
+                            or bool(preq.get("web"))
+                        ):
+                            self._send_json(
+                                403,
+                                {
+                                    "ok": False,
+                                    "error": "remote_privilege_locked",
+                                    "required_context": "local",
+                                    "message": "Remote clarification resume is restricted to read-only, non-external, non-brain jobs.",
+                                },
+                            )
+                            return
+                    rfn = resume_job_fn or jobs.resume_job
+                    child = rfn(clean_id, user_input=clean_input, confirmed=False, caller="ui", is_tty=False)
+                    last_activity[0] = time.monotonic()
+                    self._send_json_ctx(
+                        200,
+                        {
+                            "ok": True,
+                            "parent_job_id": clean_id,
+                            "job_id": child.get("job_id"),
+                            "status": child.get("status", "working"),
+                            "job": child,
+                        },
+                        access_context=access_context,
+                    )
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    msg = str(exc)
+                    if "[HUMAN_APPROVAL_REQUIRED]" in msg:
+                        self._send_json_ctx(403, {"ok": False, "error": "human_approval_cli_only", "message": msg}, access_context=access_context)
+                    elif "[JOB_DISMISSED]" in msg or "[CHECKPOINT_CONSUMED]" in msg or "[SESSION_EXPIRED]" in msg:
+                        self._send_json_ctx(409, {"ok": False, "error": msg}, access_context=access_context)
+                    else:
+                        self._send_json_ctx(
+                            500,
+                            {"ok": False, "error": "resume_failed" if access_context == "remote" else msg},
+                            access_context=access_context,
+                        )
+                return
+
             if path.startswith("/api/reset/"):
                 target = path[len("/api/reset/"):].strip("/")
                 try:
@@ -1515,7 +1660,7 @@ def create_dashboard_server(
                     pref_res = update_check.update_config_prefs(
                         mode=mode_arg,
                         plugins_auto_update=plugins_arg,
-                        clear_snooze=clear_snooze,
+                        clear_snooze=bool(clear_snooze or mode_arg == "auto"),
                         config_path=cfg_path_override or backends.user_config_path(),
                     )
                     cfg_after = ui_control._load_config_at(cfg_path_override)
@@ -1534,6 +1679,56 @@ def create_dashboard_server(
                             "update_check": pref_res["update_check"],
                             "update": st_after,
                         },
+                    )
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/update/snooze":
+                try:
+                    cfg_cur = ui_control._load_config_at(cfg_path_override)
+                    cur_mode = update_check.resolve_update_mode(config=cfg_cur)
+                    if access_context == "remote" and cur_mode == "auto":
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "remote_privilege_locked",
+                                "required_context": "local",
+                                "message": "Snoozing updates while auto-upgrade mode is active is locked to localhost (127.0.0.1).",
+                            },
+                        )
+                        return
+                    body = self._read_json_body()
+                    clear_flag = bool(body.get("clear", False))
+                    raw_ver = str(body.get("version") or "").strip()
+                    if not clear_flag:
+                        norm_v = update_check.normalize_semver(raw_ver)
+                        if not norm_v:
+                            raise ValueError("Provide a valid SemVer version (e.g. '3.0.1') or clear=true")
+                        pref_res = update_check.update_config_prefs(
+                            snooze_version=norm_v,
+                            config_path=cfg_path_override or backends.user_config_path(),
+                        )
+                    else:
+                        pref_res = update_check.update_config_prefs(
+                            clear_snooze=True,
+                            config_path=cfg_path_override or backends.user_config_path(),
+                        )
+                    cfg_after = ui_control._load_config_at(cfg_path_override)
+                    st_after = update_check.check_update_status(
+                        running_version=RUNNING_VERSION,
+                        launch_root=LAUNCH_ROOT,
+                        state_dir=state_dir,
+                        config=cfg_after,
+                        trigger_async=None,
+                        consume_notice=False,
+                    )
+                    last_activity[0] = time.monotonic()
+                    self._send_json_ctx(
+                        200,
+                        {"ok": True, "update_check": pref_res["update_check"], "update": st_after},
+                        access_context=access_context,
                     )
                 except (ValueError, json.JSONDecodeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
