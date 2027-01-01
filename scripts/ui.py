@@ -1131,7 +1131,14 @@ def create_dashboard_server(
                 }
                 snap["remote_access"] = self._build_remote_access_summary(access_context)
                 if access_context == "remote":
+                    import routing_attribution as _ra
+
                     snap["snippets"] = {}
+                    if isinstance(snap.get("anomalies"), list):
+                        snap["anomalies"] = [_ra.sanitize_anomaly_for_remote(a) for a in snap["anomalies"]]
+                    for _sr in snap.get("slo_rows") or []:
+                        if isinstance(_sr, dict) and isinstance(_sr.get("anomaly"), dict):
+                            _sr["anomaly"] = _ra.sanitize_anomaly_for_remote(_sr["anomaly"])
                 self._send_json_ctx(200, snap, access_context=access_context)
                 return
 
@@ -1142,6 +1149,14 @@ def create_dashboard_server(
                         state_dir=state_dir,
                         config_path=cfg_path_override,
                     )
+                    if access_context == "remote" and isinstance(plan, dict):
+                        import routing_attribution as _ra
+
+                        plan = dict(plan)
+                        if isinstance(plan.get("anomalies"), list):
+                            plan["anomalies"] = [_ra.sanitize_anomaly_for_remote(a) for a in plan["anomalies"]]
+                        if isinstance(plan.get("advisories"), list):
+                            plan["advisories"] = [_ra.sanitize_anomaly_for_remote(a) for a in plan["advisories"]]
                     self._send_json_ctx(200, plan, access_context=access_context)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})

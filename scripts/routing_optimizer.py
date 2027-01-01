@@ -31,6 +31,7 @@ import guard_policy
 import i18n
 import platform_io
 import role_pool
+import routing_attribution
 import routing_health
 import routing_scores
 import routing_slos
@@ -624,6 +625,7 @@ def compute_optimize_plan(
     state_dir: str | pathlib.Path | None = None,
     config_path: str | pathlib.Path | None = None,
     slo_rows: list[dict[str, Any]] | None = None,
+    anomalies: list[dict[str, Any]] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Compute a deterministic, previewable Diagnose & Fix plan (100% read-only)."""
@@ -646,6 +648,22 @@ def compute_optimize_plan(
         if slo_rows is not None
         else routing_slos.compute_slo_rows(user_config=cfg, pools=pools, state_dir=eff_state, now=now_ts)
     )
+    anomaly_list = (
+        list(anomalies)
+        if anomalies is not None
+        else routing_attribution.analyze_anomalies(
+            user_config=cfg, pools=pools, state_dir=eff_state, slo_rows=rows, now=now_ts
+        )
+    )
+    anomalies_by_tk: dict[str, list[dict[str, Any]]] = {}
+    broken_gateways: set[str] = set()
+    for anom in anomaly_list:
+        if not isinstance(anom, dict):
+            continue
+        if anom.get("optimizer_gate") == "suppress_swap" and anom.get("shared_key"):
+            broken_gateways.add(str(anom["shared_key"]))
+        for atk in anom.get("target_keys") or []:
+            anomalies_by_tk.setdefault(str(atk), []).append(anom)
     slo_by_key: dict[tuple[str, str], dict[str, Any]] = {
         (str(r.get("target_key") or ""), str(r.get("scene") or "")): r for r in rows
     }
@@ -738,6 +756,35 @@ def compute_optimize_plan(
             )
             continue
 
+        # Anti-flapping anomaly attribution gates (#278) — strictly AFTER safety_blocker!
+        tk_anoms = anomalies_by_tk.get(tk) or []
+        net_anom = next((a for a in tk_anoms if a.get("marker") == "suspected_network_or_gateway"), None)
+        if net_anom is not None:
+            _add_advisory(
+                {
+                    "kind": "anomaly_held_back",
+                    "marker": "suspected_network_or_gateway",
+                    "confidence": net_anom.get("confidence", "medium"),
+                    "target_key": tk,
+                    "scene": sc,
+                    "summary_en": net_anom.get("summary_en", ""),
+                    "summary_zh": net_anom.get("summary_zh", ""),
+                    "suggested_next_step_en": net_anom.get("suggested_next_step_en", ""),
+                    "suggested_next_step_zh": net_anom.get("suggested_next_step_zh", ""),
+                }
+            )
+            continue
+
+        quota_anom = next((a for a in tk_anoms if a.get("marker") == "suspected_account_or_quota"), None)
+        sub_anom = next((a for a in tk_anoms if a.get("marker") == "suspected_model_substitution"), None)
+        cap_anom = next(
+            (a for a in tk_anoms if a.get("marker") == "task_capability_mismatch" and sc in (a.get("scenes") or [])),
+            None,
+        )
+        blocked_quota_pool = (
+            routing_attribution.resolve_quota_pool_key(tk, cfg) if quota_anom is not None else ""
+        )
+
         pin_cand = pins.get(sc)
         if isinstance(pin_cand, dict) and role_pool.candidate_target_key(pin_cand) == tk:
             primary_cand = pin_cand
@@ -754,6 +801,10 @@ def compute_optimize_plan(
             ctk = role_pool.candidate_target_key(cand)
             if ctk == tk:
                 continue
+            if broken_gateways and routing_attribution.resolve_gateway_key(cand, cfg) in broken_gateways:
+                continue
+            if blocked_quota_pool and routing_attribution.resolve_quota_pool_key(cand, cfg) == blocked_quota_pool:
+                continue
             ok, b_row = _backup_is_eligible(cand, sc, role_key)
             if not ok:
                 continue
@@ -765,8 +816,26 @@ def compute_optimize_plan(
                 if cur_ok > prev_ok:
                     best_backup, best_backup_row = cand, b_row
 
+        if quota_anom is not None and best_backup is None:
+            _add_advisory(
+                {
+                    "kind": "anomaly_held_back",
+                    "marker": "suspected_account_or_quota",
+                    "confidence": quota_anom.get("confidence", "medium"),
+                    "target_key": tk,
+                    "scene": sc,
+                    "summary_en": quota_anom.get("summary_en", ""),
+                    "summary_zh": quota_anom.get("summary_zh", ""),
+                    "suggested_next_step_en": quota_anom.get("suggested_next_step_en", ""),
+                    "suggested_next_step_zh": quota_anom.get("suggested_next_step_zh", ""),
+                }
+            )
+            continue
+
         def _classify_pin_auto(cand_obj: dict[str, Any]) -> tuple[bool, str | None, str]:
             cand_billing = resolve_explicit_worker_billing(cand_obj, cfg)
+            if sub_anom is not None:
+                return False, "suspected_model_substitution_requires_human", cand_billing
             tomb = _is_tombstoned("pin_fast_scene", sc, tk)
             if tomb:
                 return False, "suppressed_by_tombstone", cand_billing
@@ -798,7 +867,8 @@ def compute_optimize_plan(
                     }
                 )
             if eff_budget < 300:
-                if r.get("is_group") and r.get("group_id") in rgs:
+                # Under task_capability_mismatch, keep timeout increase scene-scoped so healthy light scenes stay <=165s MCP sync!
+                if r.get("is_group") and r.get("group_id") in rgs and cap_anom is None:
                     gid = str(r["group_id"])
                     tomb = _is_tombstoned("raise_group_timeout", sc, tk)
                     _add_action(
@@ -810,8 +880,12 @@ def compute_optimize_plan(
                             "before": f"route_groups.{gid}.min_timeout_sec = {eff_budget}s",
                             "after": f"route_groups.{gid}.min_timeout_sec = 300s (CLI/async)",
                             "recommended": best_backup is None,
-                            "auto_eligible": tomb is None,
-                            "auto_block_reason": "suppressed_by_tombstone" if tomb else None,
+                            "auto_eligible": (tomb is None) and (sub_anom is None),
+                            "auto_block_reason": (
+                                "suspected_model_substitution_requires_human"
+                                if sub_anom is not None
+                                else ("suppressed_by_tombstone" if tomb else None)
+                            ),
                         }
                     )
                 else:
@@ -825,8 +899,12 @@ def compute_optimize_plan(
                             "before": f"timeouts.scenes.{sc} = {eff_budget}s",
                             "after": f"timeouts.scenes.{sc} = 300s (CLI/async)",
                             "recommended": best_backup is None,
-                            "auto_eligible": tomb is None,
-                            "auto_block_reason": "suppressed_by_tombstone" if tomb else None,
+                            "auto_eligible": (tomb is None) and (sub_anom is None),
+                            "auto_block_reason": (
+                                "suspected_model_substitution_requires_human"
+                                if sub_anom is not None
+                                else ("suppressed_by_tombstone" if tomb else None)
+                            ),
                         }
                     )
             _add_advisory(
@@ -854,7 +932,8 @@ def compute_optimize_plan(
         elif st in ("defect_prone", "flaky_transport"):
             if best_backup is not None:
                 cid = _candidate_id_str(best_backup)
-                if best_backup_row and best_backup_row.get("status") == "healthy":
+                # Under task_capability_mismatch, rewrite pool-wide promote -> scene-scoped pin_fast_scene!
+                if cap_anom is None and best_backup_row and best_backup_row.get("status") == "healthy":
                     _add_action(
                         {
                             "id": f"promote:{role_key}:{cid}",
@@ -932,6 +1011,7 @@ def compute_optimize_plan(
         "config_sha256": cfg_sha,
         "actions": actions,
         "advisories": advisories,
+        "anomalies": anomaly_list,
         "recommended_count": sum(1 for a in actions if a.get("recommended")),
         "auto_eligible_count": sum(1 for a in actions if a.get("auto_eligible")),
         "routing_pins": {k: _candidate_id_str(v) for k, v in pins.items()},

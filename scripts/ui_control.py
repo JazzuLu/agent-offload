@@ -573,6 +573,7 @@ def compute_optimize_plan(
     state_dir: str | pathlib.Path | None = None,
     config_path: str | pathlib.Path | None = None,
     slo_rows: list[dict[str, Any]] | None = None,
+    anomalies: list[dict[str, Any]] | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Delegate Diagnose & Fix plan computation to leaf SSOT ``routing_optimizer``."""
@@ -581,6 +582,7 @@ def compute_optimize_plan(
         state_dir=state_dir,
         config_path=config_path,
         slo_rows=slo_rows,
+        anomalies=anomalies,
         now=now,
     )
 

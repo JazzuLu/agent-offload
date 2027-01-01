@@ -7,6 +7,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import sys
 import threading
 import time
@@ -120,6 +121,16 @@ _PRE_EXEC_BLOCK_OUTCOMES: frozenset[str] = frozenset({
     "config_error",
     "max_rounds_exceeded",
 })
+
+
+def _redact_error_snippet(raw: Any, max_len: int = 240) -> str:
+    text = str(raw or "").strip()
+    if not text:
+        return ""
+    text = re.sub(r"\b(sk-[A-Za-z0-9_\-]{12,}|ghp_[A-Za-z0-9]{16,}|AIza[0-9A-Za-z\-_]{20,})", "[REDACTED]", text)
+    text = re.sub(r"(?i)(authorization\s*:\s*bearer\s+)[A-Za-z0-9._~+/=-]{8,}", r"\1[REDACTED]", text)
+    text = re.sub(r"(?i)([?&](?:api_key|key|token)=)[^&\s\"']+", r"\1[REDACTED]", text)
+    return text[:max_len]
 
 
 def build_run_event(
@@ -333,7 +344,7 @@ def build_run_event(
     if fallback_from and fallback_to:
         evt["fallback_from"] = fallback_from
         evt["fallback_to"] = fallback_to
-        evt["fallback_reason"] = fallback_reason or ""
+        evt["fallback_reason"] = _redact_error_snippet(fallback_reason)
         evt["fallback_tag"] = f"[FALLBACK: {fallback_from} -> {fallback_to}]"
     if handoff_from:
         evt["handoff_from"] = handoff_from
@@ -351,6 +362,8 @@ def build_run_event(
         evt["worker_tokens"]["reasoning"] = int(reasoning_tokens)
     if is_gray:
         evt["is_gray"] = True
+    if error and str(error).strip():
+        evt["error"] = _redact_error_snippet(error)
     return evt
 
 
