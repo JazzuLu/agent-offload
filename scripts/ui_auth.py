@@ -90,6 +90,7 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("GET", "/api/jobs"): "read_safe",
     ("GET", "/api/doctor"): "read_safe",
     ("GET", "/api/config/workbench"): "read_safe",
+    ("GET", "/api/config/export"): "read_safe",
     # Tier L1: Local-only reads
     ("GET", "/api/trace"): "local_only",
     # Tier R1: Remote-safe operational writes (some have additional payload-level guards)
@@ -122,6 +123,8 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/optimize/policy"): "local_only",
     ("POST", "/api/optimize/tombstone/clear"): "local_only",
     ("POST", "/api/peers/probe"): "local_only",
+    ("POST", "/api/storage/cleanup"): "local_only",
+    ("POST", "/api/config/restore-backup"): "local_only",
     # Tier C0: CLI-only ALWAYS
     ("POST", "/api/plugins/install"): "cli_only",
     ("POST", "/api/plugins/add"): "cli_only",
@@ -148,6 +151,8 @@ LOCKED_REMOTE_ACTION_GROUPS: tuple[str, ...] = (
     "optimize_tombstone_clear",
     "optimize_force_rollback",
     "peers_probe",
+    "storage_cleanup",
+    "config_restore_backup",
     "trace_read",
 )
 
