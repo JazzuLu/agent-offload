@@ -110,7 +110,7 @@ def update_ui_prefs(
             ui_sec["idle_shutdown_min"] = idle_shutdown_min
         if port is not None:
             ui_sec["port"] = port
-        _atomic_write_text(cfg_p, json.dumps(data, ensure_ascii=False, indent=2) + "\n")
+        _atomic_write_text(cfg_p, json.dumps(data, ensure_ascii=False, indent=2) + "\n", private=True)
     return {"ok": True, "ui": get_ui_prefs(data), "config_path": str(cfg_p)}
 
 
@@ -469,12 +469,19 @@ def update_routing_pin_from_ui(
     *,
     config_path: str | pathlib.Path | None = None,
     state_dir: str | pathlib.Path | None = None,
+    cwd: str | None = None,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Set or clear a scene-scoped `routing_pins.<scene>` entry safely with journal & tombstone."""
+    import scenes as _scenes
+
     clean_sc = str(scene or "").strip().lower().split("@", 1)[0]
     if not clean_sc or len(clean_sc) > 64:
         raise ValueError("invalid scene name")
+    known_scenes = {str(k).strip().lower() for k in _scenes.load_all_scenes(cwd).keys()}
+    cand_str = str(candidate or "").strip()
+    if cand_str and clean_sc not in known_scenes:
+        raise ValueError(f"unknown scene name: {clean_sc}")
     cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
     cfg_p.parent.mkdir(parents=True, exist_ok=True)
     tx_id: str | None = None
@@ -485,7 +492,8 @@ def update_routing_pin_from_ui(
         pins = dict(cfg.get("routing_pins") or {}) if isinstance(cfg.get("routing_pins"), dict) else {}
         before_exists = clean_sc in pins
         before_val = pins.get(clean_sc)
-        cand_str = str(candidate or "").strip()
+        if not cand_str and not before_exists and clean_sc not in known_scenes:
+            raise ValueError(f"unknown scene name: {clean_sc}")
         if not cand_str:
             pins.pop(clean_sc, None)
             after_exists = False
@@ -584,6 +592,7 @@ def apply_optimize_plan(
     cwd: str | None = None,
     state_dir: str | pathlib.Path | None = None,
     config_path: str | pathlib.Path | None = None,
+    allow_billing_escalation: bool = True,
     now: float | None = None,
 ) -> dict[str, Any]:
     """Delegate Web UI Diagnose & Fix apply to leaf SSOT ``routing_optimizer``."""
@@ -596,7 +605,7 @@ def apply_optimize_plan(
         now=now,
         actor="web_ui",
         surface="web_dashboard",
-        allow_billing_escalation=True,
+        allow_billing_escalation=bool(allow_billing_escalation),
     )
 
 

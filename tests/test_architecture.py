@@ -56,6 +56,7 @@ LEAF_MODULES = frozenset({
     "snapshot.py",
     "stream_parser.py",
     "trust.py",
+    "ui_auth.py",
     "ui_control.py",
     "ui_template.py",
     "uninstaller.py",
@@ -200,6 +201,19 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "prompt_cache.py"):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/prompt_cache.py:{lineno} imports disallowed sibling '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
+    def test_ui_auth_strict_leaf_and_pre_tool_guard_exclusion(self) -> None:
+        """Issue #308: ui_auth.py is a strict leaf (platform_io only) and NEVER imported by pre_tool_guard."""
+        allowed_local = {"platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "ui_auth.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/ui_auth.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod in ("ui", "ui_auth", "ui_control", "ui_snapshot", "ui_template", "ui_workbench"):
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_plugin_registry_strict_leaf_and_pre_tool_guard_ast_ban(self) -> None:
