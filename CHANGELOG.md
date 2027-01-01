@@ -3,6 +3,18 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.14.0] — 2027-01-01
+
+**Minor Release — Conflict-Safe Auto-Optimization Control Plane, In-Agent CLI Parity & Async Job `needs_input` Lifecycle Fix (#301, #302, PR #303)**
+
+### Added & Changed
+- **In-Agent Optimization CLI & Three-Mode Policy (`scripts/routing_optimizer.py`, `scripts/offload.py`, `scripts/mcp_server.py`, #301, PR #303)**: added strict leaf module `routing_optimizer.py` and `offload.py optimize` (`--plan`, `--apply --hash`, `--history`, `--rollback`, `--keep-current`, `--force`, `--mode notify|auto|off`, `--dismiss`, `--reenable`); introduced three-mode `optimization.mode` (`notify` default / `auto` opt-in / `off`) with explicit billing-tier safety gates (blocks `"unknown"` and `free/subscription → api` escalation), unspoofable TTY vs agent authority gates (`AGENT_OFFLOAD_DEPTH >= 1` hard-blocked; non-TTY agents cannot `--force` rollback or enable `auto`), and fail-open single-tail `⚡ AO:` receipt notices.
+- **Unified `config.json.lock`, Append-Only Audit Journal & 3-Way Key-Level Conflict-Safe Rollback (`scripts/platform_io.py`, `scripts/routing_health.py`, `scripts/ui_control.py`, `scripts/routing_tune.py`, `scripts/update_check.py`, #301, PR #303)**: fixed split-brain `config.lock` vs `config.json.lock` across Web UI and CLI with same-thread re-entrant `file_lock()`, locked all `config.json` writers, recorded key-level mutations in `optimization_history.jsonl` (+ `.1` backfill), added surgical 3-way conflict-safe rollback (`fail_closed` 409 / `keep_current` / `force`) preserving unrelated edits, and installed 14-day human-intent suppression tombstones on rollback, unpin, or manual config edits.
+- **Web UI Auto-Optimization Traceability & Conflict Resolution (`scripts/ui.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, #301, PR #303)**: added calm dismissible Overview auto-optimization banner, Models Optimization History & Rollback card with actor badges and inline field diffs, 3-Way Conflict Resolution Drawer (`Original` / `Auto Applied` / `Current Value`), Suppression Tombstones strip (`Re-enable`), and Settings Auto-Optimization Policy card.
+
+### Fixed
+- **Permanent Ghost Activity `1` Badge & `needs_input` Dismiss Lifecycle (`scripts/job_store.py`, `scripts/jobs.py`, `scripts/ui.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, `scripts/offload.py`, #302, PR #303)**: added `updated_epoch` + legacy `+0800`/`Z` ISO timestamp parsing (`finished_at` anchor first), 24h stale decay (`is_stale_needs_input`), `dismiss_job()` / `dismiss_stale_jobs()` (preserving existing results & resumed parents, blocking future resume with `[JOB_DISMISSED]`), `cancel_job()` closing unresumed `needs_input`, `offload.py cancel --stale`, CSRF-protected `POST /api/jobs/{id}/dismiss` & `/api/jobs/dismiss-stale`, and 1-click Web UI `[Dismiss]` / `[Dismiss Stale]` buttons across Jobs, Pause Cards, and Job Detail Drawer.
+
 ## [2.13.1] — 2026-12-31
 
 **Patch Release — Snapshot `quality_demotion=off` Preservation & Pool Card SLO Ranking (#299)**
