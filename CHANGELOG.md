@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.1.0] — 2027-01-01
+
+**Minor Release — Upstream Anomaly Attribution Engine, Optimizer Anti-Flapping Gates & Real-Browser TestLoop UI Fixes (#278, PR #315)**
+
+### Added & Changed
+- **Cold-Path Upstream Anomaly Attribution (`scripts/routing_attribution.py`, `scripts/audit.py`, #278, PR #315)**: added strict-leaf `routing_attribution.py` (`LEAF_MODULES`, 0ms hot-path overhead, AST-banned from `pre_tool_guard.py` & `audit.py`) correlating `audit.jsonl` (+ `.1`), `worker_tokens`, `fallback_from`/`fallback_reason`, `routing_scores` availability/feedback, config `base_url`/`quota_pool` backfill, and reset watermarks into 5 strictly probabilistic classes (`suspected_network_or_gateway`, `suspected_account_or_quota`, `suspected_model_substitution`, `suspected_upstream_degradation`, `task_capability_mismatch`) with disjoint baseline/recent windows, `>=3` defect floor, now-anchored burst windows, and completed-run per-turn token normalization; persisted secret-redacted `error` and `fallback_reason` snippets (`<=240` chars) in `audit.build_run_event()` (0 bytes added to `runner.py`).
+- **Optimizer Anti-Flapping Gates, Doctor, Inventory & Web UI (`scripts/routing_optimizer.py`, `scripts/doctor.py`, `scripts/routing_tune.py`, `scripts/ui_snapshot.py`, `scripts/ui.py`, `scripts/ui_template.py`, #278, PR #315)**: held back swaps/pins on transient gateway outages (filtering backups on broken gateways) and same-`quota_pool` limits, required human preview on suspected model drift, kept `task_capability_mismatch` recommendations strictly scene-scoped (preserving healthy light scenes under `MCP_SYNC_MAX_SEC`), added `doctor.check_upstream_anomalies()`, sanitized `inventory --json` `anomalies`, hashed internal/IPv6 gateway URLs (`gw#<8hex>`) across remote responses, and rendered localized anomaly pills on Overview Verdict Hero and Models SLO Health.
+
+### Fixed
+- **Real-Browser `ego-browser` TestLoop UI Fixes (`scripts/ui_template.py`, PR #315)**: fixed Playground A/B reading `snap.role_pool` (was `snap.pools`), normalized uppercase Doctor `PASS`/`WARN`/`FAIL` check status for SVG check/alert icons, and synced sidebar badge text in `Remote · Guarded` mode.
+
 ## [3.0.0] — 2027-01-01
 
 **Major Release — Local/Remote Dual-Mode Web UI, Dynamic Privilege Gating & Full Visual Configuration Center (#308, #309, #310; PRs #311, #312, #313)**

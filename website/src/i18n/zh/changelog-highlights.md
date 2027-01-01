@@ -2,6 +2,13 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.1.0 — 2027-01-01
+
+**功能版本：上游异常归因引擎、优化器防拉锯门禁与真机浏览器 TestLoop 修复（`#278`，PR #315）**
+
+- **冷路径上游异常归因引擎（`#278`，PR #315）**：新增严格叶模块 `routing_attribution.py`（零热路径开销），基于本地遥测（`audit.jsonl` + 脱敏 `error`/`fallback_reason`、`worker_tokens`、`routing_scores` 冷却与反馈、配置 `base_url`/`quota_pool` 回填）区分 5 类概率性归因（`suspected_network_or_gateway`、`suspected_account_or_quota`、`suspected_model_substitution`、`suspected_upstream_degradation`、`task_capability_mismatch`），配合不重叠基线/近期窗口与 `>=3` 缺陷下限防误报；优化器自动按归因暂缓瞬态网络/同池限流切模、拦截故障网关备选、对疑似换模强制人工确认并把「任务超纲」严格限定在单重型场景（保护轻量场景与 MCP 165s 契约）；同步接入 `doctor`、`inventory --json`、远程内网/IPv6 网关哈希脱敏与 Web 看板概览/SLO 徽标。
+- **真机浏览器 TestLoop 修复（PR #315）**：在 `ego-browser` 多视口双模实测中定位并修复 3 项前端缺陷——Playground 读取 `snap.role_pool`、Doctor 面板兼容大写 `PASS`/`WARN`/`FAIL` 图标与远程侧栏 `Remote · Guarded` 徽章同步。
+
 ## v3.0.0 — 2027-01-01
 
 **大版本发布：本地/远端双模 Web UI 动态权限门禁与全量可视化配置中心（`#308`、`#309`、`#310`；PR #311–#313）**
