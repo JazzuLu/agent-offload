@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.0] — 2027-01-01
+
+**Minor Release — Bidirectional Remote CLI Peer Offload & Web UI Ecosystem Polish (#317, #318; PRs #319, #320)**
+
+### Added & Changed
+- **Bidirectional Remote CLI Peer Offload (`scripts/peer_offload.py`, `scripts/offload.py`, `scripts/backends.py`, `scripts/role_pool.py`, `scripts/routing_scores.py`, `scripts/runner.py`, `scripts/ui.py`, `scripts/ui_template.py`, #317, PR #319)**: added strict-leaf `peer_offload.py` (`LEAF_MODULES`, 100% stdlib, AST-banned from `pre_tool_guard.py`) delivering opt-in `offload.py serve` (SHA-256 constant-time peer auth + `AuthRateLimiter`, `X-AO-Peer-Hop` + thread-local anti-loop guard, capability scene allowlist, env scrubbing, L2 sandboxed backend allowlist & strict `git diff` boundary enforcement, flagship hard-block, atomic pre-flight `peer_quota.json` daily/RPM limits) and symmetric `backend="remote"` / `peer:<id>` consumer (env-only `token_env`, TLS leaf SHA-256 pinning, post-connect `getpeername()` DNS-rebinding SSRF guard, response secret redaction, first-class `role_pool`/`routing_scores`/outage fallback integration without modifying `KNOWN_BACKENDS` or the 23 builtin plugins, and Web UI Peer cards with Tier L1 `POST /api/peers/probe`). Shrunk `runner.py` CRLF size to `127,855 B` with 0 bytes added to `mcp_server.TOOLS`.
+- **Web UI Ecosystem Polish (`scripts/ui_polish.py`, `scripts/council.py`, `scripts/ui.py`, `scripts/ui_auth.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, #318, PR #320)**:
+  - **Multi-Role Council Visual Diff**: `council.py` mints `council_id` and appends one compact `event="council"` summary record to `audit.jsonl` (zero double-counting in `compute_stats_from_events`, 0 B added to `runner.py`); Activity adds a `Councils` sub-tab and side-by-side `#detail-drawer` comparison with consensus/disagreement & diversity badges.
+  - **4-Host Live Status & Interactive `init-host` Command Builder**: read-only inspection of Antigravity, Claude Code, Codex, and Cursor native agents & hooks with a shell-quoted interactive CLI generator (zero host mutation over HTTP).
+  - **Storage Hygiene + Sanitized Config Export & Safe Backup Restore**: Tier L1 `POST /api/storage/cleanup` (protects active/resumable jobs & `prompt_cache.json` leases, rejects symlinks via `os.lstat`), Tier R0 `GET /api/config/export` (strict allowlist omitting `backends.custom`, `peers.clients`, and raw secrets; redacts non-public URL hosts `gw#` and workspace paths `ws#` remotely), and Tier L1 `POST /api/config/restore-backup` (anchored `re.escape(cfg_p.name)` regex, symlink & raw-secret rejection, 403 `backends.custom` diff block, pre-restore backup, and `routing_optimizer` journal entry under `config.json.lock`).
+  - **Keyboard `Cmd+K` / `Ctrl+K` Command Palette & Shareable Sanitized SVG ROI Card**: zero-dep nonce-CSP command palette + XML-escaped inline `1200×630` `<svg>` ROI card (zero `<script>`/`<foreignObject>`, zero repo/path/URL/user leaks) with `[Copy SVG]` and `[Download SVG]`.
+
+### Fixed
+- **Real-Browser `ego-browser` TestLoop Fixes (`scripts/ui_template.py`, PR #320)**: caught and fixed 2 runtime JS references (`openDrawer` → `showDrawer()`, `fmtRel` → `fmtLocalTs()`) and verified 0 console errors & 0px horizontal overflow across Desktop `1440×900` and Mobile `390×844` (EN/ZH).
+
 ## [3.1.0] — 2027-01-01
 
 **Minor Release — Upstream Anomaly Attribution Engine, Optimizer Anti-Flapping Gates & Real-Browser TestLoop UI Fixes (#278, PR #315)**

@@ -318,12 +318,12 @@
 
 ---
 
-## Planned · v3.2.0 — "Bidirectional Remote CLI Peer Offload & Ecosystem Polish"
+## Shipped · v3.2.0 — "Bidirectional Remote CLI Peer Offload & Ecosystem Polish" ✅
 
-*Goal: Enable symmetric peer-to-peer CLI worker offloading across user-owned machines without exporting accounts, cookies, or provider credentials.*
+*Goal: Enable symmetric peer-to-peer CLI worker offloading across user-owned machines without exporting accounts, cookies, or provider credentials (`docs/specs/v320-peer-offload-and-polish.md`).*
 
-- [ ] **Bidirectional Peer-to-Peer Remote CLI Offload (L1 Stateless MVP → L2 Patch)**: opt-in `offload.py serve` (capability allowlist, per-peer quota, flagship block) + symmetric `backend="remote"` / `peer:<id>` consumer integrated into `role_pool`, `routing_scores`, outage fallback, and Web UI Peer cards
-- [ ] **Council Visual Diff, Host Setup Builder & Storage Hygiene**: multi-role Council verdict comparison, 4-host live status + interactive `init-host` command builder, trace/session storage cleanup + sanitized config export/rollback, `Cmd+K` palette, and shareable sanitized ROI card
+- [x] **Bidirectional Peer-to-Peer Remote CLI Offload (`#317`, PR #319)**: strict-leaf `scripts/peer_offload.py`, opt-in `offload.py serve` (SHA-256 peer auth, anti-loop, capability allowlist, L2 sandboxed patch diff boundary, flagship block, atomic `peer_quota.json`) + symmetric `backend="remote"` / `peer:<id>` consumer integrated into `role_pool`, `routing_scores`, outage fallback, and Web UI Peer cards (`POST /api/peers/probe`)
+- [x] **Council Visual Diff, 4-Host Setup Builder, Storage Hygiene, Cmd+K & SVG ROI Card (`#318`, PR #320)**: strict-leaf `scripts/ui_polish.py`, `council.py` summary audit events + side-by-side Council Visual Diff drawer, read-only 4-host status + interactive `init-host` command builder, active-job/cache-safe `POST /api/storage/cleanup`, allowlisted remote-redacted `GET /api/config/export`, fail-closed `POST /api/config/restore-backup` (`custom.cmd` & raw-secret blocked, journaled under `config.json.lock`), `Cmd+K` palette, and zero-leak inline SVG ROI card
 
 ## Next · Deferred Backlog
 - [ ] **Mira Plugin Package (`#127`, `p2`)**: package `agent-offload` for Mira workspace distribution
