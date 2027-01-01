@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.0.0 — 2027-01-01
+
+**大版本发布：本地/远端双模 Web UI 动态权限门禁与全量可视化配置中心（`#308`、`#309`、`#310`；PR #311–#313）**
+
+- **本地/远端双模 Web UI 与动态权限门禁（`#308`，PR #311）**：新增严格叶模块 `ui_auth.py`，默认保持本机 `127.0.0.1` 零侵入；显式支持 `--lan`、`--tls-cert`/`--tls-key`（TLS >= 1.2 + 证书 SHA-256 固定校验）、`--public-url`/`AGENT_OFFLOAD_WEB_URL`、`--trust-proxy`、`--allow-host` 及高熵 `AGENT_OFFLOAD_WEB_KEY` / `offload.py ui rotate-key` 即时轮换失效；实现不可伪造的 `local` / `remote` 分类、无状态 HMAC 远程 Cookie + 派生 CSRF + 防链接预览机器人 5 分钟 `?ticket=` 引导链接、IPv6 `/64` 防爆破限流、声明式 `ENDPOINT_POLICY` 远程高风险门禁（403 自动锁定主机/后端/护栏配置）与递归键值路径/密钥脱敏。
+- **全量配置工作台、6 级 RO 护栏徽章与隔离 Playground A/B（`#309`，PR #312）**：新增叶模块 `ui_workbench.py`，提供 API（仅环境变量密钥、拒绝明文 `api_key`）与 ACP 后端可视化配置（`custom` 保持 CLI 专属防 RCE）、多工作区 `guard_policy.json` 与免检 Glob 编辑器（补齐 `guard_policy.json.lock` 并发锁）、防卡死/冷却/预算上限编辑器、后端表 6 级只读护栏矩阵徽章，以及基于隔离空目录 + 原子预算预占 + 远程纯 HTTP `api` 限制的只读 Playground A/B 对比。
+- **实时 Doctor 面板、`clarification` 网页续跑、插件评分筛选与 Update Snooze（`#310`，PR #313）**：新增单飞缓存防击穿的 `GET /api/doctor` 系统体检卡片、`POST /api/jobs/{id}/resume`（仅允许 `clarification`，`approval`/`auth_login`/`captcha` 永久 403 仅限终端 TTY，远程再锁只读非外网父任务）、插件 Billing/Trust 筛选芯片与校验过的 GitHub Discussions Layer-2 评分，以及 `POST /api/update/snooze` 版本暂缓提醒。
+
 ## v2.14.1 — 2027-01-01
 
 **补丁版本：修复已续跑 `needs_input` 父任务落入「失败与已停止」筛选页（PR #305）**
