@@ -59,6 +59,7 @@ LEAF_MODULES = frozenset({
     "ui_auth.py",
     "ui_control.py",
     "ui_template.py",
+    "ui_workbench.py",
     "uninstaller.py",
     "update_check.py",
     "worktree.py",

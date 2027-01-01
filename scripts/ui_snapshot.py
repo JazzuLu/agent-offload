@@ -787,6 +787,7 @@ def collect_dashboard_snapshot(
     worker_billing_map: dict[str, str] = {}
     for b in discovered:
         b["cold_start_note"] = backends.COLD_START_NOTES.get(b["name"], "")
+        b["ro_guard_tier"] = backends.READ_ONLY_GUARD_TIERS.get(b["name"], "post_run_audit")
         b["billing"] = _catalog.get_worker_billing(
             b["name"],
             b.get("default_worker_model") or b.get("default_fast_model"),

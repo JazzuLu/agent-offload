@@ -21,6 +21,7 @@ import json
 import os
 import pathlib
 import re
+import secrets
 from dataclasses import dataclass
 from typing import Any
 
@@ -540,33 +541,40 @@ def load_guard_policy(policy_path: str | pathlib.Path | None = None) -> dict[str
     }
 
 
+def policy_lock_path(policy_path: str | pathlib.Path | None = None) -> pathlib.Path:
+    """Canonical lock path for standalone guard_policy.json."""
+    path = resolve_policy_path(policy_path)
+    return path.with_name(f"{path.name}.lock")
+
+
 def save_guard_policy(
     data: dict[str, Any],
     policy_path: str | pathlib.Path | None = None,
 ) -> pathlib.Path:
-    """Atomically save standalone guard_policy.json with private permissions."""
+    """Atomically save standalone guard_policy.json with private permissions under lock."""
     path = resolve_policy_path(policy_path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.chmod(path.parent, 0o700)
-    except OSError:
-        pass
-    clean = {
-        "version": POLICY_SCHEMA_VERSION,
-        "default": _sanitize_rule_block(data.get("default")),
-        "workspaces": {
-            _canonical_path(k): _sanitize_rule_block(v)
-            for k, v in (data.get("workspaces") or {}).items()
-            if isinstance(k, str) and k.strip() and isinstance(v, dict)
-        },
-    }
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    platform_io.atomic_replace(tmp, path)
+    with platform_io.file_lock(policy_lock_path(path)):
+        try:
+            os.chmod(path.parent, 0o700)
+        except OSError:
+            pass
+        clean = {
+            "version": POLICY_SCHEMA_VERSION,
+            "default": _sanitize_rule_block(data.get("default")),
+            "workspaces": {
+                _canonical_path(k): _sanitize_rule_block(v)
+                for k, v in (data.get("workspaces") or {}).items()
+                if isinstance(k, str) and k.strip() and isinstance(v, dict)
+            },
+        }
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{secrets.token_hex(4)}.tmp")
+        tmp.write_text(json.dumps(clean, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        platform_io.atomic_replace(tmp, path)
     return path
 
 
@@ -707,10 +715,36 @@ def set_workspace_policy(
     is_default: bool = False,
     policy_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Create or update an independent default or per-workspace guard policy."""
-    data = load_guard_policy(policy_path)
-    if is_default:
-        cur = _sanitize_rule_block(data.get("default"))
+    """Create or update an independent default or per-workspace guard policy (locked RMW)."""
+    with platform_io.file_lock(policy_lock_path(policy_path)):
+        data = load_guard_policy(policy_path)
+        if is_default:
+            cur = _sanitize_rule_block(data.get("default"))
+            if profile is not None:
+                cur["profile"] = normalize_profile(profile)
+            if exempt_read_globs is not None:
+                cur["exempt_read_globs"] = _normalize_globs(exempt_read_globs)
+            if exempt_edit_globs is not None:
+                cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
+            if allow_frontier_subagent is not None:
+                cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
+            if dispatch_mode is not None:
+                cur["dispatch_mode"] = normalize_dispatch_mode(dispatch_mode)
+            if allowed_cheap_subagent_models is not None:
+                cleaned_models = normalize_cheap_subagent_models(allowed_cheap_subagent_models)
+                if cleaned_models:
+                    cur["allowed_cheap_subagent_models"] = cleaned_models
+                else:
+                    cur.pop("allowed_cheap_subagent_models", None)
+            data["default"] = cur
+            saved = save_guard_policy(data, policy_path)
+            return {"scope": "default", "rule": cur, "policy_path": str(saved)}
+
+        if not workspace:
+            raise ValueError("Workspace path is required unless `is_default=True`.")
+        canon = _canonical_path(workspace)
+        ws_map = data.get("workspaces") if isinstance(data.get("workspaces"), dict) else {}
+        cur = _sanitize_rule_block(ws_map.get(canon))
         if profile is not None:
             cur["profile"] = normalize_profile(profile)
         if exempt_read_globs is not None:
@@ -727,35 +761,10 @@ def set_workspace_policy(
                 cur["allowed_cheap_subagent_models"] = cleaned_models
             else:
                 cur.pop("allowed_cheap_subagent_models", None)
-        data["default"] = cur
+        ws_map[canon] = cur
+        data["workspaces"] = ws_map
         saved = save_guard_policy(data, policy_path)
-        return {"scope": "default", "rule": cur, "policy_path": str(saved)}
-
-    if not workspace:
-        raise ValueError("Workspace path is required unless `is_default=True`.")
-    canon = _canonical_path(workspace)
-    ws_map = data.get("workspaces") if isinstance(data.get("workspaces"), dict) else {}
-    cur = _sanitize_rule_block(ws_map.get(canon))
-    if profile is not None:
-        cur["profile"] = normalize_profile(profile)
-    if exempt_read_globs is not None:
-        cur["exempt_read_globs"] = _normalize_globs(exempt_read_globs)
-    if exempt_edit_globs is not None:
-        cur["exempt_edit_globs"] = _normalize_globs(exempt_edit_globs)
-    if allow_frontier_subagent is not None:
-        cur["allow_frontier_subagent"] = bool(allow_frontier_subagent)
-    if dispatch_mode is not None:
-        cur["dispatch_mode"] = normalize_dispatch_mode(dispatch_mode)
-    if allowed_cheap_subagent_models is not None:
-        cleaned_models = normalize_cheap_subagent_models(allowed_cheap_subagent_models)
-        if cleaned_models:
-            cur["allowed_cheap_subagent_models"] = cleaned_models
-        else:
-            cur.pop("allowed_cheap_subagent_models", None)
-    ws_map[canon] = cur
-    data["workspaces"] = ws_map
-    saved = save_guard_policy(data, policy_path)
-    return {"scope": "workspace", "workspace": canon, "rule": cur, "policy_path": str(saved)}
+        return {"scope": "workspace", "workspace": canon, "rule": cur, "policy_path": str(saved)}
 
 
 def clear_workspace_policy(
@@ -764,19 +773,20 @@ def clear_workspace_policy(
     is_default: bool = False,
     policy_path: str | pathlib.Path | None = None,
 ) -> dict[str, Any]:
-    """Reset default policy to balanced or remove a workspace guard policy entry."""
-    data = load_guard_policy(policy_path)
-    if is_default:
-        data["default"] = {"profile": "balanced", "exempt_read_globs": [], "exempt_edit_globs": []}
-        saved = save_guard_policy(data, policy_path)
-        return {"scope": "default", "removed": True, "policy_path": str(saved)}
+    """Reset default policy to balanced or remove a workspace guard policy entry (locked RMW)."""
+    with platform_io.file_lock(policy_lock_path(policy_path)):
+        data = load_guard_policy(policy_path)
+        if is_default:
+            data["default"] = {"profile": "balanced", "exempt_read_globs": [], "exempt_edit_globs": []}
+            saved = save_guard_policy(data, policy_path)
+            return {"scope": "default", "removed": True, "policy_path": str(saved)}
 
-    if not workspace:
-        raise ValueError("Workspace path is required unless `is_default=True`.")
-    canon = _canonical_path(workspace)
-    ws_map = data.get("workspaces") if isinstance(data.get("workspaces"), dict) else {}
-    removed = canon in ws_map
-    ws_map.pop(canon, None)
-    data["workspaces"] = ws_map
-    saved = save_guard_policy(data, policy_path)
-    return {"scope": "workspace", "workspace": canon, "removed": removed, "policy_path": str(saved)}
+        if not workspace:
+            raise ValueError("Workspace path is required unless `is_default=True`.")
+        canon = _canonical_path(workspace)
+        ws_map = data.get("workspaces") if isinstance(data.get("workspaces"), dict) else {}
+        removed = canon in ws_map
+        ws_map.pop(canon, None)
+        data["workspaces"] = ws_map
+        saved = save_guard_policy(data, policy_path)
+        return {"scope": "workspace", "workspace": canon, "removed": removed, "policy_path": str(saved)}
