@@ -233,6 +233,7 @@ def read_job(path: pathlib.Path) -> dict[str, Any]:
 
 def write_job(path: pathlib.Path, record: dict[str, Any]) -> None:
     record["updated_at"] = now_iso()
+    record["updated_epoch"] = time.time()
     atomic_write_json(path, record)
 
 
@@ -284,14 +285,83 @@ def process_matches_job(pid: int | None, job_id: str, record: dict[str, Any] | N
     return True
 
 
-def public_view(record: dict[str, Any]) -> dict[str, Any]:
+NEEDS_INPUT_STALE_SEC = 86_400.0
+
+
+def parse_job_ts(val: Any) -> float | None:
+    """Parse float/int epoch or ISO timestamp (``Z``, ``+08:00``, ``+0800``) into unix seconds."""
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        fv = float(val)
+        return fv if fv > 0 else None
+    if not isinstance(val, str):
+        return None
+    s = val.strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(s).timestamp()
+    except ValueError:
+        pass
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S"):
+        try:
+            dt = datetime.strptime(s, fmt)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return dt.timestamp()
+        except ValueError:
+            continue
+    return None
+
+
+def _needs_input_reference_epoch(
+    record: dict[str, Any],
+    *,
+    file_mtime: float | None = None,
+) -> float | None:
+    """Resolve age anchor for ``needs_input`` jobs (prefers ``finished_at`` so metadata touches don't reset staleness)."""
+    for key in ("finished_at", "updated_epoch", "updated_at", "created_epoch", "created_at"):
+        ts = parse_job_ts(record.get(key))
+        if ts is not None:
+            return ts
+    if isinstance(file_mtime, (int, float)) and file_mtime > 0:
+        return float(file_mtime)
+    return None
+
+
+def public_view(
+    record: dict[str, Any],
+    *,
+    now: float | None = None,
+    file_mtime: float | None = None,
+) -> dict[str, Any]:
     """Caller-facing view: full record minus the internal request payload AND
     the single-use ``checkpoint_token`` (never leak the bearer token to
-    status/board/UI), plus checkpoint linkage flags for ``needs_input``."""
+    status/board/UI), plus lifecycle attention & dismissal flags (#302)."""
+    now_ts = time.time() if now is None else float(now)
     view = {k: v for k, v in record.items() if k not in ("request", "checkpoint_token")}
     view["job_file"] = str(job_path(record["job_id"]))
     request = record.get("request") if isinstance(record.get("request"), dict) else {}
     view["scene"] = (request or {}).get("scene") or view.get("scene") or ""
+    status = str(record.get("status") or "")
+    is_live_active = status in ACTIVE_STATES
+    is_resumed = bool(record.get("resumed_by")) or bool(record.get("checkpoint_consumed"))
+    is_dismissed = bool(record.get("dismissed_at"))
+    is_actionable_needs_input = (status == "needs_input" and not is_resumed and not is_dismissed)
+    needs_input_age_sec = 0.0
+    if is_actionable_needs_input:
+        ref_ts = _needs_input_reference_epoch(record, file_mtime=file_mtime)
+        if ref_ts is not None:
+            needs_input_age_sec = max(0.0, now_ts - ref_ts)
+    is_stale_needs_input = bool(is_actionable_needs_input and needs_input_age_sec >= NEEDS_INPUT_STALE_SEC)
+    needs_attention = bool(is_live_active or (is_actionable_needs_input and not is_stale_needs_input))
+
+    view["needs_attention"] = needs_attention
+    view["is_actionable_needs_input"] = is_actionable_needs_input
+    view["is_stale_needs_input"] = is_stale_needs_input
+    if is_actionable_needs_input:
+        view["needs_input_age_sec"] = round(needs_input_age_sec, 1)
     if record.get("status") == "needs_input" or "checkpoint_consumed" in record:
         view["has_checkpoint_token"] = bool(record.get("checkpoint_token"))
         view["checkpoint_consumed"] = bool(record.get("checkpoint_consumed"))
@@ -341,10 +411,18 @@ def job_status(job_id: str | None = None) -> dict[str, Any] | list[dict[str, Any
                 rec = read_job(path)
             except JobError:
                 continue
-            records.append(public_view(self_heal(rec, path)))
+            try:
+                mtime = path.stat().st_mtime
+            except OSError:
+                mtime = None
+            records.append(public_view(self_heal(rec, path), file_mtime=mtime))
         return records
     path = job_path(job_id)
-    return public_view(self_heal(read_job(path), path))
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        mtime = None
+    return public_view(self_heal(read_job(path), path), file_mtime=mtime)
 
 
 def job_result(job_id: str) -> dict[str, Any]:
@@ -377,7 +455,20 @@ def job_result(job_id: str) -> dict[str, Any]:
     receipt = str(result.get("receipt") or "").strip() if isinstance(result, dict) else ""
     if receipt:
         out["receipt"] = receipt
-    for _link_key in ("input_request", "remote_session_id", "parent_job_id", "resumed_by", "checkpoint_consumed"):
+    for _link_key in (
+        "input_request",
+        "remote_session_id",
+        "parent_job_id",
+        "resumed_by",
+        "checkpoint_consumed",
+        "needs_attention",
+        "is_actionable_needs_input",
+        "is_stale_needs_input",
+        "needs_input_age_sec",
+        "dismissed_at",
+        "dismissed_reason",
+        "dismissed_from",
+    ):
         if _link_key in view:
             out[_link_key] = view[_link_key]
     return out

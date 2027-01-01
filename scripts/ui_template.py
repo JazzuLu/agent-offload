@@ -605,6 +605,52 @@ I18N: dict[str, dict[str, str]] = {
         "scenes.colSource": "Source",
         "scenes.colDesc": "Description",
         "scenes.empty": "No scenes discovered.",
+        "opt.bannerTitle": "Auto-optimization applied ({count})",
+        "opt.bannerSub": "{tx} · {reason}",
+        "opt.bannerViewHistory": "View History",
+        "opt.bannerRollback": "Rollback",
+        "opt.bannerDismiss": "Dismiss",
+        "opt.historyTitle": "Optimization History & Rollback",
+        "opt.historyEmpty": "No optimization changes recorded yet.",
+        "opt.historyActor.auto": "Auto",
+        "opt.historyActor.web_ui": "Web UI",
+        "opt.historyActor.agent_cli": "Agent",
+        "opt.historyActor.human_cli": "CLI",
+        "opt.status.applied": "Applied",
+        "opt.status.rolled_back": "Rolled Back",
+        "opt.status.partial_rollback": "Partial Rollback",
+        "opt.status.superseded_by_tx": "Superseded",
+        "opt.status.superseded_by_manual_edit": "Manual Edit",
+        "opt.status.superseded_by_rollback": "Overwritten",
+        "opt.rollbackBtn": "Rollback",
+        "opt.rollbackOk": "Rolled back {tx} ({count} change(s) reverted).",
+        "opt.rollbackFailed": "Rollback failed",
+        "opt.conflictTitle": "Rollback Conflict Detected",
+        "opt.conflictDesc": "One or more fields were modified after this optimization. Choose how to resolve each conflict:",
+        "opt.colPath": "Config Key",
+        "opt.colOriginal": "Original",
+        "opt.colApplied": "Auto Applied",
+        "opt.colCurrent": "Current Value",
+        "opt.keepCurrentBtn": "Keep Current & Rollback Others",
+        "opt.forceRestoreBtn": "Force Restore Original",
+        "opt.tombstoneTitle": "Auto-opt paused by human intent:",
+        "opt.tombstoneItem": "{kind} ({scene}) until {until}",
+        "opt.reenableBtn": "Re-enable",
+        "opt.reenabledToast": "Re-enabled auto-optimization for {key}.",
+        "opt.policyTitle": "Auto-Optimization Policy",
+        "opt.policyModeLabel": "Mode",
+        "opt.modeNotify": "Notify (Default)",
+        "opt.modeAuto": "Auto",
+        "opt.modeOff": "Off",
+        "opt.policyGuardSummary": "Trigger: ≥{n} runs & ≥{pct}% timeout · Same billing tier locked · {days}d anti-ping-pong protection",
+        "opt.policySaved": "Auto-optimization mode updated.",
+        "jobs.dismiss": "Dismiss",
+        "jobs.dismissStale": "Dismiss Stale ({count})",
+        "jobs.staleBanner": "{count} stale paused job(s) (>24h old) are no longer counted in the live badge.",
+        "jobs.dismissedToast": "Paused job dismissed.",
+        "jobs.staleDismissedToast": "Dismissed {count} stale paused job(s).",
+        "jobs.staleTag": "Stale >24h",
+        "jobs.resumedTag": "Resumed",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1186,6 +1232,52 @@ I18N: dict[str, dict[str, str]] = {
         "scenes.colSource": "来源",
         "scenes.colDesc": "说明",
         "scenes.empty": "暂未发现场景定义。",
+        "opt.bannerTitle": "自动优化已生效（{count} 条未确认）",
+        "opt.bannerSub": "{tx} · {reason}",
+        "opt.bannerViewHistory": "查看变更历史",
+        "opt.bannerRollback": "一键回滚",
+        "opt.bannerDismiss": "知道了",
+        "opt.historyTitle": "优化变更历史与回滚",
+        "opt.historyEmpty": "暂无优化或路由变更记录。",
+        "opt.historyActor.auto": "自动",
+        "opt.historyActor.web_ui": "网页",
+        "opt.historyActor.agent_cli": "AI 助手",
+        "opt.historyActor.human_cli": "CLI",
+        "opt.status.applied": "已生效",
+        "opt.status.rolled_back": "已回滚",
+        "opt.status.partial_rollback": "部分回滚",
+        "opt.status.superseded_by_tx": "已被新变更覆盖",
+        "opt.status.superseded_by_manual_edit": "已人工修改",
+        "opt.status.superseded_by_rollback": "已被回滚覆盖",
+        "opt.rollbackBtn": "回滚",
+        "opt.rollbackOk": "已回滚 {tx}（恢复 {count} 项配置）。",
+        "opt.rollbackFailed": "回滚失败",
+        "opt.conflictTitle": "检测到回滚冲突",
+        "opt.conflictDesc": "以下配置项在该次优化之后被你或其他终端修改过，请选择处理方式：",
+        "opt.colPath": "配置键",
+        "opt.colOriginal": "原值",
+        "opt.colApplied": "优化写入",
+        "opt.colCurrent": "当前值",
+        "opt.keepCurrentBtn": "保留当前值（仅回滚无冲突项）",
+        "opt.forceRestoreBtn": "强制恢复原值",
+        "opt.tombstoneTitle": "已按人工意愿暂停自动优化：",
+        "opt.tombstoneItem": "{kind}（{scene}）至 {until}",
+        "opt.reenableBtn": "重新允许",
+        "opt.reenabledToast": "已重新允许 {key} 的自动优化。",
+        "opt.policyTitle": "自动优化策略",
+        "opt.policyModeLabel": "运行模式",
+        "opt.modeNotify": "仅提示（默认）",
+        "opt.modeAuto": "自动优化",
+        "opt.modeOff": "关闭",
+        "opt.policyGuardSummary": "触发阈值：样本 ≥{n} 且超时率 ≥{pct}% · 强制同计费档位 · {days} 天防拉锯保护",
+        "opt.policySaved": "自动优化策略已保存。",
+        "jobs.dismiss": "关闭",
+        "jobs.dismissStale": "一键清理过期（{count}）",
+        "jobs.staleBanner": "有 {count} 条超过 24 小时的历史待确认任务（已不再计入侧栏活动角标）。",
+        "jobs.dismissedToast": "已关闭该待确认任务。",
+        "jobs.staleDismissedToast": "已清理 {count} 条过期历史任务。",
+        "jobs.staleTag": "已过期 >24h",
+        "jobs.resumedTag": "已续跑",
     },
 }
 
@@ -1731,6 +1823,21 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   @media (prefers-reduced-motion: reduce) {
     .ao-mark .mini-o, .pulse-bars i, .live-dot { animation: none !important; }
   }
+  .auto-opt-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 12px 14px; margin-bottom: 12px; border-radius: 12px; background: var(--accent-soft); border: 1px solid rgba(var(--accent-rgb), 0.32); }
+  .auto-opt-banner-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1 1 260px; }
+  .auto-opt-banner-title { font-size: 13px; font-weight: 600; color: var(--fg); }
+  .auto-opt-banner-sub { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+  .tombstone-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px 10px; margin-bottom: 10px; border-radius: 8px; background: var(--panel2); border: 1px dashed var(--border); font-size: 12px; }
+  .opt-hist-list { display: flex; flex-direction: column; gap: 8px; }
+  .opt-hist-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); }
+  .opt-hist-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 280px; }
+  .opt-hist-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+  .opt-hist-ops { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: var(--muted); font-family: var(--mono); overflow-wrap: anywhere; }
+  .stale-jobs-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; margin-bottom: 10px; border-radius: 10px; background: var(--panel2); border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .conflict-table { width: 100%; border-collapse: collapse; margin: 10px 0; font-size: 12px; }
+  .conflict-table th, .conflict-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+  .conflict-table td:first-child { white-space: nowrap; }
+  .conflict-table th { color: var(--muted); font-weight: 500; }
 </style>
 </head>
 <body>
@@ -1839,6 +1946,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <!-- TAB 1: OVERVIEW (3 clean blocks: Verdict Hero + 4 KPIs + Recent Activity) -->
   <div id="tab-overview" class="view-panel">
     <div id="verdictHero" class="verdict-hero st-healthy"></div>
+    <div id="autoOptBanner" class="tab-hidden"></div>
     <div id="duoPulseRibbon" class="duo-ribbon tab-hidden"></div>
     <div id="onboardingSlot" class="tab-hidden"></div>
     <div id="overviewAlertSlot" class="tab-hidden"></div>
@@ -1869,6 +1977,14 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         </div>
       </div>
       <div id="simpleModelsView" class="intent-grid"></div>
+    </section>
+
+    <section class="card" id="optHistoryCard">
+      <div class="card-head">
+        <h3 data-i18n="opt.historyTitle">Optimization History &amp; Rollback</h3>
+      </div>
+      <div id="optTombstonesBar" class="tombstone-strip tab-hidden"></div>
+      <div id="optHistoryBody"></div>
     </section>
 
     <div id="expertModelsView" class="tab-hidden">
@@ -2001,6 +2117,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </div>
     </div>
 
+    <div id="staleJobsBar" class="stale-jobs-bar tab-hidden"></div>
     <div id="jobsPauseList" class="pause-list tab-hidden"></div>
     <div id="eventsBody" class="table-scroll tall"></div>
     <div id="jobsBody" class="table-scroll tall tab-hidden"></div>
@@ -2095,6 +2212,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div id="uiServiceBody"></div>
       <div id="updatePolicyBody"></div>
+      <div id="optPolicyBody"></div>
       <h3 data-i18n="guard.sectionGuardrails">Safety State &amp; Resets</h3>
       <div class="controls" style="margin-bottom:10px;">
         <button class="danger" type="button" data-act="reset-guardrail" data-target="breaker" data-i18n="guard.resetBreaker">Reset Breaker</button>
@@ -2466,17 +2584,20 @@ function renderAll(force) {
   renderModelsBadge();
   renderActivityBadge();
   renderVerdictHero(force);
+  renderAutoOptBanner(force);
   renderKPIs(force);
   renderFunnel(force);
   renderBreakdown(force);
   renderRecentActivity(force);
   renderSimpleModels(force);
+  renderOptimizationHistory(force);
   renderModelsTab(force);
   populateFilters(force);
   renderActivityView(force);
   renderBackends(force);
   renderUiService(force);
   renderUpdatePolicy(force);
+  renderOptPolicy(force);
   renderGuardrails(force);
   renderPlugins(force);
   renderScenesCatalog(force);
@@ -2532,9 +2653,21 @@ function renderUpdateBadge() {
   }
 }
 
+function _jobNeedsAttention(j) {
+  if (!j) return false;
+  if (typeof j.needs_attention === 'boolean') return j.needs_attention;
+  return j.status === 'working' || j.status === 'starting' || j.status === 'needs_input';
+}
+
+function _jobActionableNeedsInput(j) {
+  if (!j) return false;
+  if (typeof j.is_actionable_needs_input === 'boolean') return j.is_actionable_needs_input;
+  return j.status === 'needs_input' && !j.resumed_by && !j.checkpoint_consumed && !j.dismissed_at;
+}
+
 function renderActivityBadge() {
   const list = (snap && snap.jobs) || [];
-  const activeCount = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; }).length;
+  const activeCount = list.filter(_jobNeedsAttention).length;
   ['activityLiveBadge', 'mobileActivityLiveBadge'].forEach(function (bid) {
     const badge = document.getElementById(bid);
     if (badge) {
@@ -2592,7 +2725,7 @@ function renderOverviewAlerts(force) {
   const host = document.getElementById('overviewAlertSlot');
   if (!host) return;
   const list = (snap && snap.jobs) || [];
-  const activeJobs = list.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; });
+  const activeJobs = list.filter(_jobNeedsAttention);
   const degraded = ((snap && snap.scores) || []).filter(function (s) { return s.band === 'degraded' || s.flagship_leak_blocked; });
   const fbWarns = Array.isArray(snap && snap.fallback_warnings) ? snap.fallback_warnings : [];
   const bud = (snap && snap.budget) || {};
@@ -2668,7 +2801,7 @@ function renderOverviewAlerts(force) {
     head.appendChild(jump);
     wrap.appendChild(head);
 
-    const chipJobs = activeJobs.filter(function (j) { return j.status === 'working' || (j.status === 'needs_input' && !j.input_request); });
+    const chipJobs = activeJobs.filter(function (j) { return j.status === 'working' || j.status === 'starting' || (_jobActionableNeedsInput(j) && !j.input_request); });
     if (chipJobs.length) {
       const row = _el('div', 'pill-group');
       chipJobs.slice(0, 8).forEach(function (j) {
@@ -2680,7 +2813,7 @@ function renderOverviewAlerts(force) {
       });
       wrap.appendChild(row);
     }
-    activeJobs.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
+    activeJobs.filter(function (j) { return _jobActionableNeedsInput(j) && j.input_request; }).forEach(function (j) {
       wrap.appendChild(_buildNeedsInputPauseCard(j));
     });
     host.appendChild(wrap);
@@ -2813,6 +2946,13 @@ function _buildNeedsInputPauseCard(job) {
   head.appendChild(left);
   if (exp.label) {
     head.appendChild(_el('span', 'pause-expiry' + (exp.expired ? ' expired' : ''), exp.label));
+  }
+  if (_jobActionableNeedsInput(job)) {
+    const disBtn = _el('button', 'btn-sm', t('jobs.dismiss'));
+    disBtn.type = 'button';
+    disBtn.dataset.act = 'dismiss-job';
+    disBtn.dataset.jobId = jobId;
+    head.appendChild(disBtn);
   }
   card.appendChild(head);
 
@@ -3043,6 +3183,7 @@ function setTimelineMode(mode, skipSync) {
   populateFilters(true);
   const ef = document.getElementById('eventsFilterBar');
   const jf = document.getElementById('jobsFilterBar');
+  const sb = document.getElementById('staleJobsBar');
   const jp = document.getElementById('jobsPauseList');
   const eb = document.getElementById('eventsBody');
   const jb = document.getElementById('jobsBody');
@@ -3052,6 +3193,7 @@ function setTimelineMode(mode, skipSync) {
   const isScenes = timelineMode === 'scenes';
   if (ef) ef.classList.toggle('tab-hidden', isJobs || isScenes);
   if (jf) jf.classList.toggle('tab-hidden', !isJobs);
+  if (sb && !isJobs) sb.classList.add('tab-hidden');
   if (jp) jp.classList.toggle('tab-hidden', !isJobs);
   if (eb) eb.classList.toggle('tab-hidden', isJobs || isScenes);
   if (jb) jb.classList.toggle('tab-hidden', !isJobs);
@@ -3107,19 +3249,37 @@ function _renderPager(hostId, target, total, page, totalInWindow) {
 function renderJobs(force) {
   const raw = (snap && snap.jobs) || [];
   const pauseHost = document.getElementById('jobsPauseList');
-  const activePauses = raw.filter(function (j) { return j.status === 'needs_input' && j.input_request; });
-  if (pauseHost && (_changed('jobs_pause', { lang: lang, p: activePauses.map(function (j) { return [j.job_id, j.updated_at, j.resumed_by]; }) }) || force)) {
+  const activePauses = raw.filter(function (j) { return _jobActionableNeedsInput(j) && j.input_request; });
+  if (pauseHost && (_changed('jobs_pause', { lang: lang, p: activePauses.map(function (j) { return [j.job_id, j.updated_at, j.resumed_by, j.dismissed_at]; }) }) || force)) {
     pauseHost.textContent = '';
     activePauses.forEach(function (j) { pauseHost.appendChild(_buildNeedsInputPauseCard(j)); });
+  }
+
+  const staleBar = document.getElementById('staleJobsBar');
+  const staleList = raw.filter(function (j) { return !!j.is_stale_needs_input; });
+  if (staleBar) {
+    if (timelineMode === 'jobs' && staleList.length) {
+      staleBar.classList.remove('tab-hidden');
+      if (_changed('jobs_stale_bar', { lang: lang, n: staleList.length }) || force) {
+        staleBar.textContent = '';
+        staleBar.appendChild(_el('span', '', t('jobs.staleBanner', { count: staleList.length })));
+        const clrBtn = _el('button', 'btn-sm', t('jobs.dismissStale', { count: staleList.length }));
+        clrBtn.type = 'button';
+        clrBtn.dataset.act = 'dismiss-stale-jobs';
+        staleBar.appendChild(clrBtn);
+      }
+    } else {
+      staleBar.classList.add('tab-hidden');
+    }
   }
 
   const q = (state.jobsQ || '').toLowerCase();
   const f = state.jobFilter || 'all';
   const filteredJ = raw.filter(function (j) {
     const st = String(j.status || '');
-    if (f === 'active' && st !== 'working' && st !== 'needs_input') return false;
+    if (f === 'active' && !_jobNeedsAttention(j) && !j.is_stale_needs_input) return false;
     if (f === 'completed' && st !== 'completed') return false;
-    if (f === 'failed' && (st === 'working' || st === 'needs_input' || st === 'completed')) return false;
+    if (f === 'failed' && (_jobNeedsAttention(j) || j.is_stale_needs_input || st === 'completed' || j.dismissed_from === 'needs_input')) return false;
     if (q) {
       const hay = [j.job_id, j.status, j.scene, j.pid, j.error, j.cwd].join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) return false;
@@ -3134,7 +3294,11 @@ function renderJobs(force) {
         pid: function (j) { return Number(j.pid || 0); }
       })
     : filteredJ.sort(function (a, b) {
-        const prio = function (j) { return (j.status === 'needs_input') ? 0 : (j.status === 'working' ? 1 : 2); };
+        const prio = function (j) {
+          if (_jobNeedsAttention(j)) return 0;
+          if (j.is_stale_needs_input) return 1;
+          return 2;
+        };
         const pa = prio(a), pb = prio(b);
         if (pa !== pb) return pa - pb;
         return String(b.updated_at || b.created_at || '').localeCompare(String(a.updated_at || a.created_at || ''));
@@ -3144,7 +3308,7 @@ function renderJobs(force) {
   if (pages.jobs > totalPages) pages.jobs = totalPages;
   if (pages.jobs < 1) pages.jobs = 1;
 
-  if (!_changed('jobs_tbl', { lang: lang, f: f, q: q, sort: sortState.jobs || null, p: pages.jobs, ids: list.map(function (j) { return [j.job_id, j.status, j.updated_at]; }) }) && !force) return;
+  if (!_changed('jobs_tbl', { lang: lang, f: f, q: q, sort: sortState.jobs || null, p: pages.jobs, ids: list.map(function (j) { return [j.job_id, j.status, j.updated_at, !!j.needs_attention, !!j.is_stale_needs_input, j.dismissed_at || '']; }) }) && !force) return;
   const body = document.getElementById('jobsBody');
   if (!list.length) {
     const emptyMsg = (q || f !== 'all') && raw.length ? esc(t('jobs.noMatch')) : renderInlineCodeHtml(t('jobs.empty'));
@@ -3155,13 +3319,18 @@ function renderJobs(force) {
   const offset = (pages.jobs - 1) * PAGE_SIZE;
   const slice = list.slice(offset, offset + PAGE_SIZE);
   const rows = slice.map(function (j) {
-    const note = j.error || (j.partial ? t('jobs.partial') : '');
-    const cancelBtn = j.status === 'working'
+    const note = j.dismissed_reason || j.error || (j.partial ? t('jobs.partial') : '');
+    const extraPill = j.is_stale_needs_input
+      ? ' <span class="pill">' + esc(t('jobs.staleTag')) + '</span>'
+      : (j.resumed_by ? ' <span class="pill">' + esc(t('jobs.resumedTag')) + '</span>' : '');
+    const cancelBtn = (j.status === 'working' || j.status === 'starting')
       ? '<button class="btn-sm danger" type="button" data-act="cancel-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.cancel')) + '</button>'
-      : '';
+      : (_jobActionableNeedsInput(j)
+          ? '<button class="btn-sm" type="button" data-act="dismiss-job" data-job-id="' + esc(j.job_id) + '">' + esc(t('jobs.dismiss')) + '</button>'
+          : '');
     return '<tr class="row-click" tabindex="0" data-act="open-job" data-job-id="' + esc(j.job_id) + '">' +
       '<td class="mono nowrap">' + esc(j.job_id) + '</td>' +
-      '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span></td>' +
+      '<td><span class="pill st-' + esc(j.status) + '">' + esc(statusLabel(j.status)) + '</span>' + extraPill + '</td>' +
       '<td><span class="pill">' + esc(j.scene || '-') + '</span></td>' +
       '<td class="mono num nowrap">' + esc(j.pid || '-') + '</td>' +
       '<td class="muted msg-cell" title="' + esc(note) + '">' + esc(note || '-') + '</td>' +
@@ -3175,6 +3344,52 @@ function renderJobs(force) {
     sortThHtml('jobs', 'pid', t('jobs.pid')) +
     '<th>' + esc(t('jobs.note')) + '</th><th>' + esc(t('jobs.actions')) + '</th></tr></thead><tbody>' + rows + '</tbody></table>';
   _renderPager('activityPager', 'jobs', list.length, pages.jobs, 0);
+}
+
+async function dismissJobUi(id, btn) {
+  if (!id) return;
+  if (btn) btn.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await api('/api/jobs/' + encodeURIComponent(id) + '/dismiss', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: 'dismissed from Web UI' })
+    });
+    if (!res || res.error) { showToast((res && res.error) || t('toast.actionFailed'), 'err'); }
+    else {
+      showToast(t('jobs.dismissedToast'), 'ok');
+      if (drawerState && drawerState.kind === 'job' && drawerState.data && drawerState.data.job_id === id) {
+        closeDrawer();
+      }
+    }
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function dismissStaleJobsUi(btn) {
+  if (btn) btn.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await api('/api/jobs/dismiss-stale', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}'
+    });
+    if (!res || !res.ok) { showToast((res && res.error) || t('toast.actionFailed'), 'err'); }
+    else { showToast(t('jobs.staleDismissedToast', { count: Number(res.count || 0) }), 'ok'); }
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function cancelJob(id, btn) {
@@ -4246,6 +4461,7 @@ function renderDrawer() {
   const d = drawerState.data || {};
   if (titleEl) {
     if (drawerState.kind === 'optimize') titleEl.textContent = t('opt.drawerTitle');
+    else if (drawerState.kind === 'conflict') titleEl.textContent = t('opt.conflictTitle');
     else if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
     else if (drawerState.kind === 'cli_guide') titleEl.textContent = t('plugins.cliGuideTitle');
     else if (drawerState.kind === 'event') titleEl.textContent = d.scene ? t('drawer.eventTitle', { scene: d.scene }) : t('drawer.title');
@@ -4254,13 +4470,25 @@ function renderDrawer() {
     else titleEl.textContent = d.name ? t('drawer.traceTitle', { name: d.name }) : t('drawer.title');
   }
   if (drawerState.kind === 'optimize') { renderOptimizeDrawer(box, d); return; }
+  if (drawerState.kind === 'conflict') { renderConflictDrawer(box, d); return; }
   if (drawerState.kind === 'plugin') { renderPluginDrawer(box, d); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(d);
   else if (drawerState.kind === 'job') {
     box.innerHTML = jobDetailHtml(d);
-    if (d.status === 'needs_input' && d.input_request) {
-      box.prepend(_buildNeedsInputPauseCard(d));
+    if (_jobActionableNeedsInput(d)) {
+      if (d.input_request) {
+        box.prepend(_buildNeedsInputPauseCard(d));
+      } else {
+        const bar = _el('div', 'stale-jobs-bar');
+        bar.appendChild(_el('span', '', d.is_stale_needs_input ? t('jobs.staleTag') : statusLabel(d.status)));
+        const db = _el('button', 'btn-sm', t('jobs.dismiss'));
+        db.type = 'button';
+        db.dataset.act = 'dismiss-job';
+        db.dataset.jobId = d.job_id || '';
+        bar.appendChild(db);
+        box.prepend(bar);
+      }
     }
   }
   else if (drawerState.kind === 'chain') box.innerHTML = chainDetailHtml(d);
@@ -4433,13 +4661,305 @@ async function unpinSceneUi(sceneName, btnEl) {
   }
 }
 
+function renderAutoOptBanner(force) {
+  const host = document.getElementById('autoOptBanner');
+  if (!host) return;
+  const hist = (snap && snap.optimization_history) || {};
+  const cnt = Number(hist.unacked_auto_count || 0);
+  const latest = hist.latest_unacked_auto || null;
+  if (!_changed('auto_opt_banner', { lang: lang, cnt: cnt, tx: latest && latest.tx_id }) && !force) return;
+  host.textContent = '';
+  if (!cnt || !latest) {
+    host.classList.add('tab-hidden');
+    return;
+  }
+  host.classList.remove('tab-hidden');
+  const box = _el('div', 'auto-opt-banner');
+  const copy = _el('div', 'auto-opt-banner-copy');
+  copy.appendChild(_el('div', 'auto-opt-banner-title', t('opt.bannerTitle', { count: cnt })));
+  copy.appendChild(_el('div', 'auto-opt-banner-sub', t('opt.bannerSub', { tx: latest.tx_id || '', reason: latest.trigger_reason || '' })));
+  box.appendChild(copy);
+  const ctrls = _el('div', 'controls');
+  const viewBtn = _el('button', 'btn-sm', t('opt.bannerViewHistory'));
+  viewBtn.type = 'button';
+  viewBtn.dataset.act = 'goto-opt-history';
+  ctrls.appendChild(viewBtn);
+  if (latest.can_rollback) {
+    const rbBtn = _el('button', 'btn-sm', t('opt.bannerRollback'));
+    rbBtn.type = 'button';
+    rbBtn.dataset.act = 'opt-rollback';
+    rbBtn.dataset.txId = latest.tx_id || '';
+    rbBtn.dataset.strategy = 'fail_closed';
+    ctrls.appendChild(rbBtn);
+  }
+  const ackBtn = _el('button', 'btn-sm ghost', t('opt.bannerDismiss'));
+  ackBtn.type = 'button';
+  ackBtn.dataset.act = 'opt-ack';
+  ctrls.appendChild(ackBtn);
+  box.appendChild(ctrls);
+  host.appendChild(box);
+}
+
+function renderOptimizationHistory(force) {
+  const host = document.getElementById('optHistoryBody');
+  const tbar = document.getElementById('optTombstonesBar');
+  if (!host) return;
+  const hist = (snap && snap.optimization_history) || {};
+  const items = Array.isArray(hist.items) ? hist.items : [];
+  const tombs = Array.isArray(hist.active_tombstones) ? hist.active_tombstones : [];
+  if (!_changed('opt_hist', {
+    lang: lang,
+    items: items.slice(0, 12).map(function (x) { return [x.tx_id, x.status, !!x.can_rollback]; }),
+    tombs: tombs.map(function (x) { return [x.key, x.suppressed_until_iso]; })
+  }) && !force) return;
+
+  if (tbar) {
+    tbar.textContent = '';
+    if (tombs.length) {
+      tbar.classList.remove('tab-hidden');
+      tbar.appendChild(_el('span', 'muted', t('opt.tombstoneTitle')));
+      tombs.forEach(function (tb) {
+        const chip = _el('span', 'pill-group');
+        const untilShort = String(tb.suppressed_until_iso || '').slice(0, 10);
+        chip.appendChild(_el('span', 'pill', t('opt.tombstoneItem', { kind: tb.action_kind || '-', scene: tb.scene || '*', until: untilShort })));
+        const btn = _el('button', 'btn-sm', t('opt.reenableBtn'));
+        btn.type = 'button';
+        btn.dataset.act = 'opt-clear-tombstone';
+        btn.dataset.tombKey = tb.key || '';
+        chip.appendChild(btn);
+        tbar.appendChild(chip);
+      });
+    } else {
+      tbar.classList.add('tab-hidden');
+    }
+  }
+
+  host.textContent = '';
+  if (!items.length) {
+    host.appendChild(_el('div', 'empty', t('opt.historyEmpty')));
+    return;
+  }
+  const list = _el('div', 'opt-hist-list');
+  items.slice(0, 12).forEach(function (it) {
+    const row = _el('div', 'opt-hist-row');
+    const main = _el('div', 'opt-hist-main');
+    const meta = _el('div', 'opt-hist-meta');
+    const actorKey = 'opt.historyActor.' + String(it.actor || 'web_ui');
+    const stKey = 'opt.status.' + String(it.status || 'applied');
+    meta.appendChild(_el('span', 'pill ' + (it.actor === 'auto' ? 'band-trusted' : 'band-standard'), t(actorKey)));
+    meta.appendChild(_el('span', 'pill ' + (it.status === 'applied' ? 'band-trusted' : 'band-standard'), t(stKey)));
+    meta.appendChild(_el('span', 'mono', String(it.tx_id || '')));
+    meta.appendChild(_el('span', 'muted mono', String(it.ts_iso || '').replace('T', ' ').replace('Z', '')));
+    main.appendChild(meta);
+    if (it.trigger_reason) {
+      main.appendChild(_el('div', 'muted', String(it.trigger_reason)));
+    }
+    const opsBox = _el('div', 'opt-hist-ops');
+    (it.ops || []).forEach(function (op) {
+      const pstr = Array.isArray(op.path) ? op.path.join('.') : '';
+      const bStr = op.before_exists ? JSON.stringify(op.before) : '∅';
+      const aStr = op.after_exists ? JSON.stringify(op.after) : '∅';
+      opsBox.appendChild(_el('div', '', pstr + ': ' + bStr + ' → ' + aStr));
+    });
+    main.appendChild(opsBox);
+    row.appendChild(main);
+
+    if (it.can_rollback) {
+      const rb = _el('button', 'btn-sm', t('opt.rollbackBtn'));
+      rb.type = 'button';
+      rb.dataset.act = 'opt-rollback';
+      rb.dataset.txId = it.tx_id || '';
+      rb.dataset.strategy = 'fail_closed';
+      row.appendChild(rb);
+    }
+    list.appendChild(row);
+  });
+  host.appendChild(list);
+}
+
+function renderConflictDrawer(box, data) {
+  box.textContent = '';
+  const txId = String((data && data.tx_id) || '');
+  const conflicts = Array.isArray(data && data.conflicts) ? data.conflicts : [];
+  box.appendChild(_el('div', 'muted', t('opt.conflictDesc')));
+
+  const tbl = _el('table', 'conflict-table');
+  const thead = _el('thead', '');
+  const hr = _el('tr', '');
+  [t('opt.colPath'), t('opt.colOriginal'), t('opt.colApplied'), t('opt.colCurrent')].forEach(function (h) {
+    hr.appendChild(_el('th', '', h));
+  });
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+
+  const tbody = _el('tbody', '');
+  conflicts.forEach(function (c) {
+    const tr = _el('tr', '');
+    tr.appendChild(_el('td', 'mono', String(c.path_str || '')));
+    tr.appendChild(_el('td', 'mono', c.original_exists ? JSON.stringify(c.original) : '∅'));
+    tr.appendChild(_el('td', 'mono', c.auto_applied_exists ? JSON.stringify(c.auto_applied) : '∅'));
+    tr.appendChild(_el('td', 'mono', c.current_exists ? JSON.stringify(c.current) : '∅'));
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  box.appendChild(tbl);
+
+  const bar = _el('div', 'opt-actions-bar');
+  const keepBtn = _el('button', 'btn-sm primary', t('opt.keepCurrentBtn'));
+  keepBtn.type = 'button';
+  keepBtn.dataset.act = 'opt-rollback';
+  keepBtn.dataset.txId = txId;
+  keepBtn.dataset.strategy = 'keep_current';
+  const forceBtn = _el('button', 'btn-sm danger', t('opt.forceRestoreBtn'));
+  forceBtn.type = 'button';
+  forceBtn.dataset.act = 'opt-rollback';
+  forceBtn.dataset.txId = txId;
+  forceBtn.dataset.strategy = 'force';
+  const cancelBtn = _el('button', 'btn-sm', t('drawer.close'));
+  cancelBtn.type = 'button';
+  cancelBtn.dataset.act = 'close-drawer';
+  bar.appendChild(keepBtn);
+  bar.appendChild(forceBtn);
+  bar.appendChild(cancelBtn);
+  box.appendChild(bar);
+}
+
+function renderOptPolicy(force) {
+  const host = document.getElementById('optPolicyBody');
+  if (!host) return;
+  const hist = (snap && snap.optimization_history) || {};
+  const pol = hist.policy || { mode: 'notify', min_samples: 5, timeout_rate_threshold: 0.4, suppression_days: 14 };
+  if (!_changed('opt_pol', { lang: lang, mode: pol.mode, n: pol.min_samples, th: pol.timeout_rate_threshold, d: pol.suppression_days }) && !force) return;
+  host.textContent = '';
+
+  const box = _el('div', 'upd-policy');
+  const head = _el('div', 'upd-row');
+  head.appendChild(_el('strong', '', t('opt.policyTitle')));
+  const modeLbl = pol.mode === 'auto' ? t('opt.modeAuto') : (pol.mode === 'off' ? t('opt.modeOff') : t('opt.modeNotify'));
+  head.appendChild(_el('span', 'badge', modeLbl));
+  box.appendChild(head);
+
+  const modeRow = _el('div', 'upd-row');
+  modeRow.appendChild(_el('span', 'muted', t('opt.policyModeLabel')));
+  const seg = _el('div', 'seg-group');
+  [
+    { id: 'notify', key: 'opt.modeNotify' },
+    { id: 'auto', key: 'opt.modeAuto' },
+    { id: 'off', key: 'opt.modeOff' },
+  ].forEach(function (opt) {
+    const b = _el('button', 'seg-btn' + (pol.mode === opt.id ? ' active' : ''), t(opt.key));
+    b.type = 'button';
+    b.dataset.act = 'set-opt-mode';
+    b.dataset.mode = opt.id;
+    seg.appendChild(b);
+  });
+  modeRow.appendChild(seg);
+  box.appendChild(modeRow);
+
+  box.appendChild(_el('div', 'upd-msg', t('opt.policyGuardSummary', {
+    n: pol.min_samples || 5,
+    pct: Math.round(Number(pol.timeout_rate_threshold || 0.4) * 100),
+    days: pol.suppression_days || 14
+  })));
+  host.appendChild(box);
+}
+
+async function rollbackOptUi(txId, strategy, btnEl) {
+  if (!txId) return;
+  if (btnEl) btnEl.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await fetch('/api/optimize/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Offload-Token': CSRF_TOKEN },
+      body: JSON.stringify({ tx_id: txId, strategy: strategy || 'fail_closed' })
+    });
+    const data = await res.json().catch(function () { return {}; });
+    if (res.status === 409 && data && data.conflict) {
+      drawerState = { kind: 'conflict', data: data };
+      showDrawer();
+      return;
+    }
+    if (!res.ok || !data.ok) {
+      showToast(t('opt.rollbackFailed') + ': ' + String((data && data.error) || ('HTTP ' + res.status)), 'err');
+      return;
+    }
+    showToast(t('opt.rollbackOk', { tx: txId, count: Number(data.reverted_count || 0) }), 'ok');
+    if (drawerState && drawerState.kind === 'conflict') closeDrawer();
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function ackAutoOptUi(btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    await api('/api/optimize/ack', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    _clearSigs();
+    await refresh(false);
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function saveOptPolicyUi(mode, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await api('/api/optimize/policy', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: mode })
+    });
+    if (!res || !res.ok) {
+      showToast((res && res.error) || t('toast.actionFailed'), 'err');
+      return;
+    }
+    showToast(t('opt.policySaved'), 'ok');
+    _clearSigs();
+    await refresh(false);
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function clearTombstoneUi(key, btnEl) {
+  if (!key) return;
+  if (btnEl) btnEl.disabled = true;
+  refreshSeq++;
+  try {
+    const res = await api('/api/optimize/tombstone/clear', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ key: key })
+    });
+    if (res && res.ok) {
+      showToast(t('opt.reenabledToast', { key: key }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || t('toast.actionFailed'), 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
 function renderVerdictHero(force) {
   const host = document.getElementById('verdictHero');
   if (!host) return;
   const v = (snap && snap.verdict) || {};
   const st = (snap && snap.stats) || {};
   const jobsList = (snap && snap.jobs) || [];
-  const activeJobs = jobsList.filter(function (j) { return j.status === 'working' || j.status === 'needs_input'; });
+  const activeJobs = jobsList.filter(_jobNeedsAttention);
   const status = v.status || 'healthy';
   const issues = Array.isArray(v.issues) ? v.issues : [];
   const cachePct = clampPct(st.kv_cache_hit_rate_pct);
@@ -4527,7 +5047,7 @@ function renderVerdictHero(force) {
     });
     host.appendChild(chips);
   }
-  activeJobs.filter(function (j) { return j.status === 'needs_input' && j.input_request; }).forEach(function (j) {
+  activeJobs.filter(function (j) { return _jobActionableNeedsInput(j) && j.input_request; }).forEach(function (j) {
     host.appendChild(_buildNeedsInputPauseCard(j));
   });
 }
@@ -5737,6 +6257,13 @@ document.addEventListener('click', function (ev) {
   if (act === 'set-timeline') { setTimelineMode(tEl.dataset.mode); return; }
   if (act === 'goto-activity') { setMainTab('activity'); setTimelineMode('events'); return; }
   if (act === 'goto-jobs') { setMainTab('activity'); setTimelineMode('jobs'); return; }
+  if (act === 'goto-opt-history') { setMainTab('models'); const el = document.getElementById('optHistoryCard'); if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+  if (act === 'opt-rollback') { rollbackOptUi(tEl.dataset.txId, tEl.dataset.strategy || 'fail_closed', tEl); return; }
+  if (act === 'opt-ack') { ackAutoOptUi(tEl); return; }
+  if (act === 'set-opt-mode') { saveOptPolicyUi(tEl.dataset.mode, tEl); return; }
+  if (act === 'opt-clear-tombstone') { clearTombstoneUi(tEl.dataset.tombKey, tEl); return; }
+  if (act === 'dismiss-job') { ev.stopPropagation(); dismissJobUi(tEl.dataset.jobId, tEl); return; }
+  if (act === 'dismiss-stale-jobs') { dismissStaleJobsUi(tEl); return; }
   if (act === 'filter-scene') {
     state.scene = tEl.dataset.scene || '';
     pages.events = 1;

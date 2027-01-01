@@ -412,8 +412,18 @@ def compute_overview_verdict(
     """Compute a calm, severity-calibrated Overview verdict + truthful 4-channel SLO pool health."""
     ready_cnt = sum(1 for b in backends_list if b.get("status") == "ready")
     runs_total = int(stats.get("runs_total") or 0)
-    active_jobs = [j for j in jobs_list if j.get("status") in ("working", "needs_input")]
-    needs_input_jobs = [j for j in jobs_list if j.get("status") == "needs_input"]
+    active_jobs = [
+        j
+        for j in jobs_list
+        if j.get("needs_attention") is True
+        or (j.get("needs_attention") is None and j.get("status") in ("starting", "working", "needs_input"))
+    ]
+    needs_input_jobs = [
+        j
+        for j in jobs_list
+        if j.get("is_actionable_needs_input") and not j.get("is_stale_needs_input")
+    ]
+    stale_needs_input_count = sum(1 for j in jobs_list if j.get("is_stale_needs_input"))
     g_map = stats.get("guardrail_catches") or {}
     g_count = sum(int(v or 0) for v in g_map.values()) if isinstance(g_map, dict) else 0
 
@@ -694,6 +704,7 @@ def compute_overview_verdict(
         "ready_workers": ready_cnt,
         "total_backends": len(backends_list),
         "active_jobs_count": len(active_jobs),
+        "stale_needs_input_count": stale_needs_input_count,
         "guardrail_catches_total": g_count,
         "model_alert_count": model_alert_count,
         "optimize_count": opt_count,
@@ -836,8 +847,13 @@ def collect_dashboard_snapshot(
     opt_plan = ui_control.compute_optimize_plan(
         cwd=cwd,
         state_dir=sdir,
-        config_path=(config_dir / "config.json") if config_dir is not None else None,
+        config_path=cfg_path,
         slo_rows=slo_rows,
+    )
+    opt_history = ui_control.get_optimization_history_from_ui(
+        limit=30,
+        state_dir=sdir,
+        config_path=cfg_path,
     )
     verdict = compute_overview_verdict(
         stats=stats,
@@ -870,6 +886,7 @@ def collect_dashboard_snapshot(
         "scores": scores_rows,
         "slo_rows": slo_rows,
         "routing_pins": opt_plan.get("routing_pins") or {},
+        "optimization_history": opt_history,
         "feedback_applied": feedback_applied,
         "breakdowns": breakdowns,
         "routing_prefs": routing_prefs,

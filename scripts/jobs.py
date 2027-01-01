@@ -331,6 +331,11 @@ def resume_job(
     path = job_store.job_path(parent_job_id)
     with job_store.job_lock(path):
         parent = job_store.read_job(path)
+        if parent.get("dismissed_at"):
+            raise OffloadPolicyError(
+                f"[JOB_DISMISSED] Job {parent_job_id} was dismissed at {parent.get('dismissed_at')} "
+                f"({parent.get('dismissed_reason') or 'dismissed by user'})."
+            )
         status = parent.get("status")
         if status != "needs_input":
             raise OffloadPolicyError(
@@ -502,22 +507,100 @@ def _force_terminate(pid: int, pgid: int) -> None:
         time.sleep(CANCEL_POLL_SEC)
 
 
-def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str, Any]:
-    """Stop a running job, preserving any partial summary already produced.
+def dismiss_job(
+    job_id: str,
+    *,
+    reason: str = "dismissed by user",
+) -> dict[str, Any]:
+    """Close an unresumed ``needs_input`` async job cleanly (#302).
 
-    1. Write the cooperative cancel sentinel ``<job_id>.cancel`` (best-effort) so
+    - Rejects active (``starting`` / ``working``) jobs so dismiss never
+      accidentally SIGKILLs a live worker (use ``cancel_job`` for running jobs).
+    - Idempotent no-op for already-resumed parents (``resumed_by`` /
+      ``checkpoint_consumed``) and terminal non-``needs_input`` jobs.
+    - Clears ``checkpoint_token``, sets ``dismissed_at`` / ``dismissed_reason`` /
+      ``dismissed_from="needs_input"``, and transitions ``status`` to ``stopped``
+      without clobbering existing ``result`` output or injecting a false error
+      when ``result`` is already present.
+    """
+    safe_id = job_store.validate_job_id(job_id)
+    path = _job_path(safe_id)
+    reason_clean = str(reason or "dismissed by user").strip() or "dismissed by user"
+    with job_store.job_lock(path):
+        record = _read_job(path)
+        status = str(record.get("status") or "")
+        if status in ACTIVE_STATES:
+            raise JobError(f"Job {safe_id} is still active ({status}); cancel it instead of dismissing.")
+        is_resumed = bool(record.get("resumed_by")) or bool(record.get("checkpoint_consumed"))
+        if status != "needs_input" or is_resumed or record.get("dismissed_at"):
+            return _public_view(record)
+        now_s = _now()
+        record["status"] = "stopped"
+        record["dismissed_at"] = now_s
+        record["dismissed_reason"] = reason_clean
+        record["dismissed_from"] = "needs_input"
+        record["checkpoint_token"] = None
+        record["finished_at"] = record.get("finished_at") or now_s
+        if not record.get("result") and not record.get("error"):
+            record["error"] = reason_clean
+        job_store.write_job(path, record)
+        return _public_view(record)
+
+
+def dismiss_stale_jobs(
+    *,
+    stale_sec: float = job_store.NEEDS_INPUT_STALE_SEC,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Dismiss all unresumed ``needs_input`` jobs older than ``stale_sec``."""
+    now_ts = time.time() if now is None else float(now)
+    threshold = max(0.0, float(stale_sec))
+    dismissed_ids: list[str] = []
+    for path in sorted(job_store.jobs_dir().glob("*.json")):
+        try:
+            rec = _read_job(path)
+        except JobError:
+            continue
+        try:
+            mtime = path.stat().st_mtime
+        except OSError:
+            mtime = None
+        view = job_store.public_view(rec, now=now_ts, file_mtime=mtime)
+        if not view.get("is_actionable_needs_input"):
+            continue
+        age = float(view.get("needs_input_age_sec") or 0.0)
+        if age >= threshold:
+            try:
+                dismiss_job(str(rec.get("job_id") or path.stem), reason="dismissed stale needs_input")
+                dismissed_ids.append(str(rec.get("job_id") or path.stem))
+            except JobError:
+                continue
+    return {"ok": True, "dismissed_ids": dismissed_ids, "count": len(dismissed_ids)}
+
+
+def cancel_job(job_id: str, *, grace_sec: float = CANCEL_GRACE_SEC) -> dict[str, Any]:
+    """Stop a running job or close an unresumed ``needs_input`` job, preserving partial output.
+
+    1. If the job is an unresumed ``needs_input`` pause, closes it cleanly via
+       ``dismiss_job(..., reason="cancelled by user")`` with zero PID signaling.
+    2. Write the cooperative cancel sentinel ``<job_id>.cancel`` (best-effort) so
        a Windows-fallback worker can stop on its own.
-    2. On POSIX, send ``SIGTERM`` to the recorded process group (only if the
+    3. On POSIX, send ``SIGTERM`` to the recorded process group (only if the
        worker pid is still alive, so a recycled pid is never signaled) so the
        worker can harvest its streamed partial output and write ``stopped``.
-    3. Poll until the record leaves ``working`` or ``grace_sec`` elapses.
-    4. On timeout, force-terminate the process tree
+    4. Poll until the record leaves ``working`` or ``grace_sec`` elapses.
+    5. On timeout, force-terminate the process tree
        (``platform_io.terminate_process_tree(..., force_only=True)``) and (only if
        the worker died before writing) record ``stopped`` ourselves, keeping
        whatever partial summary and log paths the record already holds.
     """
     path = _job_path(job_id)
     record = _read_job(path)
+    if record.get("status") == "needs_input":
+        is_resumed = bool(record.get("resumed_by")) or bool(record.get("checkpoint_consumed"))
+        if not is_resumed and not record.get("dismissed_at"):
+            return dismiss_job(job_id, reason="cancelled by user")
+        return _public_view(record)
     if record.get("status") not in ACTIVE_STATES:
         return _public_view(record)
 

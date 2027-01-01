@@ -116,13 +116,24 @@ def ensure_private_dir(path: pathlib.Path) -> None:
 _THREAD_LOCKS_GUARD = threading.Lock()
 _THREAD_LOCKS: dict[str, threading.RLock] = {}
 _TRY_LOCKS: dict[str, threading.Lock] = {}
+_FILE_LOCK_LOCAL = threading.local()
+
+
+def config_lock_path(config_path: str | pathlib.Path) -> pathlib.Path:
+    """Single canonical lock path for ``config.json`` across Web UI, CLI, tune, and optimizer."""
+    p = pathlib.Path(config_path)
+    return p.with_name(f"{p.name}.lock")
+
+
+def _lock_key(lock_path: pathlib.Path) -> str:
+    try:
+        return os.path.normcase(str(lock_path.resolve()))
+    except OSError:
+        return os.path.normcase(str(lock_path))
 
 
 def _get_thread_lock(lock_path: pathlib.Path) -> threading.RLock:
-    try:
-        key = str(lock_path.resolve())
-    except OSError:
-        key = str(lock_path)
+    key = _lock_key(lock_path)
     with _THREAD_LOCKS_GUARD:
         lock = _THREAD_LOCKS.get(key)
         if lock is None:
@@ -132,10 +143,7 @@ def _get_thread_lock(lock_path: pathlib.Path) -> threading.RLock:
 
 
 def _get_nonblocking_thread_lock(lock_path: pathlib.Path) -> threading.Lock:
-    try:
-        key = str(lock_path.resolve())
-    except OSError:
-        key = str(lock_path)
+    key = _lock_key(lock_path)
     with _THREAD_LOCKS_GUARD:
         lock = _TRY_LOCKS.get(key)
         if lock is None:
@@ -154,6 +162,10 @@ def file_lock(
     """Exclusive cross-thread AND cross-process lock on ``lock_path``.
 
     - In-process concurrency is serialized first via a per-path ``threading.RLock``.
+    - Same-thread re-entry on the same ``lock_path`` is safely tracked via
+      thread-local depth (acquiring the OS file lock only on depth ``0 -> 1``
+      and releasing it on ``1 -> 0``), preventing POSIX ``flock`` self-deadlock
+      and Windows ``msvcrt.locking`` timeout stalls.
     - Cross-process exclusion uses ``fcntl.flock`` on POSIX and ``msvcrt.locking``
       (byte 0, non-blocking poll with capped backoff) on Windows.
     - Respects Windows ``msvcrt.locking`` semantics: ensures the lock file has at
@@ -161,8 +173,26 @@ def file_lock(
     - When ``fail_open=True``, falls back to yielding unlocked if the lock file
       cannot be opened or acquired (preserving hook/breaker fail-open behavior).
     """
+    key = _lock_key(lock_path)
     tlock = _get_thread_lock(lock_path)
     with tlock:
+        depths: dict[str, int] = getattr(_FILE_LOCK_LOCAL, "depths", None)
+        if depths is None:
+            depths = {}
+            _FILE_LOCK_LOCAL.depths = depths
+        cur_depth = depths.get(key, 0)
+        if cur_depth > 0:
+            depths[key] = cur_depth + 1
+            try:
+                yield
+            finally:
+                new_d = depths.get(key, 1) - 1
+                if new_d <= 0:
+                    depths.pop(key, None)
+                else:
+                    depths[key] = new_d
+            return
+
         fd: int | None = None
         locked_posix = False
         locked_win = False
@@ -208,9 +238,11 @@ def file_lock(
                 fd = None
             if not fail_open:
                 raise
+        depths[key] = 1
         try:
             yield
         finally:
+            depths.pop(key, None)
             if fd is not None:
                 try:
                     if locked_posix and fcntl is not None:

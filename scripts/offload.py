@@ -193,8 +193,9 @@ def _cli() -> int:
     presult.add_argument("job_id")
     presult.add_argument("--json", action="store_true")
 
-    pcancel = sub.add_parser("cancel", help="Stop a running job (SIGTERM, then SIGKILL) keeping any partial summary")
-    pcancel.add_argument("job_id")
+    pcancel = sub.add_parser("cancel", help="Stop a running job, close an unresumed needs_input job, or dismiss all stale paused jobs")
+    pcancel.add_argument("job_id", nargs="?", default=None)
+    pcancel.add_argument("--stale", action="store_true", help="Dismiss all stale (>24h) unresumed needs_input jobs")
     pcancel.add_argument("--json", action="store_true")
 
     presume = sub.add_parser("resume", help="Resume a needs_input job by spawning a linked child job (TTY required for approval/auth/captcha)")
@@ -431,6 +432,25 @@ def _cli() -> int:
     ptun_grp.add_argument("--apply", default=None, metavar="PLAN_JSON", help="Validate, backup, and atomically apply plan.json")
     ptun_grp.add_argument("--rollback", action="store_true", help="Restore config.json from latest timestamped backup")
     ptun.add_argument("--json", action="store_true")
+
+    popt = sub.add_parser("optimize", help="Diagnose, apply, inspect history, or conflict-safely rollback SLO optimizations (#301)")
+    popt_grp = popt.add_mutually_exclusive_group(required=True)
+    popt_grp.add_argument("--plan", action="store_true", help="Preview deterministic Diagnose & Fix plan (read-only)")
+    popt_grp.add_argument("--apply", action="store_true", help="Apply selected or recommended actions from a previewed plan")
+    popt_grp.add_argument("--history", action="store_true", help="Show optimization & rollback audit history")
+    popt_grp.add_argument("--rollback", default=None, metavar="TX_ID", help="Surgically roll back a recorded optimization transaction")
+    popt_grp.add_argument("--mode", choices=["notify", "auto", "off"], default=None, help="Set optimization policy mode: notify|auto|off")
+    popt_grp.add_argument("--dismiss", default=None, metavar="ACTION_KEY", help="Mute notify nudges for target|scene or '*' for N days")
+    popt_grp.add_argument("--reenable", default=None, metavar="TOMBSTONE_KEY", help="Clear a human suppression tombstone (or '*' for all)")
+    popt.add_argument("--hash", dest="plan_hash", default=None, help="Expected plan_hash from --plan (required in non-TTY)")
+    popt.add_argument("--ids", default=None, help="Comma-separated action IDs to apply (defaults to recommended actions)")
+    popt.add_argument("--allow-billing-escalation", action="store_true", help="Interactive human TTY only: allow cross-tier billing changes")
+    popt.add_argument("--keep-current", action="store_true", help="On rollback conflict, keep manually edited keys and revert clean ops only")
+    popt.add_argument("--force", action="store_true", help="Interactive human TTY only: force-restore original values on rollback conflict")
+    popt.add_argument("--limit", type=int, default=20, help="Max history entries to return (default 20)")
+    popt.add_argument("--days", type=int, default=7, help="Days to mute with --dismiss (default 7)")
+    popt.add_argument("--cwd", default=None, help="Workspace path context")
+    popt.add_argument("--json", action="store_true")
 
     pcat = sub.add_parser("catalog", help="Opt-in cold-path public model pricing sync & cache status (#176)")
     pcat.add_argument("action", nargs="?", choices=["sync", "status"], default="status")
@@ -887,6 +907,133 @@ def _cli() -> int:
                 else:
                     print("Tune apply rejected:\n- " + "\n- ".join(app.get("errors") or []), file=sys.stderr)
             return 0 if app["ok"] else 1
+        if args.cmd == "optimize":
+            import routing_health as _rh
+            import routing_optimizer as _ro
+
+            actor, depth = _ro.detect_cli_actor()
+            try:
+                if args.plan:
+                    plan = _ro.compute_optimize_plan(cwd=args.cwd)
+                    if args.json:
+                        print(json.dumps(plan, ensure_ascii=False, indent=2))
+                    else:
+                        acts = plan.get("actions") or []
+                        print(f"Plan hash: {plan['plan_hash']} ({len(acts)} action(s), mode={plan['policy']['mode']})")
+                        for a in acts:
+                            tag = "[auto-ok]" if a.get("auto_eligible") else f"[{a.get('auto_block_reason') or 'manual'}]"
+                            rec = "*" if a.get("recommended") else " "
+                            print(f"  {rec} {a['id']} {tag}: {a.get('before')} -> {a.get('after')}")
+                        if not acts:
+                            print("  No routing optimizations recommended.")
+                    return 0
+
+                if args.history:
+                    hist = _ro.get_optimization_history(limit=args.limit)
+                    if args.json:
+                        print(json.dumps(hist, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"Optimization history ({hist['total']} total, mode={hist['policy']['mode']}, unacked_auto={hist['unacked_auto_count']}):")
+                        for item in hist.get("items") or []:
+                            print(f"  {item['tx_id']} [{item['actor']}/{item['status']}] {item.get('ts_iso')} - {item.get('trigger_reason')}")
+                            for op in item.get("ops") or []:
+                                print(f"      {'.'.join(op.get('path') or [])}: {op.get('before')!r} -> {op.get('after')!r} ({op.get('op_status')})")
+                    return 0
+
+                if args.mode:
+                    res = _ro.set_optimization_policy(mode=args.mode, actor=actor, depth=depth)
+                    print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else f"optimization.mode = {res['optimization']['mode']}")
+                    return 0
+
+                if args.dismiss is not None:
+                    _ro.assert_mutation_allowed(actor=actor, depth=depth, requires_human=False, action_label="optimize --dismiss")
+                    res = _ro.dismiss_notify_hint(args.dismiss, days=args.days)
+                    print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else f"Muted notify hints for {res['key']} ({args.days}d).")
+                    return 0
+
+                if args.reenable is not None:
+                    _ro.assert_mutation_allowed(actor=actor, depth=depth, requires_human=False, action_label="optimize --reenable")
+                    res = _rh.clear_suppression_tombstone(args.reenable)
+                    print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else f"Cleared suppression tombstone {res['key']} (removed={res['removed']}).")
+                    return 0
+
+                if args.rollback:
+                    if args.keep_current and args.force:
+                        raise OffloadPolicyError("Cannot pass both --keep-current and --force.")
+                    strat = "force" if args.force else ("keep_current" if args.keep_current else "fail_closed")
+                    rb = _ro.rollback_optimization(
+                        args.rollback,
+                        strategy=strat,
+                        actor=actor,
+                        surface="cli",
+                        depth=depth,
+                    )
+                    if args.json:
+                        print(json.dumps(rb, ensure_ascii=False, indent=2))
+                    else:
+                        if rb.get("ok"):
+                            print(f"Rolled back {rb['tx_id']} (status={rb['status']}, reverted={rb['reverted_count']}, rollback_tx={rb.get('rollback_tx_id')}).")
+                        elif rb.get("conflict"):
+                            print(f"CONFLICT rolling back {rb['tx_id']}:", file=sys.stderr)
+                            for c in rb.get("conflicts") or []:
+                                print(
+                                    f"  - {c['path_str']}: original={c['original']!r}, applied={c['auto_applied']!r}, current={c['current']!r}",
+                                    file=sys.stderr,
+                                )
+                            print("Re-run with --keep-current (recommended) or use the Web UI / interactive TTY --force.", file=sys.stderr)
+                        else:
+                            print(f"Rollback failed: {rb.get('error')}", file=sys.stderr)
+                    if rb.get("ok"):
+                        return 0
+                    return 4 if rb.get("conflict") else 1
+
+                if args.apply:
+                    _ro.assert_mutation_allowed(
+                        actor=actor,
+                        depth=depth,
+                        requires_human=bool(args.allow_billing_escalation),
+                        action_label="optimize --apply --allow-billing-escalation",
+                    )
+                    plan = _ro.compute_optimize_plan(cwd=args.cwd)
+                    expected_hash = (args.plan_hash or "").strip()
+                    if not expected_hash:
+                        if actor != "human_cli":
+                            raise OffloadPolicyError("Non-TTY callers must run `offload.py optimize --plan` first and pass --hash <plan_hash>.")
+                        expected_hash = plan["plan_hash"]
+                    if args.ids:
+                        sel_ids = [x.strip() for x in args.ids.split(",") if x.strip()]
+                    else:
+                        sel_ids = [a["id"] for a in plan.get("actions") or [] if a.get("recommended")]
+                    if not sel_ids:
+                        out_empty = {"ok": True, "applied": [], "skipped": [], "tx_id": None}
+                        print(json.dumps(out_empty, ensure_ascii=False, indent=2) if args.json else "No recommended actions to apply.")
+                        return 0
+                    res = _ro.apply_optimize_plan(
+                        sel_ids,
+                        expected_plan_hash=expected_hash,
+                        cwd=args.cwd,
+                        actor=actor,
+                        surface="cli",
+                        allow_billing_escalation=(actor == "human_cli" and bool(args.allow_billing_escalation)),
+                        depth=depth,
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(f"Applied {len(res['applied'])} action(s) (tx_id={res.get('tx_id')}). Undo: offload.py optimize --rollback {res.get('tx_id')}")
+                    return 0
+            except _ro.OptimizeAuthorityError as exc:
+                if args.json:
+                    print(json.dumps({"ok": False, "error": "authority_denied", "message": str(exc)}, ensure_ascii=False, indent=2))
+                else:
+                    print(str(exc), file=sys.stderr)
+                return 4
+            except _ro.OptimizePlanStaleError as exc:
+                if args.json:
+                    print(json.dumps({"ok": False, "error": "plan_stale", "message": str(exc)}, ensure_ascii=False, indent=2))
+                else:
+                    print(str(exc), file=sys.stderr)
+                return 4
         if args.cmd == "update":
             if args.disable or args.enable or args.mode or args.plugins_auto is not None or args.snooze or args.clear_snooze:
                 enabled_arg = False if args.disable else (True if args.enable else None)
@@ -1253,11 +1400,24 @@ def _cli() -> int:
                     handoff_from=args.handoff_from,
                     allow_cross_repo=args.allow_cross_repo,
                 )
+                upd_seg = _cli_update_status(consume_notice=not args.json).get("receipt_segment")
+                import routing_optimizer as _ro
+                opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                    scenes=[effective_scene],
+                    cwd=args.cwd,
+                    lang=getattr(args, "lang", None),
+                    gray=False,
+                    config_error=bool(getattr(cres, "config_error", False)),
+                    consume_notice=not args.json,
+                    tail_slot_occupied=bool(upd_seg),
+                )
                 if args.json:
-                    print(json.dumps(cres.to_dict(), ensure_ascii=False, indent=2))
+                    payload = cres.to_dict()
+                    if opt_seg:
+                        payload["optimization_notice"] = opt_seg
+                    print(json.dumps(payload, ensure_ascii=False, indent=2))
                 else:
-                    upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
-                    print(cres.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
+                    print(cres.format_for_brain(update_notice=(upd_seg or opt_seg), lang=getattr(args, "lang", None)))
                 return 0 if cres.ok else 1
             res = run_offload(
                 prompt=args.prompt,
@@ -1284,21 +1444,44 @@ def _cli() -> int:
                 verify_cmd=args.verify_cmd,
                 gray=bool(args.gray),
             )
+            upd_seg = _cli_update_status(consume_notice=not args.json).get("receipt_segment")
+            import routing_optimizer as _ro
+            opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                scenes=[effective_scene],
+                cwd=args.cwd,
+                lang=getattr(args, "lang", None),
+                gray=bool(args.gray),
+                config_error=bool(getattr(res, "config_error", False)),
+                consume_notice=not args.json,
+                tail_slot_occupied=bool(upd_seg),
+            )
             if args.json:
-                print(json.dumps(res.to_dict(), ensure_ascii=False, indent=2))
+                payload = res.to_dict()
+                if opt_seg:
+                    payload["optimization_notice"] = opt_seg
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
             else:
-                upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
-                print(res.format_for_brain(update_notice=upd_seg, lang=getattr(args, "lang", None)))
+                print(res.format_for_brain(update_notice=(upd_seg or opt_seg), lang=getattr(args, "lang", None)))
             return 0 if res.ok else 1
         if args.cmd == "batch":
             raw = sys.stdin.read() if args.tasks_json == "-" else pathlib.Path(args.tasks_json).read_text(encoding="utf-8")
             tasks = json.loads(raw)
             items = run_batch(tasks=tasks, default_cwd=args.cwd, max_concurrency=args.max_concurrency)
+            upd_seg = _cli_update_status(consume_notice=not args.json).get("receipt_segment")
+            import routing_optimizer as _ro
+            opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                scenes=[str(r.scene or "") for _, r in items],
+                cwd=args.cwd,
+                lang=getattr(args, "lang", None),
+                gray=False,
+                config_error=all(bool(getattr(r, "config_error", False)) for _, r in items),
+                consume_notice=not args.json,
+                tail_slot_occupied=bool(upd_seg),
+            )
             if args.json:
                 print(json.dumps({lbl: r.to_dict() for lbl, r in items}, ensure_ascii=False, indent=2))
             else:
-                upd_seg = _cli_update_status(consume_notice=True).get("receipt_segment")
-                print(format_batch_for_brain(items, update_notice=upd_seg, lang=getattr(args, "lang", None)))
+                print(format_batch_for_brain(items, update_notice=(upd_seg or opt_seg), lang=getattr(args, "lang", None)))
             return 0 if all(r.ok for _, r in items) else 1
         if args.cmd == "stats":
             win = "today" if args.today else ("7d" if args.last_7d else "all")
@@ -1465,6 +1648,16 @@ def _cli() -> int:
                         print("\n" + notice_line)
                 return 0 if payload.get("ready") else 3
             if args.cmd == "cancel":
+                if getattr(args, "stale", False):
+                    res = jobs.dismiss_stale_jobs()
+                    print(
+                        json.dumps(res, ensure_ascii=False, indent=2)
+                        if args.json
+                        else f"Dismissed {res['count']} stale needs_input job(s)."
+                    )
+                    return 0
+                if not args.job_id:
+                    raise OffloadPolicyError("Provide a job_id or pass --stale.")
                 view = jobs.cancel_job(args.job_id)
                 print(json.dumps(view, ensure_ascii=False, indent=2) if args.json else jobs.format_status(view))
                 return 0
