@@ -3,6 +3,13 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [2.14.1] — 2027-01-01
+
+**Patch Release — Exclude Already-Resumed `needs_input` Parents from Jobs `Failed & Stopped` Filter (PR #305)**
+
+### Fixed
+- **Async Jobs `Failed & Stopped` Filter (`scripts/ui_template.py`, PR #305)**: switched `f === 'failed'` in `renderJobs()` from exclusion-based matching to explicit inclusion (`failed` / `interrupted` / non-dismissed `stopped`), preventing already-resumed `needs_input` parent jobs from leaking into the Failed & Stopped tab.
+
 ## [2.14.0] — 2027-01-01
 
 **Minor Release — Conflict-Safe Auto-Optimization Control Plane, In-Agent CLI Parity & Async Job `needs_input` Lifecycle Fix (#301, #302, PR #303)**
