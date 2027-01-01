@@ -310,7 +310,15 @@
 
 ---
 
-## Planned · v3.1.0 — "Bidirectional Remote CLI Peer Offload & Ecosystem Polish"
+## Shipped · v3.1.0 — "Upstream Anomaly Attribution & Anti-Flapping Optimizer Gates" ✅
+
+*Goal: Distinguish transient network/gateway glitches, account/quota limits, suspected silent model substitution, upstream quality degradation, and scene-isolated task-capability mismatches from local telemetry without false-positive thrashing (`docs/specs/upstream-anomaly-attribution.md`).*
+
+- [x] **Upstream Anomaly Attribution Engine & Control-Plane Integration (`#278`, PR #315)**: strict-leaf `scripts/routing_attribution.py` (5 probabilistic classes, disjoint baseline/recent splits, `>=3` defect floor, now-anchored burst windows, completed-run per-turn token normalization, secret-redacted `audit.py` error/fallback persistence), optimizer anti-flapping gates (`suppress_swap`, broken-gateway backup filter, `suppress_same_pool`, `require_human`, `scene_scoped_only`), `doctor.check_upstream_anomalies()`, sanitized `inventory --json`, remote IPv6/internal-gateway URL hashing, localized Web UI anomaly badges, and real-browser `ego-browser` TestLoop UI fixes
+
+---
+
+## Planned · v3.2.0 — "Bidirectional Remote CLI Peer Offload & Ecosystem Polish"
 
 *Goal: Enable symmetric peer-to-peer CLI worker offloading across user-owned machines without exporting accounts, cookies, or provider credentials.*
 
@@ -318,7 +326,6 @@
 - [ ] **Council Visual Diff, Host Setup Builder & Storage Hygiene**: multi-role Council verdict comparison, 4-host live status + interactive `init-host` command builder, trace/session storage cleanup + sanitized config export/rollback, `Cmd+K` palette, and shareable sanitized ROI card
 
 ## Next · Deferred Backlog
-- [ ] **Upstream Anomaly Attribution Research & Implementation (`#278`, `p2`)**: two-stage research + execution spike for suspected upstream degradation, model substitution, account/quota limits, and cross-host gateway/network faults
 - [ ] **Mira Plugin Package (`#127`, `p2`)**: package `agent-offload` for Mira workspace distribution
 - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
 
