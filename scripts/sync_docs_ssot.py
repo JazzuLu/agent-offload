@@ -860,6 +860,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py init-host` | Compile host-native cheap subagents (`ao-research`, `ao-review-diff`, optional `ao-plan`/`ao-exec`) | `<cursor\|claude-code\|codex\|antigravity>`, `--mode native\|hybrid\|external`, `--cheap-model <m>`, `--include-plan`, `--include-exec`, `--hook-profile full\|subagent-only`, `--dry-run`, `--uninstall` |
 | `offload.py inventory` | Collect sanitized offline snapshot for cold-path routing tuning | `--cwd <dir>`, `--smoke`, `--json` |
 | `offload.py tune` | Validate, apply (CAS + TTY gated), or roll back a routing plan | `--validate <plan.json>`, `--apply <plan.json>`, `--rollback`, `--json` |
+| `offload.py optimize` | Preview, apply, inspect history, or conflict-safely roll back SLO optimizations & policy | `--plan`, `--apply --hash <h>`, `--history`, `--rollback <tx>`, `--keep-current`, `--force`, `--mode notify\|auto\|off`, `--dismiss <key>`, `--reenable <key>`, `--json` |
 | `offload.py feedback` | Record explicit quality feedback (`--up` / `--down`) for Beta scoring | `--up\|--down <run_id>`, `--json` |
 | `offload.py scores` | Inspect, reset, or unblock local 14-day decayed Beta posterior scores | `[list\|reset\|unblock] [<target_key>]`, `--all`, `--json` |
 | `offload.py update` | Cold-path version check, auto-upgrade mode, snooze, or manual apply (core + plugins) | `--check`, `--mode auto\|notify\|off`, `--plugins-auto` / `--no-plugins-auto`, `--apply`, `--no-plugins`, `--snooze <X.Y.Z>`, `--clear-snooze`, `--disable`, `--enable`, `--json` |
@@ -916,6 +917,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py init-host` | 为宿主编译原生便宜子代理（`ao-research`、`ao-review-diff`，可选 `ao-plan`/`ao-exec`） | `<cursor\|claude-code\|codex\|antigravity>`、`--mode native\|hybrid\|external`、`--cheap-model <m>`、`--include-plan`、`--include-exec`、`--hook-profile full\|subagent-only`、`--dry-run`、`--uninstall` |
 | `offload.py inventory` | 采集脱敏离线本地快照供冷路径路由调优 | `--cwd <dir>`、`--smoke`、`--json` |
 | `offload.py tune` | 校验、原子应用（CAS + TTY 保护）或回滚路由方案 | `--validate <plan.json>`、`--apply <plan.json>`、`--rollback`、`--json` |
+| `offload.py optimize` | 预览、应用、查看变更历史或三方冲突安全回滚 SLO 优化及自动优化策略 | `--plan`、`--apply --hash <h>`、`--history`、`--rollback <tx>`、`--keep-current`、`--force`、`--mode notify\|auto\|off`、`--dismiss <key>`、`--reenable <key>`、`--json` |
 | `offload.py feedback` | 为某次运行记录人工质量反馈（`--up` / `--down`）更新 Beta 分数 | `--up\|--down <run_id>`、`--json` |
 | `offload.py scores` | 查看、重置或解封本地 14 天衰减 Beta 能力评分 | `[list\|reset\|unblock] [<target_key>]`、`--all`、`--json` |
 | `offload.py update` | 冷路径检查新版本、配置自动升级模式、延迟提醒或立即升级（核心 + 插件） | `--check`、`--mode auto\|notify\|off`、`--plugins-auto` / `--no-plugins-auto`、`--apply`、`--no-plugins`、`--snooze <X.Y.Z>`、`--clear-snooze`、`--disable`、`--enable`、`--json` |

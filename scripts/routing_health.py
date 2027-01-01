@@ -35,6 +35,7 @@ def _empty_health(now_ts: float) -> dict[str, Any]:
         "schema_version": HEALTH_SCHEMA_VERSION,
         "updated_at": _utc_iso(now_ts),
         "reset_watermarks": {},
+        "suppression_tombstones": {},
     }
 
 
@@ -58,6 +59,19 @@ def _load_health_raw(path: pathlib.Path, *, now_ts: float) -> dict[str, Any]:
             except (TypeError, ValueError):
                 continue
         out["reset_watermarks"] = wm
+    if isinstance(raw.get("suppression_tombstones"), dict):
+        tombs: dict[str, dict[str, Any]] = {}
+        for k, v in raw["suppression_tombstones"].items():
+            if not isinstance(v, dict):
+                continue
+            try:
+                until = float(v.get("suppressed_until") or 0.0)
+            except (TypeError, ValueError):
+                continue
+            if until > now_ts:
+                tombs[str(k)] = dict(v)
+                tombs[str(k)]["suppressed_until"] = until
+        out["suppression_tombstones"] = tombs
     if isinstance(raw.get("updated_at"), str):
         out["updated_at"] = raw["updated_at"]
     return out
@@ -67,7 +81,7 @@ def _save_health(path: pathlib.Path, data: dict[str, Any], now_ts: float) -> Non
     data["schema_version"] = HEALTH_SCHEMA_VERSION
     data["updated_at"] = _utc_iso(now_ts)
     platform_io.ensure_private_dir(path.parent)
-    tmp = path.with_suffix(".tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{int(now_ts * 1_000_000)}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     if not platform_io.is_windows():
         try:
@@ -75,6 +89,116 @@ def _save_health(path: pathlib.Path, data: dict[str, Any], now_ts: float) -> Non
         except OSError:
             pass
     platform_io.atomic_replace(tmp, path)
+
+
+def tombstone_key(action_kind: str, scene: str = "", target: str = "") -> str:
+    ak = str(action_kind or "").strip()
+    sc = str(scene or "").strip().lower().split("@", 1)[0]
+    tk = str(target or "").strip()
+    return f"{ak}::{sc}::{tk}"
+
+
+def get_suppression_tombstones(
+    state_dir: str | pathlib.Path | None = None,
+    *,
+    now: float | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return active (non-expired) suppression tombstones keyed by ``action_kind::scene::target``."""
+    now_ts = time.time() if now is None else float(now)
+    path = health_path(state_dir)
+    data = _load_health_raw(path, now_ts=now_ts)
+    return dict(data.get("suppression_tombstones") or {})
+
+
+def is_suppressed(
+    action_kind: str,
+    scene: str = "",
+    target: str = "",
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> tuple[bool, dict[str, Any] | None]:
+    """Return ``(True, tombstone_dict)`` if an active human-intent suppression tombstone matches."""
+    now_ts = time.time() if now is None else float(now)
+    tombs = get_suppression_tombstones(state_dir=state_dir, now=now_ts)
+    if not tombs:
+        return False, None
+    # Check exact (kind, scene, target) as well as wildcard target (kind, scene, "")
+    for cand_key in (
+        tombstone_key(action_kind, scene, target),
+        tombstone_key(action_kind, scene, ""),
+    ):
+        entry = tombs.get(cand_key)
+        if isinstance(entry, dict) and float(entry.get("suppressed_until") or 0.0) > now_ts:
+            return True, dict(entry)
+    return False, None
+
+
+def set_suppression_tombstone(
+    action_kind: str,
+    scene: str = "",
+    target: str = "",
+    *,
+    days: int = 14,
+    reason: str = "human_rollback",
+    tx_id: str | None = None,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Record a human-priority suppression tombstone preventing auto-optimizer ping-pong."""
+    now_ts = time.time() if now is None else float(now)
+    ttl_days = max(1, min(90, int(days)))
+    until = now_ts + ttl_days * 86_400.0
+    key = tombstone_key(action_kind, scene, target)
+    entry: dict[str, Any] = {
+        "key": key,
+        "action_kind": str(action_kind or "").strip(),
+        "scene": str(scene or "").strip().lower().split("@", 1)[0],
+        "target": str(target or "").strip(),
+        "reason": str(reason or "human_rollback").strip(),
+        "tx_id": str(tx_id) if tx_id else None,
+        "created_at": _utc_iso(now_ts),
+        "suppressed_until": until,
+        "suppressed_until_iso": _utc_iso(until),
+    }
+    path = health_path(state_dir)
+    platform_io.ensure_private_dir(path.parent)
+    with platform_io.file_lock(path.with_suffix(".lock")):
+        data = _load_health_raw(path, now_ts=now_ts)
+        tombs = data.get("suppression_tombstones")
+        if not isinstance(tombs, dict):
+            tombs = {}
+            data["suppression_tombstones"] = tombs
+        tombs[key] = entry
+        _save_health(path, data, now_ts)
+    return {"ok": True, "key": key, "tombstone": entry}
+
+
+def clear_suppression_tombstone(
+    key: str,
+    *,
+    state_dir: str | pathlib.Path | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Remove an active suppression tombstone so auto-optimization may resume for this scope."""
+    now_ts = time.time() if now is None else float(now)
+    norm_key = str(key or "").strip()
+    path = health_path(state_dir)
+    platform_io.ensure_private_dir(path.parent)
+    removed = False
+    with platform_io.file_lock(path.with_suffix(".lock")):
+        data = _load_health_raw(path, now_ts=now_ts)
+        tombs = data.get("suppression_tombstones")
+        if isinstance(tombs, dict):
+            if norm_key == "*":
+                removed = bool(tombs)
+                tombs.clear()
+            elif norm_key in tombs:
+                tombs.pop(norm_key, None)
+                removed = True
+        if removed:
+            _save_health(path, data, now_ts)
+    return {"ok": True, "key": norm_key, "removed": removed}
 
 
 def watermark_key(target_key: str, scene: str | None = None) -> str:

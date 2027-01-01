@@ -459,7 +459,7 @@ def apply_tune_plan(
     """Validate, backup (timestamped 0o600, keep 5), and atomically apply ``tune_plan.json``."""
     cfg_p = pathlib.Path(config_path).expanduser() if config_path else backends.USER_CONFIG_PATH
     platform_io.ensure_private_dir(cfg_p.parent)
-    lock_p = cfg_p.with_name(f"{cfg_p.name}.lock")
+    lock_p = platform_io.config_lock_path(cfg_p)
     with platform_io.file_lock(lock_p):
         check = validate_tune_plan(plan, config_path=cfg_p, is_tty=is_tty)
         if not check["ok"]:
@@ -495,7 +495,7 @@ def apply_tune_plan(
             _prune_old_backups(cfg_p, keep=MAX_BACKUPS)
             backup_path = str(bak)
 
-        tmp = cfg_p.with_suffix(".tmp")
+        tmp = cfg_p.with_name(f"{cfg_p.name}.{os.getpid()}.tmp")
         tmp.write_text(
             json.dumps(check["candidate_config"], ensure_ascii=False, indent=2) + "\n",
             encoding="utf-8",
@@ -526,7 +526,7 @@ def rollback_tune_config(
 ) -> dict[str, Any]:
     """Restore ``config.json`` from the latest timestamped ``config.json.bak.<ts>``."""
     cfg_p = pathlib.Path(config_path).expanduser() if config_path else backends.USER_CONFIG_PATH
-    lock_p = cfg_p.with_name(f"{cfg_p.name}.lock")
+    lock_p = platform_io.config_lock_path(cfg_p)
     platform_io.ensure_private_dir(cfg_p.parent)
     with platform_io.file_lock(lock_p):
         baks = sorted(cfg_p.parent.glob(f"{cfg_p.name}.bak.*"), reverse=True)

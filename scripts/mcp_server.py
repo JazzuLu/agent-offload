@@ -483,8 +483,16 @@ def _handle_tool_call(
                         cancel_event=cancel_event,
                     )
                     _consume_emitted_upgrade_notice(upd)
+                    import routing_optimizer as _ro
+                    opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                        scenes=[scene],
+                        cwd=cwd,
+                        config_error=bool(getattr(cres, "config_error", False)),
+                        consume_notice=True,
+                        tail_slot_occupied=bool(upd_seg),
+                    )
                     return {
-                        "content": [{"type": "text", "text": cres.format_for_brain(update_notice=upd_seg)}],
+                        "content": [{"type": "text", "text": cres.format_for_brain(update_notice=(upd_seg or opt_seg))}],
                         "isError": not cres.ok,
                     }
 
@@ -519,8 +527,16 @@ def _handle_tool_call(
                     run_kwargs["cancel_event"] = cancel_event
                 res = run_offload(**run_kwargs)
                 _consume_emitted_upgrade_notice(upd)
+                import routing_optimizer as _ro
+                opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                    scenes=[scene],
+                    cwd=cwd,
+                    config_error=bool(getattr(res, "config_error", False)),
+                    consume_notice=True,
+                    tail_slot_occupied=bool(upd_seg),
+                )
                 return {
-                    "content": [{"type": "text", "text": res.format_for_brain(update_notice=upd_seg)}],
+                    "content": [{"type": "text", "text": res.format_for_brain(update_notice=(upd_seg or opt_seg))}],
                     "isError": not (res.ok or res.partial),
                 }
             finally:
@@ -555,11 +571,19 @@ def _handle_tool_call(
                 platform_io.touch_last_offload_marker(cwd=args.get("cwd"))
                 wall_ms = int(round((time.monotonic() - t0) * 1000))
                 _consume_emitted_upgrade_notice(upd)
+                import routing_optimizer as _ro
+                opt_seg = _ro.maybe_post_run_optimize_and_notice(
+                    scenes=[str(r.scene or "") for _, r in items],
+                    cwd=args.get("cwd"),
+                    config_error=all(bool(getattr(r, "config_error", False)) for _, r in items),
+                    consume_notice=True,
+                    tail_slot_occupied=bool(upd_seg),
+                )
                 return {
                     "content": [
                         {
                             "type": "text",
-                            "text": format_batch_for_brain(items, wall_ms=wall_ms, update_notice=upd_seg),
+                            "text": format_batch_for_brain(items, wall_ms=wall_ms, update_notice=(upd_seg or opt_seg)),
                         }
                     ],
                     "isError": all(not (r.ok or r.partial) for _, r in items),

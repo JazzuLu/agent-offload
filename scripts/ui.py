@@ -684,6 +684,23 @@ def create_dashboard_server(
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/optimize/history":
+                try:
+                    raw_lim = (qs.get("limit") or ["30"])[0]
+                    try:
+                        lim = max(1, min(200, int(raw_lim)))
+                    except (TypeError, ValueError):
+                        lim = 30
+                    hist = ui_control.get_optimization_history_from_ui(
+                        limit=lim,
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, hist)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
             if path == "/api/plugins":
                 snap_p = _collect_plugins_snapshot(config_dir=config_dir, state_root=st_root)
                 self._send_json(200, snap_p)
@@ -746,6 +763,71 @@ def create_dashboard_server(
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
+            if path == "/api/optimize/rollback":
+                try:
+                    body = self._read_json_body()
+                    res = ui_control.rollback_optimization_from_ui(
+                        tx_id=str(body.get("tx_id") or ""),
+                        strategy=str(body.get("strategy") or "fail_closed"),
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    code = int(res.get("status_code") or (200 if res.get("ok") else 400))
+                    self._send_json(code, res)
+                except ui_control.OptimizeAuthorityError as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/optimize/ack":
+                try:
+                    res = ui_control.ack_auto_optimizations_from_ui(
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/optimize/policy":
+                try:
+                    body = self._read_json_body()
+                    mode_arg = body.get("mode")
+                    if not isinstance(mode_arg, str):
+                        raise ValueError("mode must be a string: notify | auto | off")
+                    res = ui_control.update_optimization_policy_from_ui(
+                        mode=mode_arg,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/optimize/tombstone/clear":
+                try:
+                    body = self._read_json_body()
+                    key = str(body.get("key") or "").strip()
+                    if not key:
+                        raise ValueError("tombstone key is required")
+                    res = ui_control.clear_suppression_tombstone_from_ui(
+                        key,
+                        state_dir=state_dir,
+                        config_path=cfg_path_override,
+                    )
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
             if path == "/api/slo/reset":
                 try:
                     body = self._read_json_body()
@@ -770,9 +852,31 @@ def create_dashboard_server(
                         scene=str(body.get("scene") or ""),
                         candidate=str(body.get("candidate") or ""),
                         config_path=cfg_path_override,
+                        state_dir=state_dir,
                     )
                     self._send_json(200, res)
                 except ValueError as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/jobs/dismiss-stale":
+                try:
+                    res = jobs.dismiss_stale_jobs()
+                    self._send_json(200, res)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path.startswith("/api/jobs/") and path.endswith("/dismiss"):
+                job_id = urllib.parse.unquote(path[len("/api/jobs/"):-len("/dismiss")]).strip("/")
+                try:
+                    body = self._read_json_body()
+                    reason = str(body.get("reason") or "dismissed from Web UI")
+                    view = jobs.dismiss_job(job_id, reason=reason)
+                    self._send_json(200, view)
+                except jobs.JobError as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
@@ -849,9 +953,9 @@ def create_dashboard_server(
                         mode=mode_arg,
                         plugins_auto_update=plugins_arg,
                         clear_snooze=clear_snooze,
-                        config_path=backends.user_config_path(),
+                        config_path=cfg_path_override or backends.user_config_path(),
                     )
-                    cfg_after = backends.load_user_config()
+                    cfg_after = ui_control._load_config_at(cfg_path_override)
                     st_after = update_check.check_update_status(
                         running_version=RUNNING_VERSION,
                         launch_root=LAUNCH_ROOT,

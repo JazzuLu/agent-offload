@@ -968,38 +968,40 @@ def update_config_prefs(
                 raise ValueError(f"Conflicting update_check preferences: mode={norm_mode!r}, enabled={enabled!r}")
 
     cfg_p = pathlib.Path(config_path) if config_path is not None else backends.user_config_path()
-    data: dict[str, Any] = {}
-    if cfg_p.is_file():
-        try:
-            loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
-            if isinstance(loaded, dict):
-                data = loaded
-        except Exception:
-            data = {}
-    uc = data.get("update_check")
-    if not isinstance(uc, dict):
-        uc = {}
-        data["update_check"] = uc
-    if norm_mode is not None:
-        uc["mode"] = norm_mode
-        uc["enabled"] = norm_mode != "off"
-    elif enabled is not None:
-        uc["enabled"] = bool(enabled)
-        if not enabled:
-            uc["mode"] = "off"
-        elif str(uc.get("mode") or "").strip().lower() == "off":
-            uc["mode"] = "notify"
-    if plugins_auto_update is not None:
-        uc["plugins_auto_update"] = bool(plugins_auto_update)
-    if clear_snooze:
-        uc.pop("snooze_version", None)
-        uc.pop("snoozed_versions", None)
-    if snooze_version is not None:
-        norm = normalize_semver(snooze_version)
-        if not norm:
-            raise ValueError(f"Invalid SemVer version to snooze: {snooze_version!r} (expected X.Y.Z)")
-        uc["snooze_version"] = norm
-    _atomic_write_json(cfg_p, data)
+    platform_io.ensure_private_dir(cfg_p.parent)
+    with platform_io.file_lock(platform_io.config_lock_path(cfg_p)):
+        data: dict[str, Any] = {}
+        if cfg_p.is_file():
+            try:
+                loaded = json.loads(cfg_p.read_text(encoding="utf-8"))
+                if isinstance(loaded, dict):
+                    data = loaded
+            except Exception:
+                data = {}
+        uc = data.get("update_check")
+        if not isinstance(uc, dict):
+            uc = {}
+            data["update_check"] = uc
+        if norm_mode is not None:
+            uc["mode"] = norm_mode
+            uc["enabled"] = norm_mode != "off"
+        elif enabled is not None:
+            uc["enabled"] = bool(enabled)
+            if not enabled:
+                uc["mode"] = "off"
+            elif str(uc.get("mode") or "").strip().lower() == "off":
+                uc["mode"] = "notify"
+        if plugins_auto_update is not None:
+            uc["plugins_auto_update"] = bool(plugins_auto_update)
+        if clear_snooze:
+            uc.pop("snooze_version", None)
+            uc.pop("snoozed_versions", None)
+        if snooze_version is not None:
+            norm = normalize_semver(snooze_version)
+            if not norm:
+                raise ValueError(f"Invalid SemVer version to snooze: {snooze_version!r} (expected X.Y.Z)")
+            uc["snooze_version"] = norm
+        _atomic_write_json(cfg_p, data)
     return {"ok": True, "config_path": str(cfg_p), "update_check": dict(uc)}
 
 

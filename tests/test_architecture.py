@@ -47,6 +47,7 @@ LEAF_MODULES = frozenset({
     "prompt_cache.py",
     "role_pool.py",
     "routing_health.py",
+    "routing_optimizer.py",
     "routing_scores.py",
     "routing_slos.py",
     "routing_tune.py",
@@ -164,6 +165,17 @@ class ArchitectureGateTests(unittest.TestCase):
         """Issue #131/#296: routing_scores & routing_health keep strict leaf allowlists."""
         allowed_local = {"catalog", "platform_io"}
         allowed_health = {"platform_io", "routing_scores"}
+        allowed_optimizer = {
+            "backends",
+            "catalog",
+            "guard_policy",
+            "i18n",
+            "platform_io",
+            "role_pool",
+            "routing_health",
+            "routing_scores",
+            "routing_slos",
+        }
         sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
         violations: list[str] = []
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_scores.py"):
@@ -172,6 +184,12 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_health.py"):
             if mod in sibling_mods and mod not in allowed_health:
                 violations.append(f"scripts/routing_health.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_optimizer.py"):
+            if mod in sibling_mods and mod not in allowed_optimizer:
+                violations.append(f"scripts/routing_optimizer.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod == "routing_optimizer":
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'routing_optimizer'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_prompt_cache_strict_leaf_import_allowlist(self) -> None:
