@@ -3279,7 +3279,7 @@ function renderJobs(force) {
     const st = String(j.status || '');
     if (f === 'active' && !_jobNeedsAttention(j) && !j.is_stale_needs_input) return false;
     if (f === 'completed' && st !== 'completed') return false;
-    if (f === 'failed' && (_jobNeedsAttention(j) || j.is_stale_needs_input || st === 'completed' || j.dismissed_from === 'needs_input')) return false;
+    if (f === 'failed' && !(st === 'failed' || st === 'interrupted' || (st === 'stopped' && j.dismissed_from !== 'needs_input'))) return false;
     if (q) {
       const hay = [j.job_id, j.status, j.scene, j.pid, j.error, j.cwd].join(' ').toLowerCase();
       if (hay.indexOf(q) < 0) return false;

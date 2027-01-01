@@ -580,6 +580,15 @@ class UiHttpEndpointsTests(unittest.TestCase):
                     st_ds, ds = _req("POST", "/api/jobs/dismiss-stale", {})
                     self.assertEqual(st_ds, 200)
                     self.assertEqual(ds["dismissed_ids"], [stale_id])
+
+                    # Regression (#302 TestLoop): Failed & Stopped UI filter MUST NOT include resumed needs_input parents
+                    import ui_template
+
+                    html = ui_template.render_dashboard_html("testtok")
+                    self.assertIn(
+                        "if (f === 'failed' && !(st === 'failed' || st === 'interrupted' || (st === 'stopped' && j.dismissed_from !== 'needs_input'))) return false;",
+                        html,
+                    )
                 finally:
                     srv.shutdown()
                     srv.server_close()
