@@ -36,6 +36,7 @@ import jobs  # noqa: E402
 import platform_io  # noqa: E402
 import role_pool  # noqa: E402
 import scenes  # noqa: E402
+import ui_auth  # noqa: E402
 import ui_control  # noqa: E402
 import ui_snapshot  # noqa: E402
 import ui_template  # noqa: E402
@@ -135,6 +136,15 @@ def _get_or_create_persistent_token(state_dir: pathlib.Path | None = None) -> st
     return tok
 
 
+def _local_probe_host(host: str) -> str:
+    h = str(host or "127.0.0.1").strip()
+    if h in ("", "0.0.0.0"):
+        return "127.0.0.1"
+    if h in ("::", "[::]"):
+        return "::1"
+    return h
+
+
 def _write_daemon_state(
     state_dir: pathlib.Path | None,
     *,
@@ -142,17 +152,35 @@ def _write_daemon_state(
     host: str,
     port: int,
     token: str,
+    lan: bool = False,
+    tls: bool = False,
+    tls_cert_sha256: str = "",
+    public_url: str | None = None,
+    trust_proxy: bool = False,
+    allow_hosts: tuple[str, ...] = (),
 ) -> pathlib.Path:
     dpath = _ui_daemon_path(state_dir)
-    display_host = f"[{host}]" if ":" in str(host) else str(host)
+    probe_host = _local_probe_host(host)
+    display_host = f"[{probe_host}]" if ":" in probe_host else probe_host
+    scheme = "https" if tls else "http"
+    proc_start, _ = platform_io.read_proc_identity(int(pid))
     payload = {
         "pid": int(pid),
         "host": str(host),
+        "probe_host": probe_host,
         "port": int(port),
+        "scheme": scheme,
         "token": str(token),
-        "url": f"http://{display_host}:{int(port)}/?token={token}",
+        "url": f"{scheme}://{display_host}:{int(port)}/?token={token}",
         "version": RUNNING_VERSION,
         "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "lan": bool(lan),
+        "tls": bool(tls),
+        "tls_cert_sha256": str(tls_cert_sha256 or ""),
+        "public_url": str(public_url) if public_url else None,
+        "trust_proxy": bool(trust_proxy),
+        "allow_hosts": list(allow_hosts),
+        "proc_start": proc_start,
     }
     _atomic_write_text(dpath, json.dumps(payload, ensure_ascii=False, indent=2) + "\n", private=True)
     return dpath
@@ -170,26 +198,74 @@ def _clear_daemon_state_if_owned(state_dir: pathlib.Path | None, pid: int) -> No
         pass
 
 
-def _http_health_check(host: str, port: int, token: str, timeout: float = 0.45) -> dict[str, Any] | None:
+def _http_local_request(
+    method: str,
+    path: str,
+    *,
+    host: str,
+    port: int,
+    token: str,
+    tls: bool = False,
+    tls_cert_sha256: str = "",
+    body: bytes | None = None,
+    timeout: float = 0.45,
+) -> tuple[int, dict[str, Any] | None]:
     conn = None
+    probe_host = _local_probe_host(host)
     try:
-        conn = http.client.HTTPConnection(str(host), int(port), timeout=timeout)
-        conn.request("GET", "/api/health", headers={"X-Offload-Token": str(token)})
+        if tls:
+            ctx = ui_auth.build_local_probe_ssl_context()
+            conn = http.client.HTTPSConnection(probe_host, int(port), timeout=timeout, context=ctx)
+            conn.connect()
+            if tls_cert_sha256:
+                peer_der = conn.sock.getpeercert(binary_form=True) if conn.sock is not None else None
+                if not secrets.compare_digest(ui_auth.compute_der_sha256(peer_der), str(tls_cert_sha256)):
+                    return 0, None
+        else:
+            conn = http.client.HTTPConnection(probe_host, int(port), timeout=timeout)
+        headers: dict[str, str] = {"X-Offload-Token": str(token)}
+        if body is not None:
+            headers["Content-Type"] = "application/json"
+            headers["Content-Length"] = str(len(body))
+        conn.request(method, path, body=body, headers=headers)
         resp = conn.getresponse()
         raw = resp.read().decode("utf-8", errors="replace")
-        if resp.status != 200:
-            return None
-        data = json.loads(raw)
-        if isinstance(data, dict) and data.get("ok") is True:
-            return data
+        try:
+            parsed = json.loads(raw) if raw else None
+        except ValueError:
+            parsed = None
+        return int(resp.status), parsed if isinstance(parsed, dict) else None
     except Exception:
-        return None
+        return 0, None
     finally:
         if conn is not None:
             try:
                 conn.close()
             except Exception:
                 pass
+
+
+def _http_health_check(
+    host: str,
+    port: int,
+    token: str,
+    timeout: float = 0.45,
+    *,
+    tls: bool = False,
+    tls_cert_sha256: str = "",
+) -> dict[str, Any] | None:
+    status, data = _http_local_request(
+        "GET",
+        "/api/health",
+        host=host,
+        port=port,
+        token=token,
+        tls=tls,
+        tls_cert_sha256=tls_cert_sha256,
+        timeout=timeout,
+    )
+    if status == 200 and isinstance(data, dict) and data.get("ok") is True:
+        return data
     return None
 
 
@@ -210,15 +286,25 @@ def _pick_available_port(host: str, preferred_port: int, max_offset: int = 10) -
 
 
 def probe_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: float = 0.45) -> dict[str, Any]:
-    """Check whether the single-instance local dashboard daemon is alive and healthy."""
-    dpath = _ui_daemon_path(state_dir)
+    """Check whether the single-instance dashboard daemon is alive and healthy."""
+    import job_store
+
+    sdir = state_dir or job_store.STATE_DIR
+    dpath = _ui_daemon_path(sdir)
     info = _safe_read_json(dpath)
     if not info:
         return {"running": False, "state_path": str(dpath)}
     pid = int(info.get("pid") or 0)
     host = str(info.get("host") or "127.0.0.1")
+    probe_host = str(info.get("probe_host") or _local_probe_host(host))
     port = int(info.get("port") or 0)
     token = str(info.get("token") or "")
+    tls = bool(info.get("tls", False))
+    tls_sha = str(info.get("tls_cert_sha256") or "")
+    lan = bool(info.get("lan", False))
+    pub_url = info.get("public_url")
+    trust_proxy = bool(info.get("trust_proxy", False))
+    allow_hosts = tuple(info.get("allow_hosts") or ())
     if pid <= 0 or port <= 0 or not token:
         try:
             dpath.unlink(missing_ok=True)
@@ -231,18 +317,46 @@ def probe_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: fl
         except Exception:
             pass
         return {"running": False, "state_path": str(dpath)}
-    health = _http_health_check(host, port, token, timeout=timeout)
+    health = _http_health_check(probe_host, port, token, timeout=timeout, tls=tls, tls_cert_sha256=tls_sha)
     if not health:
         return {"running": False, "pid": pid, "port": port, "unresponsive": True, "state_path": str(dpath)}
-    display_host = f"[{host}]" if ":" in host else host
+    display_host = f"[{probe_host}]" if ":" in probe_host else probe_host
+    scheme = "https" if tls else "http"
     ver = str(health.get("version") or info.get("version") or "")
+    eff_port = int(health.get("port") or port)
+    mobile_url: str | None = None
+    if lan or pub_url:
+        try:
+            km = ui_auth.WebKeyManager(sdir, ensure_key=False)
+            pub_info = ui_auth.validate_public_url(pub_url) if pub_url else None
+            mobile_url = ui_auth.build_mobile_bootstrap_url(
+                listen_cfg={
+                    "lan": lan,
+                    "tls": tls,
+                    "public_info": pub_info,
+                    "allow_hosts": allow_hosts,
+                    "lan_ips": tuple(ui_auth.detect_local_lan_ips()) if lan else (),
+                },
+                bound_port=eff_port,
+                key_bytes=km.get_key_bytes(),
+            )
+        except Exception:
+            mobile_url = None
     return {
         "running": True,
         "pid": int(health.get("pid") or pid),
         "host": host,
-        "port": int(health.get("port") or port),
+        "probe_host": probe_host,
+        "port": eff_port,
+        "scheme": scheme,
         "token": token,
-        "url": f"http://{display_host}:{int(health.get('port') or port)}/?token={token}",
+        "url": f"{scheme}://{display_host}:{eff_port}/?token={token}",
+        "mobile_url": mobile_url,
+        "lan": lan,
+        "tls": tls,
+        "public_url": pub_url,
+        "trust_proxy": trust_proxy,
+        "allow_hosts": list(allow_hosts),
         "version": ver,
         "stale": bool(ver and ver != RUNNING_VERSION),
         "started_at": info.get("started_at"),
@@ -251,53 +365,86 @@ def probe_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: fl
 
 
 def stop_dashboard_daemon(*, state_dir: pathlib.Path | None = None, timeout: float = 2.5) -> dict[str, Any]:
-    """Gracefully stop the running single-instance dashboard daemon."""
+    """Gracefully stop the running single-instance dashboard daemon (TLS/LAN & PID-identity safe)."""
     dpath = _ui_daemon_path(state_dir)
     info = _safe_read_json(dpath)
     if not info:
         return {"ok": True, "stopped": False, "was_running": False}
     pid = int(info.get("pid") or 0)
-    host = str(info.get("host") or "127.0.0.1")
+    host = str(info.get("probe_host") or _local_probe_host(str(info.get("host") or "127.0.0.1")))
     port = int(info.get("port") or 0)
     token = str(info.get("token") or "")
+    tls = bool(info.get("tls", False))
+    tls_sha = str(info.get("tls_cert_sha256") or "")
+    recorded_start = info.get("proc_start")
     was_alive = pid > 0 and platform_io.pid_alive(pid)
     if was_alive and port > 0 and token:
-        conn = None
-        try:
-            conn = http.client.HTTPConnection(host, port, timeout=0.8)
-            conn.request(
-                "POST",
-                "/api/ui/stop",
-                body=b"{}",
-                headers={"X-Offload-Token": token, "Content-Type": "application/json", "Content-Length": "2"},
-            )
-            conn.getresponse().read()
-        except Exception:
-            pass
-        finally:
-            if conn is not None:
-                try:
-                    conn.close()
-                except Exception:
-                    pass
+        _http_local_request(
+            "POST",
+            "/api/ui/stop",
+            host=host,
+            port=port,
+            token=token,
+            tls=tls,
+            tls_cert_sha256=tls_sha,
+            body=b"{}",
+            timeout=0.8,
+        )
     deadline = time.monotonic() + max(0.3, timeout)
     while was_alive and time.monotonic() < deadline:
         if not platform_io.pid_alive(pid):
             break
         time.sleep(0.08)
     if was_alive and platform_io.pid_alive(pid):
-        try:
-            os.kill(pid, signal.SIGTERM)
-        except OSError:
-            pass
-        t2 = time.monotonic() + 1.0
-        while time.monotonic() < t2 and platform_io.pid_alive(pid):
-            time.sleep(0.08)
+        cur_start, _ = platform_io.read_proc_identity(pid)
+        if recorded_start and cur_start and str(cur_start) == str(recorded_start):
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+            t2 = time.monotonic() + 1.0
+            while time.monotonic() < t2 and platform_io.pid_alive(pid):
+                time.sleep(0.08)
     try:
         dpath.unlink(missing_ok=True)
     except Exception:
         pass
     return {"ok": True, "stopped": was_alive, "was_running": was_alive, "pid": pid or None}
+
+
+def rotate_dashboard_web_key(*, state_dir: pathlib.Path | None = None) -> dict[str, Any]:
+    """Rotate the remote high-entropy Web Key (notifying live daemon if running)."""
+    import job_store
+
+    sdir = state_dir or job_store.STATE_DIR
+    dpath = _ui_daemon_path(sdir)
+    info = _safe_read_json(dpath)
+    if info:
+        pid = int(info.get("pid") or 0)
+        if pid > 0 and platform_io.pid_alive(pid):
+            status, data = _http_local_request(
+                "POST",
+                "/api/ui/rotate-key",
+                host=str(info.get("probe_host") or _local_probe_host(str(info.get("host") or "127.0.0.1"))),
+                port=int(info.get("port") or 0),
+                token=str(info.get("token") or ""),
+                tls=bool(info.get("tls", False)),
+                tls_cert_sha256=str(info.get("tls_cert_sha256") or ""),
+                body=b"{}",
+                timeout=1.5,
+            )
+            if status == 200 and isinstance(data, dict) and data.get("ok"):
+                return data
+            if status == 403 and isinstance(data, dict):
+                return data
+    try:
+        km = ui_auth.WebKeyManager(sdir, ensure_key=False)
+        km.rotate_key()
+        return {"ok": True, "rotated": True, "key_source": km.key_source, "mobile_url": None}
+    except PermissionError as exc:
+        return {"ok": False, "error": str(exc)}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
 
 
 def ensure_dashboard_running(
@@ -309,10 +456,24 @@ def ensure_dashboard_running(
     config: dict[str, Any] | None = None,
     force: bool = False,
     wait_ready: bool = True,
+    lan: bool = False,
+    tls_cert: str | None = None,
+    tls_key: str | None = None,
+    public_url: str | None = None,
+    trust_proxy: bool = False,
+    allow_hosts: tuple[str, ...] = (),
 ) -> dict[str, Any]:
-    """Ensure exactly one detached local dashboard daemon is running (never spawns duplicates)."""
-    if host not in ALLOWED_LOOPBACK_HOSTS:
-        raise ValueError(f"Dashboard host must be loopback ({sorted(ALLOWED_LOOPBACK_HOSTS)}), got {host!r}")
+    """Ensure exactly one detached dashboard daemon is running (restarts cleanly on mode mismatch)."""
+    listen_cfg = ui_auth.validate_listen_config(
+        host=host,
+        lan=lan,
+        tls_cert=tls_cert,
+        tls_key=tls_key,
+        public_url=public_url,
+        trust_proxy=trust_proxy,
+        allow_hosts=allow_hosts,
+    )
+    eff_host = listen_cfg["host"]
     prefs = get_ui_prefs(config)
     if not force:
         if _is_test_env() or not prefs["auto_start"]:
@@ -325,16 +486,30 @@ def ensure_dashboard_running(
 
     sdir = state_dir or job_store.STATE_DIR
     sdir.mkdir(parents=True, exist_ok=True)
+    if listen_cfg["lan"] or listen_cfg["public_info"] is not None:
+        # Fail fast on weak AGENT_OFFLOAD_WEB_KEY before spawning child
+        ui_auth.WebKeyManager(sdir, ensure_key=True)
+
     lock_path = sdir / "ui_daemon.lock"
     with platform_io.file_lock(lock_path):
         st = probe_dashboard_daemon(state_dir=sdir)
         if st.get("running"):
-            st["reused"] = True
-            st["auto_start"] = prefs["auto_start"]
-            return st
+            mode_matches = (
+                bool(st.get("lan", False)) == bool(listen_cfg["lan"])
+                and bool(st.get("tls", False)) == bool(listen_cfg["tls"])
+                and (st.get("public_url") or None) == (listen_cfg["public_url"] or None)
+                and bool(st.get("trust_proxy", False)) == bool(listen_cfg["trust_proxy"])
+                and tuple(st.get("allow_hosts") or ()) == tuple(listen_cfg["allow_hosts"])
+                and (port is None or int(st.get("port") or 0) == int(port))
+            )
+            if mode_matches:
+                st["reused"] = True
+                st["auto_start"] = prefs["auto_start"]
+                return st
+            stop_dashboard_daemon(state_dir=sdir)
 
         target_port = int(port) if port is not None else int(prefs["port"])
-        bound_port = _pick_available_port(host, target_port)
+        bound_port = _pick_available_port(eff_host, target_port)
         offload_py = pathlib.Path(__file__).resolve().parent / "offload.py"
         cmd = [
             sys.executable,
@@ -345,10 +520,20 @@ def ensure_dashboard_running(
             "--no-open",
             "--daemon-child",
             "--host",
-            str(host),
+            str(eff_host),
             "--port",
             str(bound_port),
         ]
+        if listen_cfg["lan"]:
+            cmd.append("--lan")
+        if listen_cfg["tls_cert"] and listen_cfg["tls_key"]:
+            cmd.extend(["--tls-cert", str(listen_cfg["tls_cert"]), "--tls-key", str(listen_cfg["tls_key"])])
+        if listen_cfg["public_url"]:
+            cmd.extend(["--public-url", str(listen_cfg["public_url"])])
+        if listen_cfg["trust_proxy"]:
+            cmd.append("--trust-proxy")
+        for ah in listen_cfg["allow_hosts"]:
+            cmd.extend(["--allow-host", str(ah)])
         if cwd:
             cmd.extend(["--cwd", str(cwd)])
         env = os.environ.copy()
@@ -372,14 +557,17 @@ def ensure_dashboard_running(
                 "running": True,
                 "starting": True,
                 "pid": proc.pid,
-                "host": host,
+                "host": eff_host,
                 "port": bound_port,
+                "lan": listen_cfg["lan"],
+                "tls": listen_cfg["tls"],
+                "public_url": listen_cfg["public_url"],
                 "auto_start": prefs["auto_start"],
             }
 
-        deadline = time.monotonic() + 3.0
+        deadline = time.monotonic() + 3.5
         while time.monotonic() < deadline:
-            cur = probe_dashboard_daemon(state_dir=sdir, timeout=0.35)
+            cur = probe_dashboard_daemon(state_dir=sdir, timeout=0.45)
             if cur.get("running"):
                 cur["reused"] = False
                 cur["auto_start"] = prefs["auto_start"]
@@ -390,7 +578,7 @@ def ensure_dashboard_running(
         return {
             "running": False,
             "pid": proc.pid,
-            "host": host,
+            "host": eff_host,
             "port": bound_port,
             "error": "daemon_start_timeout",
             "auto_start": prefs["auto_start"],
@@ -405,11 +593,17 @@ def maybe_autostart_dashboard(*, cwd: str | None = None, config: dict[str, Any] 
         prefs = get_ui_prefs(config)
         if not prefs["auto_start"]:
             return
-        # Fast path: skip locking/spawning if PID in ui_daemon.json is already alive
+        # Fast path: skip locking/spawning only if PID is alive AND proc_start matches (guards PID reuse)
         info = _safe_read_json(_ui_daemon_path())
         pid = int(info.get("pid") or 0) if info else 0
         if pid > 0 and platform_io.pid_alive(pid):
-            return
+            rec_start = info.get("proc_start") if isinstance(info, dict) else None
+            if rec_start:
+                cur_start, _ = platform_io.read_proc_identity(pid)
+                if cur_start and str(cur_start) == str(rec_start):
+                    return
+            else:
+                return
         ensure_dashboard_running(cwd=cwd, config=config, force=False, wait_ready=False)
     except Exception:
         return
@@ -443,30 +637,73 @@ def create_dashboard_server(
     config_dir: pathlib.Path | None = None,
     cwd: str | None = None,
     csrf_token: str | None = None,
+    lan: bool = False,
+    tls_cert: str | None = None,
+    tls_key: str | None = None,
+    public_url: str | None = None,
+    trust_proxy: bool = False,
+    allow_hosts: tuple[str, ...] = (),
+    web_key_env: dict[str, str] | None = None,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
-    """Create a loopback-only local HTTP dashboard server (does not start serving yet)."""
-    if host not in ALLOWED_LOOPBACK_HOSTS:
-        raise ValueError(f"Dashboard host must be loopback ({sorted(ALLOWED_LOOPBACK_HOSTS)}), got {host!r}")
+    """Create a loopback-default or opt-in dual-mode LAN/TLS/proxy dashboard server."""
+    import job_store
+
+    listen_cfg = ui_auth.validate_listen_config(
+        host=host,
+        lan=lan,
+        tls_cert=tls_cert,
+        tls_key=tls_key,
+        public_url=public_url,
+        trust_proxy=trust_proxy,
+        allow_hosts=allow_hosts,
+        env=web_key_env,
+    )
+    eff_host = listen_cfg["host"]
+    tls_ctx = None
+    tls_cert_sha256 = ""
+    if listen_cfg["tls"]:
+        tls_ctx, tls_cert_sha256 = ui_auth.build_tls_context(listen_cfg["tls_cert"], listen_cfg["tls_key"])
+
+    eff_state_dir = state_dir or job_store.STATE_DIR
+    remote_enabled = bool(listen_cfg["lan"] or listen_cfg["public_info"] is not None or listen_cfg["trust_proxy"])
+    key_mgr = ui_auth.WebKeyManager(
+        eff_state_dir,
+        env=web_key_env,
+        ensure_key=remote_enabled,
+    )
+    rate_limiter = ui_auth.AuthRateLimiter()
+
     token = csrf_token or secrets.token_hex(16)
     token_bytes = token.encode("utf-8")
     st_root = _derive_state_root(state_dir)
     last_activity = [time.monotonic()]
     cfg_path_override = (config_dir / "config.json") if config_dir is not None else None
+    tokenless_local_ok = ui_auth.tokenless_loopback_allowed(
+        lan=listen_cfg["lan"],
+        trust_proxy=listen_cfg["trust_proxy"],
+        public_info=listen_cfg["public_info"],
+    )
 
     class DashboardHandler(http.server.BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
-        def _send_json(self, code: int, payload: Any) -> None:
+        def _send_json(self, code: int, payload: Any, *, extra_headers: list[tuple[str, str]] | None = None) -> None:
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            for hk, hv in extra_headers or ():
+                self.send_header(hk, hv)
             self.send_header("Content-Length", str(len(raw)))
             self.end_headers()
             self.wfile.write(raw)
+
+        def _send_json_ctx(self, code: int, payload: Any, *, access_context: str) -> None:
+            out = ui_auth.redact_remote_payload(payload) if access_context == "remote" else payload
+            self._send_json(code, out)
 
         def _send_forbidden_html(self, message: str) -> None:
             body = (
@@ -483,7 +720,11 @@ def create_dashboard_server(
             self.end_headers()
             self.wfile.write(body)
 
-        def _read_json_body(self, max_bytes: int = 65536) -> dict[str, Any]:
+        def _read_json_body(self, max_bytes: int = 65536, *, require_json_ct: bool = False) -> dict[str, Any]:
+            if require_json_ct:
+                ct = (self.headers.get("Content-Type") or "").split(";", 1)[0].strip().lower()
+                if ct != "application/json":
+                    raise ValueError("json_content_type_required")
             raw_len = self.headers.get("Content-Length")
             if raw_len is None or not raw_len.strip():
                 raise ValueError("missing_content_length")
@@ -502,64 +743,95 @@ def create_dashboard_server(
         def _bound_port(self) -> int:
             return int(self.server.server_address[1])
 
+        def _peer_ip(self) -> str:
+            return str(self.client_address[0] if self.client_address else "").strip()
+
+        def _client_ip_for_rl(self) -> str:
+            return ui_auth.extract_client_ip(
+                self._peer_ip(), self.headers, trust_proxy=listen_cfg["trust_proxy"]
+            )
+
+        def _is_https_request(self) -> bool:
+            if listen_cfg["tls"]:
+                return True
+            pub = listen_cfg["public_info"]
+            if isinstance(pub, dict) and pub.get("is_https"):
+                return True
+            if listen_cfg["trust_proxy"] and ui_auth.is_loopback_ip(self._peer_ip()):
+                xfp = (self.headers.get("X-Forwarded-Proto") or "").split(",", 1)[0].strip().lower()
+                if xfp == "https":
+                    return True
+            return False
+
+        def _remote_cookie_header(self, val: str, *, max_age: int) -> str:
+            parts = [
+                f"{ui_auth.REMOTE_SESSION_COOKIE_NAME}={val}",
+                "HttpOnly",
+                "SameSite=Strict",
+                "Path=/",
+                f"Max-Age={int(max_age)}",
+            ]
+            if self._is_https_request():
+                parts.append("Secure")
+            return "; ".join(parts)
+
         def _validate_host(self) -> bool:
             host_headers = self.headers.get_all("Host") or []
             if len(host_headers) != 1:
                 self._send_json(403, {"ok": False, "error": "invalid_host"})
                 return False
-            raw_host = host_headers[0].strip().lower()
-            bound_port = self._bound_port()
-            allowed_hosts = {
-                f"127.0.0.1:{bound_port}",
-                f"localhost:{bound_port}",
-                f"[::1]:{bound_port}",
-            }
-            if bound_port == 80:
-                allowed_hosts.update({"127.0.0.1", "localhost", "[::1]"})
-            if raw_host not in allowed_hosts:
+            ok, hostname = ui_auth.is_allowed_host_header(
+                host_headers[0],
+                bound_port=self._bound_port(),
+                is_tls=listen_cfg["tls"],
+                lan=listen_cfg["lan"],
+                public_info=listen_cfg["public_info"],
+                allow_hosts=listen_cfg["allow_hosts"],
+                lan_ips=listen_cfg["lan_ips"],
+            )
+            if not ok:
                 self._send_json(403, {"ok": False, "error": "invalid_host"})
                 return False
+            self._validated_host_hostname = hostname
             return True
 
         def _validate_origin(self) -> bool:
             origin = (self.headers.get("Origin") or "").strip()
             if not origin:
                 return True
-            try:
-                parsed_origin = urllib.parse.urlparse(origin)
-                origin_port = parsed_origin.port
-                origin_host = parsed_origin.hostname
-            except ValueError:
-                self._send_json(403, {"ok": False, "error": "invalid_origin"})
-                return False
-            bound_port = self._bound_port()
-            if origin_port is None:
-                origin_port = 80 if parsed_origin.scheme == "http" else (443 if parsed_origin.scheme == "https" else -1)
-            if (
-                parsed_origin.scheme != "http"
-                or origin_host not in ALLOWED_LOOPBACK_HOSTS
-                or origin_port != bound_port
-            ):
+            ok = ui_auth.is_allowed_origin_header(
+                origin,
+                bound_port=self._bound_port(),
+                is_tls=listen_cfg["tls"],
+                lan=listen_cfg["lan"],
+                public_info=listen_cfg["public_info"],
+                allow_hosts=listen_cfg["allow_hosts"],
+                lan_ips=listen_cfg["lan_ips"],
+            )
+            if not ok:
                 self._send_json(403, {"ok": False, "error": "invalid_origin"})
                 return False
             return True
 
         def _is_loopback_client(self) -> bool:
-            addr = (self.client_address[0] if self.client_address else "").strip().lower()
-            return addr in ("127.0.0.1", "::1", "::ffff:127.0.0.1")
+            return ui_auth.is_loopback_ip(self._peer_ip())
 
         def _is_direct_loopback_page_request(self, q_token: str) -> bool:
-            """Allow tokenless GET / for local loopback navigation (not cross-site, not bad explicit token)."""
+            """Allow tokenless GET / ONLY in pure default loopback mode (never with --lan/proxy)."""
+            if not tokenless_local_ok:
+                return False
             if q_token:
                 return False
             if not self._is_loopback_client():
+                return False
+            if ui_auth.has_proxy_headers(self.headers):
                 return False
             sec_site = (self.headers.get("Sec-Fetch-Site") or "").strip().lower()
             if sec_site == "cross-site":
                 return False
             return True
 
-        def _cookie_token(self) -> str:
+        def _get_cookie(self, name: str) -> str:
             raw_cookie = self.headers.get("Cookie", "")
             if not raw_cookie:
                 return ""
@@ -568,8 +840,20 @@ def create_dashboard_server(
                 jar.load(raw_cookie)
             except http.cookies.CookieError:
                 return ""
-            morsel = jar.get(SESSION_COOKIE_NAME)
+            morsel = jar.get(name)
             return morsel.value if morsel is not None else ""
+
+        def _cookie_token(self) -> str:
+            return self._get_cookie(SESSION_COOKIE_NAME)
+
+        def _remote_session_cookie(self) -> str:
+            return self._get_cookie(ui_auth.REMOTE_SESSION_COOKIE_NAME)
+
+        def _bearer_token(self) -> str:
+            auth_h = (self.headers.get("Authorization") or "").strip()
+            if auth_h.lower().startswith("bearer "):
+                return auth_h[7:].strip()
+            return ""
 
         def _token_matches(self, candidate: str) -> bool:
             if not candidate:
@@ -582,21 +866,129 @@ def create_dashboard_server(
         def _has_valid_cookie_token(self) -> bool:
             return self._token_matches(self._cookie_token())
 
-        def _require_api_auth(self) -> bool:
-            if not self._validate_origin():
-                return False
-            if self._has_valid_header_token() or self._has_valid_cookie_token():
-                return True
-            self._send_json(403, {"ok": False, "error": "unauthorized"})
-            return False
+        def _verify_bearer_web_key(self) -> tuple[bool, int]:
+            """Verify Bearer web_key under shared IP rate limiter. Returns `(ok, retry_after_if_429)`."""
+            bearer = self._bearer_token()
+            if not bearer:
+                return False, 0
+            client_ip = self._client_ip_for_rl()
+            allowed, retry = rate_limiter.check(client_ip)
+            if not allowed:
+                return False, retry
+            key_bytes = key_mgr.get_key_bytes()
+            if key_bytes and secrets.compare_digest(bearer.encode("utf-8", errors="replace"), key_bytes):
+                rate_limiter.record_success(client_ip)
+                return True, 0
+            retry_now = rate_limiter.record_failure(client_ip)
+            return False, retry_now
 
-        def _require_csrf(self) -> bool:
+        def _base_access_context(self) -> str:
+            return ui_auth.classify_access_context(
+                peer_addr=self._peer_ip(),
+                host_hostname=getattr(self, "_validated_host_hostname", ""),
+                headers=self.headers,
+                used_remote_auth=False,
+            )
+
+        def _require_api_auth(self) -> tuple[bool, str]:
             if not self._validate_origin():
-                return False
-            if not self._has_valid_header_token():
+                return False, ""
+            base_ctx = self._base_access_context()
+            if base_ctx == "local":
+                if self._has_valid_header_token() or self._has_valid_cookie_token():
+                    return True, "local"
+            # Remote session cookie (valid in remote context or if local explicitly uses remote cookie)
+            rem_ok, _rem_csrf = ui_auth.verify_remote_session(
+                self._remote_session_cookie(), key_mgr.get_key_bytes()
+            )
+            if rem_ok:
+                return True, "remote"
+            # Headless Authorization: Bearer <web_key>
+            if self._bearer_token():
+                b_ok, retry = self._verify_bearer_web_key()
+                if b_ok:
+                    return True, "remote"
+                if retry > 0:
+                    self._send_json(429, {"ok": False, "error": "rate_limited", "retry_after_sec": retry})
+                    return False, ""
+            self._send_json(403, {"ok": False, "error": "unauthorized"})
+            return False, ""
+
+        def _require_csrf(self) -> tuple[bool, str]:
+            if not self._validate_origin():
+                return False, ""
+            base_ctx = self._base_access_context()
+            if base_ctx == "local" and self._has_valid_header_token():
+                return True, "local"
+            # Remote cookie + derived CSRF token
+            rem_ok, rem_csrf = ui_auth.verify_remote_session(
+                self._remote_session_cookie(), key_mgr.get_key_bytes()
+            )
+            if rem_ok:
+                hdr_tok = (self.headers.get("X-Offload-Token") or "").strip()
+                if hdr_tok and secrets.compare_digest(hdr_tok, rem_csrf):
+                    return True, "remote"
                 self._send_json(403, {"ok": False, "error": "invalid_csrf_token"})
+                return False, ""
+            # Headless Authorization: Bearer <web_key>
+            if self._bearer_token():
+                b_ok, retry = self._verify_bearer_web_key()
+                if b_ok:
+                    return True, "remote"
+                if retry > 0:
+                    self._send_json(429, {"ok": False, "error": "rate_limited", "retry_after_sec": retry})
+                    return False, ""
+            self._send_json(403, {"ok": False, "error": "invalid_csrf_token"})
+            return False, ""
+
+        def _enforce_endpoint_policy(self, method: str, path: str, access_context: str) -> bool:
+            tier = ui_auth.resolve_endpoint_tier(method, path)
+            if tier == "cli_only":
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": "cli_only_mutation",
+                        "message": "This operation is disabled over HTTP; run the corresponding `offload.py` command in your terminal.",
+                    },
+                )
+                return False
+            if tier == "local_only" and access_context == "remote":
+                self._send_json(
+                    403,
+                    {
+                        "ok": False,
+                        "error": "remote_privilege_locked",
+                        "required_context": "local",
+                        "message": "High-risk host, backend, policy, and security controls are locked to localhost (127.0.0.1).",
+                    },
+                )
                 return False
             return True
+
+        def _build_remote_access_summary(self, access_context: str) -> dict[str, Any]:
+            key_bytes = key_mgr.get_key_bytes()
+            mobile_url = (
+                ui_auth.build_mobile_bootstrap_url(
+                    listen_cfg=listen_cfg,
+                    bound_port=self._bound_port(),
+                    key_bytes=key_bytes,
+                )
+                if access_context == "local"
+                else None
+            )
+            return {
+                "lan": bool(listen_cfg["lan"]),
+                "tls": bool(listen_cfg["tls"]),
+                "public_url": listen_cfg["public_url"],
+                "trust_proxy": bool(listen_cfg["trust_proxy"]),
+                "allow_hosts": list(listen_cfg["allow_hosts"]),
+                "lan_ips": list(listen_cfg["lan_ips"]) if access_context == "local" else [],
+                "has_web_key": bool(key_bytes),
+                "key_source": key_mgr.key_source,
+                "mobile_url": mobile_url,
+                "port": self._bound_port(),
+            }
 
         def do_GET(self) -> None:  # noqa: N802
             if not self._validate_host():
@@ -618,16 +1010,65 @@ def create_dashboard_server(
                 return
 
             if path in ("/", "/index.html"):
+                base_ctx = self._base_access_context()
                 q_token = (qs.get("token") or [""])[0]
-                via_query = self._token_matches(q_token)
-                loopback_direct = self._is_direct_loopback_page_request(q_token)
-                if not (via_query or loopback_direct or self._has_valid_header_token() or self._has_valid_cookie_token()):
-                    self._send_forbidden_html(
-                        "Authentication required. Open the tokenized URL printed by `offload.py ui`."
-                    )
-                    return
+                q_ticket = (qs.get("ticket") or [""])[0]
+
+                if base_ctx == "local":
+                    via_query = self._token_matches(q_token)
+                    loopback_direct = self._is_direct_loopback_page_request(q_token)
+                    if via_query or loopback_direct or self._has_valid_header_token() or self._has_valid_cookie_token():
+                        req_nonce = secrets.token_urlsafe(16)
+                        req_page_bytes = render_dashboard_html(token, csp_nonce=req_nonce).encode("utf-8")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "text/html; charset=utf-8")
+                        self.send_header("Cache-Control", "no-store")
+                        self.send_header("Content-Security-Policy", build_csp_header(req_nonce))
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("X-Frame-Options", "DENY")
+                        self.send_header("Referrer-Policy", "no-referrer")
+                        if via_query or loopback_direct:
+                            sec_flag = "; Secure" if self._is_https_request() else ""
+                            self.send_header(
+                                "Set-Cookie",
+                                f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000{sec_flag}",
+                            )
+                        self.send_header("Content-Length", str(len(req_page_bytes)))
+                        self.end_headers()
+                        self.wfile.write(req_page_bytes)
+                        return
+                    # Local context without valid local token: if remote mode is not active, keep 403 behavior
+                    if not remote_enabled:
+                        self._send_forbidden_html(
+                            "Authentication required. Open the tokenized URL printed by `offload.py ui`."
+                        )
+                        return
+
+                # Remote context (or local falling through to remote session when remote mode active)
+                rem_ok, rem_csrf = ui_auth.verify_remote_session(
+                    self._remote_session_cookie(), key_mgr.get_key_bytes()
+                )
                 req_nonce = secrets.token_urlsafe(16)
-                req_page_bytes = render_dashboard_html(token, csp_nonce=req_nonce).encode("utf-8")
+                if rem_ok and not q_ticket:
+                    req_page_bytes = render_dashboard_html(rem_csrf, csp_nonce=req_nonce).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/html; charset=utf-8")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Security-Policy", build_csp_header(req_nonce))
+                    self.send_header("X-Content-Type-Options", "nosniff")
+                    self.send_header("X-Frame-Options", "DENY")
+                    self.send_header("Referrer-Policy", "no-referrer")
+                    self.send_header("Content-Length", str(len(req_page_bytes)))
+                    self.end_headers()
+                    self.wfile.write(req_page_bytes)
+                    return
+
+                # Unauthenticated remote GET / (or ?ticket= bootstrap): render Login Gate (never redeems on GET/HEAD)
+                login_bytes = ui_auth.render_remote_login_html(
+                    csp_nonce=req_nonce,
+                    ticket=q_ticket,
+                    version=RUNNING_VERSION,
+                ).encode("utf-8")
                 self.send_response(200)
                 self.send_header("Content-Type", "text/html; charset=utf-8")
                 self.send_header("Cache-Control", "no-store")
@@ -635,18 +1076,17 @@ def create_dashboard_server(
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("X-Frame-Options", "DENY")
                 self.send_header("Referrer-Policy", "no-referrer")
-                if via_query or loopback_direct:
-                    self.send_header(
-                        "Set-Cookie",
-                        f"{SESSION_COOKIE_NAME}={token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=31536000",
-                    )
-                self.send_header("Content-Length", str(len(req_page_bytes)))
+                self.send_header("Content-Length", str(len(login_bytes)))
                 self.end_headers()
-                self.wfile.write(req_page_bytes)
+                self.wfile.write(login_bytes)
                 return
 
+            access_context = "local"
             if path.startswith("/api/"):
-                if not self._require_api_auth():
+                authed, access_context = self._require_api_auth()
+                if not authed:
+                    return
+                if not self._enforce_endpoint_policy("GET", path, access_context):
                     return
                 last_activity[0] = time.monotonic()
 
@@ -660,6 +1100,9 @@ def create_dashboard_server(
                         "version": RUNNING_VERSION,
                         "host": str(b_host),
                         "port": int(b_port),
+                        "access_context": access_context,
+                        "lan": bool(listen_cfg["lan"]),
+                        "tls": bool(listen_cfg["tls"]),
                     },
                 )
                 return
@@ -669,7 +1112,15 @@ def create_dashboard_server(
                 snap = collect_dashboard_snapshot(
                     window=win, state_dir=state_dir, log_dir=log_dir, config_dir=config_dir, cwd=cwd
                 )
-                self._send_json(200, snap)
+                snap["access_context"] = access_context
+                snap["privilege_locks"] = {
+                    "local_only_locked": access_context == "remote",
+                    "locked_actions": list(ui_auth.LOCKED_REMOTE_ACTION_GROUPS) if access_context == "remote" else [],
+                }
+                snap["remote_access"] = self._build_remote_access_summary(access_context)
+                if access_context == "remote":
+                    snap["snippets"] = {}
+                self._send_json_ctx(200, snap, access_context=access_context)
                 return
 
             if path == "/api/optimize/plan":
@@ -679,7 +1130,7 @@ def create_dashboard_server(
                         state_dir=state_dir,
                         config_path=cfg_path_override,
                     )
-                    self._send_json(200, plan)
+                    self._send_json_ctx(200, plan, access_context=access_context)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
@@ -696,19 +1147,19 @@ def create_dashboard_server(
                         state_dir=state_dir,
                         config_path=cfg_path_override,
                     )
-                    self._send_json(200, hist)
+                    self._send_json_ctx(200, hist, access_context=access_context)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/plugins":
                 snap_p = _collect_plugins_snapshot(config_dir=config_dir, state_root=st_root)
-                self._send_json(200, snap_p)
+                self._send_json_ctx(200, snap_p, access_context=access_context)
                 return
 
             if path == "/api/jobs":
                 try:
-                    self._send_json(200, jobs.job_status(None))
+                    self._send_json_ctx(200, jobs.job_status(None), access_context=access_context)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
@@ -716,14 +1167,12 @@ def create_dashboard_server(
             if path.startswith("/api/jobs/"):
                 job_id = urllib.parse.unquote(path[len("/api/jobs/"):]).strip("/")
                 try:
-                    self._send_json(200, jobs.job_result(job_id))
+                    self._send_json_ctx(200, jobs.job_result(job_id), access_context=access_context)
                 except jobs.JobError as exc:
                     self._send_json(404, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/trace":
-                import job_store
-
                 name = (qs.get("name") or [""])[0]
                 ldir = log_dir or job_store.LOG_DIR
                 res = _read_trace_safe(ldir, name)
@@ -738,11 +1187,91 @@ def create_dashboard_server(
         def do_POST(self) -> None:  # noqa: N802
             if not self._validate_host():
                 return
-            if not self._require_csrf():
-                return
-            last_activity[0] = time.monotonic()
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
+
+            # Public auth routes (strict Origin + Content-Type: application/json + IP rate-limit)
+            if path == "/api/auth/login":
+                if not self._validate_origin():
+                    return
+                client_ip = self._client_ip_for_rl()
+                allowed, retry = rate_limiter.check(client_ip)
+                if not allowed:
+                    self._send_json(429, {"ok": False, "error": "rate_limited", "retry_after_sec": retry})
+                    return
+                try:
+                    body = self._read_json_body(max_bytes=4096, require_json_ct=True)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                    return
+                key_bytes = key_mgr.get_key_bytes()
+                if not key_bytes:
+                    self._send_json(403, {"ok": False, "error": "remote_auth_not_configured"})
+                    return
+                raw_ticket = str(body.get("ticket") or "").strip()
+                raw_key = str(body.get("key") or "").strip()
+                matched = False
+                if raw_ticket:
+                    matched = ui_auth.verify_bootstrap_ticket(raw_ticket, key_bytes)
+                elif raw_key:
+                    matched = secrets.compare_digest(raw_key.encode("utf-8", errors="replace"), key_bytes)
+                if not matched:
+                    retry_now = rate_limiter.record_failure(client_ip)
+                    if retry_now > 0:
+                        self._send_json(429, {"ok": False, "error": "rate_limited", "retry_after_sec": retry_now})
+                    else:
+                        self._send_json(403, {"ok": False, "error": "invalid_credentials"})
+                    return
+                rate_limiter.record_success(client_ip)
+                cookie_val, _csrf = ui_auth.mint_remote_session(key_bytes)
+                self._send_json(
+                    200,
+                    {"ok": True, "access_context": "remote"},
+                    extra_headers=[
+                        ("Set-Cookie", self._remote_cookie_header(cookie_val, max_age=ui_auth.REMOTE_SESSION_TTL_SEC))
+                    ],
+                )
+                return
+
+            if path == "/api/auth/logout":
+                if not self._validate_origin():
+                    return
+                self._send_json(
+                    200,
+                    {"ok": True},
+                    extra_headers=[("Set-Cookie", self._remote_cookie_header("", max_age=0))],
+                )
+                return
+
+            authed, access_context = self._require_csrf()
+            if not authed:
+                return
+            if not self._enforce_endpoint_policy("POST", path, access_context):
+                return
+            last_activity[0] = time.monotonic()
+
+            if path == "/api/ui/rotate-key":
+                try:
+                    key_mgr.rotate_key()
+                    mobile_url = ui_auth.build_mobile_bootstrap_url(
+                        listen_cfg=listen_cfg,
+                        bound_port=self._bound_port(),
+                        key_bytes=key_mgr.get_key_bytes(),
+                    )
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "rotated": True,
+                            "key_source": key_mgr.key_source,
+                            "mobile_url": mobile_url,
+                        },
+                    )
+                except PermissionError as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
 
             if path == "/api/optimize/apply":
                 try:
@@ -753,10 +1282,13 @@ def create_dashboard_server(
                         cwd=cwd,
                         state_dir=state_dir,
                         config_path=cfg_path_override,
+                        allow_billing_escalation=(access_context == "local"),
                     )
-                    self._send_json(200, res)
+                    self._send_json_ctx(200, res, access_context=access_context)
                 except ui_control.OptimizePlanStaleError as exc:
                     self._send_json(409, {"ok": False, "error": "plan_stale", "message": str(exc)})
+                except ui_control.OptimizeAuthorityError as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
                 except ValueError as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 except Exception as exc:
@@ -766,14 +1298,26 @@ def create_dashboard_server(
             if path == "/api/optimize/rollback":
                 try:
                     body = self._read_json_body()
+                    strategy = str(body.get("strategy") or "fail_closed")
+                    if access_context == "remote" and strategy == "force":
+                        self._send_json(
+                            403,
+                            {
+                                "ok": False,
+                                "error": "remote_privilege_locked",
+                                "required_context": "local",
+                                "message": "Force rollback is locked to localhost (127.0.0.1).",
+                            },
+                        )
+                        return
                     res = ui_control.rollback_optimization_from_ui(
                         tx_id=str(body.get("tx_id") or ""),
-                        strategy=str(body.get("strategy") or "fail_closed"),
+                        strategy=strategy,
                         state_dir=state_dir,
                         config_path=cfg_path_override,
                     )
                     code = int(res.get("status_code") or (200 if res.get("ok") else 400))
-                    self._send_json(code, res)
+                    self._send_json_ctx(code, res, access_context=access_context)
                 except ui_control.OptimizeAuthorityError as exc:
                     self._send_json(403, {"ok": False, "error": str(exc)})
                 except (ValueError, json.JSONDecodeError) as exc:
@@ -853,8 +1397,9 @@ def create_dashboard_server(
                         candidate=str(body.get("candidate") or ""),
                         config_path=cfg_path_override,
                         state_dir=state_dir,
+                        cwd=cwd,
                     )
-                    self._send_json(200, res)
+                    self._send_json_ctx(200, res, access_context=access_context)
                 except ValueError as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 except Exception as exc:
@@ -1130,8 +1675,13 @@ def create_dashboard_server(
 
             self._send_json(404, {"ok": False, "error": "not_found"})
 
-    server = http.server.ThreadingHTTPServer((host, int(port)), DashboardHandler)
+    server = http.server.ThreadingHTTPServer((eff_host, int(port)), DashboardHandler)
+    if tls_ctx is not None:
+        server.socket = tls_ctx.wrap_socket(server.socket, server_side=True)
     server._ao_last_activity = last_activity  # type: ignore[attr-defined]
+    server._ao_listen_cfg = listen_cfg  # type: ignore[attr-defined]
+    server._ao_tls_cert_sha256 = tls_cert_sha256  # type: ignore[attr-defined]
+    server._ao_key_mgr = key_mgr  # type: ignore[attr-defined]
     return server, token
 
 
@@ -1145,9 +1695,25 @@ def serve_dashboard(
     state_dir: pathlib.Path | None = None,
     config_dir: pathlib.Path | None = None,
     idle_check_interval_s: float = 15.0,
+    lan: bool = False,
+    tls_cert: str | None = None,
+    tls_key: str | None = None,
+    public_url: str | None = None,
+    trust_proxy: bool = False,
+    allow_hosts: tuple[str, ...] = (),
 ) -> int:
-    """Launch the local dashboard server until Ctrl+C, /api/ui/stop, or idle timeout."""
-    srv_kw: dict[str, Any] = {"host": host, "port": port, "cwd": cwd}
+    """Launch the dashboard server until Ctrl+C, /api/ui/stop, or idle timeout."""
+    srv_kw: dict[str, Any] = {
+        "host": host,
+        "port": port,
+        "cwd": cwd,
+        "lan": lan,
+        "tls_cert": tls_cert,
+        "tls_key": tls_key,
+        "public_url": public_url,
+        "trust_proxy": trust_proxy,
+        "allow_hosts": allow_hosts,
+    }
     if write_daemon_state:
         srv_kw["csrf_token"] = _get_or_create_persistent_token(state_dir)
     if state_dir is not None:
@@ -1155,12 +1721,38 @@ def serve_dashboard(
     if config_dir is not None:
         srv_kw["config_dir"] = config_dir
     server, token = create_dashboard_server(**srv_kw)
+    raw_lcfg = getattr(server, "_ao_listen_cfg", None)
+    listen_cfg = raw_lcfg if isinstance(raw_lcfg, dict) else {}
+    raw_sha = getattr(server, "_ao_tls_cert_sha256", None)
+    tls_sha = raw_sha if isinstance(raw_sha, str) else ""
+    raw_km = getattr(server, "_ao_key_mgr", None)
+    key_mgr = raw_km if isinstance(raw_km, ui_auth.WebKeyManager) else None
     bound_host, bound_port = server.server_address[:2]
-    display_host = f"[{bound_host}]" if ":" in str(bound_host) else str(bound_host)
-    url = f"http://{display_host}:{bound_port}/?token={token}"
+    probe_host = _local_probe_host(str(bound_host))
+    display_host = f"[{probe_host}]" if ":" in probe_host else probe_host
+    scheme = "https" if listen_cfg.get("tls") else "http"
+    url = f"{scheme}://{display_host}:{bound_port}/?token={token}"
     if write_daemon_state:
-        _write_daemon_state(state_dir, pid=os.getpid(), host=str(bound_host), port=int(bound_port), token=token)
+        _write_daemon_state(
+            state_dir,
+            pid=os.getpid(),
+            host=str(bound_host),
+            port=int(bound_port),
+            token=token,
+            lan=bool(listen_cfg.get("lan")),
+            tls=bool(listen_cfg.get("tls")),
+            tls_cert_sha256=tls_sha,
+            public_url=listen_cfg.get("public_url"),
+            trust_proxy=bool(listen_cfg.get("trust_proxy")),
+            allow_hosts=tuple(listen_cfg.get("allow_hosts") or ()),
+        )
     print(f"agent-offload local dashboard running at {url} (Ctrl+C to stop)", flush=True)
+    if key_mgr is not None and (listen_cfg.get("lan") or listen_cfg.get("public_info")):
+        mob = ui_auth.build_mobile_bootstrap_url(
+            listen_cfg=listen_cfg, bound_port=int(bound_port), key_bytes=key_mgr.get_key_bytes()
+        )
+        if mob:
+            print(f"Mobile bootstrap link (valid 5 min): {mob}", flush=True)
     if open_browser:
         try:
             webbrowser.open(url)

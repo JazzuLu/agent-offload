@@ -651,6 +651,35 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.staleDismissedToast": "Dismissed {count} stale paused job(s).",
         "jobs.staleTag": "Stale >24h",
         "jobs.resumedTag": "Resumed",
+        "ctx.local": "Local",
+        "ctx.remote": "Remote · Guarded",
+        "ctx.logout": "Sign Out",
+        "ctx.lockedTip": "Locked to localhost (127.0.0.1) for security",
+        "ctx.remoteLockedToast": "This high-risk control is locked to localhost (127.0.0.1).",
+        "remote.title": "Remote & Mobile Access",
+        "remote.desc": "Loopback-only by default. Enable opt-in LAN / TLS / Reverse Proxy access with high-entropy auth and automatic remote privilege locking.",
+        "remote.modeLabel": "Listen Mode",
+        "remote.modeLoopback": "Loopback Only (127.0.0.1)",
+        "remote.modeLan": "LAN Dual-Mode (0.0.0.0)",
+        "remote.modeProxy": "Reverse Proxy",
+        "remote.tlsOn": "TLS Active",
+        "remote.tlsOff": "Plain HTTP",
+        "remote.keyLabel": "Web Key",
+        "remote.keyEnv": "Env-managed (AGENT_OFFLOAD_WEB_KEY)",
+        "remote.keyFile": "Local 256-bit key file",
+        "remote.keyNone": "Not generated yet",
+        "remote.mobileLabel": "5-Min Mobile Bootstrap Link",
+        "remote.mobileHint": "Carries a short-lived 5-minute bootstrap ticket (never the master key). Refresh page to mint a fresh link.",
+        "remote.revealBtn": "Reveal Link",
+        "remote.hideBtn": "Hide",
+        "remote.copyLinkBtn": "Copy Link",
+        "remote.rotateBtn": "Rotate Web Key",
+        "remote.rotateConfirm": "Confirm Rotate (Revokes Sessions)",
+        "remote.rotateDone": "Web Key rotated. All remote sessions have been signed out.",
+        "remote.rotateEnvBlocked": "Key is managed by AGENT_OFFLOAD_WEB_KEY; update the env var and restart.",
+        "remote.cliLabel": "CLI Launch Example",
+        "remote.remoteHiddenNote": "Bootstrap link and key rotation are hidden in remote sessions and available only from localhost (127.0.0.1).",
+        "remote.snippetsHiddenNote": "Host MCP/Hook setup snippets are hidden in remote sessions.",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1278,6 +1307,35 @@ I18N: dict[str, dict[str, str]] = {
         "jobs.staleDismissedToast": "已清理 {count} 条过期历史任务。",
         "jobs.staleTag": "已过期 >24h",
         "jobs.resumedTag": "已续跑",
+        "ctx.local": "本机",
+        "ctx.remote": "远程 · 受限模式",
+        "ctx.logout": "退出登录",
+        "ctx.lockedTip": "高风险安全项仅限本机 (127.0.0.1) 修改",
+        "ctx.remoteLockedToast": "该高风险配置仅限本机 (127.0.0.1) 修改。",
+        "remote.title": "远程与移动端安全访问",
+        "remote.desc": "默认仅监听本机环回。显式开启 LAN / TLS / 反向代理后，远程会话将强制高熵鉴权并自动锁定高风险主机配置。",
+        "remote.modeLabel": "监听模式",
+        "remote.modeLoopback": "仅本机环回 (127.0.0.1)",
+        "remote.modeLan": "局域网双模 (0.0.0.0)",
+        "remote.modeProxy": "反向代理接入",
+        "remote.tlsOn": "已启用 TLS",
+        "remote.tlsOff": "明文 HTTP",
+        "remote.keyLabel": "访问密钥",
+        "remote.keyEnv": "环境变量托管 (AGENT_OFFLOAD_WEB_KEY)",
+        "remote.keyFile": "本机 256-bit 密钥文件",
+        "remote.keyNone": "尚未生成",
+        "remote.mobileLabel": "5 分钟移动端直连链接",
+        "remote.mobileHint": "仅携带 5 分钟短期引导票据（永不暴露主密钥）；刷新页面可生成新链接。",
+        "remote.revealBtn": "显示链接",
+        "remote.hideBtn": "隐藏",
+        "remote.copyLinkBtn": "复制链接",
+        "remote.rotateBtn": "轮换 Web Key",
+        "remote.rotateConfirm": "确认轮换（旧远程会话立即失效）",
+        "remote.rotateDone": "Web Key 已轮换，所有历史远程会话均已失效。",
+        "remote.rotateEnvBlocked": "密钥由环境变量 AGENT_OFFLOAD_WEB_KEY 托管，请更新环境变量后重启。",
+        "remote.cliLabel": "命令行启动示例",
+        "remote.remoteHiddenNote": "移动端直连链接与密钥轮换仅在本机 (127.0.0.1) 可见和操作。",
+        "remote.snippetsHiddenNote": "宿主 MCP / Hook 接入配置在远程会话中已自动隐藏。",
     },
 }
 
@@ -1863,6 +1921,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <symbol id="ico-down" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
   <symbol id="ico-menu" viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></symbol>
   <symbol id="ico-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
+  <symbol id="ico-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
+  <symbol id="ico-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
 </svg>
 <div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
 <aside id="detail-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" aria-hidden="true">
@@ -1920,6 +1980,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <div class="page-topbar-left">
           <button id="mobileMenuBtn" class="icon-btn mobile-menu-btn" type="button" data-act="open-sidebar" data-i18n-title="nav.menu" aria-label="Menu"><svg class="ao-ico" aria-hidden="true"><use href="#ico-menu"/></svg></button>
           <h1 id="pageTitle" class="page-title" data-i18n="nav.overview">Overview</h1>
+          <span class="badge" id="accessCtxBadge" style="display:none;"></span>
+          <button id="remoteLogoutBtn" class="btn-sm icon-btn" type="button" data-act="remote-logout" style="display:none;"><svg class="ao-ico ao-ico-sm" aria-hidden="true"><use href="#ico-logout"/></svg><span data-i18n="ctx.logout">Sign Out</span></button>
           <span class="badge" id="updateBadge" style="display:none;border-color:var(--warn);color:var(--warn);"></span>
         </div>
         <div class="controls">
@@ -2211,6 +2273,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <button type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
       </div>
       <div id="uiServiceBody"></div>
+      <div id="remoteAccessBody"></div>
       <div id="updatePolicyBody"></div>
       <div id="optPolicyBody"></div>
       <h3 data-i18n="guard.sectionGuardrails">Safety State &amp; Resets</h3>
@@ -2595,12 +2658,15 @@ function renderAll(force) {
   populateFilters(force);
   renderActivityView(force);
   renderBackends(force);
+  renderAccessContext();
   renderUiService(force);
+  renderRemoteAccess(force);
   renderUpdatePolicy(force);
   renderOptPolicy(force);
   renderGuardrails(force);
   renderPlugins(force);
   renderScenesCatalog(force);
+  applyRemotePrivilegeLocks();
 }
 async function refresh(isPoll) {
   if (isPoll && _userInteracting()) return;
@@ -6076,11 +6142,216 @@ function renderGuardrails(force) {
     return '<button type="button" class="chip-btn' + (on ? ' active' : '') + '" aria-pressed="' + (on ? 'true' : 'false') + '" data-act="show-snip" data-snip="' + pair[0] + '">' + esc(t(pair[1])) + '</button>';
   }).join('');
   const snipText = sn[activeSnipKey] || sn.antigravity || '';
-  document.getElementById('snippetsBody').innerHTML =
-    '<div class="chip-bar" style="margin-bottom:8px;">' + chips + '</div>' +
-    '<div class="code-box"><div class="code-box-head"><span class="mono">' + esc(t(activePair[1])) + '</span>' +
-    '<button type="button" class="btn-sm" id="snipCopyBtn" data-act="copy-text" data-copy-text="' + esc(snipText) + '" data-orig-label="' + esc(t('plugins.copy')) + '">' + esc(t('plugins.copy')) + '</button>' +
-    '</div><pre id="snipCode" class="mono">' + esc(snipText) + '</pre></div>';
+  if (snap && snap.access_context === 'remote' && !Object.keys(sn || {}).length) {
+    document.getElementById('snippetsBody').innerHTML = '<div class="muted" style="font-size:12px;">' + esc(t('remote.snippetsHiddenNote')) + '</div>';
+  } else {
+    document.getElementById('snippetsBody').innerHTML =
+      '<div class="chip-bar" style="margin-bottom:8px;">' + chips + '</div>' +
+      '<div class="code-box"><div class="code-box-head"><span class="mono">' + esc(t(activePair[1])) + '</span>' +
+      '<button type="button" class="btn-sm" id="snipCopyBtn" data-act="copy-text" data-copy-text="' + esc(snipText) + '" data-orig-label="' + esc(t('plugins.copy')) + '">' + esc(t('plugins.copy')) + '</button>' +
+      '</div><pre id="snipCode" class="mono">' + esc(snipText) + '</pre></div>';
+  }
+}
+
+let mobileLinkRevealed = false;
+let armedRotateKey = false;
+let armedRotateTimer = null;
+
+function renderAccessContext() {
+  const ctx = (snap && snap.access_context) || 'local';
+  const isRemote = ctx === 'remote';
+  const badge = document.getElementById('accessCtxBadge');
+  const logoutBtn = document.getElementById('remoteLogoutBtn');
+  if (badge) {
+    badge.textContent = '';
+    badge.style.display = 'inline-flex';
+    badge.style.alignItems = 'center';
+    badge.style.gap = '4px';
+    if (isRemote) {
+      badge.appendChild(icoEl('lock', 'ao-ico-sm'));
+      badge.appendChild(document.createTextNode(t('ctx.remote')));
+      badge.style.borderColor = 'var(--warn)';
+      badge.style.color = 'var(--warn)';
+    } else {
+      badge.textContent = t('ctx.local');
+      badge.style.borderColor = '';
+      badge.style.color = '';
+    }
+  }
+  if (logoutBtn) {
+    logoutBtn.style.display = isRemote ? 'inline-flex' : 'none';
+  }
+}
+
+function renderRemoteAccess(force) {
+  const host = document.getElementById('remoteAccessBody');
+  if (!host) return;
+  const ctx = (snap && snap.access_context) || 'local';
+  const isRemote = ctx === 'remote';
+  const ra = (snap && snap.remote_access) || {};
+  const sig = { lang: lang, ctx: ctx, ra: ra, rev: mobileLinkRevealed, armed: armedRotateKey };
+  if (!_changed('remote_access', sig) && !force) return;
+  host.textContent = '';
+  const box = _el('div', 'policy-card');
+  box.style.marginBottom = '14px';
+  const head = _el('div', 'card-head');
+  const h3 = _el('h3', '', t('remote.title'));
+  h3.style.margin = '0';
+  head.appendChild(h3);
+  const modeText = ra.lan ? t('remote.modeLan') : (ra.public_url ? t('remote.modeProxy') : t('remote.modeLoopback'));
+  const pills = _el('div', 'pill-group');
+  pills.appendChild(_el('span', 'pill' + (ra.lan || ra.public_url ? ' band-trusted' : ''), modeText));
+  pills.appendChild(_el('span', 'pill', ra.tls ? t('remote.tlsOn') : t('remote.tlsOff')));
+  head.appendChild(pills);
+  box.appendChild(head);
+  const desc = _el('div', 'muted', t('remote.desc'));
+  desc.style.fontSize = '12px';
+  desc.style.margin = '6px 0 10px';
+  box.appendChild(desc);
+
+  const keyTxt = ra.key_source === 'env' ? t('remote.keyEnv') : (ra.key_source === 'file' ? t('remote.keyFile') : t('remote.keyNone'));
+  const metaRow = _el('div', 'summary-list');
+  const kSpan = _el('span', '', t('remote.keyLabel') + ': ');
+  kSpan.appendChild(_el('strong', 'mono', keyTxt));
+  metaRow.appendChild(kSpan);
+  if (ra.public_url) {
+    const pSpan = _el('span', '', 'URL: ');
+    pSpan.appendChild(_el('strong', 'mono', String(ra.public_url)));
+    metaRow.appendChild(pSpan);
+  }
+  box.appendChild(metaRow);
+
+  if (isRemote) {
+    const note = _el('div', 'muted', t('remote.remoteHiddenNote'));
+    note.style.fontSize = '12px';
+    note.style.marginTop = '8px';
+    box.appendChild(note);
+  } else {
+    const actions = _el('div', 'controls');
+    actions.style.marginTop = '10px';
+    actions.style.flexWrap = 'wrap';
+    if (ra.mobile_url) {
+      const revBtn = _el('button', 'btn-sm', mobileLinkRevealed ? t('remote.hideBtn') : t('remote.revealBtn'));
+      revBtn.type = 'button';
+      revBtn.dataset.act = 'toggle-mobile-link';
+      actions.appendChild(revBtn);
+      const cpBtn = _el('button', 'btn-sm', t('remote.copyLinkBtn'));
+      cpBtn.type = 'button';
+      cpBtn.dataset.act = 'copy-text';
+      cpBtn.dataset.copyText = String(ra.mobile_url);
+      cpBtn.dataset.origLabel = t('remote.copyLinkBtn');
+      actions.appendChild(cpBtn);
+    }
+    if (ra.key_source !== 'env') {
+      const rotBtn = _el('button', 'btn-sm danger' + (armedRotateKey ? ' armed' : ''), armedRotateKey ? t('remote.rotateConfirm') : t('remote.rotateBtn'));
+      rotBtn.type = 'button';
+      rotBtn.dataset.act = 'rotate-web-key';
+      rotBtn.dataset.localOnly = '1';
+      actions.appendChild(rotBtn);
+    }
+    box.appendChild(actions);
+
+    if (ra.mobile_url && mobileLinkRevealed) {
+      const mBox = _el('div', 'code-box');
+      mBox.style.marginTop = '8px';
+      const pre = _el('pre', 'mono', String(ra.mobile_url));
+      pre.style.whiteSpace = 'pre-wrap';
+      pre.style.wordBreak = 'break-all';
+      mBox.appendChild(pre);
+      box.appendChild(mBox);
+      const mHint = _el('div', 'muted', t('remote.mobileHint'));
+      mHint.style.fontSize = '11px';
+      mHint.style.marginTop = '4px';
+      box.appendChild(mHint);
+    }
+
+    const cliCmd = 'python3 scripts/offload.py ui --lan --tls-cert /path/to/cert.pem --tls-key /path/to/key.pem';
+    const cliRow = _el('div', 'code-box');
+    cliRow.style.marginTop = '10px';
+    const cliHead = _el('div', 'code-box-head');
+    cliHead.appendChild(_el('span', 'mono', t('remote.cliLabel')));
+    const cliCp = _el('button', 'btn-sm', t('plugins.copy'));
+    cliCp.type = 'button';
+    cliCp.dataset.act = 'copy-text';
+    cliCp.dataset.copyText = cliCmd;
+    cliCp.dataset.origLabel = t('plugins.copy');
+    cliHead.appendChild(cliCp);
+    cliRow.appendChild(cliHead);
+    cliRow.appendChild(_el('pre', 'mono', cliCmd));
+    box.appendChild(cliRow);
+  }
+  host.appendChild(box);
+}
+
+function applyRemotePrivilegeLocks() {
+  const isRemote = Boolean(snap && snap.access_context === 'remote');
+  const selectors = [
+    '[data-local-only="1"]',
+    '#uiServiceBody button, #uiServiceBody input, #uiServiceBody select',
+    '#updatePolicyBody button, #updatePolicyBody input, #updatePolicyBody select',
+    '#optPolicyBody button, #optPolicyBody input, #optPolicyBody select',
+    'button[data-act="reset-guardrail"]',
+    'button[data-act="score-unblock"]',
+    'button[data-act="pool-primary"]',
+    'button[data-act="pool-up"]',
+    'button[data-act="pool-down"]',
+    'button[data-act="pool-remove"]',
+    'button[data-act="pool-add"]',
+    'button[data-act="pool-smoke"]',
+    'button[data-act="pool-discover"]',
+    'button[data-act="opt-clear-tombstone"]',
+    'button[data-act="plugin-toggle"]',
+    'button[data-act="plugin-preset"]',
+    'input[data-act="plugin-toggle"]'
+  ];
+  document.querySelectorAll(selectors.join(', ')).forEach(function (el) {
+    if (isRemote) {
+      el.disabled = true;
+      el.setAttribute('aria-disabled', 'true');
+      el.title = t('ctx.lockedTip');
+      el.classList.add('remote-locked');
+    } else if (el.classList.contains('remote-locked')) {
+      el.disabled = false;
+      el.removeAttribute('aria-disabled');
+      el.classList.remove('remote-locked');
+    }
+  });
+}
+
+async function rotateWebKeyUi(btnEl) {
+  if (!armedRotateKey) {
+    armedRotateKey = true;
+    if (armedRotateTimer) clearTimeout(armedRotateTimer);
+    armedRotateTimer = setTimeout(function () { armedRotateKey = false; renderRemoteAccess(true); }, 5000);
+    renderRemoteAccess(true);
+    return;
+  }
+  armedRotateKey = false;
+  if (armedRotateTimer) { clearTimeout(armedRotateTimer); armedRotateTimer = null; }
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/ui/rotate-key', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    if (res && res.ok) {
+      showToast(t('remote.rotateDone'), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else if (res && res.error === 'env_managed_web_key') {
+      showToast(t('remote.rotateEnvBlocked'), 'err');
+    } else {
+      showToast((res && res.error) || 'Failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+
+async function logoutRemoteUi() {
+  try {
+    await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' });
+  } catch (_e) {}
+  window.location.replace('/');
 }
 function showSnip(k) {
   activeSnipKey = k || 'antigravity';
@@ -6249,6 +6520,9 @@ document.addEventListener('click', function (ev) {
     return;
   }
   if (act === 'close-drawer') { closeDrawer(); return; }
+  if (act === 'remote-logout') { logoutRemoteUi(); return; }
+  if (act === 'toggle-mobile-link') { mobileLinkRevealed = !mobileLinkRevealed; renderRemoteAccess(true); return; }
+  if (act === 'rotate-web-key') { rotateWebKeyUi(tEl); return; }
   if (act === 'set-tab') { setMainTab(tEl.dataset.tab); return; }
   if (act === 'set-win') { setWin(tEl.dataset.win); return; }
   if (act === 'refresh') { _clearSigs(); refresh(false); return; }

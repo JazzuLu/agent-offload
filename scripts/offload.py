@@ -230,14 +230,20 @@ def _cli() -> int:
     pbud.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     pbud.add_argument("--json", action="store_true")
 
-    pui = sub.add_parser("ui", help="Manage or launch the local Web Dashboard on 127.0.0.1 (auto-started by default; `ui off|stop` to disable)")
-    pui.add_argument("ui_action", nargs="?", choices=["start", "stop", "status", "on", "off"], default="start", help="start (default) | stop | status | on | off")
-    pui.add_argument("--host", default="127.0.0.1", help="Loopback bind host (default 127.0.0.1)")
+    pui = sub.add_parser("ui", help="Manage or launch the Web Dashboard (loopback 127.0.0.1 by default; opt-in --lan / --tls-cert / --public-url)")
+    pui.add_argument("ui_action", nargs="?", choices=["start", "stop", "status", "on", "off", "rotate-key"], default="start", help="start (default) | stop | status | on | off | rotate-key")
+    pui.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1; with --lan defaults to 0.0.0.0)")
     pui.add_argument("--port", type=int, default=None, help="Port number (default from config or 8765)")
     pui.add_argument("--cwd", default=None)
     pui.add_argument("--no-open", action="store_true", help="Do not auto-open browser window")
     pui.add_argument("--foreground", action="store_true", help="Run blocking in foreground until Ctrl+C")
     pui.add_argument("--idle-minutes", type=int, default=None, help="Auto-stop after N idle minutes (0 = always on)")
+    pui.add_argument("--lan", action="store_true", help="Opt-in LAN listening (binds 0.0.0.0/:: with high-entropy remote auth & privilege locking)")
+    pui.add_argument("--tls-cert", default=None, help="Path to TLS certificate PEM file (requires --tls-key)")
+    pui.add_argument("--tls-key", default=None, help="Path to TLS private key PEM file (requires --tls-cert)")
+    pui.add_argument("--public-url", default=None, help="Public reverse-proxy URL (or AGENT_OFFLOAD_WEB_URL, e.g. https://ao.example.com)")
+    pui.add_argument("--trust-proxy", action="store_true", help="Trust X-Forwarded-For / X-Forwarded-Proto from loopback reverse proxy only")
+    pui.add_argument("--allow-host", action="append", default=[], help="Additional allowed Host header hostname/IP in --lan mode (repeatable or comma-separated)")
     pui.add_argument("--json", action="store_true")
     pui.add_argument("--daemon-child", action="store_true", help=argparse.SUPPRESS)
 
@@ -1580,8 +1586,32 @@ def _cli() -> int:
                 else:
                     print("agent-offload local dashboard auto-start disabled and service stopped.")
                 return 0
+            if act == "rotate-key":
+                res = _ui.rotate_dashboard_web_key()
+                if args.json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                elif res.get("ok"):
+                    print("agent-offload remote Web Key rotated; all previous remote sessions have been invalidated.")
+                    if res.get("mobile_url"):
+                        print(f"Fresh 5-min mobile bootstrap link: {res['mobile_url']}")
+                else:
+                    print(f"Failed to rotate Web Key: {res.get('error', 'unknown')}", file=sys.stderr)
+                    return 1
+                return 0
             if act == "on":
                 _ui.update_ui_prefs(auto_start=True)
+            lan_flag = bool(getattr(args, "lan", False))
+            tls_cert = getattr(args, "tls_cert", None)
+            tls_key = getattr(args, "tls_key", None)
+            public_url = getattr(args, "public_url", None)
+            trust_proxy = bool(getattr(args, "trust_proxy", False))
+            allow_hosts = tuple(getattr(args, "allow_host", None) or ())
+            if lan_flag and not tls_cert and not str(public_url or os.environ.get("AGENT_OFFLOAD_WEB_URL", "")).strip().lower().startswith("https://"):
+                if not args.json and not getattr(args, "daemon_child", False):
+                    print(
+                        "WARNING: --lan enabled without --tls-cert or HTTPS --public-url; LAN traffic will use plaintext HTTP (remote auth & Tier L1 locks remain enforced).",
+                        file=sys.stderr,
+                    )
             if args.foreground:
                 port_use = args.port if args.port is not None else _ui.get_ui_prefs()["port"]
                 return _ui.serve_dashboard(
@@ -1590,6 +1620,12 @@ def _cli() -> int:
                     open_browser=not args.no_open,
                     cwd=args.cwd,
                     write_daemon_state=bool(getattr(args, "daemon_child", False)),
+                    lan=lan_flag,
+                    tls_cert=tls_cert,
+                    tls_key=tls_key,
+                    public_url=public_url,
+                    trust_proxy=trust_proxy,
+                    allow_hosts=allow_hosts,
                 )
             st = _ui.ensure_dashboard_running(
                 host=args.host,
@@ -1597,11 +1633,20 @@ def _cli() -> int:
                 cwd=args.cwd,
                 force=True,
                 wait_ready=True,
+                lan=lan_flag,
+                tls_cert=tls_cert,
+                tls_key=tls_key,
+                public_url=public_url,
+                trust_proxy=trust_proxy,
+                allow_hosts=allow_hosts,
             )
             if args.json:
                 print(json.dumps(st, ensure_ascii=False, indent=2))
             elif st.get("running") and st.get("url"):
-                print(f"agent-offload local dashboard running at {st['url']} (pid={st.get('pid')}; stop with `offload.py ui stop` or `offload.py ui off`)")
+                mode_note = " (LAN/Remote Guarded)" if (st.get("lan") or st.get("public_url")) else ""
+                print(f"agent-offload dashboard{mode_note} running at {st['url']} (pid={st.get('pid')}; stop with `offload.py ui stop` or `offload.py ui off`)")
+                if st.get("mobile_url"):
+                    print(f"Mobile bootstrap link (valid 5 min): {st['mobile_url']}")
                 if not args.no_open:
                     try:
                         import webbrowser as _wb
