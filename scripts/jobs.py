@@ -35,6 +35,7 @@ import json
 import os
 import pathlib
 import signal
+import subprocess  # noqa: F401  # patched as jobs.subprocess.Popen in tests
 import sys
 import threading
 import time
