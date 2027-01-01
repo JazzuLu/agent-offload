@@ -247,6 +247,20 @@ def _cli() -> int:
     pui.add_argument("--json", action="store_true")
     pui.add_argument("--daemon-child", action="store_true", help=argparse.SUPPRESS)
 
+    psrv = sub.add_parser("serve", help="Run opt-in remote CLI peer offload server (L1 stateless / opt-in L2 patch)")
+    psrv.add_argument("--host", default="127.0.0.1", help="Bind host (default 127.0.0.1; with --lan defaults to 0.0.0.0)")
+    psrv.add_argument("--port", type=int, default=8766, help="Peer server port (default 8766)")
+    psrv.add_argument("--lan", action="store_true", help="Allow LAN bind (requires --tls-cert/--tls-key unless --allow-insecure-lan)")
+    psrv.add_argument("--tls-cert", default=None, help="TLS certificate PEM path")
+    psrv.add_argument("--tls-key", default=None, help="TLS private key PEM path")
+    psrv.add_argument("--allow-insecure-lan", action="store_true", help="Explicitly permit plaintext HTTP on --lan")
+    psrv.add_argument("--allow-scene", default="fast,research,review-diff,check-plan,independent-plan", help="Comma-separated allowed L1 scenes")
+    psrv.add_argument("--allow-l2-patch", action="store_true", help="Opt-in L2 scoped unified-diff patch mode (requires sandboxed backend)")
+    psrv.add_argument("--backend", default=None, help="Local non-remote backend to execute peer requests on")
+    psrv.add_argument("--max-daily-runs", type=int, default=100, help="Per-peer UTC daily run limit")
+    psrv.add_argument("--max-rpm", type=int, default=12, help="Per-peer requests-per-minute limit")
+    psrv.add_argument("--peers-file", default=None, help="Path to peers.json (default ~/.config/agent-offload/peers.json)")
+
     ptrust = sub.add_parser(
         "trust-repo",
         help="Pin or inspect per-file SHA-256 hashes for project scenes in <repo>/.agent-offload/scenes/",
@@ -1552,6 +1566,39 @@ def _cli() -> int:
                 load_user_config(), session_key=args.session_id, cwd=args.cwd or os.getcwd(), budget_path=bpath
             )
             print(_budget.format_budget_report(summary, as_json=args.json, lang=lang))
+            return 0
+        if args.cmd == "serve":
+            import peer_offload as _po
+
+            allowed_sc = tuple(s.strip().lower() for s in str(args.allow_scene or "").split(",") if s.strip())
+            srv = _po.create_peer_server(
+                run_offload_fn=run_offload,
+                host=args.host,
+                port=args.port,
+                lan=bool(args.lan),
+                tls_cert=args.tls_cert,
+                tls_key=args.tls_key,
+                allow_insecure_lan=bool(args.allow_insecure_lan),
+                allowed_scenes=allowed_sc,
+                allow_l2_patch=bool(args.allow_l2_patch),
+                local_backend=args.backend,
+                max_daily_runs=int(args.max_daily_runs),
+                max_rpm=int(args.max_rpm),
+                peers_file=pathlib.Path(args.peers_file).expanduser() if args.peers_file else None,
+            )
+            b_host, b_port = srv.server_address[:2]
+            scheme = "https" if args.tls_cert else "http"
+            print(
+                f"agent-offload peer server listening on {scheme}://{b_host}:{b_port} "
+                f"(scenes={','.join(allowed_sc)}, l2_patch={bool(args.allow_l2_patch)}; Ctrl+C to stop)",
+                flush=True,
+            )
+            try:
+                srv.serve_forever()
+            except KeyboardInterrupt:
+                print("\nPeer server stopped.", flush=True)
+            finally:
+                srv.server_close()
             return 0
         if args.cmd == "ui":
             import ui as _ui

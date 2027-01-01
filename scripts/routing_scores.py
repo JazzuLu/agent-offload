@@ -203,8 +203,17 @@ def make_target_key(
     *,
     group_id: str | None = None,
     plugin_id: str | None = None,
+    peer_id: str | None = None,
 ) -> str:
     b = (backend or "unknown").strip().lower() or "unknown"
+    if peer_id and str(peer_id).strip():
+        pid = re.sub(r"[^a-z0-9_-]", "_", str(peer_id).strip().lower())[:32] or "peer"
+        mslug = re.sub(r"[^a-z0-9._-]", "_", (model or "default").strip().lower())[:48] or "default"
+        return f"peer:{pid}/{mslug}"
+    if b.startswith("peer:"):
+        pid = re.sub(r"[^a-z0-9_-]", "_", b[5:].strip().lower())[:32] or "peer"
+        mslug = re.sub(r"[^a-z0-9._-]", "_", (model or "default").strip().lower())[:48] or "default"
+        return f"peer:{pid}/{mslug}"
     if plugin_id and str(plugin_id).strip():
         enc = encode_plugin_target_id(str(plugin_id))
         tgt = re.sub(r"[^a-zA-Z0-9._-]", "_", (model or "default").strip().lower())[:64] or "default"

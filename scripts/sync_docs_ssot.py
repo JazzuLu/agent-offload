@@ -852,7 +852,8 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py setup` | Scan installed CLIs, bind cheap worker/fast models, emit snippets | `-i` / `--interactive`, `--bind <backend>=<model>`, `--write`, `--smoke`, `--json` |
 | `offload.py doctor` | Run full environment, PATH/nvm, permissions, hook & MCP self-check | `--cwd <dir>`, `--no-mcp`, `--lang en\|zh`, `--json` |
 | `offload.py discover` | List detected local backends and available built-in/custom scenes | `--cwd <dir>`, `--lang en\|zh`, `--json` |
-| `offload.py ui` | Open zero-dependency loopback audit & savings dashboard (default `http://127.0.0.1:8765`, on-demand, `Ctrl+C` to stop) | `--host <127.0.0.1\|localhost\|::1>`, `--port 8765`, `--cwd <dir>`, `--no-open` |
+| `offload.py ui` | Open zero-dependency audit & savings dashboard (loopback `http://127.0.0.1:8765` by default; opt-in `--lan`/`--tls-cert`/`--public-url` dual-mode) | `[start\|stop\|status\|on\|off\|rotate-key]`, `--host`, `--port 8765`, `--lan`, `--tls-cert`, `--tls-key`, `--public-url`, `--trust-proxy`, `--allow-host`, `--cwd <dir>`, `--no-open` |
+| `offload.py serve` | Run opt-in remote CLI peer offload server (L1 stateless read / opt-in L2 scoped patch, zero exported credentials) | `--host`, `--port 8766`, `--lan`, `--tls-cert`, `--tls-key`, `--allow-scene`, `--allow-l2-patch`, `--backend`, `--max-daily-runs`, `--max-rpm`, `--peers-file` |
 | `offload.py stats` | Show token savings, KV-cache hit rate & scene attribution funnel | `--today` / `--7d` / `--all`, `--breakdown`, `--lang en\|zh`, `--json` |
 | `offload.py budget` | View or reset cross-CLI daily/session spend ledger (`budget.json`) | `--cwd <dir>`, `--session-id <id>`, `--reset today\|daily\|session\|all`, `--json` |
 | `offload.py policy` | Manage standalone `PreToolUse` guard profile (`balanced` / `prose` / `bypass` / `permissive-read`) | `show`, `set [workspace] --profile <p> [--default] [--dispatch-mode external\|native\|hybrid]`, `clear [workspace\|--default]` |
@@ -909,7 +910,8 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py setup` | 并行扫描本机 CLI、区分便宜/旗舰模型并写入配置与接入片段 | `-i` / `--interactive`、`--bind <backend>=<model>`、`--write`、`--smoke`、`--json` |
 | `offload.py doctor` | 一键体检 Python、PATH/nvm、权限、Hook 与 MCP 启动状态 | `--cwd <dir>`、`--no-mcp`、`--lang en\|zh`、`--json` |
 | `offload.py discover` | 列出本机可用后端与内置/自定义场景 | `--cwd <dir>`、`--lang en\|zh`、`--json` |
-| `offload.py ui` | 按需打开零依赖本地审计与省钱面板（默认 `http://127.0.0.1:8765`，仅监听本机回环，`Ctrl+C` 停止） | `--host <127.0.0.1\|localhost\|::1>`、`--port 8765`、`--cwd <dir>`、`--no-open` |
+| `offload.py ui` | 打开零依赖审计与配置看板（默认本机 `http://127.0.0.1:8765`；支持显式开启 `--lan`/`--tls-cert`/`--public-url` 双模权限门禁） | `[start\|stop\|status\|on\|off\|rotate-key]`、`--host`、`--port 8765`、`--lan`、`--tls-cert`、`--tls-key`、`--public-url`、`--trust-proxy`、`--allow-host`、`--cwd <dir>`、`--no-open` |
+| `offload.py serve` | 启动可选的远程对等 CLI 卸载服务端（L1 无状态只读 / 可选 L2 限域补丁，绝不导出账号与凭据） | `--host`、`--port 8766`、`--lan`、`--tls-cert`、`--tls-key`、`--allow-scene`、`--allow-l2-patch`、`--backend`、`--max-daily-runs`、`--max-rpm`、`--peers-file` |
 | `offload.py stats` | 统计省流 Token、KV 命中率与场景归因漏斗 | `--today` / `--7d` / `--all`、`--breakdown`、`--lang en\|zh`、`--json` |
 | `offload.py budget` | 查看或重置跨 CLI 每日/单会话消费账本（`budget.json`） | `--cwd <dir>`、`--session-id <id>`、`--reset today\|daily\|session\|all`、`--json` |
 | `offload.py policy` | 管理独立 `PreToolUse` 护栏策略（`balanced` / `prose` / `bypass` / `permissive-read`） | `show`、`set [workspace] --profile <p> [--default] [--dispatch-mode external\|native\|hybrid]`、`clear [workspace\|--default]` |

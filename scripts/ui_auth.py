@@ -121,6 +121,7 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/update/prefs"): "local_only",
     ("POST", "/api/optimize/policy"): "local_only",
     ("POST", "/api/optimize/tombstone/clear"): "local_only",
+    ("POST", "/api/peers/probe"): "local_only",
     # Tier C0: CLI-only ALWAYS
     ("POST", "/api/plugins/install"): "cli_only",
     ("POST", "/api/plugins/add"): "cli_only",
@@ -146,6 +147,7 @@ LOCKED_REMOTE_ACTION_GROUPS: tuple[str, ...] = (
     "optimize_policy",
     "optimize_tombstone_clear",
     "optimize_force_rollback",
+    "peers_probe",
     "trace_read",
 )
 

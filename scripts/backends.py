@@ -944,6 +944,30 @@ def detect_backend(name: str) -> BackendInfo:
             default_fast_model=_cfg_model("acp", "fast"),
             notes=note,
         )
+    if key == "remote" or key.startswith("peer:"):
+        import peer_offload as _po
+
+        peers = _po.get_remote_peers(load_user_config())
+        if key.startswith("peer:"):
+            pid = key[5:].strip().lower()
+            pcfg = peers.get(pid)
+            avail = pcfg is not None
+            def_m = (pcfg.get("default_model") or pid) if pcfg else None
+        else:
+            avail = bool(peers)
+            first_p = next(iter(peers.values()), None)
+            def_m = (first_p.get("default_model") or first_p.get("id")) if first_p else None
+        return BackendInfo(
+            name="remote",
+            available=avail,
+            binary="remote-peer" if avail else None,
+            supports_runtime_guard=True,
+            supports_resume=False,
+            supports_json_telemetry=True,
+            default_worker_model=def_m,
+            default_fast_model=def_m,
+            notes="Bidirectional remote CLI peer offload (`offload.py serve` + `peer:<id>`); zero exported credentials.",
+        )
     if key == "custom":
         tmpl = os.environ.get("OFFLOAD_CUSTOM_CMD", "").strip()
         if not tmpl:
@@ -1005,6 +1029,16 @@ def resolve_transport_dispatch(backend_name: str, *, config_dir: str | pathlib.P
     Tier-2 ``stdio-rpc`` connectors are recognized but refused until the M3
     ``plugin_rpc`` runtime (v2.1.0).
     """
+    raw_bn = str(backend_name or "").strip().lower()
+    if raw_bn == "remote" or raw_bn.startswith("peer:"):
+        return {
+            "kind": "remote_peer",
+            "backend": "remote",
+            "peer_id": raw_bn[5:].strip() if raw_bn.startswith("peer:") else "",
+            "plugin_id": None,
+            "transport_type": "remote-peer",
+            "manifest": None,
+        }
     resolved = plugin_registry.resolve_connector_target(backend_name, config_dir=config_dir)
     kind = str(resolved.get("kind") or "")
     plugin_id = resolved.get("plugin_id")

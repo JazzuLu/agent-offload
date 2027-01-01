@@ -39,6 +39,7 @@ LEAF_MODULES = frozenset({
     "host_compiler.py",
     "i18n.py",
     "job_store.py",
+    "peer_offload.py",
     "platform_io.py",
     "plugin_devkit.py",
     "sync_ratings.py",
@@ -228,8 +229,12 @@ class ArchitectureGateTests(unittest.TestCase):
             if mod in sibling_mods and mod not in allowed_local:
                 violations.append(f"scripts/ui_auth.py:{lineno} imports disallowed sibling '{mod}'")
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
-            if mod in ("ui", "ui_auth", "ui_control", "ui_snapshot", "ui_template", "ui_workbench"):
+            if mod in ("ui", "ui_auth", "ui_control", "ui_snapshot", "ui_template", "ui_workbench", "peer_offload", "ui_polish"):
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}'")
+        allowed_peer = {"api_client", "backends", "catalog", "platform_io", "ui_auth"}
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "peer_offload.py"):
+            if mod in sibling_mods and mod not in allowed_peer:
+                violations.append(f"scripts/peer_offload.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_plugin_registry_strict_leaf_and_pre_tool_guard_ast_ban(self) -> None:
