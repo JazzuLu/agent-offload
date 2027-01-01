@@ -755,6 +755,13 @@ I18N: dict[str, dict[str, str]] = {
         "update.unsnoozeBtn": "Unsnooze",
         "update.snoozedToast": "Snoozed update notice for v{ver}.",
         "update.unsnoozedToast": "Update snooze cleared.",
+        "anom.suspected_network_or_gateway": "Suspected Network / Gateway",
+        "anom.suspected_account_or_quota": "Suspected Account / Quota",
+        "anom.suspected_model_substitution": "Suspected Model Drift",
+        "anom.suspected_upstream_degradation": "Suspected Degradation",
+        "anom.task_capability_mismatch": "Task Capability Mismatch",
+        "anom.conf.high": "High",
+        "anom.conf.medium": "Medium",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1486,6 +1493,13 @@ I18N: dict[str, dict[str, str]] = {
         "update.unsnoozeBtn": "恢复提醒",
         "update.snoozedToast": "已暂缓 v{ver} 更新提醒。",
         "update.unsnoozedToast": "已清除更新暂缓状态。",
+        "anom.suspected_network_or_gateway": "疑似网络/网关故障",
+        "anom.suspected_account_or_quota": "疑似账号/额度限流",
+        "anom.suspected_model_substitution": "疑似上游换模/漂移",
+        "anom.suspected_upstream_degradation": "疑似上游质量下降",
+        "anom.task_capability_mismatch": "疑似任务超纲",
+        "anom.conf.high": "高置信",
+        "anom.conf.medium": "中置信",
     },
 }
 
@@ -5339,9 +5353,19 @@ function renderVerdictHero(force) {
   }
   host.appendChild(top);
 
-  // Compact causal issue & active-job chips (only when non-empty)
-  if (issues.length || activeJobs.length) {
+  // Compact causal issue, anomaly attribution & active-job chips (only when non-empty)
+  const anomalies = Array.isArray(snap && snap.anomalies) ? snap.anomalies : [];
+  if (issues.length || anomalies.length || activeJobs.length) {
     const chips = _el('div', 'verdict-chips');
+    anomalies.slice(0, 3).forEach(function (an) {
+      const mKey = 'anom.' + String(an.marker || '');
+      const cKey = 'anom.conf.' + String(an.confidence || 'medium');
+      const aChip = _el('span', 'pill st-partial_timeout', t(mKey) + ' · ' + t(cKey));
+      const sumTxt = (lang === 'zh' ? an.summary_zh : an.summary_en) || '';
+      const nextTxt = (lang === 'zh' ? an.suggested_next_step_zh : an.suggested_next_step_en) || '';
+      aChip.title = sumTxt + (nextTxt ? (' — ' + nextTxt) : '');
+      chips.appendChild(aChip);
+    });
     issues.slice(0, 4).forEach(function (iss) {
       if (iss.kind === 'leak_blocked') {
         chips.appendChild(_el('span', 'pill band-degraded', t('models.leakBlocked') + ': ' + iss.target));
@@ -5959,6 +5983,14 @@ function renderModelsTab(force) {
       } else if (r.contract_fit === 'tight') {
         stWrap.appendChild(_el('span', 'pill', t('slo.contract.tight')));
       }
+      if (r.anomaly && r.anomaly.marker) {
+        const an = r.anomaly;
+        const aPill = _el('span', 'pill st-partial_timeout', t('anom.' + String(an.marker)) + ' (' + t('anom.conf.' + String(an.confidence || 'medium')) + ')');
+        const sumTxt = (lang === 'zh' ? an.summary_zh : an.summary_en) || '';
+        const nextTxt = (lang === 'zh' ? an.suggested_next_step_zh : an.suggested_next_step_en) || '';
+        aPill.title = sumTxt + (nextTxt ? (' — ' + nextTxt) : '');
+        stWrap.appendChild(aPill);
+      }
       tdSt.appendChild(stWrap);
       tr.appendChild(tdSt);
 
@@ -6448,6 +6480,10 @@ function renderAccessContext() {
   if (logoutBtn) {
     logoutBtn.style.display = isRemote ? 'inline-flex' : 'none';
   }
+  const verBadge = document.querySelector('.sidebar-brand-meta .ver-badge');
+  if (verBadge) {
+    verBadge.textContent = isRemote ? (t('ctx.remote')) : t('app.badge');
+  }
 }
 
 function renderRemoteAccess(force) {
@@ -6685,7 +6721,7 @@ function renderDoctorPanel(force) {
     list.style.flexDirection = 'column';
     list.style.gap = '6px';
     doctorData.checks.forEach(function (ck) {
-      const st = String(ck.status || 'pass');
+      const st = String(ck.status || 'pass').toLowerCase();
       const row = _el('div', 'pool-row');
       row.style.display = 'flex';
       row.style.alignItems = 'flex-start';
@@ -6775,7 +6811,7 @@ async function snoozeUpdateUi(version, clearFlag, btnEl) {
 function _boundCheapTargetsForPg() {
   const out = [];
   const seen = {};
-  const pools = (snap && snap.pools) || {};
+  const pools = (snap && (snap.role_pool || snap.pools)) || {};
   ['fast', 'worker', 'review_pool'].forEach(function (rk) {
     (pools[rk] || []).forEach(function (ent) {
       const id = ent.group_id ? ('group:' + ent.group_id) : ((ent.backend && ent.model) ? (ent.backend + ':' + ent.model) : '');

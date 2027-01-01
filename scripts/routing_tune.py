@@ -184,6 +184,11 @@ def build_inventory(
         for role in ("worker", "fast", "review_pool")
     }
 
+    import routing_attribution as _ra
+
+    raw_anoms = _ra.analyze_anomalies(user_config=user_cfg, state_dir=state_dir)
+    safe_anoms = [_ra.sanitize_anomaly_for_remote(a) for a in raw_anoms]
+
     return {
         "schema_version": INVENTORY_SCHEMA_VERSION,
         "generated_at": now_iso or _utc_iso(),
@@ -203,6 +208,7 @@ def build_inventory(
         "fallback": role_pool.get_fallback_config(user_cfg),
         "empirical_scores": routing_scores.list_scores(state_dir=state_dir, user_config=user_cfg),
         "fallback_readiness_warnings": role_pool.audit_fallback_readiness(user_cfg, state_dir=state_dir),
+        "anomalies": safe_anoms,
         "unmigrated_group_bindings": role_pool.detect_unmigrated_group_aliases(user_cfg),
         "price_cache_status": _get_price_cache_status_safe(state_dir),
         "high_price_warnings": _collect_high_price_warnings(user_cfg, state_dir=state_dir),

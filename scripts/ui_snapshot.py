@@ -879,6 +879,8 @@ def collect_dashboard_snapshot(
         row["resolved_model_observable"] = obs_by_tk.get(gtk)
         rg_rows.append(row)
     fb_warnings = role_pool.audit_fallback_readiness(cfg, state_dir=sdir)
+    import routing_attribution as _ra
+
     slo_rows = routing_slos.compute_slo_rows(
         user_config=cfg,
         pools=pools,
@@ -886,11 +888,43 @@ def collect_dashboard_snapshot(
         events=raw_events,
         feedback_map=feedback_applied,
     )
+    anomalies = _ra.analyze_anomalies(
+        user_config=cfg,
+        pools=pools,
+        state_dir=sdir,
+        events=raw_events,
+        feedback_map=feedback_applied,
+        slo_rows=slo_rows,
+    )
+    # Attach highest-priority matching anomaly summary onto each SLO row
+    for _row in slo_rows:
+        _rtk = str(_row.get("target_key") or "")
+        _rsc = str(_row.get("scene") or "")
+        matched_a = next(
+            (
+                a
+                for a in anomalies
+                if _rtk in (a.get("target_keys") or [])
+                and (not a.get("scenes") or _rsc in (a.get("scenes") or []))
+            ),
+            None,
+        )
+        if matched_a is not None:
+            _row["anomaly"] = {
+                "marker": matched_a.get("marker"),
+                "confidence": matched_a.get("confidence"),
+                "summary_en": matched_a.get("summary_en"),
+                "summary_zh": matched_a.get("summary_zh"),
+                "suggested_next_step_en": matched_a.get("suggested_next_step_en"),
+                "suggested_next_step_zh": matched_a.get("suggested_next_step_zh"),
+                "optimizer_gate": matched_a.get("optimizer_gate"),
+            }
     opt_plan = ui_control.compute_optimize_plan(
         cwd=cwd,
         state_dir=sdir,
         config_path=cfg_path,
         slo_rows=slo_rows,
+        anomalies=anomalies,
     )
     opt_history = ui_control.get_optimization_history_from_ui(
         limit=30,
@@ -927,6 +961,7 @@ def collect_dashboard_snapshot(
         "route_groups": rg_rows,
         "scores": scores_rows,
         "slo_rows": slo_rows,
+        "anomalies": anomalies,
         "routing_pins": opt_plan.get("routing_pins") or {},
         "optimization_history": opt_history,
         "feedback_applied": feedback_applied,

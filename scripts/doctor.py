@@ -831,6 +831,50 @@ def check_price_cache_status(state_dir: pathlib.Path | None = None) -> dict[str,
     )
 
 
+def check_upstream_anomalies(
+    *,
+    config: dict[str, Any] | None = None,
+    state_dir: pathlib.Path | None = None,
+    events: list[dict[str, Any]] | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Run cold-path upstream anomaly attribution diagnostics (#278)."""
+    import routing_attribution
+
+    cfg = config if isinstance(config, dict) else backends.load_user_config()
+    sdir = state_dir if state_dir is not None else _live_state_dir()
+    anoms = routing_attribution.analyze_anomalies(
+        user_config=cfg,
+        state_dir=sdir,
+        events=events,
+        now=now,
+    )
+    if not anoms:
+        return _check(
+            "upstream_anomalies",
+            "Upstream anomaly attribution",
+            "PASS",
+            "No correlated network/quota/degradation/drift anomalies detected in recent local telemetry.",
+        )
+    safe_anoms = [routing_attribution.sanitize_anomaly_for_remote(a) for a in anoms]
+    parts = [
+        f"{a.get('marker')} ({a.get('confidence')}): {a.get('summary_en')}"
+        for a in safe_anoms[:3]
+    ]
+    fix = "; ".join(
+        str(a.get("suggested_next_step_en") or "")
+        for a in safe_anoms[:2]
+        if a.get("suggested_next_step_en")
+    )
+    return _check(
+        "upstream_anomalies",
+        "Upstream anomaly attribution",
+        "WARN",
+        " | ".join(parts),
+        fix or "Inspect Models → 4-Channel SLO Health or run `offload.py optimize --plan`.",
+    )
+
+
 def run_doctor(
     *,
     cwd: str | None = None,
@@ -843,6 +887,7 @@ def run_doctor(
         check_backends_and_role_pool(),
         check_fallback_readiness(),
         check_degraded_routing_scores(),
+        check_upstream_anomalies(),
         check_price_cache_status(),
         check_config_and_state_perms(),
         (

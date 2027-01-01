@@ -380,7 +380,8 @@ class TestV13HandoffAndDoctor(unittest.TestCase):
         # Full run_doctor + formatted report
         rep = doctor.run_doctor(cwd=str(self.repo_a), mcp_self_test=True, timeout=5.0)
         self.assertIn("counts", rep)
-        self.assertEqual(len(rep["checks"]), 11)
+        self.assertEqual(len(rep["checks"]), 12)
+        self.assertIn("upstream_anomalies", {c["id"] for c in rep["checks"]})
         rendered = doctor.format_doctor_report(rep)
         self.assertIn("# agent-offload Doctor", rendered)
         self.assertIn("MCP boot self-test", rendered)

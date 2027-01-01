@@ -46,6 +46,7 @@ LEAF_MODULES = frozenset({
     "plugin_rpc.py",
     "prompt_cache.py",
     "role_pool.py",
+    "routing_attribution.py",
     "routing_health.py",
     "routing_optimizer.py",
     "routing_scores.py",
@@ -174,6 +175,14 @@ class ArchitectureGateTests(unittest.TestCase):
             "i18n",
             "platform_io",
             "role_pool",
+            "routing_attribution",
+            "routing_health",
+            "routing_scores",
+            "routing_slos",
+        }
+        allowed_attribution = {
+            "catalog",
+            "role_pool",
             "routing_health",
             "routing_scores",
             "routing_slos",
@@ -189,9 +198,15 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_optimizer.py"):
             if mod in sibling_mods and mod not in allowed_optimizer:
                 violations.append(f"scripts/routing_optimizer.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "routing_attribution.py"):
+            if mod in sibling_mods and mod not in allowed_attribution:
+                violations.append(f"scripts/routing_attribution.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "audit.py"):
+            if mod == "routing_attribution":
+                violations.append(f"scripts/audit.py:{lineno} MUST NOT import 'routing_attribution'")
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
-            if mod == "routing_optimizer":
-                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'routing_optimizer'")
+            if mod in ("routing_optimizer", "routing_attribution"):
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_prompt_cache_strict_leaf_import_allowlist(self) -> None:
