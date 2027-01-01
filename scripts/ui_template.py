@@ -734,6 +734,27 @@ I18N: dict[str, dict[str, str]] = {
         "wb.sessionTok": "Session Token Cap (blank = none)",
         "wb.warnRatio": "Warn Ratio (0.10–0.99)",
         "wb.envOverride": "ENV override active",
+        "doc.title": "System Health (Doctor)",
+        "doc.runBtn": "Run Check",
+        "doc.running": "Checking…",
+        "doc.pass": "Pass",
+        "doc.warn": "Warn",
+        "doc.fail": "Fail",
+        "doc.empty": "Click Run Check to inspect local environment health.",
+        "jobs.resumePlaceholder": "Type your clarification reply to resume this job…",
+        "jobs.resumeBtn": "Send & Resume",
+        "jobs.resuming": "Resuming…",
+        "jobs.resumeOk": "Resumed as child job {child}.",
+        "jobs.resumeEmpty": "Enter a reply before resuming.",
+        "plugins.billAll": "All Billing",
+        "plugins.trustAll": "All Trust",
+        "plugins.colRating": "Rating",
+        "plugins.rateLink": "View Community Ratings ↗",
+        "plugins.noRating": "No ratings",
+        "update.snoozeBtn": "Snooze v{ver}",
+        "update.unsnoozeBtn": "Unsnooze",
+        "update.snoozedToast": "Snoozed update notice for v{ver}.",
+        "update.unsnoozedToast": "Update snooze cleared.",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1444,6 +1465,27 @@ I18N: dict[str, dict[str, str]] = {
         "wb.sessionTok": "会话 Token 上限（留空不限）",
         "wb.warnRatio": "预警比例 (0.10–0.99)",
         "wb.envOverride": "环境变量优先覆盖中",
+        "doc.title": "环境体检面板 (Doctor)",
+        "doc.runBtn": "立即体检",
+        "doc.running": "检测中…",
+        "doc.pass": "通过",
+        "doc.warn": "提醒",
+        "doc.fail": "异常",
+        "doc.empty": "点击「立即体检」检测本机环境与护栏健康度。",
+        "jobs.resumePlaceholder": "输入补充说明以直接续跑该任务…",
+        "jobs.resumeBtn": "发送并续跑",
+        "jobs.resuming": "续跑中…",
+        "jobs.resumeOk": "已派发续跑子任务 {child}。",
+        "jobs.resumeEmpty": "请先输入回复内容再续跑。",
+        "plugins.billAll": "全部计费",
+        "plugins.trustAll": "全部信任级",
+        "plugins.colRating": "社区评分",
+        "plugins.rateLink": "查看社区评分讨论 ↗",
+        "plugins.noRating": "暂无评分",
+        "update.snoozeBtn": "暂缓提醒 v{ver}",
+        "update.unsnoozeBtn": "恢复提醒",
+        "update.snoozedToast": "已暂缓 v{ver} 更新提醒。",
+        "update.unsnoozedToast": "已清除更新暂缓状态。",
     },
 }
 
@@ -2031,6 +2073,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <symbol id="ico-sidebar" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="9" y1="3" x2="9" y2="21"/></symbol>
   <symbol id="ico-lock" viewBox="0 0 24 24"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></symbol>
   <symbol id="ico-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></symbol>
+  <symbol id="ico-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
 </svg>
 <div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
 <aside id="detail-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" aria-hidden="true">
@@ -2348,6 +2391,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
         <input id="plugins-search" type="search" data-i18n-placeholder="plugins.searchPlaceholder" placeholder="Search plugins…" />
       </span>
       <div id="pluginKindChips" class="chip-bar" role="group" aria-label="Plugin categories"></div>
+      <div id="pluginBillingChips" class="chip-bar" role="group" aria-label="Plugin billing"></div>
+      <div id="pluginTrustChips" class="chip-bar" role="group" aria-label="Plugin trust tier"></div>
     </div>
     <div id="pluginsBanner" class="plugin-banner"></div>
     <div id="pluginsError" class="plugin-err" style="display:none;"></div>
@@ -2390,6 +2435,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       </div>
       <div id="uiServiceBody"></div>
       <div id="remoteAccessBody"></div>
+      <div id="doctorBody"></div>
       <div id="backendsConfigBody"></div>
       <div id="guardPolicyBody"></div>
       <div id="guardrailsConfigBody"></div>
@@ -2781,6 +2827,7 @@ function renderAll(force) {
   renderAccessContext();
   renderUiService(force);
   renderRemoteAccess(force);
+  renderDoctorPanel(force);
   renderWorkbench(force);
   renderUpdatePolicy(force);
   renderOptPolicy(force);
@@ -3165,6 +3212,26 @@ function _buildNeedsInputPauseCard(job) {
       card.appendChild(row);
     }
     if (!exp.expired && !resumedBy) {
+      const replyBox = _el('div', 'controls');
+      replyBox.style.marginTop = '8px';
+      replyBox.style.alignItems = 'flex-end';
+      const ta = _el('textarea', '');
+      ta.className = 'pause-reply-input';
+      ta.rows = 2;
+      ta.maxLength = 4000;
+      ta.placeholder = t('jobs.resumePlaceholder');
+      ta.dataset.jobId = jobId;
+      if (choices.length) ta.value = String(choices[0]);
+      ta.style.flex = '1';
+      ta.style.minWidth = '200px';
+      replyBox.appendChild(ta);
+      const sendBtn = _el('button', 'primary btn-sm', t('jobs.resumeBtn'));
+      sendBtn.type = 'button';
+      sendBtn.dataset.act = 'resume-job';
+      sendBtn.dataset.jobId = jobId;
+      replyBox.appendChild(sendBtn);
+      card.appendChild(replyBox);
+
       const cmdRow = _el('div', 'pause-cmd-row');
       cmdRow.appendChild(_el('code', 'pause-cmd', defaultCmd));
       const copyBtn = _el('button', 'btn-sm', t('jobs.pause.copyCmd'));
@@ -4080,6 +4147,10 @@ function renderPluginDrawer(box, p) {
     [t('plugins.field.sha256'), p.tree_sha256 || 'builtin'],
   ];
   if (p.health_detail) pairs.push([t('plugins.field.detail'), p.health_detail]);
+  const rat = (p && p.ratings) || {};
+  if (rat.average != null && Number(rat.count || 0) > 0) {
+    pairs.push([t('plugins.colRating'), Number(rat.average).toFixed(1) + ' (' + Number(rat.count) + ')']);
+  }
   pairs.forEach(function (pair) {
     const row = _el('div', 'kv');
     row.appendChild(_el('div', 'k', pair[0]));
@@ -4109,6 +4180,15 @@ function renderPluginDrawer(box, p) {
   box.appendChild(_el('div', 'muted', t('plugins.drawerCliNote')));
   const cliLines = [p.cli_manage_cmd || ('offload.py plugin info ' + p.id)];
   if (p.cli_remove_cmd) cliLines.push(p.cli_remove_cmd, p.cli_remove_cmd + ' --purge-data');
+  if (rat.ratings_ref && String(rat.ratings_ref).startsWith('https://github.com/')) {
+    const rLink = _el('a', 'ext-link', t('plugins.rateLink'));
+    rLink.href = String(rat.ratings_ref);
+    rLink.target = '_blank';
+    rLink.rel = 'noopener noreferrer';
+    rLink.style.display = 'inline-block';
+    rLink.style.marginBottom = '10px';
+    box.appendChild(rLink);
+  }
   const cb = _el('div', 'code-box');
   const ch = _el('div', 'code-box-head');
   ch.appendChild(_el('span', 'mono', 'CLI'));
@@ -4285,6 +4365,7 @@ function _buildPluginTable(items, tableId) {
   hr.appendChild(_sortThEl(tableId, 'name', t('plugins.colName')));
   hr.appendChild(_sortThEl(tableId, 'status', t('plugins.colToggle')));
   hr.appendChild(_sortThEl(tableId, 'health', t('plugins.colHealth')));
+  hr.appendChild(_el('th', '', t('plugins.colRating')));
   hr.appendChild(_el('th', '', t('plugins.colActions')));
   thead.appendChild(hr);
   tbl.appendChild(thead);
@@ -4300,7 +4381,7 @@ function _buildPluginTable(items, tableId) {
     idWrap.appendChild(glyph);
     const txtBox = _el('div', '');
     txtBox.appendChild(_el('div', '', _pluginDisplayName(p)));
-    txtBox.appendChild(_el('div', 'muted mono', (p.id || '-') + ' · ' + (p.kind || '-') + '/' + (p.subtype || '-')));
+    txtBox.appendChild(_el('div', 'muted mono', (p.id || '-') + ' · ' + (p.kind || '-') + '/' + (p.subtype || '-') + ' · ' + (p.billing_hint || 'local-free') + ' · ' + (p.trust_tier || 'read')));
     idWrap.appendChild(txtBox);
     tdName.appendChild(idWrap);
     tr.appendChild(tdName);
@@ -4315,6 +4396,21 @@ function _buildPluginTable(items, tableId) {
     if (p.health_detail) pill.title = String(p.health_detail);
     tdHealth.appendChild(pill);
     tr.appendChild(tdHealth);
+
+    const tdRat = _el('td');
+    const r = (p && p.ratings) || {};
+    if (r.average != null && Number(r.count || 0) > 0) {
+      const rSpan = _el('span', 'pill');
+      rSpan.style.display = 'inline-flex';
+      rSpan.style.alignItems = 'center';
+      rSpan.style.gap = '4px';
+      rSpan.appendChild(icoEl('star', 'ao-ico-sm'));
+      rSpan.appendChild(document.createTextNode(Number(r.average).toFixed(1) + ' (' + Number(r.count) + ')'));
+      tdRat.appendChild(rSpan);
+    } else {
+      tdRat.appendChild(_el('span', 'muted', '—'));
+    }
+    tr.appendChild(tdRat);
 
     const tdAct = _el('td');
     const ibtn = _el('button', 'btn-sm', t('plugins.inspect'));
@@ -4339,12 +4435,14 @@ function renderPlugins(force) {
 
   const q = (state.pluginsQ || '').toLowerCase();
   const kindF = state.pluginsKind || '';
+  const billF = state.pluginsBilling || '';
+  const trustF = state.pluginsTrust || '';
   const allRaw = Array.isArray(pc.plugins) ? pc.plugins : [];
 
   // Build Filter Chips with live counts (computed over search-filtered items)
   const searchMatched = allRaw.filter(function (p) {
     if (!q) return true;
-    const hay = [p.id, _pluginDisplayName(p), _pluginSummary(p), p.kind, p.subtype, p.origin].join(' ').toLowerCase();
+    const hay = [p.id, _pluginDisplayName(p), _pluginSummary(p), p.kind, p.subtype, p.origin, p.billing_hint, p.trust_tier].join(' ').toLowerCase();
     return hay.indexOf(q) >= 0;
   });
   const kindCounts = { '': searchMatched.length, connector: 0, role: 0, pack: 0, host: 0 };
@@ -4352,14 +4450,42 @@ function renderPlugins(force) {
     if (kindCounts[p.kind] != null) kindCounts[p.kind]++;
   });
 
-  const all = searchMatched.filter(function (p) { return !kindF || p.kind === kindF; });
+  const all = searchMatched.filter(function (p) {
+    if (kindF && p.kind !== kindF) return false;
+    if (billF && (p.billing_hint || 'local-free') !== billF) return false;
+    if (trustF && (p.trust_tier || 'read') !== trustF) return false;
+    return true;
+  });
   const externals = all.filter(function (p) { return p.origin !== 'builtin'; });
   const builtins = all.filter(function (p) { return p.origin === 'builtin'; });
   const totalPages = Math.max(1, Math.ceil(builtins.length / PAGE_SIZE));
   if (pages.plugins > totalPages) pages.plugins = totalPages;
   if (pages.plugins < 1) pages.plugins = 1;
 
-  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, p: pages.plugins, counts: kindCounts, rows: all.map(function (x) { return [x.id, x.enabled, x.health]; }) }) && !force) return;
+  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, bill: billF, trust: trustF, p: pages.plugins, counts: kindCounts, rows: all.map(function (x) { return [x.id, x.enabled, x.health]; }) }) && !force) return;
+
+  const billHost = document.getElementById('pluginBillingChips');
+  if (billHost) {
+    billHost.textContent = '';
+    [['', t('plugins.billAll')], ['local-free', 'local-free'], ['free-quota', 'free-quota'], ['subscription', 'subscription'], ['api', 'api']].forEach(function (pair) {
+      const chip = _el('button', 'chip-btn' + (billF === pair[0] ? ' active' : ''), pair[1]);
+      chip.type = 'button';
+      chip.dataset.act = 'set-plugin-billing';
+      chip.dataset.billing = pair[0];
+      billHost.appendChild(chip);
+    });
+  }
+  const trustHost = document.getElementById('pluginTrustChips');
+  if (trustHost) {
+    trustHost.textContent = '';
+    [['', t('plugins.trustAll')], ['read', 'read'], ['scoped-write', 'scoped-write'], ['external', 'external']].forEach(function (pair) {
+      const chip = _el('button', 'chip-btn' + (trustF === pair[0] ? ' active' : ''), pair[1]);
+      chip.type = 'button';
+      chip.dataset.act = 'set-plugin-trust';
+      chip.dataset.trust = pair[0];
+      trustHost.appendChild(chip);
+    });
+  }
 
   const chipsHost = document.getElementById('pluginKindChips');
   if (chipsHost) {
@@ -4588,12 +4714,27 @@ function renderUpdatePolicy(force) {
   cliLabel.appendChild(document.createTextNode(t('update.cliApplyNote') + ' '));
   cliLabel.appendChild(_el('code', 'inline-code', cliCmd));
   cliRow.appendChild(cliLabel);
+  const cliBtns = _el('div', 'controls');
+  if (upd.status === 'update_available' && upd.latest_version) {
+    const snzBtn = _el('button', 'btn-sm', t('update.snoozeBtn', { ver: upd.latest_version }));
+    snzBtn.type = 'button';
+    snzBtn.dataset.act = 'snooze-update';
+    snzBtn.dataset.version = String(upd.latest_version);
+    cliBtns.appendChild(snzBtn);
+  }
+  if (upd.status === 'snoozed') {
+    const unsBtn = _el('button', 'btn-sm', t('update.unsnoozeBtn'));
+    unsBtn.type = 'button';
+    unsBtn.dataset.act = 'unsnooze-update';
+    cliBtns.appendChild(unsBtn);
+  }
   const copyBtn = _el('button', 'btn-sm', t('plugins.copy'));
   copyBtn.type = 'button';
   copyBtn.dataset.act = 'copy-text';
   copyBtn.dataset.copyText = cliCmd;
   copyBtn.dataset.origLabel = t('plugins.copy');
-  cliRow.appendChild(copyBtn);
+  cliBtns.appendChild(copyBtn);
+  cliRow.appendChild(cliBtns);
   box.appendChild(cliRow);
 
   const msgEl = _el('div', 'upd-msg', '');
@@ -6483,6 +6624,153 @@ async function logoutRemoteUi() {
 let pgState = { targetA: '', targetB: '', prompt: '', running: false, results: [] };
 let wbData = null;
 let wbLoaded = false;
+let doctorData = null;
+let doctorLoading = false;
+
+async function loadDoctorReport(force) {
+  if (doctorLoading) return;
+  doctorLoading = true;
+  renderDoctorPanel(true);
+  try {
+    const res = await api('/api/doctor' + (force ? '?force=1' : ''));
+    if (res && typeof res === 'object' && Array.isArray(res.checks)) {
+      doctorData = res;
+    } else {
+      showToast((res && res.error) || 'Doctor check failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    doctorLoading = false;
+    renderDoctorPanel(true);
+  }
+}
+
+function renderDoctorPanel(force) {
+  const host = document.getElementById('doctorBody');
+  if (!host) return;
+  const sig = { lang: lang, loading: doctorLoading, data: doctorData };
+  if (!_changed('doctor_panel', sig) && !force) return;
+  host.textContent = '';
+  const card = _el('div', 'policy-card');
+  card.style.marginBottom = '14px';
+  const head = _el('div', 'card-head');
+  const h3 = _el('h3', '', t('doc.title'));
+  h3.style.margin = '0';
+  head.appendChild(h3);
+  const ctrls = _el('div', 'controls');
+  if (doctorData && doctorData.counts) {
+    const c = doctorData.counts;
+    ctrls.appendChild(_el('span', 'pill band-trusted', t('doc.pass') + ': ' + Number(c.pass || 0)));
+    if (Number(c.warn || 0) > 0) ctrls.appendChild(_el('span', 'pill st-partial_timeout', t('doc.warn') + ': ' + Number(c.warn || 0)));
+    if (Number(c.fail || 0) > 0) ctrls.appendChild(_el('span', 'pill band-degraded', t('doc.fail') + ': ' + Number(c.fail || 0)));
+  }
+  const runBtn = _el('button', 'btn-sm', doctorLoading ? t('doc.running') : t('doc.runBtn'));
+  runBtn.type = 'button';
+  runBtn.dataset.act = 'run-doctor';
+  runBtn.disabled = doctorLoading;
+  ctrls.appendChild(runBtn);
+  head.appendChild(ctrls);
+  card.appendChild(head);
+
+  if (!doctorData || !Array.isArray(doctorData.checks)) {
+    const empty = _el('div', 'muted', t('doc.empty'));
+    empty.style.fontSize = '12px';
+    empty.style.marginTop = '8px';
+    card.appendChild(empty);
+  } else {
+    const list = _el('div', '');
+    list.style.marginTop = '10px';
+    list.style.display = 'flex';
+    list.style.flexDirection = 'column';
+    list.style.gap = '6px';
+    doctorData.checks.forEach(function (ck) {
+      const st = String(ck.status || 'pass');
+      const row = _el('div', 'pool-row');
+      row.style.display = 'flex';
+      row.style.alignItems = 'flex-start';
+      row.style.gap = '8px';
+      const icoName = st === 'pass' ? 'check-circle' : (st === 'warn' ? 'alert' : 'x');
+      const icoSpan = _el('span', 'pill ' + (st === 'pass' ? 'band-trusted' : (st === 'warn' ? 'st-partial_timeout' : 'band-degraded')));
+      icoSpan.appendChild(icoEl(icoName, 'ao-ico-sm'));
+      row.appendChild(icoSpan);
+      const txt = _el('div', '');
+      txt.style.flex = '1';
+      txt.style.minWidth = '0';
+      txt.appendChild(_el('div', 'mono', String(ck.name || ck.id || '')));
+      if (ck.detail) {
+        const dEl = _el('div', 'muted', String(ck.detail));
+        dEl.style.fontSize = '12px';
+        txt.appendChild(dEl);
+      }
+      if (ck.fix && st !== 'pass') {
+        const fEl = _el('div', 'mono muted', String(ck.fix));
+        fEl.style.fontSize = '11px';
+        fEl.style.marginTop = '2px';
+        txt.appendChild(fEl);
+      }
+      row.appendChild(txt);
+      list.appendChild(row);
+    });
+    card.appendChild(list);
+  }
+  host.appendChild(card);
+}
+
+async function resumeClarificationJobUi(jobId, btnEl) {
+  if (!jobId) return;
+  const card = btnEl && btnEl.closest ? btnEl.closest(".pause-card") : null;
+  const ta = card ? card.querySelector('textarea.pause-reply-input') : null;
+  const text = ta ? ta.value.trim() : '';
+  if (!text) { showToast(t('jobs.resumeEmpty'), 'err'); return; }
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t('jobs.resuming'); }
+  try {
+    const res = await api('/api/jobs/' + encodeURIComponent(jobId) + '/resume', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ user_input: text })
+    });
+    if (res && res.ok) {
+      showToast(t('jobs.resumeOk', { child: res.job_id || '' }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && (res.message || res.error)) || 'Resume failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+async function snoozeUpdateUi(version, clearFlag, btnEl) {
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const res = await api('/api/update/snooze', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(clearFlag ? { clear: true } : { version: version })
+    });
+    if (res && res.ok) {
+      showToast(clearFlag ? t('update.unsnoozedToast') : t('update.snoozedToast', { ver: version }), 'ok');
+      if (snap && res.update) {
+        snap.update = res.update;
+        renderUpdateBadge();
+        renderUpdatePolicy(true);
+      } else {
+        await refresh(false);
+      }
+    } else {
+      showToast((res && (res.message || res.error)) || 'Snooze failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
 
 function _boundCheapTargetsForPg() {
   const out = [];
@@ -7145,7 +7433,13 @@ document.addEventListener('click', function (ev) {
   if (act === 'wb-save-policy-ws') { saveGuardPolicyUi('workspace', tEl); return; }
   if (act === 'wb-clear-policy') { clearGuardPolicyUi(tEl.dataset.wsPath, tEl); return; }
   if (act === 'wb-save-guardrails') { saveGuardrailsConfigUi(tEl); return; }
-  if (act === 'set-tab') { setMainTab(tEl.dataset.tab); if (tEl.dataset.tab === 'system') loadWorkbenchConfig(false); return; }
+  if (act === 'run-doctor') { loadDoctorReport(true); return; }
+  if (act === 'resume-job') { resumeClarificationJobUi(tEl.dataset.jobId, tEl); return; }
+  if (act === 'snooze-update') { snoozeUpdateUi(tEl.dataset.version, false, tEl); return; }
+  if (act === 'unsnooze-update') { snoozeUpdateUi('', true, tEl); return; }
+  if (act === 'set-plugin-billing') { state.pluginsBilling = tEl.dataset.billing || ''; pages.plugins = 1; renderPlugins(true); return; }
+  if (act === 'set-plugin-trust') { state.pluginsTrust = tEl.dataset.trust || ''; pages.plugins = 1; renderPlugins(true); return; }
+  if (act === 'set-tab') { setMainTab(tEl.dataset.tab); if (tEl.dataset.tab === 'system') { loadWorkbenchConfig(false); if (!doctorData) loadDoctorReport(false); } return; }
   if (act === 'set-win') { setWin(tEl.dataset.win); return; }
   if (act === 'refresh') { _clearSigs(); refresh(false); return; }
   if (act === 'toggle-theme') { toggleTheme(); return; }
