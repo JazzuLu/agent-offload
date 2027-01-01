@@ -31,13 +31,11 @@ reuses ``run_offload(...)`` and writes its own terminal state.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import pathlib
-import secrets
 import signal
-import subprocess
+import subprocess  # noqa: F401  # patched as jobs.subprocess.Popen in tests
 import sys
 import threading
 import time
@@ -46,37 +44,38 @@ from typing import Any
 
 import platform_io  # noqa: E402
 import job_store  # noqa: E402
-from job_store import (  # noqa: E402
-    ACTIVE_STATES,
-    HUMAN_APPROVAL_KINDS,
-    INPUT_REQUEST_KINDS,
-    JOB_STATES,
-    MAX_PARTIAL_CHARS,
-    NEEDS_BRAIN_MARKER,
-    STARTUP_GRACE_SEC,
-    TERMINAL_STATES,
-    JobError,
-    _atomic_write_json,
-    _cancel_flag_path,
-    _ensure_private_dir,
-    _job_lock,
-    _job_path,
-    _now,
-    _process_matches_job,
-    _public_view,
-    _read_job,
-    _read_proc_identity,
-    _self_heal,
-    _update_job,
-    _validate_job_id,
-    _within_startup_grace,
-    _write_job,
-    format_result,
-    format_status,
-    job_result,
-    job_status,
-    jobs_dir,
-    pid_alive,
+# Intentional re-exports consumed by ui.py, offload.py, mcp_server.py, and tests.
+from job_store import (  # noqa: E402, F401
+    ACTIVE_STATES as ACTIVE_STATES,
+    HUMAN_APPROVAL_KINDS as HUMAN_APPROVAL_KINDS,
+    INPUT_REQUEST_KINDS as INPUT_REQUEST_KINDS,
+    JOB_STATES as JOB_STATES,
+    MAX_PARTIAL_CHARS as MAX_PARTIAL_CHARS,
+    NEEDS_BRAIN_MARKER as NEEDS_BRAIN_MARKER,
+    STARTUP_GRACE_SEC as STARTUP_GRACE_SEC,
+    TERMINAL_STATES as TERMINAL_STATES,
+    JobError as JobError,
+    _atomic_write_json as _atomic_write_json,
+    _cancel_flag_path as _cancel_flag_path,
+    _ensure_private_dir as _ensure_private_dir,
+    _job_lock as _job_lock,
+    _job_path as _job_path,
+    _now as _now,
+    _process_matches_job as _process_matches_job,
+    _public_view as _public_view,
+    _read_job as _read_job,
+    _read_proc_identity as _read_proc_identity,
+    _self_heal as _self_heal,
+    _update_job as _update_job,
+    _validate_job_id as _validate_job_id,
+    _within_startup_grace as _within_startup_grace,
+    _write_job as _write_job,
+    format_result as format_result,
+    format_status as format_status,
+    job_result as job_result,
+    job_status as job_status,
+    jobs_dir as jobs_dir,
+    pid_alive as pid_alive,
 )
 from runner import (  # noqa: E402
     OffloadCancelledError,
