@@ -1133,12 +1133,33 @@ def create_dashboard_server(
                 if access_context == "remote":
                     import peer_offload as _po
                     import routing_attribution as _ra
+                    import ui_polish as _up
 
                     snap["snippets"] = {}
                     snap["peers"] = _po.collect_peers_ui_summary(
                         user_config=ui_control._load_config_at(cfg_path_override),
                         access_context="remote",
                     )
+                    snap["host_status"] = _up.collect_host_status(
+                        cwd=cwd,
+                        config_dir=config_dir,
+                        access_context="remote",
+                    )
+                    snap["storage_stats"] = _up.collect_storage_stats(
+                        state_dir=eff_state_dir,
+                        log_dir=log_dir,
+                        config_path=cfg_path_override,
+                        access_context="remote",
+                    )
+                    if isinstance(snap.get("council_runs"), list):
+                        snap["council_runs"] = ui_auth.redact_remote_payload(snap["council_runs"])
+                        for _cr in snap["council_runs"]:
+                            if isinstance(_cr, dict):
+                                if _cr.get("repo"):
+                                    _cr["repo"] = _up._short_hash(str(_cr["repo"]), "repo")
+                                for _cm in _cr.get("members") or []:
+                                    if isinstance(_cm, dict):
+                                        _cm["trace_name"] = ""
                     if isinstance(snap.get("anomalies"), list):
                         snap["anomalies"] = [_ra.sanitize_anomaly_for_remote(a) for a in snap["anomalies"]]
                     for _sr in snap.get("slo_rows") or []:
@@ -1211,6 +1232,20 @@ def create_dashboard_server(
                         policy_path=policy_path_override,
                     )
                     self._send_json_ctx(200, wb, access_context=access_context)
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/config/export":
+                try:
+                    import ui_polish as _up
+
+                    exp = _up.export_sanitized_config(
+                        config_path=cfg_path_override,
+                        policy_path=policy_path_override,
+                        access_context=access_context,
+                    )
+                    self._send_json_ctx(200, exp, access_context=access_context)
                 except Exception as exc:
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 return
@@ -2088,6 +2123,46 @@ def create_dashboard_server(
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 finally:
                     playground_sem.release()
+                return
+
+            if path == "/api/storage/cleanup":
+                try:
+                    import ui_polish as _up
+
+                    body = self._read_json_body()
+                    days_raw = body.get("older_than_days", 7)
+                    dry_raw = bool(body.get("dry_run", False))
+                    res = _up.cleanup_storage(
+                        state_dir=eff_state_dir,
+                        log_dir=log_dir,
+                        older_than_days=days_raw,
+                        dry_run=dry_raw,
+                    )
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/config/restore-backup":
+                try:
+                    import ui_polish as _up
+
+                    body = self._read_json_body()
+                    bname = str(body.get("backup_name") or "").strip()
+                    res = _up.restore_config_backup(
+                        bname,
+                        config_path=cfg_path_override,
+                        state_dir=eff_state_dir,
+                    )
+                    self._send_json(200, res)
+                except PermissionError as exc:
+                    self._send_json(403, {"ok": False, "error": "cli_only_mutation", "message": str(exc)})
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             self._send_json(404, {"ok": False, "error": "not_found"})

@@ -771,6 +771,79 @@ I18N: dict[str, dict[str, str]] = {
         "peers.l1Only": "L1 Read-Only",
         "peers.tokenSet": "Token Env Set",
         "peers.tokenMissing": "Token Env Missing",
+        "audit.viewCouncils": "Councils",
+        "council.empty": "No multi-family council runs recorded in this window yet. Run `offload.py run -s review-diff --council` to compare reviewers side-by-side.",
+        "council.colScene": "Scene / Committee",
+        "council.colAgreement": "Agreement",
+        "council.colFindings": "Findings (H/M/L)",
+        "council.colReviewers": "Reviewers",
+        "council.colCost": "Cost / Shielded",
+        "council.drawerTitle": "Council Visual Diff · {id}",
+        "council.consensus": "Consensus",
+        "council.divergent": "Divergent — Brain Adjudication Needed",
+        "council.diversityOk": "Verified Multi-Family",
+        "council.diversityWarn": "Diversity Notice",
+        "council.noExcerpt": "No severity excerpt captured.",
+        "hosts.title": "4-Host Live Status & init-host Builder",
+        "hosts.desc": "Read-only inspection of compiled native agents and guard hooks across supported hosts. Copy the generated CLI command to install or refresh.",
+        "hosts.statusOk": "Installed",
+        "hosts.statusDrift": "Drift Detected",
+        "hosts.statusMissing": "Not Installed",
+        "hosts.agentsCount": "{n} agents",
+        "hosts.hookProfile": "Hook",
+        "hosts.builderTitle": "Interactive init-host Command Builder",
+        "hosts.optHost": "Host",
+        "hosts.optHook": "Hook Profile",
+        "hosts.optModel": "Cheap Model (optional)",
+        "hosts.optPlan": "Include Plan (--include-plan)",
+        "hosts.optExec": "Include Exec (--include-exec)",
+        "hosts.optProjectRules": "Cursor Project Rules Path",
+        "storage.title": "Storage Hygiene, Export & Backup Restore",
+        "storage.desc": "Prune stale traces/sessions safely (active jobs and prompt-cache leases are always protected), download a sanitized config bundle, or restore a verified backup.",
+        "storage.traces": "Trace Logs",
+        "storage.sessions": "Job Sessions",
+        "storage.audit": "Audit Ledger",
+        "storage.cache": "Prompt Cache Leases",
+        "storage.activeProtected": "{n} active protected",
+        "storage.retention": "Older than",
+        "storage.days": "{d} days",
+        "storage.dryRunBtn": "Dry Run",
+        "storage.pruneBtn": "Prune Stale",
+        "storage.cleanupDone": "Removed {traces} traces and {sessions} sessions (freed {bytes}, protected {active} active jobs).",
+        "storage.cleanupDry": "Dry run: would remove {traces} traces and {sessions} sessions ({bytes}).",
+        "storage.exportBtn": "Download Sanitized Config",
+        "storage.exportDone": "Sanitized config exported ({ctx}).",
+        "storage.backupsTitle": "Verified Config Backups",
+        "storage.noBackups": "No config backups found yet.",
+        "storage.restoreBtn": "Restore",
+        "storage.restoreConfirm": "Confirm Restore",
+        "storage.restoreDone": "Restored from {name} (pre-restore backup saved, tx {tx}).",
+        "storage.remoteLocked": "Storage cleanup and backup restore are locked to localhost (127.0.0.1).",
+        "cmd.trigger": "Command Palette",
+        "cmd.placeholder": "Type a command or jump to a view…",
+        "cmd.empty": "No matching commands.",
+        "cmd.hint": "↑↓ navigate · Enter run · Esc close",
+        "cmd.goOverview": "Go to Overview",
+        "cmd.goActivity": "Go to Activity & Traces",
+        "cmd.goCouncils": "Go to Council Visual Diff",
+        "cmd.goModels": "Go to Models & Routing",
+        "cmd.goPlugins": "Go to Plugins Center",
+        "cmd.goSystem": "Go to System & Host Setup",
+        "cmd.openRoi": "Open Shareable ROI Card (SVG)",
+        "cmd.smartOpt": "Open Smart Optimize Plan",
+        "cmd.runDoctor": "Run System Doctor Check",
+        "cmd.exportCfg": "Download Sanitized Config JSON",
+        "cmd.toggleTheme": "Toggle Dark / Light Theme",
+        "cmd.toggleLang": "Switch Language (EN / 中文)",
+        "cmd.toggleExpert": "Toggle Models Expert Mode",
+        "cmd.refresh": "Refresh Dashboard Snapshot",
+        "roi.btn": "Share ROI Card",
+        "roi.drawerTitle": "Shareable Sanitized ROI Card (SVG)",
+        "roi.desc": "Zero-leak vector card (1200x630). Contains only aggregated window metrics — no repo names, local paths, gateway URLs, or user identifiers.",
+        "roi.copySvg": "Copy SVG",
+        "roi.downloadSvg": "Download SVG",
+        "roi.downloaded": "Downloaded agent-offload-roi.svg.",
+        "hint.cmdk": "Press Cmd/Ctrl+K for commands",
     },
     "zh": {
         "app.title": "agent-offload",
@@ -1518,6 +1591,79 @@ I18N: dict[str, dict[str, str]] = {
         "peers.l1Only": "L1 仅只读",
         "peers.tokenSet": "令牌变量已设",
         "peers.tokenMissing": "缺少令牌变量",
+        "audit.viewCouncils": "多模型评审",
+        "council.empty": "当前时间窗口内暂无多家族 Council 评审记录。可运行 `offload.py run -s review-diff --council` 生成并排对比。",
+        "council.colScene": "场景 / 委员会",
+        "council.colAgreement": "共识状态",
+        "council.colFindings": "发现数 (高/中/低)",
+        "council.colReviewers": "评审模型",
+        "council.colCost": "费用 / 屏蔽量",
+        "council.drawerTitle": "Council 并排对比 · {id}",
+        "council.consensus": "达成共识",
+        "council.divergent": "存在分歧 — 需主脑裁决",
+        "council.diversityOk": "已验证异构多家族",
+        "council.diversityWarn": "多样性提示",
+        "council.noExcerpt": "未记录严重级别摘要。",
+        "hosts.title": "4 宿主实时状态与 init-host 命令生成器",
+        "hosts.desc": "只读检查各支持宿主的原生子代理与安全钩子状态；复制下方生成的 CLI 命令即可在终端安装或刷新。",
+        "hosts.statusOk": "已安装",
+        "hosts.statusDrift": "检测到漂移",
+        "hosts.statusMissing": "未安装",
+        "hosts.agentsCount": "{n} 个代理",
+        "hosts.hookProfile": "钩子配置",
+        "hosts.builderTitle": "交互式 init-host 命令生成器",
+        "hosts.optHost": "目标宿主",
+        "hosts.optHook": "钩子模式",
+        "hosts.optModel": "低价模型（可选）",
+        "hosts.optPlan": "包含规划角色 (--include-plan)",
+        "hosts.optExec": "包含执行角色 (--include-exec)",
+        "hosts.optProjectRules": "Cursor 项目规则路径",
+        "storage.title": "存储清理、脱敏导出与安全备份恢复",
+        "storage.desc": "安全清理过期日志与历史会话（始终保护活跃/待恢复任务与缓存租约），支持下载脱敏配置包或恢复已校验备份。",
+        "storage.traces": "追踪日志",
+        "storage.sessions": "异步会话",
+        "storage.audit": "审计账本",
+        "storage.cache": "缓存租约",
+        "storage.activeProtected": "保护 {n} 个活跃任务",
+        "storage.retention": "清理早于",
+        "storage.days": "{d} 天",
+        "storage.dryRunBtn": "演练预览",
+        "storage.pruneBtn": "清理过期文件",
+        "storage.cleanupDone": "已清理 {traces} 个日志与 {sessions} 个会话（释放 {bytes}，保护 {active} 个活跃任务）。",
+        "storage.cleanupDry": "演练结果：预计清理 {traces} 个日志与 {sessions} 个会话（{bytes}）。",
+        "storage.exportBtn": "下载脱敏配置",
+        "storage.exportDone": "已导出脱敏配置（{ctx}）。",
+        "storage.backupsTitle": "已校验的配置备份",
+        "storage.noBackups": "暂无可恢复的配置备份。",
+        "storage.restoreBtn": "恢复",
+        "storage.restoreConfirm": "确认恢复",
+        "storage.restoreDone": "已从 {name} 恢复（已生成前置备份，事务 {tx}）。",
+        "storage.remoteLocked": "存储清理与备份恢复仅限本机（127.0.0.1）操作。",
+        "cmd.trigger": "命令面板",
+        "cmd.placeholder": "输入命令或快速跳转页面…",
+        "cmd.empty": "无匹配命令。",
+        "cmd.hint": "↑↓ 选择 · Enter 执行 · Esc 关闭",
+        "cmd.goOverview": "跳转到 概览",
+        "cmd.goActivity": "跳转到 任务与流水",
+        "cmd.goCouncils": "跳转到 Council 并排对比",
+        "cmd.goModels": "跳转到 模型与路由",
+        "cmd.goPlugins": "跳转到 插件中心",
+        "cmd.goSystem": "跳转到 系统与接入",
+        "cmd.openRoi": "打开脱敏 ROI 分享卡片 (SVG)",
+        "cmd.smartOpt": "打开智能调优方案",
+        "cmd.runDoctor": "运行系统自检 (Doctor)",
+        "cmd.exportCfg": "下载脱敏配置 JSON",
+        "cmd.toggleTheme": "切换 深色 / 浅色 主题",
+        "cmd.toggleLang": "切换界面语言 (EN / 中文)",
+        "cmd.toggleExpert": "切换模型专家模式",
+        "cmd.refresh": "刷新看板快照",
+        "roi.btn": "分享 ROI 卡片",
+        "roi.drawerTitle": "脱敏 ROI 分享卡片 (SVG)",
+        "roi.desc": "零泄漏矢量卡片（1200x630）。仅包含当前窗口汇总指标，不含仓库名、本地路径、内部网关地址或用户信息。",
+        "roi.copySvg": "复制 SVG",
+        "roi.downloadSvg": "下载 SVG",
+        "roi.downloaded": "已下载 agent-offload-roi.svg。",
+        "hint.cmdk": "按 Cmd/Ctrl+K 打开命令面板",
     },
 }
 
@@ -2078,6 +2224,25 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   .conflict-table th, .conflict-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
   .conflict-table td:first-child { white-space: nowrap; }
   .conflict-table th { color: var(--muted); font-weight: 500; }
+  .council-diff-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin-top: 10px; }
+  .council-col { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .council-excerpt { margin: 0; padding: 8px; border-radius: 8px; background: var(--panel); border: 1px solid var(--border); font-family: var(--mono); font-size: 11px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto; }
+  .host-status-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; margin-bottom: 12px; }
+  .host-card { background: var(--panel2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .storage-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(155px, 1fr)); gap: 8px; margin-bottom: 10px; }
+  .storage-stat { background: var(--panel2); border: 1px solid var(--border); border-radius: 9px; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+  .roi-preview-wrap { width: 100%; border-radius: 12px; overflow: hidden; border: 1px solid var(--border-strong); background: #06080d; margin: 10px 0; }
+  .roi-preview-wrap svg { display: block; width: 100%; height: auto; }
+  .cmd-overlay { position: fixed; inset: 0; z-index: 1200; background: rgba(4, 7, 13, 0.62); backdrop-filter: blur(4px); display: flex; align-items: flex-start; justify-content: center; padding: 12vh 14px 20px; }
+  .cmd-overlay.tab-hidden { display: none; }
+  .cmd-dialog { width: min(560px, 100%); background: var(--panel); border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55); overflow: hidden; display: flex; flex-direction: column; }
+  .cmd-input-row { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--border); }
+  .cmd-input-row input { flex: 1 1 auto; min-width: 0; border: none; background: transparent; color: var(--text); font-size: 14px; outline: none; }
+  .cmd-list { max-height: 320px; overflow-y: auto; padding: 6px; display: flex; flex-direction: column; gap: 2px; }
+  .cmd-item { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; text-align: left; padding: 9px 10px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--text); font-size: 13px; cursor: pointer; }
+  .cmd-item:hover, .cmd-item.is-active { background: var(--panel2); border-color: rgba(var(--accent-rgb), 0.35); }
+  .cmd-foot { display: flex; align-items: center; justify-content: space-between; padding: 8px 14px; border-top: 1px solid var(--border); font-size: 11px; color: var(--muted); }
+  .kbd-pill { font-family: var(--mono); font-size: 11px; padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border-strong); color: var(--muted); background: var(--panel2); }
 </style>
 </head>
 <body>
@@ -2108,6 +2273,19 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   <symbol id="ico-star" viewBox="0 0 24 24"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></symbol>
 </svg>
 <div id="drawer-backdrop" class="drawer-backdrop" data-act="close-drawer"></div>
+<div id="cmdPaletteOverlay" class="cmd-overlay tab-hidden" role="dialog" aria-modal="true" aria-label="Command Palette" data-act="close-cmd-palette">
+  <div class="cmd-dialog" data-stop-close="1">
+    <div class="cmd-input-row">
+      <input id="cmdPaletteInput" type="search" autocomplete="off" data-i18n-placeholder="cmd.placeholder" placeholder="Type a command or jump to a view…" />
+      <span class="kbd-pill">Esc</span>
+    </div>
+    <div id="cmdPaletteList" class="cmd-list" role="listbox"></div>
+    <div class="cmd-foot">
+      <span data-i18n="cmd.hint">↑↓ navigate · Enter run · Esc close</span>
+      <span class="kbd-pill">Cmd/Ctrl+K</span>
+    </div>
+  </div>
+</div>
 <aside id="detail-drawer" class="drawer" role="dialog" aria-modal="false" aria-labelledby="drawer-title" aria-hidden="true">
   <div class="drawer-head">
     <h2 id="drawer-title" data-i18n="drawer.title">Details</h2>
@@ -2173,6 +2351,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
             <button class="seg-btn" type="button" data-win="7d" data-act="set-win" data-i18n="header.7d">7d</button>
             <button class="seg-btn active" type="button" data-win="all" data-act="set-win" data-i18n="header.all">All</button>
           </div>
+          <button id="cmdPaletteBtn" type="button" class="icon-btn" data-act="open-cmd-palette" data-i18n-title="cmd.trigger" aria-label="Command Palette"><span class="kbd-pill">⌘K</span></button>
           <button type="button" class="icon-btn" data-act="refresh" data-i18n-title="header.refresh" aria-label="Refresh"><svg class="ao-ico" aria-hidden="true"><use href="#ico-refresh"/></svg><span class="hide-narrow" data-i18n="header.refresh">Refresh</span></button>
           <button id="theme-toggle" class="icon-btn" type="button" data-act="toggle-theme" data-i18n-title="header.theme" aria-label="Theme"><svg class="ao-ico" aria-hidden="true"><use href="#ico-moon"/></svg></button>
           <button id="lang-toggle" type="button" data-act="toggle-lang" data-i18n-title="header.lang">中文 / EN</button>
@@ -2200,7 +2379,10 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <section class="card" id="recentCard">
       <div class="card-head">
         <h2 data-i18n="overview.recentTitle">Recent Activity</h2>
-        <button id="recentViewAllBtn" type="button" class="link-btn" data-act="goto-activity" data-i18n="overview.viewAll">View all</button>
+        <div class="controls">
+          <button id="shareRoiBtn" type="button" class="btn-sm" data-act="open-roi-card" data-i18n="roi.btn">Share ROI Card</button>
+          <button id="recentViewAllBtn" type="button" class="link-btn" data-act="goto-activity" data-i18n="overview.viewAll">View all</button>
+        </div>
       </div>
       <div id="recentBody" class="table-scroll"></div>
     </section>
@@ -2345,6 +2527,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button id="view-chains" class="seg-btn" type="button" data-act="set-timeline" data-mode="chains"><span data-i18n="audit.viewChains">Task Chains</span></button>
           <button id="view-jobs" class="seg-btn" type="button" data-act="set-timeline" data-mode="jobs"><span data-i18n="audit.viewJobs">Async Jobs</span> <span id="jobCount" class="mono muted"></span></button>
           <button id="view-scenes" class="seg-btn" type="button" data-act="set-timeline" data-mode="scenes"><span data-i18n="audit.viewScenes">By Scene</span> <span id="funnelCount" class="mono muted"></span></button>
+          <button id="view-councils" class="seg-btn" type="button" data-act="set-timeline" data-mode="councils"><span data-i18n="audit.viewCouncils">Councils</span> <span id="councilCount" class="mono muted"></span></button>
         </div>
         <button type="button" class="tip-btn" data-tip-key="tip.chains" aria-label="Task chains info">?</button>
       </div>
@@ -2382,6 +2565,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="jobsPauseList" class="pause-list tab-hidden"></div>
     <div id="eventsBody" class="table-scroll tall"></div>
     <div id="jobsBody" class="table-scroll tall tab-hidden"></div>
+    <div id="councilsBody" class="table-scroll tall tab-hidden"></div>
     <div id="funnelCard" class="tab-hidden">
       <div class="filters">
         <span class="search-wrap">
@@ -2476,6 +2660,8 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="uiServiceBody"></div>
       <div id="remoteAccessBody"></div>
       <div id="doctorBody"></div>
+      <div id="hostStatusBody"></div>
+      <div id="storageHygieneBody"></div>
       <div id="backendsConfigBody"></div>
       <div id="guardPolicyBody"></div>
       <div id="guardrailsConfigBody"></div>
@@ -2494,6 +2680,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
   </div>
 
   <footer class="hints">
+    <span data-i18n="hint.cmdk">Press Cmd/Ctrl+K for commands</span>
     <span data-i18n="hint.slash">Press / to search</span>
     <span data-i18n="hint.esc">Press Esc to close</span>
   </footer>
@@ -2868,6 +3055,8 @@ function renderAll(force) {
   renderUiService(force);
   renderRemoteAccess(force);
   renderDoctorPanel(force);
+  renderHostStatus(force);
+  renderStorageHygiene(force);
   renderWorkbench(force);
   renderUpdatePolicy(force);
   renderOptPolicy(force);
@@ -3469,8 +3658,8 @@ function populateFilters(force) {
 
 function setTimelineMode(mode, skipSync) {
   closeAllMenus();
-  timelineMode = (mode === 'chains' || mode === 'jobs' || mode === 'scenes') ? mode : 'events';
-  ['events', 'chains', 'jobs', 'scenes'].forEach(function (m) {
+  timelineMode = (mode === 'chains' || mode === 'jobs' || mode === 'scenes' || mode === 'councils') ? mode : 'events';
+  ['events', 'chains', 'jobs', 'scenes', 'councils'].forEach(function (m) {
     const b = document.getElementById('view-' + m);
     if (b) b.classList.toggle('active', timelineMode === m);
   });
@@ -3481,26 +3670,33 @@ function setTimelineMode(mode, skipSync) {
   const jp = document.getElementById('jobsPauseList');
   const eb = document.getElementById('eventsBody');
   const jb = document.getElementById('jobsBody');
+  const cb = document.getElementById('councilsBody');
   const fc = document.getElementById('funnelCard');
   const pg = document.getElementById('activityPager');
   const isJobs = timelineMode === 'jobs';
   const isScenes = timelineMode === 'scenes';
-  if (ef) ef.classList.toggle('tab-hidden', isJobs || isScenes);
+  const isCouncils = timelineMode === 'councils';
+  if (ef) ef.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils);
   if (jf) jf.classList.toggle('tab-hidden', !isJobs);
   if (sb && !isJobs) sb.classList.add('tab-hidden');
   if (jp) jp.classList.toggle('tab-hidden', !isJobs);
-  if (eb) eb.classList.toggle('tab-hidden', isJobs || isScenes);
+  if (eb) eb.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils);
   if (jb) jb.classList.toggle('tab-hidden', !isJobs);
+  if (cb) cb.classList.toggle('tab-hidden', !isCouncils);
   if (fc) fc.classList.toggle('tab-hidden', !isScenes);
-  if (pg && isScenes) pg.classList.add('tab-hidden');
+  if (pg && (isScenes || isCouncils)) pg.classList.add('tab-hidden');
   if (!skipSync) syncUrl();
   renderActivityView(true);
 }
 
 function renderActivityView(force) {
+  const ccEl = document.getElementById('councilCount');
+  const cRuns = (snap && snap.council_runs) || [];
+  if (ccEl) ccEl.textContent = cRuns.length ? ('(' + cRuns.length + ')') : '';
   if (timelineMode === 'scenes') { renderFunnel(force); return; }
   if (timelineMode === 'jobs') { renderJobs(force); return; }
   if (timelineMode === 'chains') { renderChains(force); return; }
+  if (timelineMode === 'councils') { renderCouncils(force); return; }
   renderEvents(force);
 }
 
@@ -4832,6 +5028,8 @@ function renderDrawer() {
     else if (drawerState.kind === 'conflict') titleEl.textContent = t('opt.conflictTitle');
     else if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
     else if (drawerState.kind === 'cli_guide') titleEl.textContent = t('plugins.cliGuideTitle');
+    else if (drawerState.kind === 'council') titleEl.textContent = t('council.drawerTitle', { id: d.council_id || d.scene || '-' });
+    else if (drawerState.kind === 'roi') titleEl.textContent = t('roi.drawerTitle');
     else if (drawerState.kind === 'event') titleEl.textContent = d.scene ? t('drawer.eventTitle', { scene: d.scene }) : t('drawer.title');
     else if (drawerState.kind === 'job') titleEl.textContent = d.job_id ? t('drawer.jobTitle', { id: d.job_id }) : t('drawer.title');
     else if (drawerState.kind === 'chain') titleEl.textContent = d.chain_id ? t('drawer.chainTitle', { id: d.chain_id }) : t('drawer.title');
@@ -4841,6 +5039,8 @@ function renderDrawer() {
   if (drawerState.kind === 'conflict') { renderConflictDrawer(box, d); return; }
   if (drawerState.kind === 'plugin') { renderPluginDrawer(box, d); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
+  if (drawerState.kind === 'council') { renderCouncilDrawer(box, d); return; }
+  if (drawerState.kind === 'roi') { renderRoiDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(d);
   else if (drawerState.kind === 'job') {
     box.innerHTML = jobDetailHtml(d);
@@ -7746,17 +7946,710 @@ document.addEventListener('click', function (ev) {
     }
     return;
   }
+  if (act === 'open-council') {
+    const cid = tEl.dataset.councilId || '';
+    const found = ((snap && snap.council_runs) || []).find(function (c) { return String(c.council_id || "") === cid; });
+    if (found) { drawerState = { kind: 'council', data: found }; showDrawer(); }
+    return;
+  }
+  if (act === 'open-roi-card') {
+    drawerState = { kind: 'roi', data: {} };
+    showDrawer();
+    return;
+  }
+  if (act === 'download-roi-svg') {
+    const svgText = buildSanitizedRoiSvg();
+    const a = document.createElement("a");
+    a.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+    a.download = 'agent-offload-roi.svg';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(t('roi.downloaded'), 'ok');
+    return;
+  }
+  if (act === 'open-cmd-palette') { openCmdPalette(); return; }
+  if (act === 'close-cmd-palette') {
+    if (ev.target && ev.target.closest && ev.target.closest("[data-stop-close]")) return;
+    closeCmdPalette();
+    return;
+  }
+  if (act === 'run-cmd-item') {
+    const cid = tEl.dataset.cmdId || '';
+    executeCmdPaletteItem(cid);
+    return;
+  }
+  if (act === 'storage-cleanup') {
+    runStorageCleanupUi(tEl.dataset.dryRun === '1', tEl);
+    return;
+  }
+  if (act === 'export-config') {
+    runExportConfigUi(tEl);
+    return;
+  }
+  if (act === 'restore-backup') {
+    runRestoreBackupUi(tEl.dataset.backupName || '', tEl);
+    return;
+  }
 });
+
+/* === v3.2.0 Ecosystem Polish: Councils, 4-Host Builder, Storage/Export/Restore, Cmd+K, SVG ROI === */
+let hostBuilderState = { host: 'antigravity', hookProfile: 'full', includePlan: false, includeExec: false, model: '', projectRules: '' };
+let storageCleanupMsg = '';
+let armedRestoreName = '';
+let armedRestoreTimer = null;
+let cmdPaletteOpen = false;
+let cmdPaletteActiveIdx = 0;
+
+function _fmtBytes(n) {
+  const v = Math.max(0, Number(n || 0));
+  if (v < 1024) return v + ' B';
+  if (v < 1048576) return (v / 1024).toFixed(1) + ' KB';
+  return (v / 1048576).toFixed(2) + ' MB';
+}
+
+function _xmlEsc(s) {
+  return String(s == null ? "" : s)
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function _buildInitHostCmdLocal(st) {
+  const h = st.host || 'antigravity';
+  const parts = ['python3', 'scripts/offload.py', 'init-host', h];
+  if (st.hookProfile && st.hookProfile !== 'full') { parts.push('--hook-profile', st.hookProfile); }
+  if (st.includePlan) parts.push('--include-plan');
+  if (st.includeExec) parts.push('--include-exec');
+  const m = String(st.model || '').trim();
+  if (m && /^[A-Za-z0-9._:/-]{1,120}$/.test(m)) { parts.push('--model', _shellQuoteArg(m)); }
+  const pr = String(st.projectRules || '').trim();
+  if (h === 'cursor' && pr && pr.indexOf("..") === -1) { parts.push('--project-rules', _shellQuoteArg(pr)); }
+  return parts.join(' ');
+}
+
+function renderCouncils(force) {
+  const host = document.getElementById('councilsBody');
+  if (!host) return;
+  const runs = (snap && snap.council_runs) || [];
+  const sig = { lang: lang, n: runs.length, first: runs[0] ? runs[0].council_id : '' };
+  if (!_changed('councils_tbl', sig) && !force) return;
+  host.textContent = '';
+  if (!runs.length) {
+    host.appendChild(_el('div', 'empty', t('council.empty')));
+    return;
+  }
+  const tbl = _el('table', '');
+  const thead = document.createElement("thead");
+  const htr = document.createElement("tr");
+  [t('council.colScene'), t('council.colAgreement'), t('council.colFindings'), t('council.colReviewers'), t('council.colCost'), t('audit.time')].forEach(function (lbl) {
+    htr.appendChild(_el('th', '', lbl));
+  });
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  runs.forEach(function (r) {
+    const tr = _el('tr', 'row-click');
+    tr.tabIndex = 0;
+    tr.dataset.act = 'open-council';
+    tr.dataset.councilId = r.council_id || '';
+    const tdScene = _el('td', 'mono');
+    tdScene.textContent = (r.scene || 'review-diff') + ' (R' + (r.round || 1) + '/' + (r.max_rounds || 2) + ')';
+    tr.appendChild(tdScene);
+
+    const tdAg = _el('td', '');
+    const agCls = r.agreement === 'unanimous_pass' ? 'band-trusted' : (r.disagreement ? 'st-partial_timeout' : 'band-degraded');
+    tdAg.appendChild(_el('span', 'pill ' + agCls, String(r.agreement || 'unknown')));
+    tr.appendChild(tdAg);
+
+    const tot = r.totals || {};
+    const tdF = _el('td', 'mono num', 'H:' + (tot.high || 0) + ' M:' + (tot.medium || 0) + ' L:' + (tot.low || 0));
+    tr.appendChild(tdF);
+
+    const revText = (r.members || []).map(function (m) {
+      return (m.role_id || m.family || m.backend) + ':' + (m.model || '-');
+    }).join(' | ');
+    tr.appendChild(_el('td', 'mono', revText));
+
+    tr.appendChild(_el('td', 'mono num', '$' + Number(r.total_cost_usd || 0).toFixed(4) + ' · ' + fmtTok(r.total_shielded_tokens || 0)));
+    tr.appendChild(_el('td', 'mono muted', fmtLocalTs(r)));
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  host.appendChild(tbl);
+}
+
+function renderCouncilDrawer(box, run) {
+  box.textContent = '';
+  const summary = _el('div', 'policy-card');
+  summary.style.marginBottom = '10px';
+  const topRow = _el('div', 'controls');
+  topRow.style.justifyContent = 'space-between';
+  const agLabel = run.disagreement ? t('council.divergent') : t('council.consensus');
+  const agPill = _el('span', 'pill ' + (run.disagreement ? 'st-partial_timeout' : 'band-trusted'), agLabel + ' (' + (run.agreement || 'unknown') + ')');
+  topRow.appendChild(agPill);
+  const divPill = _el('span', 'pill ' + (run.diversity_verified ? 'band-trusted' : 'st-partial_timeout'), run.diversity_verified ? t('council.diversityOk') : (run.diversity_warning || t('council.diversityWarn')));
+  topRow.appendChild(divPill);
+  summary.appendChild(topRow);
+  const metaLine = _el('div', 'mono muted', (run.scene || 'review-diff') + ' · R' + (run.round || 1) + '/' + (run.max_rounds || 2) + ' · $' + Number(run.total_cost_usd || 0).toFixed(4) + ' · ' + fmtTok(run.total_shielded_tokens || 0));
+  metaLine.style.fontSize = '12px';
+  metaLine.style.marginTop = '6px';
+  summary.appendChild(metaLine);
+  box.appendChild(summary);
+
+  const grid = _el('div', 'council-diff-grid');
+  (run.members || []).forEach(function (m) {
+    const col = _el('div', 'council-col');
+    const head = _el('div', 'controls');
+    head.style.justifyContent = 'space-between';
+    const title = _el('strong', 'mono', (m.role_id ? (m.role_id + ' · ') : '') + (m.backend || '-') + '/' + (m.model || '-'));
+    title.style.fontSize = '12px';
+    head.appendChild(title);
+    const vCls = m.verdict === 'PASS' ? 'band-trusted' : (m.verdict === 'NEEDS_FIX' ? 'band-degraded' : 'band-standard');
+    head.appendChild(_el('span', 'pill ' + vCls, m.ok ? (m.verdict || 'UNKNOWN') : ('ERR')));
+    col.appendChild(head);
+
+    const pills = _el('div', 'controls');
+    pills.style.gap = '6px';
+    if (m.family) pills.appendChild(_el('span', 'badge', m.family));
+    pills.appendChild(_el('span', 'badge', 'H:' + (m.high || 0) + ' M:' + (m.medium || 0) + ' L:' + (m.low || 0)));
+    pills.appendChild(_el('span', 'muted mono', (m.duration_ms || 0) + 'ms · $' + Number(m.cost_usd || 0).toFixed(4)));
+    col.appendChild(pills);
+
+    const pre = _el('pre', 'council-excerpt', m.excerpt || m.error || t('council.noExcerpt'));
+    col.appendChild(pre);
+    grid.appendChild(col);
+  });
+  box.appendChild(grid);
+}
+
+function renderHostStatus(force) {
+  const host = document.getElementById('hostStatusBody');
+  if (!host) return;
+  const hs = (snap && snap.host_status) || {};
+  const rows = hs.hosts || [];
+  const sig = { lang: lang, rows: rows, hb: hostBuilderState };
+  if (!_changed('host_status', sig) && !force) return;
+  host.textContent = '';
+
+  const wrap = _el('div', 'policy-card');
+  wrap.style.marginBottom = '14px';
+  const hd = _el('div', 'card-head');
+  hd.appendChild(_el('h3', '', t('hosts.title')));
+  wrap.appendChild(hd);
+  const desc = _el('div', 'muted', t('hosts.desc'));
+  desc.style.fontSize = '12px';
+  desc.style.marginBottom = '10px';
+  wrap.appendChild(desc);
+
+  const grid = _el('div', 'host-status-grid');
+  rows.forEach(function (r) {
+    const card = _el('div', 'host-card');
+    const top = _el('div', 'controls');
+    top.style.justifyContent = 'space-between';
+    top.appendChild(_el('strong', '', r.label || r.host));
+    const stCls = r.status === 'ok' ? 'band-trusted' : (r.status === 'drift' ? 'st-partial_timeout' : 'band-standard');
+    const stLbl = r.status === 'ok' ? t('hosts.statusOk') : (r.status === 'drift' ? t('hosts.statusDrift') : t('hosts.statusMissing'));
+    top.appendChild(_el('span', 'pill ' + stCls, stLbl));
+    card.appendChild(top);
+    card.appendChild(_el('div', 'mono muted', t('hosts.agentsCount', { n: r.agent_count || 0 }) + ' · ' + t('hosts.hookProfile') + ': ' + (r.hook_profile || 'none')));
+    if (r.issues && r.issues.length) {
+      const iss = _el('div', '', r.issues[0]);
+      iss.style.fontSize = '11px';
+      iss.style.color = 'var(--warn)';
+      card.appendChild(iss);
+    }
+    grid.appendChild(card);
+  });
+  wrap.appendChild(grid);
+
+  // Interactive init-host CLI command builder
+  const bTitle = _el('div', '', t('hosts.builderTitle'));
+  bTitle.style.fontWeight = '600';
+  bTitle.style.fontSize = '12px';
+  bTitle.style.marginBottom = '8px';
+  wrap.appendChild(bTitle);
+
+  const formRow = _el('div', 'controls');
+  formRow.style.flexWrap = 'wrap';
+  formRow.style.gap = '8px';
+  formRow.style.marginBottom = '8px';
+
+  const selHost = document.createElement("select");
+  selHost.id = 'hb-host';
+  (hs.supported_hosts || ['antigravity', 'claude-code', 'codex', 'cursor']).forEach(function (h) {
+    const o = document.createElement("option");
+    o.value = h;
+    o.textContent = h;
+    o.selected = hostBuilderState.host === h;
+    selHost.appendChild(o);
+  });
+  formRow.appendChild(selHost);
+
+  const selHook = document.createElement("select");
+  selHook.id = 'hb-hook';
+  ['full', 'subagent-only'].forEach(function (hp) {
+    const o = document.createElement("option");
+    o.value = hp;
+    o.textContent = hp;
+    o.selected = hostBuilderState.hookProfile === hp;
+    selHook.appendChild(o);
+  });
+  formRow.appendChild(selHook);
+
+  const inpModel = document.createElement("input");
+  inpModel.id = 'hb-model';
+  inpModel.type = 'text';
+  inpModel.placeholder = t('hosts.optModel');
+  inpModel.value = hostBuilderState.model || '';
+  inpModel.style.maxWidth = '180px';
+  formRow.appendChild(inpModel);
+
+  const lblPlan = document.createElement("label");
+  lblPlan.style.fontSize = '12px';
+  const chkPlan = document.createElement("input");
+  chkPlan.id = 'hb-plan';
+  chkPlan.type = 'checkbox';
+  chkPlan.checked = !!hostBuilderState.includePlan;
+  lblPlan.appendChild(chkPlan);
+  lblPlan.appendChild(document.createTextNode(' ' + t('hosts.optPlan')));
+  formRow.appendChild(lblPlan);
+
+  const lblExec = document.createElement("label");
+  lblExec.style.fontSize = '12px';
+  const chkExec = document.createElement("input");
+  chkExec.id = 'hb-exec';
+  chkExec.type = 'checkbox';
+  chkExec.checked = !!hostBuilderState.includeExec;
+  lblExec.appendChild(chkExec);
+  lblExec.appendChild(document.createTextNode(' ' + t('hosts.optExec')));
+  formRow.appendChild(lblExec);
+
+  if (hostBuilderState.host === 'cursor') {
+    const inpRules = document.createElement("input");
+    inpRules.id = 'hb-rules';
+    inpRules.type = 'text';
+    inpRules.placeholder = t('hosts.optProjectRules');
+    inpRules.value = hostBuilderState.projectRules || '';
+    inpRules.style.maxWidth = '200px';
+    formRow.appendChild(inpRules);
+  }
+  wrap.appendChild(formRow);
+
+  const cmd = _buildInitHostCmdLocal(hostBuilderState);
+  const cbox = _el('div', 'code-box');
+  const chead = _el('div', 'code-box-head');
+  chead.appendChild(_el('span', 'mono', 'CLI'));
+  const copyBtn = _el('button', 'btn-sm', t('plugins.copy'));
+  copyBtn.type = 'button';
+  copyBtn.id = 'hb-copy-btn';
+  copyBtn.dataset.act = 'copy-text';
+  copyBtn.dataset.copyText = cmd;
+  copyBtn.dataset.origLabel = t('plugins.copy');
+  chead.appendChild(copyBtn);
+  cbox.appendChild(chead);
+  const pre = _el('pre', 'mono', cmd);
+  pre.id = 'hb-cmd-preview';
+  cbox.appendChild(pre);
+  wrap.appendChild(cbox);
+
+  host.appendChild(wrap);
+}
+
+function renderStorageHygiene(force) {
+  const host = document.getElementById('storageHygieneBody');
+  if (!host) return;
+  const st = (snap && snap.storage_stats) || {};
+  const isRemote = (snap && snap.access_context) === 'remote';
+  const sig = { lang: lang, st: st, isRemote: isRemote, msg: storageCleanupMsg, armed: armedRestoreName };
+  if (!_changed('storage_hygiene', sig) && !force) return;
+  host.textContent = '';
+
+  const wrap = _el('div', 'policy-card');
+  wrap.style.marginBottom = '14px';
+  const hd = _el('div', 'card-head');
+  hd.appendChild(_el('h3', '', t('storage.title')));
+  const expBtn = _el('button', 'btn-sm', t('storage.exportBtn'));
+  expBtn.type = 'button';
+  expBtn.id = 'exportSanitizedCfgBtn';
+  expBtn.dataset.act = 'export-config';
+  hd.appendChild(expBtn);
+  wrap.appendChild(hd);
+
+  const desc = _el('div', 'muted', t('storage.desc'));
+  desc.style.fontSize = '12px';
+  desc.style.marginBottom = '10px';
+  wrap.appendChild(desc);
+
+  const sgrid = _el('div', 'storage-grid');
+  const traces = st.traces || {};
+  const sess = st.sessions || {};
+  const pcache = st.prompt_cache || {};
+  [
+    [t('storage.traces'), (traces.count || 0) + ' · ' + _fmtBytes(traces.bytes)],
+    [t('storage.sessions'), (sess.count || 0) + ' (' + t('storage.activeProtected', { n: sess.active_or_resumable || 0 }) + ')'],
+    [t('storage.audit'), _fmtBytes(st.audit_bytes)],
+    [t('storage.cache'), (pcache.leases || 0) + ' · ' + _fmtBytes(pcache.bytes)],
+  ].forEach(function (pair) {
+    const box = _el('div', 'storage-stat');
+    box.appendChild(_el('span', 'muted', pair[0]));
+    box.appendChild(_el('strong', 'mono', pair[1]));
+    sgrid.appendChild(box);
+  });
+  wrap.appendChild(sgrid);
+
+  const ctrl = _el('div', 'controls');
+  ctrl.style.marginBottom = '10px';
+  ctrl.appendChild(_el('span', 'muted', t('storage.retention')));
+  const selDays = document.createElement("select");
+  selDays.id = 'storageRetentionDays';
+  [7, 14, 30, 0].forEach(function (d) {
+    const o = document.createElement("option");
+    o.value = String(d);
+    o.textContent = t('storage.days', { d: d });
+    selDays.appendChild(o);
+  });
+  ctrl.appendChild(selDays);
+
+  const dryBtn = _el('button', 'btn-sm', t('storage.dryRunBtn'));
+  dryBtn.type = 'button';
+  dryBtn.dataset.act = 'storage-cleanup';
+  dryBtn.dataset.dryRun = '1';
+  dryBtn.dataset.remoteLockGroup = 'storage_cleanup';
+  if (isRemote) { dryBtn.disabled = true; dryBtn.title = t('storage.remoteLocked'); }
+  ctrl.appendChild(dryBtn);
+
+  const pruneBtn = _el('button', 'btn-sm danger', t('storage.pruneBtn'));
+  pruneBtn.type = 'button';
+  pruneBtn.dataset.act = 'storage-cleanup';
+  pruneBtn.dataset.dryRun = '0';
+  pruneBtn.dataset.remoteLockGroup = 'storage_cleanup';
+  if (isRemote) { pruneBtn.disabled = true; pruneBtn.title = t('storage.remoteLocked'); }
+  ctrl.appendChild(pruneBtn);
+  wrap.appendChild(ctrl);
+
+  if (storageCleanupMsg) {
+    const msgEl = _el('div', 'mono', storageCleanupMsg);
+    msgEl.style.fontSize = '12px';
+    msgEl.style.marginBottom = '10px';
+    msgEl.style.color = 'var(--accent)';
+    wrap.appendChild(msgEl);
+  }
+
+  // Verified backups list
+  const bHead = _el('div', '', t('storage.backupsTitle'));
+  bHead.style.fontWeight = '600';
+  bHead.style.fontSize = '12px';
+  bHead.style.marginBottom = '6px';
+  wrap.appendChild(bHead);
+
+  const backups = st.backups || [];
+  if (!backups.length) {
+    wrap.appendChild(_el('div', 'muted', t('storage.noBackups')));
+  } else {
+    const list = _el('div', 'opt-hist-list');
+    backups.slice(0, 8).forEach(function (bk) {
+      const row = _el('div', 'opt-hist-row');
+      const main = _el('div', 'opt-hist-main');
+      main.appendChild(_el('span', 'mono', bk.name));
+      main.appendChild(_el('span', 'muted mono', (bk.mtime_iso || '') + ' · ' + _fmtBytes(bk.size_bytes)));
+      row.appendChild(main);
+      const rbtn = _el('button', armedRestoreName === bk.name ? 'btn-sm danger' : 'btn-sm', armedRestoreName === bk.name ? t('storage.restoreConfirm') : t('storage.restoreBtn'));
+      rbtn.type = 'button';
+      rbtn.dataset.act = 'restore-backup';
+      rbtn.dataset.backupName = bk.name;
+      rbtn.dataset.remoteLockGroup = 'config_restore_backup';
+      if (isRemote) { rbtn.disabled = true; rbtn.title = t('storage.remoteLocked'); }
+      row.appendChild(rbtn);
+      list.appendChild(row);
+    });
+    wrap.appendChild(list);
+  }
+  host.appendChild(wrap);
+}
+
+async function runStorageCleanupUi(dryRun, btn) {
+  const sel = document.getElementById('storageRetentionDays');
+  const days = sel ? parseInt(sel.value || '7', 10) : 7;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/storage/cleanup', {
+      method: 'POST',
+      body: JSON.stringify({ older_than_days: days, dry_run: !!dryRun }),
+    });
+    if (!res || !res.ok) {
+      showToast((res && (res.message || res.error)) || 'Cleanup failed', 'err');
+      return;
+    }
+    storageCleanupMsg = dryRun
+      ? t('storage.cleanupDry', { traces: res.deleted_traces || 0, sessions: res.deleted_sessions || 0, bytes: _fmtBytes(res.freed_bytes || 0) })
+      : t('storage.cleanupDone', { traces: res.deleted_traces || 0, sessions: res.deleted_sessions || 0, bytes: _fmtBytes(res.freed_bytes || 0), active: res.protected_active_jobs || 0 });
+    showToast(storageCleanupMsg, 'ok');
+    renderStorageHygiene(true);
+    if (!dryRun) refresh(false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runExportConfigUi(btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/config/export');
+    if (!res || !res.ok) {
+      showToast((res && res.error) || 'Export failed', 'err');
+      return;
+    }
+    const jsonStr = JSON.stringify(res, null, 2);
+    const a = document.createElement("a");
+    a.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(jsonStr);
+    a.download = 'agent-offload-config-export.json';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    showToast(t('storage.exportDone', { ctx: res.access_context || 'local' }), 'ok');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runRestoreBackupUi(backupName, btn) {
+  if (!backupName) return;
+  if (armedRestoreName !== backupName) {
+    armedRestoreName = backupName;
+    if (armedRestoreTimer) clearTimeout(armedRestoreTimer);
+    armedRestoreTimer = setTimeout(function () { armedRestoreName = ''; renderStorageHygiene(true); }, 6000);
+    renderStorageHygiene(true);
+    return;
+  }
+  armedRestoreName = '';
+  if (armedRestoreTimer) clearTimeout(armedRestoreTimer);
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/config/restore-backup', {
+      method: 'POST',
+      body: JSON.stringify({ backup_name: backupName }),
+    });
+    if (!res || !res.ok) {
+      showToast((res && (res.message || res.error)) || 'Restore failed', 'err');
+      return;
+    }
+    showToast(t('storage.restoreDone', { name: res.restored_from || backupName, tx: res.tx_id || '-' }), 'ok');
+    refresh(false);
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function buildSanitizedRoiSvg() {
+  const st = (snap && snap.stats) || {};
+  const runs = Number(st.runs_total || 0);
+  const okRuns = Number(st.runs_ok || 0);
+  const okPct = runs > 0 ? Math.round((okRuns / runs) * 100) + '%' : '—';
+  const shielded = fmtTok(st.total_shielded_tokens || 0);
+  const savedUsd = '$' + Number(st.total_est_saved_usd || 0).toFixed(2);
+  const workerUsd = '$' + Number(st.total_worker_cost_usd || 0).toFixed(4);
+  const cachePct = st.kv_cache_hit_rate_pct != null ? (Math.round(Number(st.kv_cache_hit_rate_pct)) + '%') : '—';
+  const winLabel = curWin === 'today' ? 'TODAY' : (curWin === '7d' ? 'LAST 7 DAYS' : 'ALL TIME');
+  const bySceneObj = (st && st.by_scene) || {};
+  const scenesList = Object.keys(bySceneObj).slice(0, 3).map(function (k) {
+    const rec = bySceneObj[k] || {};
+    return String(k) + ' (' + Number(rec.runs || 0) + ')';
+  }).join('  ·  ') || 'Brain-Hands Offload';
+
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="agent-offload ROI card">' +
+    '<defs>' +
+    '<linearGradient id="roiBg" x1="0" y1="0" x2="1" y2="1">' +
+    '<stop offset="0%" stop-color="#06080d"/><stop offset="55%" stop-color="#0b1220"/><stop offset="100%" stop-color="#091622"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="roiAccent" x1="0" y1="0" x2="1" y2="0">' +
+    '<stop offset="0%" stop-color="#4ad8a8"/><stop offset="100%" stop-color="#56c2ff"/>' +
+    '</linearGradient>' +
+    '</defs>' +
+    '<rect width="1200" height="630" rx="28" fill="url(#roiBg)"/>' +
+    '<rect x="24" y="24" width="1152" height="582" rx="22" fill="none" stroke="#4ad8a8" stroke-opacity="0.28" stroke-width="2"/>' +
+    '<text x="72" y="102" fill="#4ad8a8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="22" font-weight="700">AGENT-OFFLOAD · BRAIN-HANDS TELEMETRY</text>' +
+    '<rect x="920" y="72" width="208" height="42" rx="21" fill="#111b2c" stroke="#56c2ff" stroke-opacity="0.45"/>' +
+    '<text x="1024" y="99" text-anchor="middle" fill="#56c2ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16" font-weight="700">' + _xmlEsc(winLabel) + '</text>' +
+    '<text x="72" y="176" fill="#f3f5fa" font-family="system-ui,-apple-system,Segoe UI,sans-serif" font-size="48" font-weight="800">Context Shielded &amp; Savings</text>' +
+    '<rect x="72" y="220" width="510" height="164" rx="18" fill="#101828" stroke="#ffffff" stroke-opacity="0.1"/>' +
+    '<text x="104" y="266" fill="#8f9bb0" font-family="system-ui,-apple-system,sans-serif" font-size="20">BRAIN TOKENS SHIELDED</text>' +
+    '<text x="104" y="344" fill="url(#roiAccent)" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="64" font-weight="800">' + _xmlEsc(shielded) + '</text>' +
+    '<rect x="618" y="220" width="510" height="164" rx="18" fill="#101828" stroke="#ffffff" stroke-opacity="0.1"/>' +
+    '<text x="650" y="266" fill="#8f9bb0" font-family="system-ui,-apple-system,sans-serif" font-size="20">ESTIMATED SAVED (USD)</text>' +
+    '<text x="650" y="344" fill="#4ad8a8" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="64" font-weight="800">' + _xmlEsc(savedUsd) + '</text>' +
+    '<rect x="72" y="412" width="336" height="114" rx="16" fill="#0d1422" stroke="#ffffff" stroke-opacity="0.08"/>' +
+    '<text x="100" y="452" fill="#8f9bb0" font-family="system-ui,-apple-system,sans-serif" font-size="16">OFFLOAD RUNS / SUCCESS</text>' +
+    '<text x="100" y="500" fill="#f3f5fa" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">' + _xmlEsc(String(runs) + ' · ' + okPct) + '</text>' +
+    '<rect x="432" y="412" width="336" height="114" rx="16" fill="#0d1422" stroke="#ffffff" stroke-opacity="0.08"/>' +
+    '<text x="460" y="452" fill="#8f9bb0" font-family="system-ui,-apple-system,sans-serif" font-size="16">WORKER SPEND</text>' +
+    '<text x="460" y="500" fill="#56c2ff" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">' + _xmlEsc(workerUsd) + '</text>' +
+    '<rect x="792" y="412" width="336" height="114" rx="16" fill="#0d1422" stroke="#ffffff" stroke-opacity="0.08"/>' +
+    '<text x="820" y="452" fill="#8f9bb0" font-family="system-ui,-apple-system,sans-serif" font-size="16">PROMPT CACHE HIT</text>' +
+    '<text x="820" y="500" fill="#a78bfa" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="34" font-weight="700">' + _xmlEsc(cachePct) + '</text>' +
+    '<text x="72" y="572" fill="#606d84" font-family="ui-monospace,SFMono-Regular,Menlo,monospace" font-size="16">' + _xmlEsc('Sanitized summary · ' + scenesList + ' · zero paths/repos/secrets') + '</text>' +
+    '</svg>'
+  );
+}
+
+function renderRoiDrawer(box) {
+  box.textContent = '';
+  const desc = _el('div', 'muted', t('roi.desc'));
+  desc.style.fontSize = '12px';
+  box.appendChild(desc);
+
+  const svgStr = buildSanitizedRoiSvg();
+  const wrap = _el('div', 'roi-preview-wrap');
+  try {
+    const parsed = new DOMParser().parseFromString(svgStr, "image/svg+xml");
+    if (parsed && parsed.documentElement && parsed.documentElement.tagName.toLowerCase() === 'svg') {
+      wrap.appendChild(document.importNode(parsed.documentElement, true));
+    }
+  } catch (e) {
+    wrap.appendChild(_el('div', 'empty', 'SVG preview unavailable'));
+  }
+  box.appendChild(wrap);
+
+  const actions = _el('div', 'controls');
+  const copyBtn = _el('button', 'btn-sm', t('roi.copySvg'));
+  copyBtn.type = 'button';
+  copyBtn.dataset.act = 'copy-text';
+  copyBtn.dataset.copyText = svgStr;
+  copyBtn.dataset.origLabel = t('roi.copySvg');
+  actions.appendChild(copyBtn);
+
+  const dlBtn = _el('button', 'btn-sm primary', t('roi.downloadSvg'));
+  dlBtn.type = 'button';
+  dlBtn.dataset.act = 'download-roi-svg';
+  actions.appendChild(dlBtn);
+  box.appendChild(actions);
+}
+
+function _getCmdPaletteItems() {
+  const items = [
+    { id: 'go-overview', label: t('cmd.goOverview'), tag: 'Nav' },
+    { id: 'go-activity', label: t('cmd.goActivity'), tag: 'Nav' },
+    { id: 'go-councils', label: t('cmd.goCouncils'), tag: 'Nav' },
+    { id: 'go-models', label: t('cmd.goModels'), tag: 'Nav' },
+    { id: 'go-plugins', label: t('cmd.goPlugins'), tag: 'Nav' },
+    { id: 'go-system', label: t('cmd.goSystem'), tag: 'Nav' },
+    { id: 'open-roi', label: t('cmd.openRoi'), tag: 'Share' },
+    { id: 'smart-opt', label: t('cmd.smartOpt'), tag: 'Action' },
+    { id: 'run-doctor', label: t('cmd.runDoctor'), tag: 'System' },
+    { id: 'export-cfg', label: t('cmd.exportCfg'), tag: 'System' },
+    { id: 'toggle-theme', label: t('cmd.toggleTheme'), tag: 'UI' },
+    { id: 'toggle-lang', label: t('cmd.toggleLang'), tag: 'UI' },
+    { id: 'toggle-expert', label: t('cmd.toggleExpert'), tag: 'UI' },
+    { id: 'refresh', label: t('cmd.refresh'), tag: 'UI' },
+  ];
+  ((snap && snap.council_runs) || []).slice(0, 5).forEach(function (c) {
+    items.push({
+      id: 'council:' + (c.council_id || ''),
+      label: 'Council: ' + (c.scene || 'review-diff') + ' · ' + (c.agreement || ''),
+      tag: 'Diff',
+    });
+  });
+  return items;
+}
+
+function renderCmdPaletteList() {
+  const listEl = document.getElementById('cmdPaletteList');
+  const inp = document.getElementById('cmdPaletteInput');
+  if (!listEl) return;
+  const q = String((inp && inp.value) || '').trim().toLowerCase();
+  const filtered = _getCmdPaletteItems().filter(function (it) {
+    return !q || it.label.toLowerCase().indexOf(q) !== -1 || it.tag.toLowerCase().indexOf(q) !== -1;
+  });
+  if (cmdPaletteActiveIdx >= filtered.length) cmdPaletteActiveIdx = Math.max(0, filtered.length - 1);
+  listEl.textContent = '';
+  if (!filtered.length) {
+    listEl.appendChild(_el('div', 'empty', t('cmd.empty')));
+    return;
+  }
+  filtered.forEach(function (it, idx) {
+    const btn = _el('button', 'cmd-item' + (idx === cmdPaletteActiveIdx ? ' is-active' : ''));
+    btn.type = 'button';
+    btn.setAttribute('role', 'option');
+    btn.dataset.act = 'run-cmd-item';
+    btn.dataset.cmdId = it.id;
+    btn.appendChild(_el('span', '', it.label));
+    btn.appendChild(_el('span', 'kbd-pill', it.tag));
+    listEl.appendChild(btn);
+  });
+}
+
+function openCmdPalette() {
+  const ov = document.getElementById('cmdPaletteOverlay');
+  const inp = document.getElementById('cmdPaletteInput');
+  if (!ov) return;
+  cmdPaletteOpen = true;
+  cmdPaletteActiveIdx = 0;
+  ov.classList.remove('tab-hidden');
+  if (inp) { inp.value = ''; inp.focus(); }
+  renderCmdPaletteList();
+}
+
+function closeCmdPalette() {
+  const ov = document.getElementById('cmdPaletteOverlay');
+  if (!ov) return;
+  cmdPaletteOpen = false;
+  ov.classList.add('tab-hidden');
+}
+
+function executeCmdPaletteItem(id) {
+  closeCmdPalette();
+  if (id === 'go-overview') { setMainTab('overview'); return; }
+  if (id === 'go-activity') { setMainTab('activity'); return; }
+  if (id === 'go-councils') { setMainTab('activity'); setTimelineMode('councils'); return; }
+  if (id === 'go-models') { setMainTab('models'); return; }
+  if (id === 'go-plugins') { setMainTab('plugins'); return; }
+  if (id === 'go-system') { setMainTab('system'); return; }
+  if (id === 'open-roi') { drawerState = { kind: 'roi', data: {} }; showDrawer(); return; }
+  if (id === 'smart-opt') { smartOptimizeAction(); return; }
+  if (id === 'run-doctor') { setMainTab('system'); loadDoctorReport(true); return; }
+  if (id === 'export-cfg') { runExportConfigUi(null); return; }
+  if (id === 'toggle-theme') { toggleTheme(); return; }
+  if (id === 'toggle-lang') { toggleLang(); return; }
+  if (id === 'toggle-expert') { setMainTab('models'); setExpertMode(!expertMode); return; }
+  if (id === 'refresh') { refresh(false); return; }
+  if (id && id.indexOf("council:") === 0) {
+    const cid = id.slice(8);
+    const found = ((snap && snap.council_runs) || []).find(function (c) { return String(c.council_id || "") === cid; });
+    if (found) { drawerState = { kind: 'council', data: found }; showDrawer(); }
+  }
+}
 
 document.addEventListener('change', function (ev) {
   const id = ev.target && ev.target.id;
   if (id === 'fRepo' || id === 'fScene' || id === 'fBackend' || id === 'fOutcome') { onFilterChange(); return; }
   if (id === 'trace-picker') { onTracePick(ev.target.value); return; }
   if (id === 'pluginPreset') { requestPluginPreset(ev.target.value); return; }
+  if (id === 'hb-host') { hostBuilderState.host = ev.target.value || 'antigravity'; renderHostStatus(true); return; }
+  if (id === 'hb-hook') { hostBuilderState.hookProfile = ev.target.value || 'full'; renderHostStatus(true); return; }
+  if (id === 'hb-plan') { hostBuilderState.includePlan = !!ev.target.checked; renderHostStatus(true); return; }
+  if (id === 'hb-exec') { hostBuilderState.includeExec = !!ev.target.checked; renderHostStatus(true); return; }
 });
 
 document.addEventListener('input', function (ev) {
   const id = ev.target && ev.target.id;
+  if (id === 'cmdPaletteInput') { cmdPaletteActiveIdx = 0; renderCmdPaletteList(); return; }
+  if (id === 'hb-model') {
+    hostBuilderState.model = ev.target.value || '';
+    const cmd = _buildInitHostCmdLocal(hostBuilderState);
+    const pv = document.getElementById('hb-cmd-preview'); if (pv) pv.textContent = cmd;
+    const cb = document.getElementById('hb-copy-btn'); if (cb) cb.dataset.copyText = cmd;
+    return;
+  }
+  if (id === 'hb-rules') {
+    hostBuilderState.projectRules = ev.target.value || '';
+    const cmd = _buildInitHostCmdLocal(hostBuilderState);
+    const pv = document.getElementById('hb-cmd-preview'); if (pv) pv.textContent = cmd;
+    const cb = document.getElementById('hb-copy-btn'); if (cb) cb.dataset.copyText = cmd;
+    return;
+  }
   if (id === 'filter-search') { onSearch(); return; }
   if (id === 'jobs-search') { state.jobsQ = ev.target.value || ''; pages.jobs = 1; syncUrl(); renderJobs(true); return; }
   if (id === 'plugins-search') { state.pluginsQ = ev.target.value || ''; pages.plugins = 1; syncUrl(); renderPlugins(true); return; }
@@ -7767,6 +8660,35 @@ document.addEventListener('input', function (ev) {
 });
 
 document.addEventListener('keydown', function (ev) {
+  if ((ev.metaKey || ev.ctrlKey) && String(ev.key || '').toLowerCase() === 'k') {
+    ev.preventDefault();
+    if (cmdPaletteOpen) closeCmdPalette();
+    else openCmdPalette();
+    return;
+  }
+  if (cmdPaletteOpen) {
+    if (ev.key === 'Escape') { ev.preventDefault(); closeCmdPalette(); return; }
+    const items = Array.from(document.querySelectorAll('#cmdPaletteList .cmd-item'));
+    if (ev.key === 'ArrowDown' && items.length) {
+      ev.preventDefault();
+      cmdPaletteActiveIdx = (cmdPaletteActiveIdx + 1) % items.length;
+      renderCmdPaletteList();
+      return;
+    }
+    if (ev.key === 'ArrowUp' && items.length) {
+      ev.preventDefault();
+      cmdPaletteActiveIdx = (cmdPaletteActiveIdx - 1 + items.length) % items.length;
+      renderCmdPaletteList();
+      return;
+    }
+    if (ev.key === 'Enter' && items.length) {
+      ev.preventDefault();
+      const active = items[cmdPaletteActiveIdx] || items[0];
+      if (active) executeCmdPaletteItem(active.dataset.cmdId || '');
+      return;
+    }
+    return;
+  }
   if (openMenuId && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
     const box = document.querySelector('.ao-select.open');
     if (box) {

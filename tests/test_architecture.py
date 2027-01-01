@@ -60,6 +60,7 @@ LEAF_MODULES = frozenset({
     "trust.py",
     "ui_auth.py",
     "ui_control.py",
+    "ui_polish.py",
     "ui_template.py",
     "ui_workbench.py",
     "uninstaller.py",
@@ -235,6 +236,22 @@ class ArchitectureGateTests(unittest.TestCase):
         for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "peer_offload.py"):
             if mod in sibling_mods and mod not in allowed_peer:
                 violations.append(f"scripts/peer_offload.py:{lineno} imports disallowed sibling '{mod}'")
+        allowed_polish = {
+            "audit",
+            "backends",
+            "budget",
+            "guard_policy",
+            "host_compiler",
+            "job_store",
+            "platform_io",
+            "routing_attribution",
+            "routing_optimizer",
+            "ui_auth",
+            "ui_control",
+        }
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "ui_polish.py"):
+            if mod in sibling_mods and mod not in allowed_polish:
+                violations.append(f"scripts/ui_polish.py:{lineno} imports disallowed sibling '{mod}'")
         self.assertEqual(violations, [], "\n".join(violations))
 
     def test_plugin_registry_strict_leaf_and_pre_tool_guard_ast_ban(self) -> None:

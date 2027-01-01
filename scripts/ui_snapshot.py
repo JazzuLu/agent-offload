@@ -797,7 +797,7 @@ def collect_dashboard_snapshot(
                 windowed_events.append(ev)
     import routing_scores as _rs
 
-    recent_events = list(reversed(windowed_events[-limit_events:]))
+    recent_events = [ev for ev in reversed(windowed_events[-limit_events:]) if ev.get("event") != "council"]
     for ev in recent_events:
         ev["cache_hit_pct"] = _cache_hit_pct(ev)
         ev["target_key"] = _rs.make_target_key(
@@ -960,6 +960,9 @@ def collect_dashboard_snapshot(
         "role_pool": pools,
         "route_groups": rg_rows,
         "peers": __import__("peer_offload").collect_peers_ui_summary(user_config=cfg),
+        "council_runs": __import__("ui_polish").collect_council_runs(windowed_events, limit=20),
+        "host_status": __import__("ui_polish").collect_host_status(cwd=cwd, config_dir=config_dir),
+        "storage_stats": __import__("ui_polish").collect_storage_stats(state_dir=sdir, log_dir=ldir, config_path=cfg_path),
         "scores": scores_rows,
         "slo_rows": slo_rows,
         "anomalies": anomalies,

@@ -9,9 +9,12 @@ returns a structured side-by-side brief for Brain adjudication.
 from __future__ import annotations
 
 import concurrent.futures
+import datetime
 import os
 import re
 import sys
+import time
+import uuid
 from dataclasses import dataclass, field
 from typing import Any, Callable
 
@@ -369,6 +372,7 @@ class CouncilReviewerResult:
 @dataclass
 class CouncilResult:
     ok: bool
+    council_id: str = ""
     scene: str = "review-diff"
     round_num: int = 0
     max_rounds: int = 2
@@ -389,6 +393,7 @@ class CouncilResult:
     def to_dict(self) -> dict[str, Any]:
         return {
             "ok": self.ok,
+            "council_id": self.council_id,
             "scene": self.scene,
             "council": True,
             "round": self.round_num,
@@ -524,6 +529,80 @@ class CouncilResult:
                 )
             )
         return "\n".join(lines)
+
+
+def _extract_council_excerpt(text: str, max_chars: int = 480) -> str:
+    """Extract concise findings excerpt (preferring severity lines) for council audit summary."""
+    raw = (text or "").strip()
+    if not raw:
+        return ""
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    sev_lines = [ln for ln in lines if _SEV_LINE_RE.match(ln) or _VERDICT_RE.match(ln) or _NO_ISSUES_RE.match(ln)]
+    chosen = "\n".join(sev_lines[:8]) if sev_lines else "\n".join(lines[:6])
+    if len(chosen) > max_chars:
+        chosen = chosen[: max_chars - 3].rstrip() + "..."
+    try:
+        import ui_auth as _ua
+
+        for _pat, _repl in _ua._SECRET_REDACT_PATTERNS:
+            chosen = _pat.sub(_repl, chosen)
+    except Exception:
+        pass
+    return chosen
+
+
+def _append_council_audit_event(result: CouncilResult, *, work_dir: str) -> None:
+    """Mint `council_id` and append one compact `event='council'` summary record to audit.jsonl."""
+    if not result.council_id:
+        result.council_id = f"cnc_{uuid.uuid4().hex[:12]}"
+    try:
+        import audit as _audit
+
+        now_ts = time.time()
+        members_payload: list[dict[str, Any]] = []
+        for rev in result.reviewers:
+            sig = rev.get("signals") if isinstance(rev.get("signals"), dict) else {}
+            tp = str(rev.get("trace_path") or "").strip()
+            members_payload.append({
+                "role_id": str(rev.get("role_id") or ""),
+                "scene": str(rev.get("scene") or result.scene),
+                "backend": str(rev.get("backend") or ""),
+                "model": str(rev.get("model") or ""),
+                "family": str(rev.get("family") or ""),
+                "ok": bool(rev.get("ok")),
+                "error": _audit._redact_error_snippet(rev.get("error"), max_len=160) if rev.get("error") else "",
+                "verdict": str(sig.get("verdict") or "UNKNOWN"),
+                "high": int(sig.get("high") or 0),
+                "medium": int(sig.get("medium") or 0),
+                "low": int(sig.get("low") or 0),
+                "duration_ms": int(rev.get("duration_ms") or 0),
+                "cost_usd": round(float(rev.get("cost_usd") or 0.0), 6),
+                "shielded_tokens": int(rev.get("shielded_tokens") or 0),
+                "trace_name": os.path.basename(tp) if tp else "",
+                "excerpt": _extract_council_excerpt(str(rev.get("text") or ""), max_chars=480),
+            })
+        record = {
+            "schema_version": _audit.AUDIT_SCHEMA_VERSION,
+            "event": "council",
+            "council_id": result.council_id,
+            "ts": now_ts,
+            "ts_iso": datetime.datetime.fromtimestamp(now_ts, tz=datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "scene": result.scene,
+            "repo": os.path.basename(os.path.abspath(work_dir)) or work_dir,
+            "round": result.round_num,
+            "max_rounds": result.max_rounds,
+            "agreement": result.agreement,
+            "ok": result.ok,
+            "needs_brain_decision": result.needs_brain_decision,
+            "diversity_verified": result.diversity_verified,
+            "diversity_warning": str(result.diversity_warning or ""),
+            "total_cost_usd": round(result.total_cost_usd, 6),
+            "total_shielded_tokens": int(result.total_shielded_tokens),
+            "members": members_payload,
+        }
+        _audit.append_audit_event(record, audit_path=_audit.resolve_audit_path())
+    except Exception:
+        pass
 
 
 def _run_multi_role_committee(
@@ -720,7 +799,7 @@ def _run_multi_role_committee(
     div_ok, div_warning = verify_council_family_diversity(final_reviewers)
     combined_warning = " ".join(part for part in (slot_warning, div_warning) if part and part not in (slot_warning if part == div_warning else "")).strip() or None
 
-    return CouncilResult(
+    res_obj = CouncilResult(
         ok=any_ok,
         scene=committee_id,
         round_num=cur_round,
@@ -735,6 +814,8 @@ def _run_multi_role_committee(
         diversity_warning=combined_warning,
         lang_hint=prompt[:400],
     )
+    _append_council_audit_event(res_obj, work_dir=work_dir)
+    return res_obj
 
 
 def run_council_review(
@@ -905,7 +986,7 @@ def run_council_review(
     total_shield = sum(int(r.get("shielded_tokens") or 0) for r in final_reviewers)
     div_ok, div_warning = verify_council_family_diversity(final_reviewers)
 
-    return CouncilResult(
+    res_obj = CouncilResult(
         ok=any_ok,
         scene=scene_spec.name,
         round_num=cur_round,
@@ -920,3 +1001,5 @@ def run_council_review(
         diversity_warning=div_warning,
         lang_hint=prompt[:400],
     )
+    _append_council_audit_event(res_obj, work_dir=work_dir)
+    return res_obj
