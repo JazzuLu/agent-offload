@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.2] — 2027-01-02
+
+**Patch Release — CLI `sessions policy` Fix & Complete Grok Backup Transcript Capture (PRs #339, #340)**
+
+### Fixed
+- **CLI `offload.py sessions policy` `NameError` (`scripts/offload.py`, `tests/test_session_hygiene.py`, PR #340)**: imported `save_user_config` from `backends` inside the `sessions policy` handler (caught via real live CLI E2E loop) and added a real subprocess CLI E2E regression test.
+- **Complete Worker Output Capture in Local Backups (`scripts/session_hygiene.py`, PR #340)**: `finalize_session_run()` now captures a lightweight readable backup snapshot even when `auto_cleanup=False` (if `backup_before_delete=True`), and `_export_vendor_before_delete()` runs official `grok export <session_id>` Markdown fallback whenever `output_text` is empty (e.g., pruning unmanaged historical Grok sessions).
+
+### Changed
+- **Official Plugin Registry Sync (`v0.5.0`, PR #339)**: synced official plugin catalog updates.
+
 ## [3.4.1] — 2027-01-02
 
 **Patch Release — Worker Session Backup Drawer Fix & Bilingual Tooltip/UI Polish (PR #337)**

@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.4.2 — 2027-01-02
+
+**补丁版本：修复 `sessions policy` CLI 缺失导入与 Grok 备份正文完整捕获（PR #339、#340）**
+
+- **修复 `offload.py sessions policy` 保存报错（PR #340）**：真机 CLI 闭环抓出 `save_user_config` 未导入导致的 `NameError`，已补齐导入并新增真实子进程 CLI 回归测试。
+- **补全本地备份输出正文与 `grok export` 兜底（PR #340）**：即使默认关闭自动清理，任务完成时仍会按 `backup_before_delete` 留存轻量可读备份；对手动或历史未托管 Grok 会话执行清理前自动调官方 `grok export` 抓取完整 Markdown 对话。
+- **官方插件目录同步（PR #339）**：同步官方插件仓库 `v0.5.0` 目录更新。
+
 ## v3.4.1 — 2027-01-02
 
 **补丁版本：子代理会话备份抽屉修复与中英文 Tooltips/样式打磨（PR #337）**
