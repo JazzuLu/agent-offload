@@ -2,6 +2,15 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.3.0 — 2027-01-02
+
+**功能版本：官方插件目录自动同步、SemVer/回滚更新引擎加固与本地 Web UI 一键安全更新（`#329`、`#331`；PR #327、#328、#330、#332）**
+
+- **官方插件目录自动同步与混合风控门禁（PR #330）**：新增纯标准库 `scripts/sync_official_plugins.py` 与 `.github/workflows/sync-official-plugins.yml`（支持插件仓发版 `repository_dispatch` 实时触发与 6 小时定时兜底），下载并独立重算 `archive_sha256` 与 `tree_sha256`，仅纯安全补丁允许自动合并，新插件/新增权限/破坏性变更/`yanked_security` 强制人工审核；同步纳入 `official/grok-bot@0.2.0`（含 `breaking` 与 `auth_migration` 提示）。
+- **插件更新引擎加固与单代代码回滚（PR #330）**：修复安全撤回（yank）OR 判定逻辑，新增 SemVer 防降级与跳过预发版、`breaking_blocked`、`--expected-sha256` 哈希锁定、`offload.py plugin check|pin|rollback`（哈希校验单代代码回滚并自动锁定版本）与 `offload.py show` 零联网一行更新提示。
+- **本地 Web UI 一键安全更新与 Diff 审查抽屉（PR #332）**：仅本机回环开放 `/api/plugins/update|check-updates|pin|rollback`（硬编码禁止 HTTP 提权与破坏性更新，保留 `install|rm` 仅终端执行）；新增 Plugins 侧栏红点角标、一键安全更新、权限与破坏性变更 Diff 抽屉（附锁定哈希终端命令一键复制）、版本锁定、代码回滚与更新后重登提醒。
+- **文档站整理（PR #327、#328）**：公开门户移除内部 Roadmap 入口改指 GitHub，并同步双语跨仓链接。
+
 ## v3.2.1 — 2027-01-02
 
 **补丁版本：审计路径状态根隔离修复、双语 README 与插件系统全面升级及门户配图刷新（PR #323、#324、#325）**

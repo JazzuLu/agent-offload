@@ -2158,6 +2158,7 @@ def rollback_plugin(
         prev_live_dir = tmp_stage_root / "prev_live"
         moved_live = False
         promoted = False
+        preserve_tmp = False
         try:
             _copy_verified_tree(bak_dir, stage_dir)
             if final_dir.exists():
@@ -2199,10 +2200,11 @@ def rollback_plugin(
                 try:
                     os.replace(prev_live_dir, final_dir)
                 except OSError:
-                    pass
+                    preserve_tmp = True
             raise
         finally:
-            shutil.rmtree(tmp_stage_root, ignore_errors=True)
+            if not preserve_tmp:
+                shutil.rmtree(tmp_stage_root, ignore_errors=True)
 
 
 def check_plugin_updates(

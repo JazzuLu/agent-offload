@@ -3,6 +3,21 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.3.0] — 2027-01-02
+
+**Minor Release — Automated Official Plugin Registry Sync, Hardened SemVer/Rollback Update Engine & Local Web UI 1-Click Safe Updates (Issues #329, #331; PRs #327, #328, #330, #332)**
+
+### Added
+- **Automated Official Plugin Registry Sync (`scripts/sync_official_plugins.py`, `.github/workflows/sync-official-plugins.yml`, `tests/test_sync_official_plugins.py`, PR #330)**: syncs `JazzuLu/agent-offload-plugins` GitHub Releases (`repository_dispatch` + 6h fallback cron + manual dispatch), independently recomputes `archive_sha256` and canonical `tree_sha256`, enforces case-collision-free archive extraction and SemVer anti-downgrade/prerelease guards, preserves curated fields & `yanked_security` status, and applies a hybrid auto-merge gate (`safe_auto_merge: true` only for non-breaking, zero-escalation patches on existing plugins). Synced `v0.4.0` including `official/grok-bot@0.2.0` (`breaking: true`, `breaking_notes`, `auth_migration`).
+- **Hardened Plugin Update Engine & CLI (`scripts/plugin_registry.py`, `scripts/auto_upgrade.py`, `scripts/offload.py`, PR #330)**: added `offload.py plugin check|pin|rollback`, `--expected-sha256` / `--dry-run` on `plugin update`, zero-network 1-line cached plugin update summary in `offload.py show`, stable SemVer anti-downgrade, prerelease skipping, `breaking_blocked` (covering `breaking: true`, major SemVer jumps, `auth_migration`, and `integration_mode` changes), and 1-generation hash-verified code-only rollback with automatic version pinning and crash-safe directory restoration.
+- **Local Web UI 1-Click Safe Plugin Updates & Diff Drawer (`scripts/ui_auth.py`, `scripts/ui_snapshot.py`, `scripts/ui.py`, `scripts/ui_template.py`, `tests/test_ui.py`, PR #332)**: promoted `POST /api/plugins/update|check-updates|pin|rollback` to `local_only` (hardcoding zero-escalation/non-breaking/non-dev/non-local-dir invariants, strict `application/json`, custom `plugin_registries` parity, and post-update `plugin/handshake` auth probing while keeping `install|add|rm|remove` strictly `cli_only`); added sidebar Plugins update badge, `Check updates` / `Update all`, updatable-first sorting, 1-click safe `Update`, Pre-Update Permission & Breaking/Auth Diff drawer with copyable `--expected-sha256` CLI command, `Pin / Unpin`, `Rollback (code-only)`, and post-update `needs_login` notice.
+
+### Fixed
+- **Security Yank OR-Semantics (`scripts/plugin_registry.py`, PR #330)**: `_check_yanked_in_cache` now enforces both `status == "yanked_security"` (fail-closed even with empty `yanked_versions`) and `version in yanked_versions` unconditionally on `stable`/`preview` entries.
+
+### Changed
+- **Portal & Bilingual Docs Sync (PRs #327, #328)**: removed internal `ROADMAP` from the public docs site in favor of GitHub links and refreshed bilingual cross-repo links and landing copy.
+
 ## [3.2.1] — 2027-01-02
 
 **Patch Release — Audit State-Root Parity, Bilingual README & Visual Refresh, and Lint Hygiene (PRs #323, #324, #325)**

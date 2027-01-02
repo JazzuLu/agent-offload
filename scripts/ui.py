@@ -1685,10 +1685,17 @@ def create_dashboard_server(
                 try:
                     body = self._read_json_body(require_json_ct=True)
                     refresh_remote = bool(body.get("refresh", True))
+                    cfg_cur = ui_control._load_config_at(cfg_path_override)
+                    custom_regs = (
+                        cfg_cur.get("plugin_registries")
+                        if isinstance(cfg_cur, dict) and isinstance(cfg_cur.get("plugin_registries"), list)
+                        else None
+                    )
                     rep = _pr.check_plugin_updates(
                         config_dir=config_dir,
                         state_root=st_root,
                         refresh_remote=refresh_remote,
+                        custom_registries=custom_regs,
                     )
                     self._send_json(200, {"ok": True, **rep})
                 except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
@@ -1703,6 +1710,12 @@ def create_dashboard_server(
                     raw_pid = body.get("id")
                     pid = str(raw_pid).strip() if raw_pid else None
                     refresh_remote = bool(body.get("refresh", False))
+                    cfg_cur = ui_control._load_config_at(cfg_path_override)
+                    custom_regs = (
+                        cfg_cur.get("plugin_registries")
+                        if isinstance(cfg_cur, dict) and isinstance(cfg_cur.get("plugin_registries"), list)
+                        else None
+                    )
                     # Hardcoded safety invariants over HTTP: NEVER allow privilege escalation,
                     # breaking/major/auth-migration upgrades, dev plugins, or local directories.
                     res = _pr.update_plugin(
@@ -1714,6 +1727,7 @@ def create_dashboard_server(
                         refresh_remote=refresh_remote,
                         skip_dev=True,
                         skip_local_dir=True,
+                        custom_registries=custom_regs,
                     )
                     post_update_auth: list[dict[str, Any]] = []
                     for upgraded in res.get("updated") or []:
