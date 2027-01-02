@@ -658,8 +658,8 @@ def _export_vendor_before_delete(
     *,
     vendor_artifact_path: str = "",
     state_root: pathlib.Path | None = None,
-) -> tuple[dict[str, Any] | None, str | None]:
-    """Capture official lossless export payload (opencode JSON / pi JSONL) when supported."""
+) -> tuple[dict[str, Any] | None, str | None, str]:
+    """Capture official export payload (opencode JSON / pi JSONL / grok Markdown transcript) when supported."""
     b = (backend or "").strip().lower()
     if b == "opencode":
         binary = shutil.which("opencode") or os.path.expanduser("~/.opencode/bin/opencode")
@@ -678,7 +678,25 @@ def _export_vendor_before_delete(
                 if proc.returncode == 0 and proc.stdout.strip().startswith("{"):
                     parsed = json.loads(proc.stdout)
                     if isinstance(parsed, dict):
-                        return parsed, None
+                        return parsed, None, ""
+            except Exception:
+                pass
+    elif b == "grok":
+        binary = shutil.which("grok") or os.path.expanduser("~/.local/bin/grok")
+        if binary and os.path.isfile(binary):
+            try:
+                proc = subprocess.run(
+                    [binary, "export", session_id],
+                    cwd=cwd if cwd and os.path.isdir(cwd) else None,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    encoding="utf-8",
+                    errors="replace",
+                    timeout=VENDOR_CLI_TIMEOUT_SEC,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    return None, None, proc.stdout.strip()[:MAX_BACKUP_TEXT_CHARS]
             except Exception:
                 pass
     elif b == "pi":
@@ -690,10 +708,10 @@ def _export_vendor_before_delete(
             try:
                 text = p.read_text(encoding="utf-8", errors="replace")
                 if len(text) <= 2_000_000:
-                    return None, text
+                    return None, text, ""
             except OSError:
                 pass
-    return None, None
+    return None, None, ""
 
 
 def _prune_dead_grok_parent_dir(vendor_artifact_path: str) -> None:
@@ -898,18 +916,19 @@ def backup_and_cleanup_session(
     bexp = float(rec.get("backup_expires_at") or 0.0)
     brestorable = bool(rec.get("backup_restorable"))
     if cfg["backup_before_delete"] and (not bpath or not os.path.exists(bpath)):
-        v_export, pi_jsonl = _export_vendor_before_delete(
+        v_export, pi_jsonl, vendor_md = _export_vendor_before_delete(
             rec["backend"],
             rec["session_id"],
             rec.get("cwd", ""),
             vendor_artifact_path=rec.get("vendor_artifact_path", ""),
             state_root=root,
         )
+        eff_output = output_text or vendor_md
         bpath, bsize, bexp, brestorable = _write_backup_archive(
             session_key=session_key,
             record=rec,
             prompt_text=prompt_text,
-            output_text=output_text,
+            output_text=eff_output,
             trace_text=trace_text,
             changed_files=changed_files,
             vendor_export_payload=v_export,
@@ -1076,14 +1095,14 @@ def finalize_session_run(
         with _connect(root) as conn:
             r = conn.execute("SELECT * FROM worker_sessions WHERE session_key=?", (key,)).fetchone()
             rec_d = _row_to_dict(r) if r else {"backend": b, "session_id": sid}
-        v_export, pi_jsonl = _export_vendor_before_delete(
+        v_export, pi_jsonl, vendor_md = _export_vendor_before_delete(
             b, sid, cwd, vendor_artifact_path=str(artifact) if artifact else "", state_root=root
         )
         bp, bs, be, br = _write_backup_archive(
             session_key=key,
             record=rec_d,
             prompt_text=prompt_text,
-            output_text=output_text,
+            output_text=output_text or vendor_md,
             trace_text=trace_text,
             changed_files=changed_files,
             vendor_export_payload=v_export,
@@ -1139,14 +1158,15 @@ def finalize_session_run(
             )
         return {**base_disp, "action": "kept", "reason": "keep_on_error"}
 
-    # Master opt-in switch OFF (default)
+    # Master opt-in switch OFF (default) — still capture lightweight backup snapshot if enabled so later manual clean has full output!
     if not cfg["auto_cleanup"]:
+        bp, _bs, _be, br = _ensure_pre_backup()
         with _connect(root) as conn:
             conn.execute(
                 "UPDATE worker_sessions SET hygiene_state='kept', eligible_cleanup_at=0, notes=? WHERE session_key=?",
                 ("auto_cleanup is disabled", key),
             )
-        return {**base_disp, "action": "kept", "reason": "auto_cleanup_off"}
+        return {**base_disp, "action": "kept", "reason": "auto_cleanup_off", "backed_up": bool(bp), "restorable": br}
 
     # Auto-cleanup is ON! Pre-capture transcript backup while output/trace are in memory.
     bp, _bs, _be, br = _ensure_pre_backup()
