@@ -2030,7 +2030,7 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "7c35ca35ab6401474264f206993a5b8812414cff29dbb6422e0645e3a9a5ebed",
+      "archive_sha256": "b0c3afc3b75ac253c377e57e79850d58eec31e8c1385d90f44aebe68b7c5c583",
       "auth_migration": {
         "from": "xai_api_key",
         "to": "cursor_pkce_cloud_rpc"
@@ -2038,8 +2038,8 @@
       "billing_hint": "subscription",
       "breaking": true,
       "breaking_notes": {
-        "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Run `grok-bot` login after upgrading.",
-        "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新执行登录认证。"
+        "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Re-authenticate after upgrading.",
+        "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新登录认证。"
       },
       "capabilities": [
         "web_research",
@@ -2049,7 +2049,7 @@
         "attachments",
         "quota_hint"
       ],
-      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+      "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -2064,7 +2064,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-grok-bot-0.2.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-grok-bot-0.2.0.tar.gz",
       "encoded_id": "official~grok-bot",
       "id": "official/grok-bot",
       "kind": "connector",
@@ -2099,7 +2099,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/grok-bot",
@@ -2125,7 +2125,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "6edfd0e0d8f47e88124a09eb219a2cc9a7358c9c64f2f1d038ba43b743ab5e6a",
+      "tree_sha256": "307da649b9ed16916203559f3bb719eb4f48a67c268aa9242019c72dc9f7d18a",
       "trust": {
         "integration_mode": "local-authorized-bridge",
         "permissions": {
@@ -2276,8 +2276,17 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "5f8d7341fa672cb0c1b3207539390d853f25be8727ba93e4a9dd59515f363289",
-      "billing_hint": "free-quota",
+      "archive_sha256": "6bd5656177b735155d26cade954c9cc6ec43d913ac6cf14076f7dae3d549e253",
+      "auth_migration": {
+        "from": "meta_model_api_key",
+        "to": "muse_gadget_link_and_bridge"
+      },
+      "billing_hint": "subscription",
+      "breaking": true,
+      "breaking_notes": {
+        "en": "v0.2.0 replaces the legacy MODEL_API_KEY (api.meta.ai/v1/responses) endpoint with real Meta Muse Personal Agent (Muse Secure VM) Muse Link / Gateway / Webhook transport. Re-authenticate via Muse Gadget SDK token or gateway after upgrading.",
+        "zh": "v0.2.0 从旧版 MODEL_API_KEY（api.meta.ai/v1/responses）切换为真正的 Meta Muse Personal Agent（Muse Secure VM）Muse Link / 网关 / Webhook 传输，升级后需重新配置 Gadget SDK 凭据或网关。"
+      },
       "capabilities": [
         "web_research",
         "async_jobs",
@@ -2285,7 +2294,7 @@
         "multi_turn_session",
         "quota_hint"
       ],
-      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+      "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -2300,7 +2309,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-muse-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-muse-0.2.0.tar.gz",
       "encoded_id": "official~muse",
       "id": "official/muse",
       "kind": "connector",
@@ -2311,8 +2320,8 @@
         "issue": "https://github.com/JazzuLu/agent-offload/issues/217"
       },
       "name": {
-        "en": "Muse Personal Agent",
-        "zh": "Muse 个人助手"
+        "en": "Muse Personal Agent (Secure VM)",
+        "zh": "Muse 个人助手（Secure VM）"
       },
       "origin": "official",
       "provides": [
@@ -2335,15 +2344,15 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/muse%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/muse",
       "status": "preview",
       "subtype": "personal-agent",
       "summary": {
-        "en": "Unlock your Meta Muse agentic quota via the official Meta Model API (/v1/responses) from any Brain CLI.",
-        "zh": "通过官方 Meta Model API 接入 Muse 个人助手额度，在任意 CLI 中直接派发异步调研与日常任务。"
+        "en": "Dispatch tasks to real Meta Muse Personal Agent (Muse Secure VM) via official Muse Link (Noise_XX over WebSocket), local/Tailnet HTTP Gateway, or Webhook with human-in-the-loop approval resume.",
+        "zh": "通过官方 Muse Link（Noise_XX WebSocket）、本地/Tailnet HTTP 网关或 Webhook 调度真正的 Meta Muse Personal Agent（Muse Secure VM），并支持人工审批暂停与恢复。"
       },
       "tags": [
         "free-quota",
@@ -2360,20 +2369,34 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "e11c0f9b9ba3a5b989e9062ac6972acfbd948a80d5a05826ca57d958cf3d01fa",
+      "tree_sha256": "2f8bb3b47faea06e2c00fdf0113f2938e346bb3fcce2188a5f1189c2a517571e",
       "trust": {
-        "integration_mode": "official-api",
+        "integration_mode": "local-authorized-bridge",
         "permissions": {
           "env": [
-            "MODEL_API_KEY",
-            "MUSE_API_BASE",
-            "MUSE_MODEL"
+            "MUSE_MODE",
+            "MUSE_NODE_ID",
+            "MUSE_SDK_TOKEN",
+            "MUSE_REFRESH_TOKEN",
+            "MUSE_VM_ID",
+            "MUSE_DEFAULT_SESSION_ID",
+            "MUSE_STALE_TIMEOUT_S",
+            "MUSE_GATEWAY_URL",
+            "MUSE_GATEWAY_TOKEN",
+            "MUSE_WEBHOOK_URL",
+            "MUSE_WEBHOOK_KEY",
+            "MUSE_BRIDGE_URL",
+            "MUSE_BRIDGE_KEY",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
           ],
           "filesystem": [
             "plugin_data_dir_only"
           ],
           "network": [
-            "api.meta.ai"
+            "api.muse.ai",
+            "hatch.metaaivm.com"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2382,7 +2405,7 @@
       "trust_tier": "external",
       "url_slug": "official-muse",
       "verification": "official",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "api_version": "2.0",
