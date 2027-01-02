@@ -1,0 +1,98 @@
+{
+  "api_version": "2.1",
+  "archive_sha256": "641aedd61b274720c9e593dd5154a778ad50ac736a38995d1860f40cfa4af8d9",
+  "billing_hint": "local-free",
+  "capabilities": [
+    "self_baseline_jsd",
+    "sidechannel_probe",
+    "deterministic_iq_canary",
+    "group_mixture_aware"
+  ],
+  "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
+  "compatibility": {
+    "min_ao_version": "3.5.0",
+    "os": [
+      "macos",
+      "linux",
+      "windows"
+    ],
+    "runtimes": [
+      {
+        "min_version": "3.10.0",
+        "name": "python3"
+      }
+    ]
+  },
+  "default_install": true,
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-model-fingerprint-0.1.0.tar.gz",
+  "id": "official/model-fingerprint",
+  "kind": "diagnostic",
+  "license": "MIT",
+  "links": {
+    "docs": "https://agentoffload.dev/plugins/official-model-fingerprint/",
+    "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/model-fingerprint"
+  },
+  "name": {
+    "en": "Model Fingerprint & Degradation Detector",
+    "zh": "模型指纹与降智检测"
+  },
+  "origin": "official",
+  "provides": [
+    "diagnostic.fingerprint"
+  ],
+  "ratings": {
+    "average": null,
+    "breakdown": {
+      "quota_value": null,
+      "reliability": null,
+      "setup_ease": null
+    },
+    "compat_votes": {
+      "broken": 0,
+      "for_ao_version": null,
+      "works": 0
+    },
+    "count": 0,
+    "provider": "none",
+    "ratings_ref": null,
+    "schema_version": 1
+  },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
+  "removable": true,
+  "schema_version": 1,
+  "source_repo": "JazzuLu/agent-offload-plugins",
+  "source_subdir": "plugins/model-fingerprint",
+  "status": "preview",
+  "subtype": "fingerprint",
+  "summary": {
+    "en": "Keyless, deterministic local fingerprint & degradation oracle combining single-token JSD self-baseline drift, API side-channel checks, and randomized-seed IQ canaries.",
+    "zh": "零密钥、本地确定性模型指纹与降智检测探针：融合单 Token JSD 自基线漂移、接口旁路信号与随机种子 IQ 金丝雀。"
+  },
+  "tags": [
+    "model-fingerprint"
+  ],
+  "transport": {
+    "command": [
+      "python3",
+      "server.py"
+    ],
+    "protocol_version": "2.1",
+    "type": "stdio-rpc"
+  },
+  "tree_sha256": "22447d3d509e06f29a6489c406056e5e174d324f1df1b9b98e60b15429b03889",
+  "trust": {
+    "integration_mode": "official-api",
+    "permissions": {
+      "env": [],
+      "filesystem": [
+        "plugin_data_dir_only"
+      ],
+      "network": []
+    },
+    "quota_isolation": "local",
+    "writes_workspace": false
+  },
+  "trust_tier": "read",
+  "verification": "official",
+  "version": "0.1.0"
+}

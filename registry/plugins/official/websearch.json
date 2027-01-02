@@ -1,13 +1,13 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "aa5958973aeff6c918477a0510029b35027074e944af0347324a17b262a48dc1",
+  "archive_sha256": "1fd1d7eea5b5879bf95bae0746df7c88b990176bb2d618ca654a6ed214bf06e7",
   "billing_hint": "api",
   "capabilities": [
     "web_research",
     "needs_input_resume",
     "quota_hint"
   ],
-  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+  "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
   "compatibility": {
     "min_ao_version": "2.1.0",
     "os": [
@@ -22,7 +22,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-websearch-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-websearch-0.1.0.tar.gz",
   "id": "official/websearch",
   "kind": "connector",
   "license": "MIT",
@@ -56,7 +56,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
-  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/websearch",
@@ -82,7 +82,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "7b837da3cbc67f075765b3583839ccfedfa5fd015b8ce3ce8f0f986ce785f08f",
+  "tree_sha256": "3da2b0c1215fb563ffc5d2adbd4d7465b71fb6cd87e6370bfe1effb1f9696858",
   "trust": {
     "integration_mode": "official-api",
     "permissions": {
@@ -100,8 +100,11 @@
       ],
       "network": [
         "api.tavily.com",
+        "app.tavily.com",
         "s.jina.ai",
-        "google.serper.dev"
+        "jina.ai",
+        "google.serper.dev",
+        "serper.dev"
       ]
     },
     "quota_isolation": "independent_consumer",
