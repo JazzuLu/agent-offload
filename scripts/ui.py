@@ -1668,16 +1668,131 @@ def create_dashboard_server(
                 "/api/plugins/add",
                 "/api/plugins/rm",
                 "/api/plugins/remove",
-                "/api/plugins/update",
             ):
                 self._send_json(
                     403,
                     {
                         "ok": False,
                         "error": "cli_only_mutation",
-                        "message": "Remote plugin install, update, and removal are disabled over localhost HTTP; run `offload.py plugin add|update|rm` in your terminal.",
+                        "message": "Remote plugin install and removal are disabled over localhost HTTP; run `offload.py plugin add|rm` in your terminal.",
                     },
                 )
+                return
+
+            if path == "/api/plugins/check-updates":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body(require_json_ct=True)
+                    refresh_remote = bool(body.get("refresh", True))
+                    rep = _pr.check_plugin_updates(
+                        config_dir=config_dir,
+                        state_root=st_root,
+                        refresh_remote=refresh_remote,
+                    )
+                    self._send_json(200, {"ok": True, **rep})
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/plugins/update":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body(require_json_ct=True)
+                    raw_pid = body.get("id")
+                    pid = str(raw_pid).strip() if raw_pid else None
+                    refresh_remote = bool(body.get("refresh", False))
+                    # Hardcoded safety invariants over HTTP: NEVER allow privilege escalation,
+                    # breaking/major/auth-migration upgrades, dev plugins, or local directories.
+                    res = _pr.update_plugin(
+                        pid,
+                        config_dir=config_dir,
+                        state_root=st_root,
+                        approve_escalation=False,
+                        allow_breaking=False,
+                        refresh_remote=refresh_remote,
+                        skip_dev=True,
+                        skip_local_dir=True,
+                    )
+                    post_update_auth: list[dict[str, Any]] = []
+                    for upgraded in res.get("updated") or []:
+                        if not isinstance(upgraded, dict):
+                            continue
+                        upid = str(upgraded.get("id") or "")
+                        if upgraded.get("transport_type") != "stdio-rpc" or not upid:
+                            continue
+                        try:
+                            import plugin_rpc as _prpc
+
+                            pdir = _pr.plugins_dir(config_dir) / _pr.encode_plugin_id(upid)
+                            mf = json.loads((pdir / "ao-plugin.json").read_text(encoding="utf-8"))
+                            cmd = (mf.get("transport") or {}).get("command") or []
+                            if isinstance(cmd, list) and cmd:
+                                outcome = _prpc.invoke_plugin_rpc(
+                                    plugin_id=upid,
+                                    plugin_root=pdir,
+                                    expected_tree_sha256=str(upgraded.get("tree_sha256") or ""),
+                                    command=[str(c) for c in cmd],
+                                    plugin_data_dir=_pr.plugin_data_dir(upid, state_root=st_root),
+                                    method="plugin/handshake",
+                                    handshake_timeout_sec=3.0,
+                                    total_timeout_sec=4.0,
+                                    record_breaker=False,
+                                )
+                                auth_st = str((outcome.result or {}).get("auth_status") or "")
+                                if auth_st == "needs_login":
+                                    post_update_auth.append({
+                                        "id": upid,
+                                        "auth_status": "needs_login",
+                                        "detail": str((outcome.result or {}).get("auth_hint") or ""),
+                                    })
+                        except Exception:
+                            pass
+                    payload = {**res, "post_update_auth": post_update_auth}
+                    if pid and not res.get("updated") and (
+                        res.get("escalations_blocked") or res.get("breaking_blocked")
+                    ):
+                        payload["ok"] = False
+                        payload["error"] = "cli_review_required"
+                        self._send_json(409, payload)
+                    else:
+                        self._send_json(200, payload)
+                except (_pr.PluginTamperedError, _pr.PluginYankedError) as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/plugins/pin":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body(require_json_ct=True)
+                    pid = str(body.get("id") or "").strip()
+                    if not pid:
+                        raise ValueError("id is required")
+                    pinned = bool(body.get("pinned", True))
+                    res = _pr.pin_plugin(pid, pinned=pinned, config_dir=config_dir)
+                    self._send_json(200, {"ok": True, **res})
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/plugins/rollback":
+                import plugin_registry as _pr
+
+                try:
+                    body = self._read_json_body(require_json_ct=True)
+                    pid = str(body.get("id") or "").strip()
+                    if not pid:
+                        raise ValueError("id is required")
+                    res = _pr.rollback_plugin(pid, config_dir=config_dir, state_root=st_root)
+                    self._send_json(200, res)
+                except (_pr.PluginTamperedError, _pr.PluginYankedError) as exc:
+                    self._send_json(403, {"ok": False, "error": str(exc)})
+                except (ValueError, json.JSONDecodeError, _pr.PluginError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/plugins/toggle":

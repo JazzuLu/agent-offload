@@ -216,20 +216,55 @@ def _collect_plugins_snapshot(
         except (OSError, ValueError, TypeError):
             continue
 
+    upd_report = _pr.check_plugin_updates(
+        config_dir=config_dir,
+        state_root=state_root,
+        refresh_remote=False,
+    )
+    upd_by_id = {
+        str(row.get("id") or ""): row
+        for row in (upd_report.get("items") or [])
+        if isinstance(row, dict)
+    }
+
     plugins: list[dict[str, Any]] = []
     for item in dump.get("plugins") or []:
         pid = str(item.get("id") or "")
         meta = listed.get(pid, {})
         enc = _pr.encode_plugin_id(pid) if _pr.validate_plugin_id(pid) else ""
         origin = str(item.get("origin") or "external")
+        version = item.get("version") or meta.get("version") or "-"
+        u = upd_by_id.get(pid) or {}
+        exp_sha = u.get("expected_tree_sha256")
         cli_manage = f"offload.py plugin {'on' if origin == 'builtin' else 'add'} {pid}"
         cli_remove = "" if origin == "builtin" else f"offload.py plugin rm {pid}"
+        cli_update = (
+            f"offload.py plugin update {pid} --expected-sha256 {exp_sha} --yes"
+            if exp_sha
+            else f"offload.py plugin update {pid} --yes"
+        )
         plugins.append({
             "id": pid,
             "origin": origin,
             "kind": item.get("kind") or meta.get("kind") or "-",
             "subtype": meta.get("subtype") or "-",
-            "version": item.get("version") or meta.get("version") or "-",
+            "version": version,
+            "latest_version": u.get("latest_version") or version,
+            "update_available": bool(u.get("update_available", False)),
+            "safe_to_auto_update": bool(u.get("safe_to_auto_update", False)),
+            "escalation_reasons": list(u.get("escalation_reasons") or []),
+            "breaking": bool(u.get("breaking", False)),
+            "breaking_notes": u.get("breaking_notes"),
+            "auth_migration": u.get("auth_migration"),
+            "release_notes_url": u.get("release_notes_url"),
+            "pinned": bool(u.get("pinned", False)),
+            "pinned_version": u.get("pinned_version"),
+            "is_dev": bool(u.get("is_dev", False)),
+            "is_local_dir": bool(u.get("is_local_dir", False)),
+            "rollback_available": bool(u.get("rollback_available", False)),
+            "backup_version": u.get("backup_version"),
+            "expected_tree_sha256": exp_sha,
+            "yanked_reason": u.get("yanked_reason"),
             "enabled": bool(item.get("enabled", True)),
             "health": str(item.get("health") or "ready"),
             "health_detail": item.get("health_detail"),
@@ -245,6 +280,7 @@ def _collect_plugins_snapshot(
             "local_score": score_by_prefix.get(f"plugin:{enc}") if enc else None,
             "cli_manage_cmd": cli_manage,
             "cli_remove_cmd": cli_remove,
+            "cli_update_cmd": cli_update,
         })
 
     return {
@@ -254,6 +290,9 @@ def _collect_plugins_snapshot(
         "precedence": dump.get("precedence") or [],
         "registry_cache": reg_cache,
         "marketplace_url": "https://agentoffload.dev/plugins/",
+        "updates_available": int(upd_report.get("updates_available") or 0),
+        "safe_updates": int(upd_report.get("safe_updates") or 0),
+        "review_required": int(upd_report.get("review_required") or 0),
         "plugins": plugins,
     }
 
