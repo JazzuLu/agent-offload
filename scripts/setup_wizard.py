@@ -776,6 +776,28 @@ def build_show_payload(
                 "resolved_model_observable": obs,
             }
         )
+    fp_status: dict[str, Any] = {"installed": False, "enabled": False, "alerts": []}
+    try:
+        import fingerprint_store as _fs
+        import plugin_registry as _pr
+
+        for prow in _pr.list_plugins():
+            if prow.get("id") == "official/model-fingerprint" or (
+                prow.get("kind") == "diagnostic" and prow.get("subtype") == "fingerprint"
+            ):
+                fp_status["installed"] = bool(prow.get("installed"))
+                fp_status["enabled"] = bool(prow.get("enabled"))
+                break
+        if fp_status["enabled"]:
+            for tk, info in _fs.summarize_store_for_ui().items():
+                if info.get("verdict") in ("suspected_swap", "iq_drop") and info.get("fresh", True):
+                    fp_status["alerts"].append({
+                        "target_key": tk,
+                        "verdict": info.get("verdict"),
+                        "confidence": info.get("confidence"),
+                    })
+    except Exception:
+        pass
     return {
         "script": script_path,
         "cwd": work_dir,
@@ -784,6 +806,7 @@ def build_show_payload(
         "route_groups": route_groups_out,
         "degraded_scores": degraded_scores,
         "retired_degraded_scores_count": retired_degraded_count,
+        "fingerprint": fp_status,
         "billing": {
             "brain": brain_bill,
             "workers": worker_bill_map,
@@ -898,6 +921,13 @@ def format_show_report(
         )
     if len(degraded_list) > 4:
         lines.append(f"  (+{len(degraded_list) - 4} more degraded bucket(s); run `offload.py scores list`)")
+    fp_info = data.get("fingerprint") or {}
+    if fp_info.get("enabled"):
+        for fa in (fp_info.get("alerts") or [])[:4]:
+            lines.append(
+                f"- ⚠ fingerprint `{fa['target_key']}`: {fa['verdict']} (conf={fa.get('confidence')}) "
+                f"— Run `offload.py fingerprint run {fa['target_key']}` to re-verify."
+            )
 
     lines.append("")
     lines.append(t("show.scenes_header", loc))

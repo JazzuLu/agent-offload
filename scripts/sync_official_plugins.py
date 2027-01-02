@@ -82,6 +82,8 @@ _OPTIONAL_MANIFEST_FIELDS = (
     "breaking_notes",
     "auth_migration",
     "release_notes_url",
+    "default_install",
+    "removable",
 )
 
 

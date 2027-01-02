@@ -525,6 +525,9 @@ def run_plugin_conformance(
                     return True
                 return False
 
+            proto_ver = str(transport.get("protocol_version") or plugin_rpc.PROTOCOL_VERSION)
+            is_diagnostic = manifest.get("kind") == "diagnostic"
+
             # 1. Handshake
             try:
                 hs = plugin_rpc.invoke_plugin_rpc(
@@ -534,6 +537,7 @@ def run_plugin_conformance(
                     command=list(cmd),
                     plugin_data_dir=data_dir,
                     method="plugin/handshake",
+                    protocol_version=proto_ver,
                     state_dir=state_dir,
                     handshake_timeout_sec=min(3.0, timeout_sec),
                     total_timeout_sec=timeout_sec,
@@ -542,67 +546,137 @@ def run_plugin_conformance(
                 )
                 observed_child_blobs.append(_outcome_blob(hs))
                 auth_st = str(hs.result.get("auth_status") or "")
-                hs_ok = hs.result.get("protocol_version") == plugin_rpc.PROTOCOL_VERSION and auth_st in VALID_AUTH_STATUSES
+                hs_ok = (
+                    hs.result.get("protocol_version") in plugin_rpc.SUPPORTED_PROTOCOL_VERSIONS
+                    and hs.result.get("protocol_version") == proto_ver
+                    and auth_st in VALID_AUTH_STATUSES
+                )
                 _add("rpc_handshake", hs_ok, f"protocol={hs.result.get('protocol_version')} auth_status={auth_st}")
             except plugin_rpc.PluginRpcError as exc:
                 _add("rpc_handshake", False, str(exc))
 
-            # 2. Discover
-            try:
-                disc = plugin_rpc.invoke_plugin_rpc(
-                    plugin_id=plugin_id,
-                    plugin_root=root,
-                    expected_tree_sha256=tree_sha,
-                    command=list(cmd),
-                    plugin_data_dir=data_dir,
-                    method="plugin/discover",
-                    state_dir=state_dir,
-                    handshake_timeout_sec=min(3.0, timeout_sec),
-                    total_timeout_sec=timeout_sec,
-                    source_env=canary_env,
-                    record_breaker=False,
-                )
-                observed_child_blobs.append(_outcome_blob(disc))
-                targets = disc.result.get("targets")
-                valid_targets = isinstance(targets, list) and all(
-                    isinstance(t, dict) and isinstance(t.get("id"), str) and t["id"].strip() for t in targets
-                )
-                _add("rpc_discover", valid_targets, f"{len(targets) if isinstance(targets, list) else 0} target(s)")
-            except plugin_rpc.PluginRpcError as exc:
-                _add("rpc_discover", False, str(exc))
+            if is_diagnostic:
+                # 2. Diagnostic probe_plan
+                try:
+                    pp = plugin_rpc.invoke_plugin_rpc(
+                        plugin_id=plugin_id,
+                        plugin_root=root,
+                        expected_tree_sha256=tree_sha,
+                        command=list(cmd),
+                        plugin_data_dir=data_dir,
+                        method="plugin/probe_plan",
+                        params={
+                            "target_key": "ext:conformance/test-model",
+                            "target_kind": "direct",
+                            "declared_model": "test-model",
+                            "mode": "iq",
+                            "seed": 42,
+                            "has_baseline": False,
+                            "capabilities": {"temperature": True, "max_tokens": True, "disable_thinking": True},
+                        },
+                        protocol_version=proto_ver,
+                        state_dir=state_dir,
+                        handshake_timeout_sec=min(3.0, timeout_sec),
+                        total_timeout_sec=timeout_sec,
+                        source_env=canary_env,
+                        record_breaker=False,
+                    )
+                    observed_child_blobs.append(_outcome_blob(pp))
+                    probes_list = pp.result.get("probes")
+                    pp_ok = isinstance(probes_list, list) and len(probes_list) > 0
+                    _add("rpc_probe_plan", pp_ok, f"{len(probes_list) if isinstance(probes_list, list) else 0} probe(s)")
+                except plugin_rpc.PluginRpcError as exc:
+                    _add("rpc_probe_plan", False, str(exc))
 
-            # 3. Dispatch (offline smoke + schema check)
-            try:
-                disp = plugin_rpc.invoke_plugin_rpc(
-                    plugin_id=plugin_id,
-                    plugin_root=root,
-                    expected_tree_sha256=tree_sha,
-                    command=list(cmd),
-                    plugin_data_dir=data_dir,
-                    method="plugin/dispatch",
-                    params={
-                        "run_id": "conformance-1",
-                        "target": "default",
-                        "role_id": "builtin/researcher",
-                        "prompt": "Conformance dry-run ping",
-                        "trust_tier": manifest.get("trust_tier") or "external",
-                        "cwd": str(root),
-                        "attachments": [],
-                        "remote_session_id": None,
-                        "timeout_s": int(timeout_sec),
-                    },
-                    state_dir=state_dir,
-                    handshake_timeout_sec=min(3.0, timeout_sec),
-                    idle_timeout_sec=timeout_sec,
-                    total_timeout_sec=timeout_sec,
-                    source_env=canary_env,
-                    record_breaker=False,
-                )
-                observed_child_blobs.append(_outcome_blob(disp))
-                st_val = str(disp.result.get("status") or "")
-                _add("rpc_dispatch", _valid_dispatch_result(disp.result), f"status={st_val}")
-            except plugin_rpc.PluginRpcError as exc:
-                _add("rpc_dispatch", False, str(exc))
+                # 3. Diagnostic score_probe
+                try:
+                    sp = plugin_rpc.invoke_plugin_rpc(
+                        plugin_id=plugin_id,
+                        plugin_root=root,
+                        expected_tree_sha256=tree_sha,
+                        command=list(cmd),
+                        plugin_data_dir=data_dir,
+                        method="plugin/score_probe",
+                        params={
+                            "plan_id": "fp-42-iq",
+                            "seed": 42,
+                            "target_key": "ext:conformance/test-model",
+                            "target_kind": "direct",
+                            "declared_model": "test-model",
+                            "baseline": None,
+                            "samples": [],
+                        },
+                        protocol_version=proto_ver,
+                        state_dir=state_dir,
+                        handshake_timeout_sec=min(3.0, timeout_sec),
+                        total_timeout_sec=timeout_sec,
+                        source_env=canary_env,
+                        record_breaker=False,
+                    )
+                    observed_child_blobs.append(_outcome_blob(sp))
+                    sp_ok = isinstance(sp.result.get("verdict"), str) and bool(sp.result["verdict"].strip())
+                    _add("rpc_score_probe", sp_ok, f"verdict={sp.result.get('verdict')}")
+                except plugin_rpc.PluginRpcError as exc:
+                    _add("rpc_score_probe", False, str(exc))
+            else:
+                # 2. Discover
+                try:
+                    disc = plugin_rpc.invoke_plugin_rpc(
+                        plugin_id=plugin_id,
+                        plugin_root=root,
+                        expected_tree_sha256=tree_sha,
+                        command=list(cmd),
+                        plugin_data_dir=data_dir,
+                        method="plugin/discover",
+                        protocol_version=proto_ver,
+                        state_dir=state_dir,
+                        handshake_timeout_sec=min(3.0, timeout_sec),
+                        total_timeout_sec=timeout_sec,
+                        source_env=canary_env,
+                        record_breaker=False,
+                    )
+                    observed_child_blobs.append(_outcome_blob(disc))
+                    targets = disc.result.get("targets")
+                    valid_targets = isinstance(targets, list) and all(
+                        isinstance(t, dict) and isinstance(t.get("id"), str) and t["id"].strip() for t in targets
+                    )
+                    _add("rpc_discover", valid_targets, f"{len(targets) if isinstance(targets, list) else 0} target(s)")
+                except plugin_rpc.PluginRpcError as exc:
+                    _add("rpc_discover", False, str(exc))
+
+                # 3. Dispatch (offline smoke + schema check)
+                try:
+                    disp = plugin_rpc.invoke_plugin_rpc(
+                        plugin_id=plugin_id,
+                        plugin_root=root,
+                        expected_tree_sha256=tree_sha,
+                        command=list(cmd),
+                        plugin_data_dir=data_dir,
+                        method="plugin/dispatch",
+                        params={
+                            "run_id": "conformance-1",
+                            "target": "default",
+                            "role_id": "builtin/researcher",
+                            "prompt": "Conformance dry-run ping",
+                            "trust_tier": manifest.get("trust_tier") or "external",
+                            "cwd": str(root),
+                            "attachments": [],
+                            "remote_session_id": None,
+                            "timeout_s": int(timeout_sec),
+                        },
+                        protocol_version=proto_ver,
+                        state_dir=state_dir,
+                        handshake_timeout_sec=min(3.0, timeout_sec),
+                        idle_timeout_sec=timeout_sec,
+                        total_timeout_sec=timeout_sec,
+                        source_env=canary_env,
+                        record_breaker=False,
+                    )
+                    observed_child_blobs.append(_outcome_blob(disp))
+                    st_val = str(disp.result.get("status") or "")
+                    _add("rpc_dispatch", _valid_dispatch_result(disp.result), f"status={st_val}")
+                except plugin_rpc.PluginRpcError as exc:
+                    _add("rpc_dispatch", False, str(exc))
 
             # 4. Resume (when needs_input_resume capability declared)
             caps = manifest.get("capabilities") or []
@@ -646,6 +720,7 @@ def run_plugin_conformance(
                     plugin_data_dir=data_dir,
                     method="plugin/cancel",
                     params={"run_id": "conformance-1"},
+                    protocol_version=proto_ver,
                     state_dir=state_dir,
                     handshake_timeout_sec=min(3.0, timeout_sec),
                     total_timeout_sec=timeout_sec,

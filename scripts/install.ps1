@@ -26,6 +26,8 @@ param(
 
     [switch]$NoSetup,
 
+    [switch]$NoDefaultPlugins,
+
     [switch]$Uninstall,
 
     [switch]$Purge,
@@ -194,6 +196,15 @@ if ($DryRun) {
     Write-Host ""
     Write-Info "Dry-run complete ($Mode mode). No changes were made."
     exit 0
+}
+
+if (-not $NoDefaultPlugins) {
+    Write-Info "Reconciling default-optional plugins..."
+    Invoke-Offload @("plugin", "reconcile-defaults")
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warn "Default-optional plugin reconciliation skipped (offline or registry unavailable)."
+        $global:LASTEXITCODE = 0
+    }
 }
 
 Write-Info "Running doctor health check..."

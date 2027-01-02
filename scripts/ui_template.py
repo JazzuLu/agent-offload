@@ -2634,6 +2634,17 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="simpleModelsView" class="intent-grid"></div>
     </section>
 
+    <section class="card" id="fingerprintCard">
+      <div class="card-head">
+        <div>
+          <h3 id="fpCardTitle">Model Fingerprint &amp; Degradation</h3>
+          <div class="muted" id="fpCardSub" style="font-size:12px;margin-top:2px;">Keyless active oracle (JSD self-baseline + side-channel + randomized IQ canary). Toggleable hot-plug diagnostic plugin.</div>
+        </div>
+        <div class="controls" id="fpHeaderControls"></div>
+      </div>
+      <div id="fingerprintBody"></div>
+    </section>
+
     <section class="card" id="optHistoryCard">
       <div class="card-head">
         <h3 data-i18n="opt.historyTitle">Optimization History &amp; Rollback</h3>
@@ -3291,6 +3302,7 @@ function renderAll(force) {
   renderBreakdown(force);
   renderRecentActivity(force);
   renderSimpleModels(force);
+  renderFingerprintCard(force);
   renderPlayground(force);
   renderOptimizationHistory(force);
   renderModelsTab(force);
@@ -5193,6 +5205,9 @@ function _buildPluginTable(items, tableId) {
     titleRow.style.flexWrap = 'wrap';
     titleRow.style.gap = '6px';
     titleRow.appendChild(_el('span', '', _pluginDisplayName(p)));
+    if (p.default_install && p.removable) {
+      titleRow.appendChild(_el('span', 'pill', lang === 'zh' ? '默认可选' : 'Default Optional'));
+    }
     if (p.is_dev || p.is_local_dir) {
       titleRow.appendChild(_el('span', 'pill', t('plugins.localDevBadge')));
     }
@@ -6249,6 +6264,169 @@ function renderVerdictHero(force) {
   activeJobs.filter(function (j) { return _jobActionableNeedsInput(j) && j.input_request; }).forEach(function (j) {
     host.appendChild(_buildNeedsInputPauseCard(j));
   });
+}
+
+function _fpVerdictPillClass(vd) {
+  if (vd === 'verified') return 'band-trusted';
+  if (vd === 'suspected_swap' || vd === 'iq_drop') return 'band-degraded';
+  if (vd === 'drift') return 'st-partial_timeout';
+  return 'band-standard';
+}
+function _fpVerdictLabel(vd) {
+  const zh = lang === 'zh';
+  if (vd === 'verified') return zh ? '已验真' : 'Verified';
+  if (vd === 'drift') return zh ? '轻度漂移' : 'Drift';
+  if (vd === 'suspected_swap') return zh ? '疑似偷换' : 'Suspected Swap';
+  if (vd === 'iq_drop') return zh ? '疑似降智' : 'IQ Drop';
+  if (vd === 'opaque_mixture') return zh ? '混合路由' : 'Opaque Mixture';
+  if (vd === 'inconclusive') return zh ? '样本不足' : 'Inconclusive';
+  return zh ? '未探测' : 'Unprobed';
+}
+async function runFingerprintUi(targetKey, isBaseline, btnEl) {
+  const zh = lang === 'zh';
+  if (btnEl) btnEl.disabled = true;
+  try {
+    const ep = isBaseline ? '/api/fingerprint/baseline' : '/api/fingerprint/run';
+    const res = await api(ep, { method: 'POST', body: JSON.stringify({ target: targetKey, mode: isBaseline ? 'baseline' : 'quick' }) });
+    if (res && res.ok) {
+      const vd = (((res.record || {}).latest || {}).verdict) || 'done';
+      showToast((zh ? '指纹探测完成：' : 'Fingerprint probe done: ') + _fpVerdictLabel(vd), 'ok');
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || (zh ? '指纹探测失败' : 'Fingerprint probe failed'), 'err');
+    }
+  } catch (err) {
+    showToast(String(err || 'error'), 'err');
+  } finally {
+    if (btnEl) btnEl.disabled = false;
+  }
+}
+function renderFingerprintCard(force) {
+  const card = document.getElementById('fingerprintCard');
+  const headCtrl = document.getElementById('fpHeaderControls');
+  const body = document.getElementById('fingerprintBody');
+  const titleEl = document.getElementById('fpCardTitle');
+  const subEl = document.getElementById('fpCardSub');
+  if (!card || !headCtrl || !body) return;
+  const fp = (snap && snap.fingerprint) || { plugin_id: 'official/model-fingerprint', installed: false, enabled: false, targets: {} };
+  const rolePool = (snap && snap.role_pool) || {};
+  const routeGroups = (snap && snap.route_groups) || [];
+  if (!_changed('fingerprint_card', { lang: lang, fp: fp, rp: rolePool, rg: routeGroups }) && !force) return;
+
+  const zh = lang === 'zh';
+  if (titleEl) titleEl.textContent = zh ? '模型指纹与降智检测' : 'Model Fingerprint & Degradation';
+  if (subEl) subEl.textContent = zh
+    ? '零密钥主动探针（自基线 JSD 漂移 + 旁路信号 + 随机种子 IQ 金丝雀），插件热插拔、随时开关。'
+    : 'Keyless active oracle (JSD self-baseline + side-channel + randomized IQ canary). Hot-pluggable diagnostic plugin.';
+
+  headCtrl.textContent = '';
+  if (fp.installed) {
+    const swWrap = _el('span', 'expert-toggle-wrap');
+    const swLabel = _el('span', 'muted', zh ? '指纹开关' : 'Fingerprint');
+    swLabel.style.fontSize = '12px';
+    swWrap.appendChild(swLabel);
+    swWrap.appendChild(_buildSwitchBtn(!!fp.enabled, 'toggle-plugin', { pluginId: fp.plugin_id || 'official/model-fingerprint', nextEnabled: fp.enabled ? '0' : '1' }));
+    headCtrl.appendChild(swWrap);
+  } else {
+    headCtrl.appendChild(_el('span', 'pill band-standard', zh ? '未安装（可选插件）' : 'Not Installed (Optional)'));
+  }
+
+  body.textContent = '';
+  if (!fp.installed) {
+    body.appendChild(_el('div', 'muted', zh
+      ? '可选插件 official/model-fingerprint 未安装。执行 `offload.py plugin add official/model-fingerprint` 即可热插拔启用。'
+      : 'Optional plugin official/model-fingerprint is not installed. Run `offload.py plugin add official/model-fingerprint` to hot-plug it.'));
+    return;
+  }
+  if (!fp.enabled) {
+    body.appendChild(_el('div', 'muted', zh
+      ? '指纹检测开关已关闭（零额外消耗）。点击右上角开关即可即时热启用。'
+      : 'Fingerprint detection is switched OFF (zero overhead). Toggle the switch above to re-enable immediately.'));
+    return;
+  }
+
+  const seen = {};
+  const list = [];
+  (Array.isArray(routeGroups) ? routeGroups : []).forEach(function (g) {
+    const gname = (g && (g.group_id || g.id || g.name)) || '';
+    const tk = (g && g.target_key) || (gname ? ('group:' + (g.backend || 'pi') + '/' + gname) : '');
+    if (!tk) return;
+    if (!seen[tk]) { seen[tk] = 1; list.push({ tk: tk, label: gname ? ('group:' + gname) : tk, kind: 'group' }); }
+  });
+  Object.keys(rolePool).forEach(function (rk) {
+    (rolePool[rk] || []).forEach(function (e) {
+      if (!e || !e.backend || !e.model) return;
+      const tk = e.target_key || ('ext:' + e.backend + '/' + e.model);
+      if (!seen[tk]) { seen[tk] = 1; list.push({ tk: tk, label: e.backend + ':' + e.model, kind: 'direct' }); }
+    });
+  });
+  const fpTargets = fp.targets || {};
+  Object.keys(fpTargets).forEach(function (tk) {
+    if (!seen[tk]) { seen[tk] = 1; list.push({ tk: tk, label: tk, kind: fpTargets[tk].target_kind || 'direct' }); }
+  });
+
+  if (!list.length) {
+    body.appendChild(_el('div', 'muted', zh ? '暂未发现已绑定的模型目标。' : 'No bound model targets found yet.'));
+    return;
+  }
+
+  const tbl = _el('table', 'data-table');
+  const thead = _el('thead');
+  const htr = _el('tr');
+  [zh ? '目标模型 / 路由组' : 'Target / Route Group', zh ? '指纹结论' : 'Verdict', zh ? 'JSD / IQ 指标' : 'JSD / IQ', zh ? '操作' : 'Actions'].forEach(function (lbl) {
+    htr.appendChild(_el('th', '', lbl));
+  });
+  thead.appendChild(htr);
+  tbl.appendChild(thead);
+  const tbody = _el('tbody');
+  list.forEach(function (row) {
+    const info = fpTargets[row.tk] || {};
+    const vd = info.verdict || 'unprobed';
+    const tr = _el('tr');
+
+    const tdTarget = _el('td');
+    tdTarget.appendChild(_el('div', 'mono', row.label));
+    if (info.summary && (info.summary[lang] || info.summary.en)) {
+      const sdiv = _el('div', 'muted', info.summary[lang] || info.summary.en);
+      sdiv.style.fontSize = '11px';
+      tdTarget.appendChild(sdiv);
+    }
+    tr.appendChild(tdTarget);
+
+    const tdVd = _el('td');
+    tdVd.appendChild(_el('span', 'pill ' + _fpVerdictPillClass(vd), _fpVerdictLabel(vd)));
+    if (info.has_baseline) {
+      const bpill = _el('span', 'pill', zh ? '已锁基线' : 'Baseline');
+      bpill.style.marginLeft = '4px';
+      tdVd.appendChild(bpill);
+    }
+    tr.appendChild(tdVd);
+
+    const tdMetric = _el('td', 'mono');
+    const layers = info.layers || {};
+    const jsd = layers.jsd_drift && layers.jsd_drift.mean_jsd != null ? ('JSD=' + Number(layers.jsd_drift.mean_jsd).toFixed(3)) : '';
+    const iq = layers.iq_canary && layers.iq_canary.pass_rate != null ? ('IQ=' + Math.round(Number(layers.iq_canary.pass_rate) * 100) + '%') : '';
+    tdMetric.textContent = [jsd, iq].filter(Boolean).join(' · ') || '—';
+    tr.appendChild(tdMetric);
+
+    const tdAct = _el('td');
+    const actWrap = _el('div', 'pool-row-acts');
+    const bProbe = _el('button', 'btn sm', zh ? '探测' : 'Probe');
+    bProbe.type = 'button';
+    bProbe.dataset.act = 'fp-probe';
+    bProbe.dataset.target = row.tk;
+    actWrap.appendChild(bProbe);
+    const bBase = _el('button', 'btn sm', zh ? '锁基线' : 'Pin Baseline');
+    bBase.type = 'button';
+    bBase.dataset.act = 'fp-baseline';
+    bBase.dataset.target = row.tk;
+    actWrap.appendChild(bBase);
+    tdAct.appendChild(actWrap);
+    tr.appendChild(tdAct);
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  body.appendChild(tbl);
 }
 
 function renderSimpleModels(force) {
@@ -8538,6 +8716,8 @@ document.addEventListener('click', function (ev) {
   if (act === 'open-trace') { openTrace(tEl.dataset.trace); return; }
   if (act === 'show-snip') { showSnip(tEl.dataset.snip); return; }
   if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1', tEl); return; }
+  if (act === 'fp-probe') { runFingerprintUi(tEl.dataset.target, false, tEl); return; }
+  if (act === 'fp-baseline') { runFingerprintUi(tEl.dataset.target, true, tEl); return; }
   if (act === 'check-plugin-updates') { checkPluginUpdatesUi(tEl); return; }
   if (act === 'update-all-plugins') { updatePluginUi(null, tEl); return; }
   if (act === 'update-plugin') { updatePluginUi(tEl.dataset.pluginId, tEl); return; }

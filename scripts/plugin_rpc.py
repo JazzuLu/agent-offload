@@ -40,6 +40,7 @@ from urllib.parse import urlparse
 import platform_io
 
 PROTOCOL_VERSION = "2.0"
+SUPPORTED_PROTOCOL_VERSIONS = frozenset({"2.0", "2.1"})
 MAX_LINE_BYTES = 4 * 1024 * 1024  # 4 MiB per Spec 01 §3.1
 DEFAULT_HANDSHAKE_TIMEOUT_SEC = 3.0
 DEFAULT_IDLE_TIMEOUT_SEC = 60.0
@@ -765,6 +766,7 @@ def invoke_plugin_rpc(
     method: str,
     params: dict[str, Any] | None = None,
     ao_version: str = "2.1.0",
+    protocol_version: str | None = None,
     allowed_env_keys: list[str] | tuple[str, ...] | None = None,
     approved_runtimes: frozenset[str] | set[str] | None = None,
     state_dir: str | pathlib.Path | None = None,
@@ -789,10 +791,19 @@ def invoke_plugin_rpc(
         "plugin/resume",
         "plugin/cancel",
         "plugin/configure_auth",
+        "plugin/probe_plan",
+        "plugin/score_probe",
     )
     if method not in valid_methods:
         raise PluginRpcError(
             f"[CONFIG_ERROR] Unsupported plugin RPC method {method!r}.",
+            ao_code="CONFIG_ERROR",
+            category="config",
+        )
+    req_proto = str(protocol_version or PROTOCOL_VERSION)
+    if req_proto not in SUPPORTED_PROTOCOL_VERSIONS:
+        raise PluginRpcError(
+            f"[CONFIG_ERROR] Unsupported plugin protocol_version {req_proto!r}.",
             ao_code="CONFIG_ERROR",
             category="config",
         )
@@ -863,7 +874,7 @@ def invoke_plugin_rpc(
             proc,
             1,
             "plugin/handshake",
-            {"ao_version": ao_version, "protocol_version": PROTOCOL_VERSION},
+            {"ao_version": ao_version, "protocol_version": req_proto},
         )
         hs_res, hs_prog = _read_rpc_response(
             acc,
@@ -876,10 +887,11 @@ def invoke_plugin_rpc(
             proc=proc,
             stderr_getter=_get_stderr,
         )
-        if str(hs_res.get("protocol_version") or "") != PROTOCOL_VERSION:
+        resp_proto = str(hs_res.get("protocol_version") or "")
+        if resp_proto not in SUPPORTED_PROTOCOL_VERSIONS or resp_proto != req_proto:
             raise PluginRpcError(
                 f"[PLUGIN_PROTOCOL_ERROR] Plugin {plugin_id!r} protocol_version="
-                f"{hs_res.get('protocol_version')!r} != {PROTOCOL_VERSION!r}.",
+                f"{hs_res.get('protocol_version')!r} != {req_proto!r}.",
                 ao_code="PROTOCOL_ERROR",
                 category="crash",
                 stderr_tail=_get_stderr()[-800:],

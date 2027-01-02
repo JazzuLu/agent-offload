@@ -309,6 +309,8 @@ def compute_slo_rows(
     for evt in raw_events:
         if not isinstance(evt, dict):
             continue
+        if evt.get("probe") is True or evt.get("scene") == "diagnostic_probe":
+            continue
         ts = _parse_event_ts(evt)
         if ts > 0 and ts < cutoff_ts:
             continue
