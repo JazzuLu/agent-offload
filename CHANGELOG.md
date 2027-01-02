@@ -3,6 +3,14 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.1] — 2027-01-02
+
+**Patch Release — Worker Session Backup Drawer Fix & Bilingual Tooltip/UI Polish (PR #337)**
+
+### Fixed
+- **Worker Session Backup Drawer (`scripts/ui_template.py`, `tests/test_session_hygiene.py`, PR #337)**: fixed `openSessionBackupDrawer()` calling non-existent `openDrawer(...)` instead of `drawerState = { kind: 'session_backup', data: res.session }; showDrawer();` (caught via live `ego-browser` E2E QA loop), and added a static regression test preventing `openDrawer(` regressions.
+- **Session Hygiene Tooltips & Localization Polish (`scripts/ui_template.py`, PR #337)**: localized remaining status/count labels (`sh.autoOn`/`sh.autoOff`, `sh.statSummary`), formatted `sh.tipsBody` into 3 scannable bullet lines, styled native `<select>`/`<input>` controls to match dark theme tokens, added EN/ZH hover tooltips to every session action button, and added a confirmation dialog (`sh.confirmDelBak`) before permanently deleting local backups.
+
 ## [3.4.0] — 2027-01-02
 
 **Minor Release — Worker Session Hygiene, SQLite 7-Day Backup, Non-Black-Box Receipts & Web UI Controls (Issue #334; PR #335)**
