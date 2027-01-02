@@ -1534,45 +1534,17 @@ def _run_offload_impl_body(
 
     import plugin_dispatch as _pd
     try:
-        rpc_target = _pd.resolve_stdio_rpc_target(backend)
+        _rpc = _pd.try_run_stdio_rpc(
+            backend, prompt=prompt, scene_name=scene_spec.name, scene_access=scene_spec.access,
+            cwd=work_dir, allow_external=allow_external, model=model, thinking=thinking,
+            timeout=timeout, remote_session_id=remote_session_id, resume_payload=resume_payload,
+            on_progress=on_progress, cancel_event=cancel_event,
+            base_warnings=policy_warnings + list(extra_warnings or []),
+        )
     except ValueError as exc:
         raise OffloadPolicyError(str(exc)) from exc
-    if rpc_target is not None:
-        try:
-            rpc_out = _pd.dispatch_stdio_rpc(
-                rpc_target,
-                prompt=prompt.strip(),
-                scene_name=scene_spec.name,
-                scene_access=scene_spec.access,
-                cwd=work_dir,
-                allow_external=allow_external,
-                target_alias=(model or "default"),
-                timeout_sec=float(timeout or 180),
-                remote_session_id=remote_session_id,
-                resume_payload=resume_payload,
-                on_progress=on_progress,
-                cancel_event=cancel_event,
-            )
-        except ValueError as exc:
-            raise OffloadPolicyError(str(exc)) from exc
-        return OffloadResult(
-            ok=bool(rpc_out.get("ok")),
-            scene=scene_spec.name,
-            access=scene_spec.access,
-            backend=rpc_target["backend"],
-            model=model or "default",
-            thinking=thinking or "medium",
-            text=str(rpc_out.get("text") or ""),
-            duration_ms=int(rpc_out.get("duration_ms") or 0),
-            needs_brain_decision=bool(rpc_out.get("needs_input")),
-            config_error=bool(rpc_out.get("config_error")),
-            timed_out=bool(rpc_out.get("timed_out")),
-            error=rpc_out.get("error"),
-            warnings=policy_warnings + list(extra_warnings or []) + list(rpc_out.get("warnings") or []),
-            input_request=rpc_out.get("input_request"),
-            checkpoint_token=rpc_out.get("checkpoint_token"),
-            remote_session_id=rpc_out.get("remote_session_id"),
-        )
+    if _rpc is not None:
+        return OffloadResult(**_rpc)
 
     try:
         backend_info = resolve_backend(_normalize_explicit_backend(backend) or scene_spec.preferred_backend)
@@ -2962,38 +2934,9 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
     )
 
 
-def run_setup(
-    *,
-    write: bool = False,
-    smoke: bool = False,
-    default_backend: str | None = None,
-    bind: list[str] | None = None,
-    timeout: int = 8,
-    smoke_timeout: int = 25,
-    brain_model: str | None = None,
-    worker_pool: list[str] | None = None,
-    fast_pool: list[str] | None = None,
-    review_pool: list[str] | None = None,
-    brain_billing: str | None = None,
-    worker_billing: str | None = None,
-    probe: bool = False,
-    probe_timeout: float = 2.0,
-) -> dict[str, Any]:
+def run_setup(**kwargs: Any) -> dict[str, Any]:
     return _setup_wizard.run_setup(
-        write=write,
-        smoke=smoke,
-        default_backend=default_backend,
-        bind=bind,
-        timeout=timeout,
-        smoke_timeout=smoke_timeout,
-        brain_model=brain_model,
-        worker_pool=worker_pool,
-        fast_pool=fast_pool,
-        review_pool=review_pool,
-        brain_billing=brain_billing,
-        worker_billing=worker_billing,
-        probe=probe,
-        probe_timeout=probe_timeout,
+        **kwargs,
         scan_all_backends_fn=scan_all_backends,
         smoke_probe_fn=_run_smoke_probe,
         load_user_config_fn=load_user_config,

@@ -281,3 +281,58 @@ def dispatch_stdio_rpc(
         "plugin_id": plugin_id,
         "warnings": warnings,
     }
+
+
+def try_run_stdio_rpc(
+    backend: str | None,
+    *,
+    prompt: str,
+    scene_name: str,
+    scene_access: str,
+    cwd: str,
+    allow_external: bool,
+    model: str | None,
+    thinking: str | None,
+    timeout: int | None,
+    remote_session_id: str | None,
+    resume_payload: dict[str, Any] | None,
+    on_progress: Callable[[dict[str, Any]], None] | None,
+    cancel_event: threading.Event | None,
+    base_warnings: list[str],
+) -> dict[str, Any] | None:
+    """Resolve + dispatch a Tier-2 ``stdio-rpc`` plugin; returns ``OffloadResult`` kwargs or ``None``."""
+    rpc_target = resolve_stdio_rpc_target(backend)
+    if rpc_target is None:
+        return None
+    out = dispatch_stdio_rpc(
+        rpc_target,
+        prompt=prompt.strip(),
+        scene_name=scene_name,
+        scene_access=scene_access,
+        cwd=cwd,
+        allow_external=allow_external,
+        target_alias=(model or "default"),
+        timeout_sec=float(timeout or 180),
+        remote_session_id=remote_session_id,
+        resume_payload=resume_payload,
+        on_progress=on_progress,
+        cancel_event=cancel_event,
+    )
+    return {
+        "ok": bool(out.get("ok")),
+        "scene": scene_name,
+        "access": scene_access,
+        "backend": rpc_target["backend"],
+        "model": model or "default",
+        "thinking": thinking or "medium",
+        "text": str(out.get("text") or ""),
+        "duration_ms": int(out.get("duration_ms") or 0),
+        "needs_brain_decision": bool(out.get("needs_input")),
+        "config_error": bool(out.get("config_error")),
+        "timed_out": bool(out.get("timed_out")),
+        "error": out.get("error"),
+        "warnings": list(base_warnings) + list(out.get("warnings") or []),
+        "input_request": out.get("input_request"),
+        "checkpoint_token": out.get("checkpoint_token"),
+        "remote_session_id": out.get("remote_session_id"),
+    }
