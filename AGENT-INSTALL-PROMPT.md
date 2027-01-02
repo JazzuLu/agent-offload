@@ -90,7 +90,11 @@ python3 "$AO_DIR/scripts/offload.py" doctor
   1. Install path (`$AO_DIR`) and version.
   2. Bound cheap `worker` / `fast` models + smoke-test status.
   3. Registered host MCP server & `PreToolUse` hook status (and any `.bak` backup created).
-  4. Reminder to **restart/reload the host session** so MCP/hooks take effect, plus the optional local dashboard command:
+  4. Reminder to **restart/reload the host session** so MCP/hooks take effect, plus optional next steps:
      ```bash
-     python3 "$AO_DIR/scripts/offload.py" ui
+     python3 "$AO_DIR/scripts/offload.py" ui          # Local/Remote dual-mode Web Control Plane (http://127.0.0.1:8765)
+     python3 "$AO_DIR/scripts/offload.py" plugin list # Browse built-in & official plugins
      ```
+     - Docs Portal: https://agentoffload.dev/
+     - Plugin Marketplace (built-in & official plugins): https://agentoffload.dev/plugins/
+     - Official Plugins Monorepo: https://github.com/JazzuLu/agent-offload-plugins

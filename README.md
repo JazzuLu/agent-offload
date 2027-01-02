@@ -370,7 +370,7 @@ Exposed MCP tools (3 · **concurrent threaded stdio**, `< 3,600` chars):
 - **`offload_batch`**: 1–6 parallel tasks with overlap hard-blocks, per-task scoped-write diff checks, and wave timeout clamping.
 - **`offload_job`**: compact async job controller (`action: "status" | "result" | "cancel"`, `job_id?`) tracking 6 states (`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`).
 
-> **BREAKING (v1.6.0, MCP only; CLI unchanged):** Legacy 9 MCP tool names (`offload_discover`, `offload_setup`, `offload_run`, `offload_fast`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`) were removed and replaced by `offload`, `offload_batch`, and `offload_job`.
+> **BREAKING (v1.6.0, MCP only; CLI unchanged):** Legacy 8 removed MCP tool names (`offload_discover`, `offload_setup`, `offload_run`, `offload_fast`, `offload_start`, `offload_status`, `offload_result`, `offload_cancel`) were replaced by `offload`, `offload_batch`, and `offload_job`.
 
 ---
 

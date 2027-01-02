@@ -186,9 +186,60 @@
 
 - [x] **纯 CSS 进度条、自定义下拉菜单、插件分类 Chips 与全局去晦涩 Tooltip（`#259`，PR #260）**：彻底淘汰拉伸 SVG 与原生 `<select>`，统一 `32px` 控件高度与单行表格、插件分类 Chips + 3 态预设、inline `<code>`、抽屉复制与全局 `?` 提示
 
+---
+
+## 已交付 · v2.8.0 —「v5 官网重力剧场与单实例自启看板守护」✅
+
+- [x] **Portal v5 Living Gravity Theater（`#268`，PR #269）**：围绕小A（大脑）+ 小O（手脚）双子星重构 `agentoffload.dev` 中英文暗亮双主题官网、插件市场与文档门户
+- [x] **单实例自启本地看板守护（`#270`，PR #271）**：支持 `offload.py ui [start|stop|status|on|off]`、持久化 `0600` token 与防重复端口锁
+
+---
+
+## 已交付 · v2.9.0–v2.12.2 —「可视化控制平面、左侧分组壳层与表格统一交互」✅
+
+- [x] **交互式模型路由控制平面与 👍/👎 反馈闭环（`#273`，PR #276）**：`role_pool` 调序/探活、实证评分卡、`route_groups` 卡片与 `<640px` 移动端适配
+- [x] **4 文件模块化拆分、离线 SVG 图标与简明/专家双模式（`#279`，PR #280）**：彻底清除 Emoji，`ui_control.py`/`ui_template.py` 严格叶模块约束，3 秒总览 Verdict Hero
+- [x] **可折叠左侧分组侧边栏、表格排序分页与免 token 回环入口（`#282`–`#293`，PR #283/#288/#291/#294）**：9 张数据表统一搜索/筛选/SVG 排序、64px 桌面图标轨、手机抽屉与持久化会话 Cookie
+
+---
+
+## 已交付 · v2.13.0–v2.14.1 —「4 通道 SLO 诊断与冲突安全自优化控制平面」✅
+
+- [x] **确定性热路径、Scene Pins 与 4 通道冷路径 SLO（`#296`，PR #297）**：统一评估直连模型与 `group:*` 虚拟路由组的 `safety`/`availability`/`contract`/`integrity` 四通道，支持 `plan_hash` 预览再应用与非破坏性重置水位线
+- [x] **冲突安全 `offload.py optimize` 与 `needs_input` 生命周期闭环（`#301`、`#302`，PR #303/#305）**：`notify`/`auto`/`off` 三模式策略、统一 `config.json.lock`、追加式审计日志、三路冲突安全回滚、14 天人工抑制墓碑与 24h 过期 `needs_input` 一键关闭
+
+---
+
+## 已交付 · v3.0.0 —「本地 / 远程双模 Web 控制平面与动态权限门禁」✅
+
+- [x] **双模鉴权与动态 L1/R0 权限锁（`#308`，PR #311）**：严格叶模块 `ui_auth.py`，显式支持 `--lan`/`--tls-cert`/`--public-url`/`--trust-proxy`，高熵密钥 + 无状态 HMAC Cookie + CSRF + `/64` 限流 + 远程写操作强制 `403 remote_privilege_locked` 与递归路径/密钥脱敏
+- [x] **全功能配置工作台、6 级只读徽章、只读 Playground A/B 与实时 Doctor（`#309`、`#310`，PR #312/#313）**：隔离只读 A/B 对比、多工作区 `guard_policy.json` 管理、实时 Doctor 面板、仅限 `clarification` 的页面内续跑与插件评分/计费/信任筛选
+
+---
+
+## 已交付 · v3.1.0 —「上游异常归因引擎与防抖动门禁」✅
+
+- [x] **冷路径 5 类概率异常归因（`#278`，PR #315）**：严格叶模块 `routing_attribution.py`（区分网关抖动、额度池限流、疑似静默换模、上游退化与场景能力不匹配），叠加优化器防拉锯门禁、`doctor` 异常体检与远程内部网关哈希脱敏（`gw#`）
+
+---
+
+## 已交付 · v3.2.0 —「双向远程 CLI 对等卸载与生态打磨」✅
+
+- [x] **双向远程 CLI 对等卸载（`#317`，PR #319）**：严格叶模块 `peer_offload.py`，支持 `offload.py serve` 与对称消费端 `backend="remote"` / `peer:<id>`（默认 L1 只读、可选 L2 沙箱补丁、TLS 钉扎、SSRF 防重绑定、每节点配额、不导出任何凭据）
+- [x] **Council 可视化 Diff、4 宿主配置生成器、存储清理、`Cmd+K` 与脱敏 ROI SVG 卡（`#318`，PR #320）**：严格叶模块 `ui_polish.py` 全量落地并通过真机 `ego-browser` 多端回归
+
+---
+
+## 已交付 · v3.2.1 —「审计状态根隔离一致化与双语 README/门户全面升级」✅
+
+- [x] **审计状态根隔离与无 HOME 回退一致化（PR #325）**：`audit.resolve_audit_path()` 对齐 `platform_io.default_state_root() / "audit.jsonl"`（响应 `AGENT_OFFLOAD_STATE_ROOT`），并在 `platform_io.default_state_root()` 补齐无 `HOME` 临时目录回退
+- [x] **双语 README、门户 SSOT 与 v3.2 配图全面刷新（PR #324）**：新增独立插件系统与市场章节、补齐 v2.3–v3.2 双语说明与 `sync_docs_ssot.py` 动态计数，刷新 4 张脱敏 v3.2 配图
+- [x] **代码清理（PR #323）**：移除未用导入并显式标注 `jobs.py` 兼容再导出
+
 ## 下一站 · 延迟待办
 
-- [ ] **延迟待办**：原生 MCP Tasks 桥（`#11`，`p2`）
+- [ ] **Mira 插件打包（`#127`，`p2`）**：为 Mira 工作区分发打包 `agent-offload`
+- [ ] **原生 MCP Tasks 桥（`#11`，`p2`）**：待主流宿主 GA 后将文件型异步任务桥接至 `io.modelcontextprotocol/tasks`
 
 ---
 
@@ -197,7 +248,7 @@
 为保持快速、可审计、在任意 harness 上即装即用，我们**故意不做**：
 
 - 第三方 Python/Node 运行时依赖（核心保持 100% 标准库）
-- 7×24 常驻守护进程、systemd 监督或 cron/心跳调度（可选的 `v1.4` `offload.py ui` 是按需 `127.0.0.1` 标准库服务，绝不是后台守护进程）
+- 7×24 常驻聊天机器人/外部编排守护进程、systemd 监督或 cron/心跳调度（注：`offload.py ui` 默认为轻量本机 `127.0.0.1:8765` 单实例面板并支持显式远程鉴权，而所有 CLI/MCP/Tier-2 插件手脚均严格为短生命周期单轮子进程）
 - IM/聊天桥（WhatsApp / Telegram / Slack / 微信网关）
 - 按会话 Docker / 安全 VM 沙箱
 - 向量数据库或云同步记忆仓

@@ -325,6 +325,14 @@
 - [x] **Bidirectional Peer-to-Peer Remote CLI Offload (`#317`, PR #319)**: strict-leaf `scripts/peer_offload.py`, opt-in `offload.py serve` (SHA-256 peer auth, anti-loop, capability allowlist, L2 sandboxed patch diff boundary, flagship block, atomic `peer_quota.json`) + symmetric `backend="remote"` / `peer:<id>` consumer integrated into `role_pool`, `routing_scores`, outage fallback, and Web UI Peer cards (`POST /api/peers/probe`)
 - [x] **Council Visual Diff, 4-Host Setup Builder, Storage Hygiene, Cmd+K & SVG ROI Card (`#318`, PR #320)**: strict-leaf `scripts/ui_polish.py`, `council.py` summary audit events + side-by-side Council Visual Diff drawer, read-only 4-host status + interactive `init-host` command builder, active-job/cache-safe `POST /api/storage/cleanup`, allowlisted remote-redacted `GET /api/config/export`, fail-closed `POST /api/config/restore-backup` (`custom.cmd` & raw-secret blocked, journaled under `config.json.lock`), `Cmd+K` palette, and zero-leak inline SVG ROI card
 
+---
+
+## Shipped · v3.2.1 — "Audit State-Root Parity & Bilingual README/Portal Refresh" ✅
+
+- [x] **Audit State-Root Parity & Missing-Home Fallback (PR #325)**: aligned `audit.resolve_audit_path()` to `platform_io.default_state_root() / "audit.jsonl"` (honoring `AGENT_OFFLOAD_STATE_ROOT`) and added the missing-home tempdir fallback matching `backends.default_state_root()`
+- [x] **Comprehensive Bilingual README, Portal SSOT & Visual Refresh (PR #324)**: added dedicated Plugin System & Marketplace documentation, refreshed v2.3–v3.2 coverage across EN/ZH READMEs and `sync_docs_ssot.py`, and updated 4 sanitized v3.2 visual assets (`architecture.png`, `guardrails-demo.png`, `dashboard.png`, `dashboard-zh.png`)
+- [x] **Lint & Re-Export Hygiene (PR #323)**: removed unused imports and marked intentional `jobs.py` re-exports
+
 ## Next · Deferred Backlog
 - [ ] **Mira Plugin Package (`#127`, `p2`)**: package `agent-offload` for Mira workspace distribution
 - [ ] **Native MCP Tasks bridge (`#11`, `p2`)**: bridge file-backed async jobs to `io.modelcontextprotocol/tasks` once major hosts reach GA parity
@@ -335,7 +343,7 @@
 
 To keep `agent-offload` fast, auditable, and instant to adopt on any harness, we deliberately **will NOT build**:
 - Third-party Python/Node runtime dependencies (keep core 100% stdlib)
-- Always-on 24/7 resident daemons, systemd supervisors, or cron/heartbeat schedulers (the optional `v1.4` `offload.py ui` dashboard is an on-demand `127.0.0.1` stdlib server, never a background daemon)
+- Always-on 24/7 chat/worker orchestration daemons, systemd supervisors, or cron/heartbeat schedulers (note: `offload.py ui` defaults to a lightweight loopback `127.0.0.1:8765` single-instance viewer with opt-in remote auth, while all CLI/MCP/Tier-2 plugin workers remain strictly ephemeral per-turn subprocesses)
 - IM/chat bridges (WhatsApp / Telegram / Slack / WeChat gateways)
 - Docker-per-session / Secure VM sandboxes
 - Vector databases or cloud-synced memory silos
