@@ -651,6 +651,7 @@ def create_dashboard_server(
     playground_runner_fn: Any = None,
     doctor_fn: Any = None,
     resume_job_fn: Any = None,
+    away_mode: bool = False,
 ) -> tuple[http.server.ThreadingHTTPServer, str]:
     """Create a loopback-default or opt-in dual-mode LAN/TLS/proxy dashboard server."""
     import job_store
@@ -673,12 +674,17 @@ def create_dashboard_server(
 
     eff_state_dir = state_dir or job_store.STATE_DIR
     remote_enabled = bool(listen_cfg["lan"] or listen_cfg["public_info"] is not None or listen_cfg["trust_proxy"])
+    away_enabled = bool(
+        away_mode
+        or str(os.environ.get("AGENT_OFFLOAD_AWAY_MODE", "")).strip().lower() in ("1", "true", "yes")
+    )
     key_mgr = ui_auth.WebKeyManager(
         eff_state_dir,
         env=web_key_env,
         ensure_key=remote_enabled,
     )
     rate_limiter = ui_auth.AuthRateLimiter()
+    away_rate_limiter = ui_auth.AuthRateLimiter()
 
     token = csrf_token or secrets.token_hex(16)
     token_bytes = token.encode("utf-8")
@@ -706,6 +712,7 @@ def create_dashboard_server(
             self.send_header("Content-Type", "application/json; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "DENY")
             self.send_header("Referrer-Policy", "no-referrer")
             for hk, hv in extra_headers or ():
                 self.send_header(hk, hv)
@@ -1592,44 +1599,215 @@ def create_dashboard_server(
                     self._send_json(404, {"ok": False, "error": str(exc)})
                 return
 
+            if path.startswith("/api/jobs/") and path.endswith("/secret"):
+                job_id = urllib.parse.unquote(path[len("/api/jobs/"):-len("/secret")]).strip("/")
+                rl_ip = self._client_ip_for_rl()
+                rl_ok, rl_retry = away_rate_limiter.check(rl_ip)
+                if not rl_ok:
+                    self._send_json(
+                        429,
+                        {"ok": False, "error": "rate_limited", "retry_after_sec": rl_retry},
+                        extra_headers=[("Retry-After", str(max(1, int(rl_retry))))],
+                    )
+                    return
+                if access_context == "remote" and not away_enabled:
+                    away_rate_limiter.record_failure(rl_ip)
+                    self._send_json(
+                        403,
+                        {
+                            "ok": False,
+                            "error": "away_mode_disabled",
+                            "message": "Remote secret handoff requires Away Mode to be explicitly enabled.",
+                        },
+                    )
+                    return
+                try:
+                    body = self._read_json_body(max_bytes=16384, require_json_ct=True)
+                    raw_fields = body.get("fields")
+                    if not isinstance(raw_fields, dict) or not raw_fields:
+                        away_rate_limiter.record_failure(rl_ip)
+                        self._send_json(400, {"ok": False, "error": "invalid_fields"})
+                        return
+                    clean_id = job_store.validate_job_id(job_id)
+                    jpath = job_store.job_path(clean_id)
+                    if not jpath.is_file():
+                        away_rate_limiter.record_failure(rl_ip)
+                        self._send_json(404, {"ok": False, "error": "job_not_found"})
+                        return
+                    with job_store.job_lock(jpath):
+                        parent = job_store.read_job(jpath)
+                        if (
+                            parent.get("status") != "needs_input"
+                            or parent.get("dismissed_at")
+                            or parent.get("resumed_by")
+                            or parent.get("checkpoint_consumed")
+                        ):
+                            away_rate_limiter.record_failure(rl_ip)
+                            self._send_json(409, {"ok": False, "error": "job_not_resumable"})
+                            return
+                        ir = job_store.normalize_input_request(parent.get("input_request"))
+                        if ir is None:
+                            self._send_json(400, {"ok": False, "error": "missing_input_request"})
+                            return
+                        if ir.get("kind") not in ("secret_form", "auth_login"):
+                            away_rate_limiter.record_failure(rl_ip)
+                            self._send_json(400, {"ok": False, "error": "secret_form_kind_required"})
+                            return
+                        if job_store.is_input_request_expired(ir):
+                            self._send_json(409, {"ok": False, "error": "session_expired"})
+                            return
+                        sfields = ir.get("secret_fields")
+                        if not isinstance(sfields, list) or not sfields:
+                            self._send_json(400, {"ok": False, "error": "no_secret_fields"})
+                            return
+                        preq = parent.get("request") if isinstance(parent.get("request"), dict) else {}
+                        pinned_backend = str(preq.get("backend") or "").strip()
+                        if not pinned_backend.lower().startswith("plugin:"):
+                            self._send_json(400, {"ok": False, "error": "not_a_plugin_job"})
+                            return
+                        allowed_fields = [str(f["name"]) for f in sfields if isinstance(f, dict) and f.get("name")]
+                        required_fields = [
+                            str(f["name"]) for f in sfields if isinstance(f, dict) and f.get("name") and f.get("required", True)
+                        ]
+                        ckpt_token = str(parent.get("checkpoint_token") or "")
+
+                        # Strictly ignore any client-supplied plugin_id/path; filter to server-pinned allowed_fields
+                        clean_fields: dict[str, str] = {}
+                        for k, v in raw_fields.items():
+                            ks = str(k or "").strip()
+                            if ks not in allowed_fields:
+                                away_rate_limiter.record_failure(rl_ip)
+                                self._send_json(400, {"ok": False, "error": "disallowed_field"})
+                                return
+                            vs = str(v if isinstance(v, str) else "").strip()
+                            if vs:
+                                clean_fields[ks] = vs
+                        for req_k in required_fields:
+                            if not clean_fields.get(req_k):
+                                away_rate_limiter.record_failure(rl_ip)
+                                self._send_json(400, {"ok": False, "error": f"missing_required_field:{req_k}"})
+                                return
+                        if not clean_fields:
+                            away_rate_limiter.record_failure(rl_ip)
+                            self._send_json(400, {"ok": False, "error": "empty_fields"})
+                            return
+
+                        import plugin_dispatch as _pd
+
+                        cfg_out = _pd.configure_plugin_auth(
+                            pinned_backend,
+                            fields=clean_fields,
+                            checkpoint_token=ckpt_token or None,
+                            allowed_fields=allowed_fields,
+                            config_dir=config_dir,
+                            state_dir=eff_state_dir,
+                        )
+                        resumed_child: dict[str, Any] | None = None
+                        if bool(body.get("auto_resume", True)):
+                            rfn = resume_job_fn or jobs.resume_job
+                            resumed_child = rfn(clean_id, user_input="", confirmed=True, caller="ui_away", is_tty=False)
+                    away_rate_limiter.record_success(rl_ip)
+                    last_activity[0] = time.monotonic()
+                    resp_payload: dict[str, Any] = {
+                        "ok": True,
+                        "parent_job_id": clean_id,
+                        "configured_keys": cfg_out.get("configured_keys") or list(clean_fields.keys()),
+                        "resumed": resumed_child is not None,
+                    }
+                    if resumed_child is not None:
+                        resp_payload["job_id"] = resumed_child.get("job_id")
+                        resp_payload["status"] = resumed_child.get("status", "working")
+                    self._send_json_ctx(200, resp_payload, access_context=access_context)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    away_rate_limiter.record_failure(rl_ip)
+                    self._send_json(
+                        400,
+                        {"ok": False, "error": "invalid_secret_request" if access_context == "remote" else str(exc)},
+                    )
+                except Exception as exc:
+                    away_rate_limiter.record_failure(rl_ip)
+                    msg = str(exc)
+                    if "[JOB_DISMISSED]" in msg or "[CHECKPOINT_CONSUMED]" in msg or "[SESSION_EXPIRED]" in msg:
+                        self._send_json_ctx(409, {"ok": False, "error": msg}, access_context=access_context)
+                    else:
+                        self._send_json_ctx(
+                            500,
+                            {"ok": False, "error": "secret_configure_failed" if access_context == "remote" else msg},
+                            access_context=access_context,
+                        )
+                return
+
             if path.startswith("/api/jobs/") and path.endswith("/resume"):
                 job_id = urllib.parse.unquote(path[len("/api/jobs/"):-len("/resume")]).strip("/")
+                rl_ip = self._client_ip_for_rl()
                 try:
                     body = self._read_json_body(max_bytes=16384)
-                    raw_input = body.get("user_input")
-                    if not isinstance(raw_input, str) or not (1 <= len(raw_input.strip()) <= 4000):
-                        self._send_json(400, {"ok": False, "error": "invalid_user_input"})
-                        return
-                    clean_input = raw_input.strip()
                     clean_id = job_store.validate_job_id(job_id)
                     jpath = job_store.job_path(clean_id)
                     if not jpath.is_file():
                         self._send_json(404, {"ok": False, "error": "job_not_found"})
                         return
-                    parent = job_store.read_job(jpath)
-                    if (
-                        parent.get("status") != "needs_input"
-                        or parent.get("dismissed_at")
-                        or parent.get("resumed_by")
-                        or parent.get("checkpoint_consumed")
-                    ):
-                        self._send_json(409, {"ok": False, "error": "job_not_resumable"})
+                    with job_store.job_lock(jpath):
+                        parent = job_store.read_job(jpath)
+                        if (
+                            parent.get("status") != "needs_input"
+                            or parent.get("dismissed_at")
+                            or parent.get("resumed_by")
+                            or parent.get("checkpoint_consumed")
+                        ):
+                            self._send_json(409, {"ok": False, "error": "job_not_resumable"})
+                            return
+                        ir = job_store.normalize_input_request(parent.get("input_request"))
+                        if ir is None:
+                            self._send_json(400, {"ok": False, "error": "missing_input_request"})
+                            return
+                        kind = str(ir.get("kind") or "")
+                        if kind in job_store.HUMAN_APPROVAL_KINDS or kind != "clarification":
+                            if (
+                                away_enabled
+                                and access_context == "remote"
+                                and body.get("confirmed") is True
+                                and kind in ("approval", "auth_login")
+                            ):
+                                rl_ok, rl_retry = away_rate_limiter.check(rl_ip)
+                                if not rl_ok:
+                                    self._send_json(
+                                        429,
+                                        {"ok": False, "error": "rate_limited", "retry_after_sec": rl_retry},
+                                        extra_headers=[("Retry-After", str(max(1, int(rl_retry))))],
+                                    )
+                                    return
+                                rfn = resume_job_fn or jobs.resume_job
+                                child = rfn(clean_id, user_input="", confirmed=True, caller="ui_away", is_tty=False)
+                                away_rate_limiter.record_success(rl_ip)
+                                last_activity[0] = time.monotonic()
+                                self._send_json_ctx(
+                                    200,
+                                    {
+                                        "ok": True,
+                                        "parent_job_id": clean_id,
+                                        "job_id": child.get("job_id"),
+                                        "status": child.get("status", "working"),
+                                        "job": child,
+                                    },
+                                    access_context=access_context,
+                                )
+                                return
+                            away_rate_limiter.record_failure(rl_ip)
+                            self._send_json(
+                                403,
+                                {
+                                    "ok": False,
+                                    "error": "human_approval_cli_only",
+                                    "message": "Human approval, auth login, and captcha checkpoints can only be resumed in an interactive terminal TTY (or authenticated Away Mode for approval/auth_login).",
+                                },
+                            )
+                            return
+                    raw_input = body.get("user_input")
+                    if not isinstance(raw_input, str) or not (1 <= len(raw_input.strip()) <= 4000):
+                        self._send_json(400, {"ok": False, "error": "invalid_user_input"})
                         return
-                    ir = job_store.normalize_input_request(parent.get("input_request"))
-                    if ir is None:
-                        self._send_json(400, {"ok": False, "error": "missing_input_request"})
-                        return
-                    kind = str(ir.get("kind") or "")
-                    if kind in job_store.HUMAN_APPROVAL_KINDS or kind != "clarification":
-                        self._send_json(
-                            403,
-                            {
-                                "ok": False,
-                                "error": "human_approval_cli_only",
-                                "message": "Human approval, auth login, and captcha checkpoints can only be resumed in an interactive terminal TTY.",
-                            },
-                        )
-                        return
+                    clean_input = raw_input.strip()
                     if access_context == "remote":
                         preq = parent.get("request") if isinstance(parent.get("request"), dict) else {}
                         try:

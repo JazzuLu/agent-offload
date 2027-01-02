@@ -354,27 +354,34 @@ def resume_job(
                 f"{input_request.get('expires_at')}.")
         kind = input_request["kind"]
         if kind in job_store.HUMAN_APPROVAL_KINDS:
-            if caller != "cli":
+            if caller == "ui_away":
+                if not confirmed:
+                    raise OffloadPolicyError(
+                        f"[HUMAN_APPROVAL_REQUIRED] Away Mode resume requires explicit confirmation "
+                        f"for job {parent_job_id} (kind={kind!r})."
+                    )
+            elif caller != "cli":
                 raise OffloadPolicyError(
                     f"[HUMAN_APPROVAL_REQUIRED] Job {parent_job_id} requires human TTY confirmation "
                     f"for kind={kind!r}; MCP/programmatic resume is forbidden."
                 )
-            if is_tty is not None:
-                tty_ok = bool(is_tty)
             else:
-                tty_ok = bool(getattr(sys.stdin, "isatty", lambda: False)()) and bool(
-                    getattr(sys.stdout, "isatty", lambda: False)()
-                )
-            if not tty_ok:
-                raise OffloadPolicyError(
-                    f"[HUMAN_APPROVAL_REQUIRED] Job {parent_job_id} (kind={kind!r}) must be resumed "
-                    "by a human in an interactive TTY."
-                )
-            if not confirmed:
-                raise OffloadPolicyError(
-                    f"[HUMAN_APPROVAL_REQUIRED] Pass --confirmed to confirm job {parent_job_id} "
-                    f"(kind={kind!r})."
-                )
+                if is_tty is not None:
+                    tty_ok = bool(is_tty)
+                else:
+                    tty_ok = bool(getattr(sys.stdin, "isatty", lambda: False)()) and bool(
+                        getattr(sys.stdout, "isatty", lambda: False)()
+                    )
+                if not tty_ok:
+                    raise OffloadPolicyError(
+                        f"[HUMAN_APPROVAL_REQUIRED] Job {parent_job_id} (kind={kind!r}) must be resumed "
+                        "by a human in an interactive TTY."
+                    )
+                if not confirmed:
+                    raise OffloadPolicyError(
+                        f"[HUMAN_APPROVAL_REQUIRED] Pass --confirmed to confirm job {parent_job_id} "
+                        f"(kind={kind!r})."
+                    )
         else:
             if not (user_input or "").strip() and not confirmed:
                 raise OffloadPolicyError(
@@ -396,6 +403,8 @@ def resume_job(
     if kind == "clarification":
         note = (user_input or "").strip()
         prompt = f"{prompt}\n\n[RESUME] The user clarified: {note}" if note else f"{prompt}\n\n[RESUME] Confirmed by the user; continue."
+    elif caller == "ui_away":
+        prompt = f"{prompt}\n\n[RESUME] The user approved continuing this task via authenticated Away Mode."
     else:
         prompt = f"{prompt}\n\n[RESUME] The user approved continuing this task in an interactive TTY."
 

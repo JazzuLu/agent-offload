@@ -182,7 +182,7 @@ def resolve_endpoint_tier(method: str, path: str) -> str:
     if m == "GET" and p.startswith("/api/jobs/") and len(p) > len("/api/jobs/"):
         return "read_safe"
     if m == "POST" and p.startswith("/api/jobs/"):
-        if p.endswith("/dismiss") or p.endswith("/cancel") or p.endswith("/resume"):
+        if p.endswith("/dismiss") or p.endswith("/cancel") or p.endswith("/resume") or p.endswith("/secret"):
             return "remote_safe_write"
     if m == "POST" and p.startswith("/api/reset/"):
         return "local_only"
