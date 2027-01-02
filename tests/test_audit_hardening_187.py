@@ -465,6 +465,81 @@ console.log(JSON.stringify(out));
         self.assertIn("[dry-run] Would run cheap-worker setup", ps1_text)
         self.assertIn("[dry-run] Would run doctor", ps1_text)
 
+    def test_resolve_audit_path_honors_state_root_and_precedence(self) -> None:
+        import audit  # noqa: PLC0415
+
+        custom_root = self.tmp / "custom_state_root"
+        custom_xdg = self.tmp / "custom_xdg"
+        explicit_audit = self.tmp / "override" / "my_audit.jsonl"
+        explicit_state_dir = self.tmp / "arg_root" / "state"
+
+        # 1. AGENT_OFFLOAD_STATE_ROOT is honored and matches budget.resolve_budget_path()
+        with mock.patch.dict(
+            os.environ,
+            {
+                "AGENT_OFFLOAD_AUDIT_PATH": "   ",
+                "AGENT_OFFLOAD_BUDGET_PATH": "",
+                "AGENT_OFFLOAD_STATE_ROOT": str(custom_root),
+                "XDG_STATE_HOME": str(custom_xdg),
+            },
+            clear=False,
+        ):
+            self.assertEqual(audit.resolve_audit_path(), custom_root / "audit.jsonl")
+            self.assertEqual(
+                audit.resolve_audit_path().parent,
+                budget.resolve_budget_path().parent,
+            )
+
+        # 2. Explicit state_dir arg takes precedence over AGENT_OFFLOAD_STATE_ROOT
+        with mock.patch.dict(
+            os.environ,
+            {
+                "AGENT_OFFLOAD_AUDIT_PATH": "",
+                "AGENT_OFFLOAD_STATE_ROOT": str(custom_root),
+            },
+            clear=False,
+        ):
+            self.assertEqual(audit.resolve_audit_path(explicit_state_dir), explicit_state_dir.parent / "audit.jsonl")
+
+        # 3. AGENT_OFFLOAD_AUDIT_PATH takes highest precedence over state_dir and STATE_ROOT
+        with mock.patch.dict(
+            os.environ,
+            {
+                "AGENT_OFFLOAD_AUDIT_PATH": str(explicit_audit),
+                "AGENT_OFFLOAD_STATE_ROOT": str(custom_root),
+            },
+            clear=False,
+        ):
+            self.assertEqual(audit.resolve_audit_path(explicit_state_dir), explicit_audit)
+
+        # 4. Falls back to XDG_STATE_HOME when AUDIT_PATH and STATE_ROOT are empty
+        with mock.patch.dict(
+            os.environ,
+            {
+                "AGENT_OFFLOAD_AUDIT_PATH": "",
+                "AGENT_OFFLOAD_STATE_ROOT": "  ",
+                "XDG_STATE_HOME": str(custom_xdg),
+            },
+            clear=False,
+        ):
+            self.assertEqual(audit.resolve_audit_path(), custom_xdg / "agent-offload" / "audit.jsonl")
+
+        # 5. Missing/unresolvable home falls back to tempdir identically to budget.resolve_budget_path()
+        with (
+            mock.patch.dict(
+                os.environ,
+                {
+                    "AGENT_OFFLOAD_AUDIT_PATH": "",
+                    "AGENT_OFFLOAD_BUDGET_PATH": "",
+                    "AGENT_OFFLOAD_STATE_ROOT": "",
+                    "XDG_STATE_HOME": "",
+                },
+                clear=False,
+            ),
+            mock.patch.object(pathlib.Path, "home", side_effect=RuntimeError("no home")),
+        ):
+            self.assertEqual(audit.resolve_audit_path().parent, budget.resolve_budget_path().parent)
+
 
 if __name__ == "__main__":
     unittest.main()

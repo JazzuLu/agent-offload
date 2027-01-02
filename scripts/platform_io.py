@@ -1024,8 +1024,16 @@ def default_state_root() -> pathlib.Path:
     if override:
         return pathlib.Path(override).expanduser()
     xdg = os.environ.get("XDG_STATE_HOME", "").strip()
-    base = pathlib.Path(xdg).expanduser() if xdg else (pathlib.Path.home() / ".local" / "state")
-    return base / "agent-offload"
+    if xdg:
+        return pathlib.Path(xdg).expanduser() / "agent-offload"
+    try:
+        home = pathlib.Path.home()
+        if str(home) and home.exists():
+            return home / ".local" / "state" / "agent-offload"
+    except Exception:
+        pass
+    uid = os.getuid() if hasattr(os, "getuid") else "user"
+    return pathlib.Path(tempfile.gettempdir()) / f"agent-offload-{uid}"
 
 
 def resolve_state_dir(state_dir: str | pathlib.Path | None = None) -> pathlib.Path:
