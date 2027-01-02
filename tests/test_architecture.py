@@ -42,6 +42,7 @@ LEAF_MODULES = frozenset({
     "peer_offload.py",
     "platform_io.py",
     "plugin_devkit.py",
+    "plugin_dispatch.py",
     "sync_ratings.py",
     "plugin_registry.py",
     "plugin_rpc.py",

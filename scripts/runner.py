@@ -274,6 +274,9 @@ class OffloadResult:
     repo_root: str | None = None
     lang_hint: str = ""
     hygiene_disposition: dict[str, Any] | None = None
+    input_request: dict[str, Any] | None = None
+    checkpoint_token: str | None = None
+    remote_session_id: str | None = None
 
     def format_for_brain(
         self,
@@ -904,6 +907,8 @@ def run_offload(
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
     _route_group_def: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
@@ -1000,6 +1005,10 @@ def run_offload(
     }
     if cancel_event is not None:
         call_kwargs["cancel_event"] = cancel_event
+    if remote_session_id is not None:
+        call_kwargs["remote_session_id"] = remote_session_id
+    if resume_payload is not None:
+        call_kwargs["resume_payload"] = resume_payload
     # Pass shared reservation holder only when using the real _run_offload_impl (keeps test mocks simple).
     _use_budget_holder = _run_offload_impl is _REAL_RUN_OFFLOAD_IMPL
     if _use_budget_holder:
@@ -1353,6 +1362,8 @@ def _run_offload_impl(
     _budget_res: dict[str, Any] | None = None,
     _fallback_idx: int = 0,
     _route_group_def: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     wt_holder: dict[str, Any] = {"info": None, "keep": False}
     warm_holder: dict[str, Any] = {}
@@ -1395,6 +1406,8 @@ def _run_offload_impl(
             _fallback_idx=_fallback_idx,
             _route_group_def=_route_group_def,
             _warm_holder=warm_holder,
+            remote_session_id=remote_session_id,
+            resume_payload=resume_payload,
         )
     finally:
         if warm_holder.get("lease_id"):
@@ -1451,6 +1464,8 @@ def _run_offload_impl_body(
     _fallback_idx: int = 0,
     _route_group_def: dict[str, Any] | None = None,
     _warm_holder: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1516,6 +1531,48 @@ def _run_offload_impl_body(
             _budget_res["id"] = budget_check["reservation_id"]
             _budget_res["path"] = bpath
         policy_warnings.extend(budget_check["warnings"])
+
+    import plugin_dispatch as _pd
+    try:
+        rpc_target = _pd.resolve_stdio_rpc_target(backend)
+    except ValueError as exc:
+        raise OffloadPolicyError(str(exc)) from exc
+    if rpc_target is not None:
+        try:
+            rpc_out = _pd.dispatch_stdio_rpc(
+                rpc_target,
+                prompt=prompt.strip(),
+                scene_name=scene_spec.name,
+                scene_access=scene_spec.access,
+                cwd=work_dir,
+                allow_external=allow_external,
+                target_alias=(model or "default"),
+                timeout_sec=float(timeout or 180),
+                remote_session_id=remote_session_id,
+                resume_payload=resume_payload,
+                on_progress=on_progress,
+                cancel_event=cancel_event,
+            )
+        except ValueError as exc:
+            raise OffloadPolicyError(str(exc)) from exc
+        return OffloadResult(
+            ok=bool(rpc_out.get("ok")),
+            scene=scene_spec.name,
+            access=scene_spec.access,
+            backend=rpc_target["backend"],
+            model=model or "default",
+            thinking=thinking or "medium",
+            text=str(rpc_out.get("text") or ""),
+            duration_ms=int(rpc_out.get("duration_ms") or 0),
+            needs_brain_decision=bool(rpc_out.get("needs_input")),
+            config_error=bool(rpc_out.get("config_error")),
+            timed_out=bool(rpc_out.get("timed_out")),
+            error=rpc_out.get("error"),
+            warnings=policy_warnings + list(extra_warnings or []) + list(rpc_out.get("warnings") or []),
+            input_request=rpc_out.get("input_request"),
+            checkpoint_token=rpc_out.get("checkpoint_token"),
+            remote_session_id=rpc_out.get("remote_session_id"),
+        )
 
     try:
         backend_info = resolve_backend(_normalize_explicit_backend(backend) or scene_spec.preferred_backend)
