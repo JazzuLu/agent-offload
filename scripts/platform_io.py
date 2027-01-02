@@ -409,7 +409,13 @@ def restrict_file_permissions(path: pathlib.Path | str, *, fail_closed: bool = F
     return ok
 
 
-def write_private_bytes(path: pathlib.Path | str, data: bytes, *, fail_closed: bool = False) -> None:
+def write_private_bytes(
+    path: pathlib.Path | str,
+    data: bytes,
+    *,
+    fail_closed: bool = False,
+    restrict_acl: bool = True,
+) -> None:
     """Atomically write secret/private bytes with owner-only permissions and AV-safe retry."""
     target = pathlib.Path(path)
     ensure_private_dir(target.parent)
@@ -421,9 +427,11 @@ def write_private_bytes(path: pathlib.Path | str, data: bytes, *, fail_closed: b
             os.write(fd, data)
         finally:
             os.close(fd)
-        restrict_file_permissions(tmp, fail_closed=fail_closed)
+        if restrict_acl or not is_windows():
+            restrict_file_permissions(tmp, fail_closed=fail_closed)
         atomic_replace(tmp, target)
-        restrict_file_permissions(target, fail_closed=fail_closed)
+        if restrict_acl or not is_windows():
+            restrict_file_permissions(target, fail_closed=fail_closed)
     except BaseException:
         try:
             tmp.unlink(missing_ok=True)
@@ -432,9 +440,15 @@ def write_private_bytes(path: pathlib.Path | str, data: bytes, *, fail_closed: b
         raise
 
 
-def write_private_text(path: pathlib.Path | str, text: str, *, fail_closed: bool = False) -> None:
+def write_private_text(
+    path: pathlib.Path | str,
+    text: str,
+    *,
+    fail_closed: bool = False,
+    restrict_acl: bool = True,
+) -> None:
     """Atomically write UTF-8 secret/private text with owner-only permissions."""
-    write_private_bytes(path, text.encode("utf-8"), fail_closed=fail_closed)
+    write_private_bytes(path, text.encode("utf-8"), fail_closed=fail_closed, restrict_acl=restrict_acl)
 
 
 # ---------------------------------------------------------------------------

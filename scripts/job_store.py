@@ -240,8 +240,13 @@ def ensure_private_dir(path: pathlib.Path) -> None:
 
 
 def atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
-    """Atomic JSON write with owner-only permissions & Windows AV retry-backoff."""
-    platform_io.write_private_text(path, json.dumps(data, ensure_ascii=False, indent=2), fail_closed=False)
+    """Atomic JSON write with owner-only POSIX 0600 & Windows AV retry-backoff (zero subprocess)."""
+    platform_io.write_private_text(
+        path,
+        json.dumps(data, ensure_ascii=False, indent=2),
+        fail_closed=False,
+        restrict_acl=False,
+    )
 
 
 def now_iso() -> str:
