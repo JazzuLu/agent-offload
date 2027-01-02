@@ -56,15 +56,13 @@ def is_low_roi_run(
 
 
 def resolve_audit_path(state_dir: pathlib.Path | None = None) -> pathlib.Path:
-    """Resolve the private audit.jsonl path (~/.local/state/agent-offload/audit.jsonl)."""
-    override = os.environ.get("AGENT_OFFLOAD_AUDIT_PATH")
+    """Resolve the private audit.jsonl path (sibling of the state dir)."""
+    override = os.environ.get("AGENT_OFFLOAD_AUDIT_PATH", "").strip()
     if override:
         return pathlib.Path(override).expanduser()
     if state_dir is not None:
-        return state_dir.parent / "audit.jsonl"
-    xdg = os.environ.get("XDG_STATE_HOME")
-    base = pathlib.Path(xdg).expanduser() if xdg else (pathlib.Path.home() / ".local" / "state")
-    return base / "agent-offload" / "audit.jsonl"
+        return pathlib.Path(state_dir).expanduser().parent / "audit.jsonl"
+    return platform_io.default_state_root() / "audit.jsonl"
 
 
 AUDIT_MAX_BYTES = 10 * 1024 * 1024
