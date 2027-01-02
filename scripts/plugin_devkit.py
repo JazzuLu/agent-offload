@@ -512,12 +512,17 @@ def run_plugin_conformance(
                     return isinstance(payload.get("brief_markdown"), str) and bool(payload["brief_markdown"].strip())
                 if st_val == "needs_input":
                     ir = payload.get("input_request")
-                    return (
-                        isinstance(ir, dict)
-                        and ir.get("kind") in ("clarification", "auth_login", "captcha", "approval")
-                        and isinstance(ir.get("prompt"), str)
-                        and bool(ir["prompt"].strip())
-                    )
+                    if not isinstance(ir, dict):
+                        return False
+                    kind_val = ir.get("kind")
+                    if kind_val not in ("clarification", "auth_login", "captcha", "approval", "secret_form"):
+                        return False
+                    if not (isinstance(ir.get("prompt"), str) and bool(ir["prompt"].strip())):
+                        return False
+                    if kind_val == "secret_form":
+                        sf = ir.get("secret_fields")
+                        return isinstance(sf, list) and len(sf) > 0
+                    return True
                 return False
 
             # 1. Handshake

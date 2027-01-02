@@ -25,6 +25,7 @@ import os
 import pathlib
 import queue
 import shlex
+import shutil
 import signal
 import subprocess
 import sys
@@ -367,6 +368,73 @@ def atomic_replace(
                 raise
             time.sleep(delay)
             delay = min(0.2, delay * 2.0)
+
+
+def _restrict_windows_acl(path: pathlib.Path) -> bool:
+    """Restrict NTFS DACL to the current user only via ``icacls``."""
+    icacls = shutil.which("icacls")
+    if not icacls:
+        return False
+    user = (os.environ.get("USERNAME") or "").strip()
+    domain = (os.environ.get("USERDOMAIN") or "").strip()
+    principal = f"{domain}\\{user}" if (domain and user) else user
+    if not principal:
+        return False
+    try:
+        res = subprocess.run(
+            [icacls, str(path), "/inheritance:r", "/grant:r", f"{principal}:(F)"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        return res.returncode == 0
+    except OSError:
+        return False
+
+
+def restrict_file_permissions(path: pathlib.Path | str, *, fail_closed: bool = False) -> bool:
+    """Enforce owner-only permissions: ``0o600`` on POSIX, user-only NTFS DACL on Windows."""
+    target = pathlib.Path(path)
+    if not is_windows():
+        try:
+            os.chmod(target, 0o600)
+            return True
+        except OSError as exc:
+            if fail_closed:
+                raise PermissionError(f"Failed to set 0600 permissions on {target}: {exc}") from exc
+            return False
+    ok = _restrict_windows_acl(target)
+    if not ok and fail_closed:
+        raise PermissionError(f"Failed to restrict Windows NTFS ACL on {target}")
+    return ok
+
+
+def write_private_bytes(path: pathlib.Path | str, data: bytes, *, fail_closed: bool = False) -> None:
+    """Atomically write secret/private bytes with owner-only permissions and AV-safe retry."""
+    target = pathlib.Path(path)
+    ensure_private_dir(target.parent)
+    tmp = target.parent / f".{target.name}.{os.getpid()}.{threading.get_ident()}.tmp"
+    try:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0)
+        fd = os.open(str(tmp), flags, 0o600)
+        try:
+            os.write(fd, data)
+        finally:
+            os.close(fd)
+        restrict_file_permissions(tmp, fail_closed=fail_closed)
+        atomic_replace(tmp, target)
+        restrict_file_permissions(target, fail_closed=fail_closed)
+    except BaseException:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def write_private_text(path: pathlib.Path | str, text: str, *, fail_closed: bool = False) -> None:
+    """Atomically write UTF-8 secret/private text with owner-only permissions."""
+    write_private_bytes(path, text.encode("utf-8"), fail_closed=fail_closed)
 
 
 # ---------------------------------------------------------------------------

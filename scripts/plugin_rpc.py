@@ -788,6 +788,7 @@ def invoke_plugin_rpc(
         "plugin/dispatch",
         "plugin/resume",
         "plugin/cancel",
+        "plugin/configure_auth",
     )
     if method not in valid_methods:
         raise PluginRpcError(

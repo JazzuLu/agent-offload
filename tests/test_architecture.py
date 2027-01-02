@@ -27,6 +27,7 @@ LEAF_MODULES = frozenset({
     "api_client.py",
     "audit.py",
     "auto_upgrade.py",
+    "away_notify.py",
     "backends.py",
     "budget.py",
     "build_mcpb.py",
