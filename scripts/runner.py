@@ -1071,15 +1071,7 @@ def run_offload(
                         if not _probe_mode:
                             try:
                                 import routing_scores as _rs
-                                _rs.record_run_outcome(
-                                    {"ok": False, "outcome": "failed", "error": str(exc), "turns": 0},
-                                    target_key=_rp.candidate_target_key(cand),
-                                    scene=scene,
-                                    gray=gray,
-                                    is_canary_run=bool(cand.get("_is_canary_run")),
-                                    state_dir=job_store.STATE_DIR,
-                                    user_config=user_cfg,
-                                )
+                                _rs.record_run_outcome({"ok": False, "outcome": "failed", "error": str(exc), "turns": 0}, target_key=_rp.candidate_target_key(cand), scene=scene, gray=gray, is_canary_run=bool(cand.get("_is_canary_run")), state_dir=job_store.STATE_DIR, user_config=user_cfg)
                             except Exception:
                                 pass
                         if idx < len(candidates) - 1:
@@ -1143,15 +1135,7 @@ def run_offload(
                 if not _probe_mode:
                     try:
                         import routing_scores as _rs
-                        _rs.record_run_outcome(
-                            {"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns},
-                            target_key=_rp.candidate_target_key(cand),
-                            scene=scene,
-                            gray=gray,
-                            is_canary_run=bool(cand.get("_is_canary_run")),
-                            state_dir=job_store.STATE_DIR,
-                            user_config=user_cfg,
-                        )
+                        _rs.record_run_outcome({"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns}, target_key=_rp.candidate_target_key(cand), scene=scene, gray=gray, is_canary_run=bool(cand.get("_is_canary_run")), state_dir=job_store.STATE_DIR, user_config=user_cfg)
                     except Exception:
                         pass
                 prior_cost_usd += float(attempt_cost or 0.0)
@@ -1188,14 +1172,7 @@ def run_offload(
                     res.base_url = str(matched_rg.get("base_url"))
         completed_try = True
     except OffloadPolicyError as exc:
-        ge = build_guardrail_event(
-            reason=classify_policy_error_reason(str(exc)),
-            scene=scene,
-            backend=str(backend or ""),
-            model=str(model or ""),
-            message=str(exc),
-            cwd=cwd,
-        )
+        ge = build_guardrail_event(reason=classify_policy_error_reason(str(exc)), scene=scene, backend=str(backend or ""), model=str(model or ""), message=str(exc), cwd=cwd)
         if _probe_mode:
             ge["probe"] = True
         _record_audit_safe(ge)
@@ -1371,7 +1348,6 @@ def _run_offload_impl(
     _route_group_def: dict[str, Any] | None = None,
     remote_session_id: str | None = None,
     resume_payload: dict[str, Any] | None = None,
-    _probe_mode: bool = False,
 ) -> OffloadResult:
     wt_holder: dict[str, Any] = {"info": None, "keep": False}
     warm_holder: dict[str, Any] = {}
@@ -1474,7 +1450,6 @@ def _run_offload_impl_body(
     _warm_holder: dict[str, Any] | None = None,
     remote_session_id: str | None = None,
     resume_payload: dict[str, Any] | None = None,
-    _probe_mode: bool = False,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
