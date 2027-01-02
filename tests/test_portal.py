@@ -86,7 +86,7 @@ class PortalSSOTSyncTests(unittest.TestCase):
                     f"ZH scene doc {scene}.md missing substantive Chinese translation",
                 )
 
-            for zh_slug in ("playbook.md", "routing-baseline.md", "roadmap.md", "changelog.md"):
+            for zh_slug in ("playbook.md", "routing-baseline.md", "changelog.md"):
                 zh_p = docs_root / "zh" / "docs" / zh_slug
                 self.assertGreaterEqual(
                     _cjk_count(zh_p.read_text(encoding="utf-8")),
@@ -94,9 +94,11 @@ class PortalSSOTSyncTests(unittest.TestCase):
                     f"ZH doc {zh_slug} missing substantive Chinese translation",
                 )
 
-            # Public docs must NOT dump raw internal RFC specs or internal review notes
+            # Public docs must NOT dump raw internal RFC specs, internal review notes, or maintainer ROADMAP
             self.assertFalse((docs_root / "docs" / "specs").exists())
             self.assertFalse((docs_root / "zh" / "docs" / "specs").exists())
+            self.assertFalse((docs_root / "docs" / "roadmap.md").exists())
+            self.assertFalse((docs_root / "zh" / "docs" / "roadmap.md").exists())
             for md_file in docs_root.rglob("*.md"):
                 txt = md_file.read_text(encoding="utf-8")
                 self.assertNotIn("Claude Opus 5.5", txt, f"Internal model name leaked in {md_file}")

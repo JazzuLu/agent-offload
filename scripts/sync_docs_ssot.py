@@ -220,7 +220,7 @@ def _rewrite_links(md: str, lang: str = "en") -> str:
     md = md.replace("(#troubleshooting)", f"({BASE_PATH}/docs/troubleshooting/)")
 
     replacements = {
-        "ROADMAP.md": f"{prefix}/roadmap/",
+        "ROADMAP.md": f"{REPO_URL}/blob/main/ROADMAP.md",
         "CHANGELOG.md": f"{prefix}/changelog/",
         "README.zh-CN.md": f"{BASE_PATH}/zh/docs/quickstart/",
         "README.md": f"{BASE_PATH}/docs/quickstart/",
@@ -576,7 +576,6 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     _, skill_body = _parse_frontmatter(skill_raw)
     baseline_raw = _read_text(root / "docs" / "routing-baseline.md")
     changelog_raw = _read_text(root / "CHANGELOG.md")
-    roadmap_raw = _read_text(root / "ROADMAP.md")
 
     # 2. Copy live PNG assets
     copied_assets: list[str] = []
@@ -1111,7 +1110,6 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
     zh_i18n_dir = root / "website" / "src" / "i18n" / "zh"
     zh_playbook_raw = _read_text(zh_i18n_dir / "playbook.md") if (zh_i18n_dir / "playbook.md").is_file() else skill_body
     zh_baseline_raw = _read_text(zh_i18n_dir / "routing-baseline.md") if (zh_i18n_dir / "routing-baseline.md").is_file() else baseline_raw
-    zh_roadmap_raw = _read_text(zh_i18n_dir / "roadmap.md") if (zh_i18n_dir / "roadmap.md").is_file() else roadmap_raw
     zh_changelog_hi = _read_text(zh_i18n_dir / "changelog-highlights.md") if (zh_i18n_dir / "changelog-highlights.md").is_file() else ""
     zh_scenes_map: dict[str, Any] = (
         json.loads(_read_text(zh_i18n_dir / "scenes.json")) if (zh_i18n_dir / "scenes.json").is_file() else {}
@@ -1411,7 +1409,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
     emit_doc("docs/plugins/authoring.md", "Third-Party Plugin Authoring", "Six contributor paths from Markdown roles to language-agnostic Tier-2 stdio-rpc connectors.", en_authoring, raw_slug="plugins-authoring", lang="en")
     emit_doc("zh/docs/plugins/authoring.md", "第三方插件开发指南", "六档第三方开发者贡献路径、Tier-2 stdio JSON-RPC 契约与本地校验提交清单。", zh_authoring, lang="zh")
 
-    # --- 14. Changelog & Roadmap (EN + ZH) ---
+    # --- 14. Changelog (EN + ZH; ROADMAP.md remains a GitHub-only maintainer tracker) ---
     emit_doc("docs/changelog.md", "Changelog", f"Full release timeline for agent-offload through v{version}.", changelog_raw, raw_slug="changelog", lang="en")
     zh_cl_body = (
         f"## 近期核心版本中文摘要\n\n{_strip_leading_h1(zh_changelog_hi)}\n\n"
@@ -1421,8 +1419,6 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         f"{_strip_leading_h1(changelog_raw)}"
     )
     emit_doc("zh/docs/changelog.md", "更新日志 (Changelog)", f"agent-offload 至 v{version} 的近期中文发版摘要与完整技术变更记录。", zh_cl_body, lang="zh")
-    emit_doc("docs/roadmap.md", "Roadmap & Anti-Roadmap", "Shipped milestones, active backlog, and explicit non-goals synced from ROADMAP.md.", roadmap_raw, raw_slug="roadmap", lang="en")
-    emit_doc("zh/docs/roadmap.md", "路线图与非目标清单", "已交付里程碑、待办规划与明确 Anti-Roadmap 中文完整说明。", zh_roadmap_raw, lang="zh")
 
     _write_file(raw_dir / "agent-install-prompt.md", install_prompt)
 

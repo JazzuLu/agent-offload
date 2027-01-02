@@ -103,9 +103,8 @@ export default defineConfig({
         },
         {
           label: 'Releases',
-          translations: { 'zh-CN': '版本与路线图' },
+          translations: { 'zh-CN': '版本更新' },
           items: [
-            { label: 'Roadmap & Anti-Roadmap', translations: { 'zh-CN': '路线图与非目标清单' }, slug: 'docs/roadmap' },
             { label: 'Changelog', translations: { 'zh-CN': '更新日志' }, slug: 'docs/changelog' },
           ],
         },
