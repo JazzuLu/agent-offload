@@ -391,6 +391,43 @@ class SessionHygieneWebUiTests(unittest.TestCase):
         )
         self.assertTrue(sh._is_warm_session_active(self.root, "grok", "warm-sess-99"))
 
+        # 7. E2E regression: `offload.py sessions policy --auto-cleanup on` persists cleanly without NameError
+        import subprocess
+        env = os.environ.copy()
+        env["AGENT_OFFLOAD_CONFIG"] = str(self.cfg_path)
+        env["AGENT_OFFLOAD_STATE_ROOT"] = str(self.root)
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "scripts" / "offload.py"), "sessions", "policy",
+             "--auto-cleanup", "on", "--timing", "after_idle", "--grace-minutes", "12", "--retention-days", "9", "--json"],
+            env=env, capture_output=True, text=True, timeout=15,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        saved = json.loads(proc.stdout)
+        self.assertTrue(saved["auto_cleanup"])
+        self.assertEqual(saved["idle_grace_minutes"], 12)
+        self.assertEqual(saved["backup_retention_days"], 9)
+
+        # 8. E2E regression: finalize_session_run with auto_cleanup=False still captures output_text in backup
+        # and manual backup_and_cleanup_session falls back to grok export Markdown when output_text is empty
+        sh.finalize_session_run(
+            backend="grok", session_id="kept-with-output-1", origin="ao", scene="fast",
+            status="completed", prompt_text="say ok", output_text="E2E_KEPT_OUT",
+            user_config={"session_hygiene": {"auto_cleanup": False, "backup_before_delete": True}},
+            state_root=self.root,
+        )
+        det_kept = sh.get_session_detail("grok:kept-with-output-1", include_backup=True, state_root=self.root)
+        self.assertIn("E2E_KEPT_OUT", det_kept["backup"]["output"])
+
+        sh.register_session_start(backend="grok", session_id="export-fb-1", origin="ao", scene="fast", state_root=self.root)
+        with sh._connect(self.root) as conn:
+            conn.execute("UPDATE worker_sessions SET status='completed' WHERE session_key='grok:export-fb-1'")
+        with mock.patch.object(sh, "_export_vendor_before_delete", return_value=(None, None, "# Exported Grok MD\nAnswer42")), \
+             mock.patch.object(sh, "_delete_vendor_session", return_value=(True, "deleted")):
+            r_fb = sh.backup_and_cleanup_session("grok:export-fb-1", user_config={}, state_root=self.root)
+        self.assertTrue(r_fb["ok"])
+        det_fb = sh.get_session_detail("grok:export-fb-1", include_backup=True, state_root=self.root)
+        self.assertIn("Answer42", det_fb["backup"]["output"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -710,7 +710,9 @@ def _cli() -> int:
                     cur = _sh.get_hygiene_config(ucfg)
                     cur.update(cleaned)
                     ucfg["session_hygiene"] = cur
-                    save_user_config(ucfg)
+                    from backends import save_user_config as _save_user_cfg
+
+                    _save_user_cfg(ucfg)
                 eff = _sh.get_hygiene_config(ucfg)
                 print(json.dumps(eff, ensure_ascii=False, indent=2))
                 return 0
