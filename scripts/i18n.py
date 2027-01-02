@@ -641,6 +641,7 @@ def format_ao_receipt_v2(
     capability_band: str = "",
     run_id: str = "",
     why_note: str = "",
+    session_tag: str = "",
 ) -> str:
     """Render readable & localized v2 ``⚡ AO:`` receipt (compact 1-line or verbose 2-line).
 
@@ -719,6 +720,9 @@ def format_ao_receipt_v2(
         if loc == "zh" and clean_tune == "⚠ run 'offload tune'":
             clean_tune = "⚠ 建议运行 'offload tune'"
         segments.append(clean_tune)
+    clean_sess_tag = (session_tag or "").strip()
+    if clean_sess_tag:
+        segments.append(clean_sess_tag)
     clean_notice = (update_notice or "").strip()
     if clean_notice:
         segments.append(clean_notice)
@@ -768,6 +772,7 @@ def format_ao_receipt(
     capability_band: str = "",
     run_id: str = "",
     why_note: str = "",
+    session_tag: str = "",
 ) -> str:
     """Format a copy-ready 1-line (or verbose 2-line) user-facing ⚡ AO receipt (v1 or v2)."""
     if str(style or "v1").strip().lower() == "v2":
@@ -796,6 +801,7 @@ def format_ao_receipt(
             capability_band=capability_band,
             run_id=run_id,
             why_note=why_note,
+            session_tag=session_tag,
         )
     unit = "worker" if label == "worker" and workers == 1 else ("workers" if label == "worker" else label)
     seen: list[str] = []
@@ -832,6 +838,9 @@ def format_ao_receipt(
         segments.append(f"{prefix}${eff_cost:.2f}" if eff_cost >= 0.01 else f"{prefix}${eff_cost:.4f}")
     if status_note:
         segments.append(status_note)
+    clean_sess_tag = (session_tag or "").strip()
+    if clean_sess_tag:
+        segments.append(clean_sess_tag)
     clean_notice = (update_notice or "").strip()
     if clean_notice:
         segments.append(clean_notice)
@@ -886,4 +895,13 @@ def format_batch_summary(
                 redact_targets=bool(rec_cfg["redact_targets"]),
             )
         )
+        try:
+            import session_hygiene as _sh
+
+            disps = [getattr(r, "hygiene_disposition", None) for _, r in items]
+            h_note = _sh.format_batch_hygiene_notice(disps, lang=str(rec_cfg["resolved_lang"]))
+            if h_note:
+                sections.append(h_note)
+        except Exception:
+            pass
     return "\n".join(sections)

@@ -421,6 +421,18 @@ def run_uninstall(
 
     # 4) Config & state directories: preserve by default, delete on --purge (only on full uninstall)
     if not hosts:
+        if purge:
+            try:
+                import session_hygiene as _sh_un
+
+                unmanaged_rem = _sh_un.scan_unmanaged_sessions(state_root=st_dir)
+                if unmanaged_rem:
+                    manual_steps.append(
+                        f"External CLI stores still hold {len(unmanaged_rem)} unmanaged headless session(s) "
+                        "(AO never auto-deletes external stores on uninstall; run `offload.py sessions prune --unmanaged` before purging if desired)."
+                    )
+            except Exception:
+                pass
         for label, dpath in (("config_dir", cfg_dir), ("state_dir", st_dir)):
             if not (dpath.exists() or dpath.is_symlink()):
                 continue

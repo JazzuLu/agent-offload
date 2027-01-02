@@ -129,6 +129,13 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/peers/probe"): "local_only",
     ("POST", "/api/storage/cleanup"): "local_only",
     ("POST", "/api/config/restore-backup"): "local_only",
+    ("GET", "/api/sessions/detail"): "local_only",
+    ("POST", "/api/sessions/policy"): "local_only",
+    ("POST", "/api/sessions/pin"): "local_only",
+    ("POST", "/api/sessions/clean"): "local_only",
+    ("POST", "/api/sessions/restore"): "local_only",
+    ("POST", "/api/sessions/delete-backup"): "local_only",
+    ("POST", "/api/sessions/prune"): "local_only",
     # Tier C0: CLI-only ALWAYS
     ("POST", "/api/plugins/install"): "cli_only",
     ("POST", "/api/plugins/add"): "cli_only",
@@ -160,6 +167,7 @@ LOCKED_REMOTE_ACTION_GROUPS: tuple[str, ...] = (
     "peers_probe",
     "storage_cleanup",
     "config_restore_backup",
+    "session_hygiene",
     "trace_read",
 )
 

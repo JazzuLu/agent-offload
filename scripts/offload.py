@@ -568,6 +568,39 @@ def _cli() -> int:
     pl_scaf.add_argument("--force", action="store_true", help="Overwrite non-empty target directory")
     pl_scaf.add_argument("--json", action="store_true")
 
+    psess = sub.add_parser("sessions", help="Inspect, back up, restore, pin, or prune AO-created external worker sessions (#334)")
+    psess_sub = psess.add_subparsers(dest="sessions_action", required=True)
+    ps_list = psess_sub.add_parser("list", help="List tracked AO worker sessions and unmanaged headless history")
+    ps_list.add_argument("--state", choices=["all", "active", "cooling", "backed_up", "pinned", "purged"], default="all")
+    ps_list.add_argument("--backend", default=None)
+    ps_list.add_argument("--unmanaged", action="store_true", help="Also scan unmanaged headless CLI sessions")
+    ps_list.add_argument("--limit", type=int, default=50)
+    ps_list.add_argument("--json", action="store_true")
+    ps_show = psess_sub.add_parser("show", help="Show full details and backup excerpt for a worker session key")
+    ps_show.add_argument("session_key", help="Session key (<backend>:<session_id>)")
+    ps_show.add_argument("--json", action="store_true")
+    ps_prune = psess_sub.add_parser("prune", help="Preview (--dry-run default) or clean AO-created external worker sessions")
+    ps_prune.add_argument("--apply", action="store_true", help="Execute backup + official CLI deletion (default is dry-run preview)")
+    ps_prune.add_argument("--unmanaged", action="store_true", help="Include unmanaged historical headless sessions (e.g. pre-existing Grok headless runs)")
+    ps_prune.add_argument("--dead-worktrees", action="store_true", help="Only target sessions whose worktree/cwd no longer exists on disk")
+    ps_prune.add_argument("--backend", default=None)
+    ps_prune.add_argument("--json", action="store_true")
+    ps_restore = psess_sub.add_parser("restore", help="Restore a backed-up session (native CLI import for OpenCode/Pi; context carry-over for others)")
+    ps_restore.add_argument("session_key")
+    ps_restore.add_argument("--json", action="store_true")
+    ps_pin = psess_sub.add_parser("pin", help="Pin a worker session so auto-cleanup and 7-day backup expiry never remove it")
+    ps_pin.add_argument("session_key")
+    ps_pin.add_argument("--json", action="store_true")
+    ps_unpin = psess_sub.add_parser("unpin", help="Remove pin from a worker session")
+    ps_unpin.add_argument("session_key")
+    ps_unpin.add_argument("--json", action="store_true")
+    ps_pol = psess_sub.add_parser("policy", help="Show or update session_hygiene settings")
+    ps_pol.add_argument("--auto-cleanup", choices=["on", "off"], default=None)
+    ps_pol.add_argument("--timing", choices=["after_idle", "immediate"], default=None)
+    ps_pol.add_argument("--grace-minutes", type=int, default=None)
+    ps_pol.add_argument("--retention-days", type=int, default=None)
+    ps_pol.add_argument("--json", action="store_true")
+
     args = parser.parse_args()
     from i18n import resolve_lang
     import update_check as _update_check
@@ -592,6 +625,96 @@ def _cli() -> int:
         )
 
     try:
+        if args.cmd == "sessions":
+            import session_hygiene as _sh
+
+            act = args.sessions_action
+            ucfg = load_user_config()
+            if act == "list":
+                rows = _sh.list_sessions(state_filter=args.state, backend=args.backend, limit=args.limit, state_root=job_store.STATE_DIR)
+                unmanaged = _sh.scan_unmanaged_sessions(backend=args.backend, state_root=job_store.STATE_DIR) if args.unmanaged else []
+                payload = {"sessions": rows, "unmanaged": unmanaged, "config": _sh.get_hygiene_config(ucfg)}
+                if args.json:
+                    print(json.dumps(payload, ensure_ascii=False, indent=2))
+                else:
+                    print(f"Tracked worker sessions: {len(rows)} (auto_cleanup={'ON' if payload['config']['auto_cleanup'] else 'OFF'}, timing={payload['config']['cleanup_timing']})")
+                    for r in rows:
+                        pin_tag = " [PINNED]" if r.get("pinned") else ""
+                        bak_tag = " [BACKUP]" if r.get("backup_path") else ""
+                        print(f"  {r['session_key']}  state={r['hygiene_state']}{pin_tag}{bak_tag}  {r.get('title','')[:60]}")
+                    if unmanaged:
+                        print(f"\nUnmanaged headless sessions found: {len(unmanaged)} (run `offload.py sessions prune --unmanaged` to preview)")
+                        for u in unmanaged[:20]:
+                            wt_tag = " [DEAD-WORKTREE]" if u.get("is_dead_worktree") else ""
+                            print(f"  {u['session_key']}{wt_tag}  {u.get('title','')[:60]}")
+                return 0
+            if act == "show":
+                det = _sh.get_session_detail(args.session_key, include_backup=True, state_root=job_store.STATE_DIR)
+                if det is None:
+                    print(f"Session not found: {args.session_key}", file=sys.stderr)
+                    return 1
+                print(json.dumps(det, ensure_ascii=False, indent=2))
+                return 0
+            if act == "prune":
+                res = _sh.prune_sessions(
+                    apply=bool(args.apply),
+                    include_unmanaged=bool(args.unmanaged),
+                    only_dead_worktrees=bool(args.dead_worktrees),
+                    backend=args.backend,
+                    user_config=ucfg,
+                    state_root=job_store.STATE_DIR,
+                )
+                if args.json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                elif res.get("dry_run"):
+                    print(f"[DRY-RUN] {res['count']} session(s) eligible for backup & cleanup (pass --apply to execute):")
+                    for c in res.get("candidates", [])[:30]:
+                        print(f"  - {c['session_key']} ({c['source']}) {c.get('title','')[:60]}")
+                else:
+                    print(
+                        f"Cleaned {res['cleaned_count']} session(s), {res['failed_count']} failed "
+                        f"(backups kept for {res['backup_retention_days']}d; expired backups purged: {res['expired_backups']})."
+                    )
+                return 0
+            if act == "restore":
+                res = _sh.restore_session_backup(args.session_key, state_root=job_store.STATE_DIR)
+                if args.json:
+                    print(json.dumps(res, ensure_ascii=False, indent=2))
+                elif res.get("ok"):
+                    print(res.get("message", "Restored."))
+                    if res.get("carryover_prompt"):
+                        print("\n" + res["carryover_prompt"])
+                else:
+                    print(res.get("error", "Restore failed"), file=sys.stderr)
+                    return 1
+                return 0
+            if act in ("pin", "unpin"):
+                res = _sh.set_session_pinned(args.session_key, act == "pin", state_root=job_store.STATE_DIR)
+                print(json.dumps(res, ensure_ascii=False, indent=2) if args.json else f"{act}: {res}")
+                return 0 if res.get("ok") else 1
+            if act == "policy":
+                patch: dict[str, Any] = {}
+                if args.auto_cleanup is not None:
+                    patch["auto_cleanup"] = args.auto_cleanup == "on"
+                if args.timing is not None:
+                    patch["cleanup_timing"] = args.timing
+                if args.grace_minutes is not None:
+                    patch["idle_grace_minutes"] = args.grace_minutes
+                if args.retention_days is not None:
+                    patch["backup_retention_days"] = args.retention_days
+                if patch:
+                    cleaned, errs = _sh.validate_hygiene_patch(patch)
+                    if errs:
+                        print("; ".join(errs), file=sys.stderr)
+                        return 2
+                    cur = _sh.get_hygiene_config(ucfg)
+                    cur.update(cleaned)
+                    ucfg["session_hygiene"] = cur
+                    save_user_config(ucfg)
+                eff = _sh.get_hygiene_config(ucfg)
+                print(json.dumps(eff, ensure_ascii=False, indent=2))
+                return 0
+
         if args.cmd == "plugin":
             import plugin_registry as _pr
 
