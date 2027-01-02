@@ -5068,7 +5068,7 @@ function renderPlugins(force) {
     }
   }
 
-  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, bill: billF, trust: trustF, p: pages.plugins, counts: kindCounts, upd: pc.updates_available, safe: safeCnt, rows: all.map(function (x) { return [x.id, x.version, x.latest_version, x.enabled, x.health, x.update_available, x.pinned, x.rollback_available]; }) }) && !force) return;
+  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, bill: billF, trust: trustF, p: pages.plugins, counts: kindCounts, upd: pc.updates_available, safe: safeCnt, rows: all.map(function (x) { return [x.id, x.version, x.latest_version, x.enabled, x.health, x.update_available, x.safe_to_auto_update, x.breaking, (x.escalation_reasons || []).length, x.pinned, x.rollback_available]; }) }) && !force) return;
 
   const billHost = document.getElementById('pluginBillingChips');
   if (billHost) {

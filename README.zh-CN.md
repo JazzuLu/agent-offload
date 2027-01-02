@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v3.2.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v3.3.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
 [![文档门户](https://img.shields.io/badge/%E6%96%87%E6%A1%A3-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://agentoffload.dev/zh/)
 [![插件市场](https://img.shields.io/badge/%E6%8F%92%E4%BB%B6%E5%B8%82%E5%9C%BA-33%20%E4%B8%AA%E5%B7%B2%E6%B3%A8%E5%86%8C-6366f1)](https://agentoffload.dev/zh/plugins/)
 
@@ -11,7 +11,7 @@
 
 > **任意大脑 × 任意手脚（Any Brain × Any Worker）：旗舰大脑锁死单一模型不断 KV Cache；把大文件扫描、对抗审查、限定范围编辑与 Personal Agent 深度调研交给便宜本地 CLI、插件或局域网对等节点，并用代码级护栏兜底。**
 
-`agent-offload` 是一个 **100% Python 3.10+ 标准库零依赖**的大脑-手脚（Brain-Hands）微内核、CLI 与可选 3 工具 MCP Server，适配 **Antigravity**、**Claude Code**、**Codex CLI**、**Cursor** 及任意 MCP/CLI 宿主。当前版本 **v3.2.1**。
+`agent-offload` 是一个 **100% Python 3.10+ 标准库零依赖**的大脑-手脚（Brain-Hands）微内核、CLI 与可选 3 工具 MCP Server，适配 **Antigravity**、**Claude Code**、**Codex CLI**、**Cursor** 及任意 MCP/CLI 宿主。当前版本 **v3.3.0**。
 
 - **微内核插件系统与双端插件市场：** 4 类正交扩展点（`connector`、`role`、`host`、`pack`），内置标准类型化注册表共 **33 个插件**（23 个可开关 `builtin/*` + 10 个官方 `official/*`，独立维护于 [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins)）；支持 Tier-1 声明式专家角色与多角色审查委员会（`--roles`）、Tier-2 进程外 `stdio-rpc`（`env={}` 空环境隔离 + 执前 `tree_sha256` 校验）、官方 Personal Agent 额度接入（`grok-bot`、`gemini-app`、`muse`、`websearch`、`magpie-bridge`）、`needs_input` 人工审批续跑（`resume`）及全套开发套件（`scaffold` / `validate --conformance` / `doctor`）。
 - **三平面执行 — 本地 CLI/ACP + 宿主原生子代理 + 远程对等节点：** 既可派发本机 CLI（`pi`、`codex`、`claude`、`opencode`、`kimi`、`gemini`、`grok`、`<1s` 纯 HTTP `api`、标准库 `acp`、`custom`），也可通过 `init-host` 一键编译宿主原生便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan` 与 Layer-2/3 限域写保护的 `ao-exec --include-exec`），还支持 **双向远程 CLI 对等卸载**（`offload.py serve` + `backend=remote` / `peer:<id>`），跨机器共享空闲额度而不导出任何凭据。
@@ -195,7 +195,7 @@ python3 scripts/offload.py plugin validate ./my-research-bot --conformance
 | **`remote`（`peer:<id>`）** | ✅ 已上线 (v3.2) | **远端 L1 / 沙箱 L2** + TLS 钉扎 & SSRF 防护 | 已配置 Peer | 派发至另一台机器的 `offload.py serve`，绝不导出凭据 |
 | **`plugin:<id>`**（官方与社区插件） | ✅ 已上线 (v2.1+) | **内核出站防泄密 + `env={}` + `tree_sha256`** | `plugin list/search` | Tier-2 `stdio-rpc` 个人 Agent（`official/grok-bot`、`gemini-app`、`muse`、`websearch`、`magpie-bridge`） |
 
-完整里程碑与非目标清单见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v3.2.1`）。
+完整里程碑与非目标清单见 **[ROADMAP.md](ROADMAP.md)**（已交付 `v1.3`–`v3.3.0`）。
 
 ---
 
