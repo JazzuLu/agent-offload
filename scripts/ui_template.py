@@ -3647,6 +3647,7 @@ function _buildNeedsInputPauseCard(job) {
     auth_login: t('jobs.pause.authLogin'),
     captcha: t('jobs.pause.captcha'),
     approval: t('jobs.pause.approval'),
+    secret_form: 'Secret Credentials',
   };
   left.appendChild(_el('span', 'pause-kind', kindMap[kind] || kind));
   left.appendChild(_el('span', 'mono', jobId));
@@ -3735,6 +3736,54 @@ function _buildNeedsInputPauseCard(job) {
       card.appendChild(_el('div', 'pause-warn', t('jobs.pause.blockedUrlWarn')));
     }
     if (!exp.expired && !resumedBy) {
+      const secretFields = Array.isArray(ir.secret_fields) ? ir.secret_fields : [];
+      if (secretFields.length) {
+        const formBox = _el('div', 'pause-secret-form');
+        formBox.style.display = 'flex';
+        formBox.style.flexDirection = 'column';
+        formBox.style.gap = '6px';
+        formBox.style.marginTop = '8px';
+        secretFields.forEach(function (sf) {
+          if (!sf || !sf.name) return;
+          const row = _el('label', 'pause-secret-row');
+          row.style.display = 'flex';
+          row.style.flexDirection = 'column';
+          row.style.gap = '3px';
+          row.appendChild(_el('span', 'pause-note', String(sf.label || sf.name) + (sf.required === false ? '' : ' *')));
+          const inp = document.createElement("input");
+          inp.type = sf.secret === false ? 'text' : 'password';
+          inp.className = 'pause-secret-input';
+          inp.autocomplete = 'off';
+          inp.spellcheck = false;
+          inp.dataset.fieldName = String(sf.name);
+          if (sf.hint) inp.placeholder = String(sf.hint);
+          row.appendChild(inp);
+          formBox.appendChild(row);
+        });
+        const actRow = _el('div', 'controls');
+        actRow.style.marginTop = '4px';
+        const saveBtn = _el('button', 'primary btn-sm', 'Save Credentials & Resume');
+        saveBtn.type = 'button';
+        saveBtn.dataset.act = 'submit-job-secret';
+        saveBtn.dataset.jobId = jobId;
+        actRow.appendChild(saveBtn);
+        formBox.appendChild(actRow);
+        card.appendChild(formBox);
+      } else if (kind === 'approval' || kind === 'auth_login') {
+        const actRow = _el('div', 'controls');
+        actRow.style.marginTop = '8px';
+        const approveBtn = _el('button', 'primary btn-sm', kind === 'approval' ? 'Approve & Resume' : 'Confirm Signed In & Resume');
+        approveBtn.type = 'button';
+        approveBtn.dataset.act = 'approve-job';
+        approveBtn.dataset.jobId = jobId;
+        actRow.appendChild(approveBtn);
+        const rejectBtn = _el('button', 'btn-sm', 'Reject / Dismiss');
+        rejectBtn.type = 'button';
+        rejectBtn.dataset.act = 'dismiss-job';
+        rejectBtn.dataset.jobId = jobId;
+        actRow.appendChild(rejectBtn);
+        card.appendChild(actRow);
+      }
       const ttyCmd = 'python3 scripts/offload.py resume ' + jobId + ' --confirmed';
       const cmdRow = _el('div', 'pause-cmd-row');
       cmdRow.appendChild(_el('code', 'pause-cmd', ttyCmd));
@@ -7649,6 +7698,63 @@ async function resumeClarificationJobUi(jobId, btnEl) {
   }
 }
 
+async function approveJobUi(jobId, btnEl) {
+  if (!jobId) return;
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t('jobs.resuming'); }
+  try {
+    const res = await api('/api/jobs/' + encodeURIComponent(jobId) + '/resume', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmed: true })
+    });
+    if (res && res.ok) {
+      showToast(t('jobs.resumeOk', { child: res.job_id || '' }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && (res.message || res.error)) || 'Approval failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
+async function submitJobSecretUi(jobId, btnEl) {
+  if (!jobId) return;
+  const card = btnEl && btnEl.closest ? btnEl.closest(".pause-card") : null;
+  const inputs = card ? card.querySelectorAll('input.pause-secret-input') : [];
+  const fields = {};
+  inputs.forEach(function (inp) {
+    const k = inp.dataset.fieldName;
+    if (k && inp.value.trim()) fields[k] = inp.value.trim();
+  });
+  if (!Object.keys(fields).length) { showToast('Enter at least one credential field', 'err'); return; }
+  const orig = btnEl ? btnEl.textContent : '';
+  if (btnEl) { btnEl.disabled = true; btnEl.textContent = t('jobs.resuming'); }
+  try {
+    const res = await api('/api/jobs/' + encodeURIComponent(jobId) + '/secret', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: fields, auto_resume: true })
+    });
+    inputs.forEach(function (inp) { inp.value = ''; });
+    if (res && res.ok) {
+      showToast(t('jobs.resumeOk', { child: res.job_id || '' }), 'ok');
+      _clearSigs();
+      await refresh(false);
+    } else {
+      showToast((res && (res.message || res.error)) || 'Secret submission failed', 'err');
+    }
+  } catch (err) {
+    showToast(String(err), 'err');
+  } finally {
+    if (btnEl) { btnEl.disabled = false; btnEl.textContent = orig; }
+  }
+}
+
 async function snoozeUpdateUi(version, clearFlag, btnEl) {
   if (btnEl) btnEl.disabled = true;
   try {
@@ -8340,6 +8446,8 @@ document.addEventListener('click', function (ev) {
   if (act === 'probe-peer') { probePeerUi(tEl.dataset.peerId, tEl); return; }
   if (act === 'run-doctor') { loadDoctorReport(true); return; }
   if (act === 'resume-job') { resumeClarificationJobUi(tEl.dataset.jobId, tEl); return; }
+  if (act === 'approve-job') { approveJobUi(tEl.dataset.jobId, tEl); return; }
+  if (act === 'submit-job-secret') { submitJobSecretUi(tEl.dataset.jobId, tEl); return; }
   if (act === 'snooze-update') { snoozeUpdateUi(tEl.dataset.version, false, tEl); return; }
   if (act === 'unsnooze-update') { snoozeUpdateUi('', true, tEl); return; }
   if (act === 'set-plugin-billing') { state.pluginsBilling = tEl.dataset.billing || ''; pages.plugins = 1; renderPlugins(true); return; }
