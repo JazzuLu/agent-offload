@@ -1713,6 +1713,90 @@ def build_ui_snapshot(
     }
 
 
+def pre_spawn_register_safe(
+    *,
+    backend_name: str,
+    clean_session: str | None,
+    warm_reused: bool,
+    effective_resume_id: str | None,
+    scene: str,
+    model: str,
+    cwd: str,
+    wt_info: dict[str, Any] | None,
+    prompt: str,
+    state_root: pathlib.Path,
+) -> str | None:
+    """Mint preallocated UUID (for grok) and best-effort register session before Popen."""
+    prealloc_sid = should_preallocate_session_id(
+        backend_name, clean_session=clean_session, warm_reused=warm_reused
+    )
+    reg_sid = prealloc_sid or clean_session or (effective_resume_id if backend_name == "pi" else None)
+    if reg_sid:
+        with contextlib.suppress(Exception):
+            register_session_start(
+                backend=backend_name,
+                session_id=reg_sid,
+                origin=("user" if clean_session else "ao"),
+                scene=scene,
+                model=model,
+                cwd=cwd,
+                worktree_path=str((wt_info or {}).get("worktree_root") or ""),
+                prompt_preview=(prompt or "")[:400],
+                preallocated=bool(prealloc_sid),
+                state_root=state_root,
+            )
+    return prealloc_sid
+
+
+def finalize_result_safe(
+    res: Any,
+    *,
+    prompt: str,
+    session_id: str | None,
+    cwd: str | None,
+    user_config: dict[str, Any] | None,
+    state_root: pathlib.Path,
+) -> dict[str, Any] | None:
+    """Best-effort finalize OffloadResult into session hygiene ledger & attach disposition."""
+    try:
+        sid_final = getattr(res, "resume_id", None) or getattr(res, "session_id", None)
+        if getattr(res, "needs_brain_decision", False):
+            st = "needs_input"
+        elif getattr(res, "timed_out", False):
+            st = "timed_out"
+        elif getattr(res, "ok", False):
+            st = "completed"
+        else:
+            st = "failed"
+        tp = getattr(res, "trace_path", None)
+        trace_txt = (
+            pathlib.Path(tp).read_text(encoding="utf-8", errors="replace")[:40000]
+            if tp and os.path.isfile(tp)
+            else ""
+        )
+        return finalize_session_run(
+            backend=str(getattr(res, "backend", "") or ""),
+            session_id=sid_final,
+            origin=("user" if session_id else "ao"),
+            scene=str(getattr(res, "scene", "") or ""),
+            model=str(getattr(res, "model", "") or ""),
+            cwd=cwd or "",
+            worktree_path=str(getattr(res, "worktree_path", "") or ""),
+            run_id=str(getattr(res, "run_id", "") or ""),
+            status=st,
+            dirty_tree=bool(getattr(res, "dirty_tree", None)),
+            guard_violation=bool(getattr(res, "read_only_violation", False)),
+            prompt_text=prompt or "",
+            output_text=str(getattr(res, "text", "") or ""),
+            trace_text=trace_txt,
+            changed_files=list(getattr(res, "touched_files", None) or []),
+            user_config=user_config,
+            state_root=state_root,
+        )
+    except Exception:
+        return None
+
+
 def format_hygiene_receipt_segment(disposition: dict[str, Any] | None, *, lang: str = "en") -> str:
     """Short non-black-box segment appended to the ``⚡ AO:`` receipt line."""
     if not isinstance(disposition, dict) or not disposition.get("tracked"):

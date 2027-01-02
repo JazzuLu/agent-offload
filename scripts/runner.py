@@ -1309,16 +1309,8 @@ def run_offload(
         pass
     try:
         import session_hygiene as _sh
-        _sid_final = res.resume_id or res.session_id
-        _st = "needs_input" if res.needs_brain_decision else ("timed_out" if res.timed_out else ("completed" if res.ok else "failed"))
-        _trace_txt = pathlib.Path(res.trace_path).read_text(encoding="utf-8", errors="replace")[:40000] if res.trace_path and os.path.isfile(res.trace_path) else ""
-        res.hygiene_disposition = _sh.finalize_session_run(
-            backend=res.backend, session_id=_sid_final, origin=("user" if session_id else "ao"),
-            scene=res.scene, model=res.model, cwd=cwd or "", worktree_path=res.worktree_path or "",
-            run_id=res.run_id, status=_st, dirty_tree=bool(res.dirty_tree),
-            guard_violation=bool(res.read_only_violation), prompt_text=prompt or "",
-            output_text=res.text or "", trace_text=_trace_txt, changed_files=list(res.touched_files or []),
-            user_config=user_cfg, state_root=job_store.STATE_DIR,
+        res.hygiene_disposition = _sh.finalize_result_safe(
+            res, prompt=prompt, session_id=session_id, cwd=cwd, user_config=user_cfg, state_root=job_store.STATE_DIR
         )
     except Exception:
         pass
@@ -1799,21 +1791,11 @@ def _run_offload_impl_body(
         prompt_spill = platform_io.SpilledPrompt(argv_prompt="", spilled=False)
     else:
         import session_hygiene as _sh_pre
-        prealloc_sid = _sh_pre.should_preallocate_session_id(
-            backend_info.name, clean_session=clean_session, warm_reused=bool(_warm_info.get("reused"))
+        prealloc_sid = _sh_pre.pre_spawn_register_safe(
+            backend_name=backend_info.name, clean_session=clean_session, warm_reused=bool(_warm_info.get("reused")),
+            effective_resume_id=effective_resume_id, scene=scene_spec.name, model=resolved_model or "",
+            cwd=exec_cwd, wt_info=wt_info, prompt=prompt, state_root=job_store.STATE_DIR,
         )
-        _pre_reg_sid = prealloc_sid or clean_session or (effective_resume_id if backend_info.name == "pi" else None)
-        if _pre_reg_sid:
-            try:
-                _sh_pre.register_session_start(
-                    backend=backend_info.name, session_id=_pre_reg_sid, origin=("user" if clean_session else "ao"),
-                    scene=scene_spec.name, model=resolved_model or "", cwd=exec_cwd,
-                    worktree_path=(wt_info["worktree_root"] if wt_info else ""),
-                    prompt_preview=(prompt or "")[:400], preallocated=bool(prealloc_sid),
-                    state_root=job_store.STATE_DIR,
-                )
-            except Exception:
-                pass
         sys_prompt, final_prompt, at_files, prompt_spill = _prepare_cli_prompt(
             backend_info,
             sys_prompt=sys_prompt,
