@@ -3,6 +3,17 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.2.1] — 2027-01-02
+
+**Patch Release — Audit State-Root Parity, Bilingual README & Visual Refresh, and Lint Hygiene (PRs #323, #324, #325)**
+
+### Fixed
+- **Audit State-Root Isolation & Missing-Home Fallback Parity (`scripts/audit.py`, `scripts/platform_io.py`, `tests/test_audit_hardening_187.py`, PR #325)**: updated `audit.resolve_audit_path()` to delegate default resolution to `platform_io.default_state_root() / "audit.jsonl"` (honoring `AGENT_OFFLOAD_STATE_ROOT` consistently with `budget.resolve_budget_path()`, stripping whitespace-only overrides, and accepting `str` `state_dir`), and added the same missing/unresolvable-`Path.home()` tempdir fallback to `platform_io.default_state_root()` so audit and budget ledgers never split.
+
+### Changed
+- **Comprehensive Bilingual README, Portal SSOT & v3.2 Visual Assets Refresh (`README.md`, `README.zh-CN.md`, `scripts/sync_docs_ssot.py`, `docs/assets/`, PR #324)**: added a dedicated Plugin System & Marketplace section (33 registered plugins, 4 extension axes, Tier-1/Tier-2 `stdio-rpc` isolation model, `needs_input` TTY `resume --confirmed`, multi-role `--roles` committees, Dev Kit), documented v2.3–v3.2 capabilities (Dual-Mode Web Control Plane, Bidirectional Remote Peer Offload, 4-Channel SLO & Upstream Anomaly Attribution, conflict-safe `optimize`, opt-in native `ao-exec`, background auto-upgrade), updated `sync_docs_ssot.py` to interpolate live registry plugin counts dynamically, and refreshed 4 sanitized v3.2 visual assets (`architecture.png`, `guardrails-demo.png`, `dashboard.png`, `dashboard-zh.png`).
+- **Lint & Re-Export Hygiene (`scripts/jobs.py`, PR #323)**: removed unused imports and marked intentional re-exports cleanly.
+
 ## [3.2.0] — 2027-01-01
 
 **Minor Release — Bidirectional Remote CLI Peer Offload & Web UI Ecosystem Polish (#317, #318; PRs #319, #320)**

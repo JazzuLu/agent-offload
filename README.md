@@ -3,7 +3,7 @@
 [![Test](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml/badge.svg)](https://github.com/JazzuLu/agent-offload/actions/workflows/test.yml)
 ![Zero Dependencies](https://img.shields.io/badge/dependencies-zero%20(Python%20stdlib)-brightgreen)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
-[![Release](https://img.shields.io/badge/release-v3.2.0-blue)](https://github.com/JazzuLu/agent-offload/releases)
+[![Release](https://img.shields.io/badge/release-v3.2.1-blue)](https://github.com/JazzuLu/agent-offload/releases)
 [![Docs Portal](https://img.shields.io/badge/docs-EN%20%7C%20%E4%B8%AD%E6%96%87-10b981)](https://agentoffload.dev/)
 [![Plugin Marketplace](https://img.shields.io/badge/plugins-33%20registered-6366f1)](https://agentoffload.dev/plugins/)
 
@@ -11,7 +11,7 @@
 
 > **Any Brain × Any Worker: keep one flagship Brain with an unbroken KV cache; offload heavy reads, reviews, scoped edits & Personal Agent research to cheap local CLIs, plugins, or remote peers under deterministic code guardrails.**
 
-`agent-offload` is a **100% Python 3.10+ stdlib zero-dependency** Brain-Hands micro-kernel, CLI, and optional 3-tool MCP server for AI coding agents (**Antigravity**, **Claude Code**, **Codex CLI**, **Cursor**, and any MCP/CLI host). Current version: **v3.2.0**.
+`agent-offload` is a **100% Python 3.10+ stdlib zero-dependency** Brain-Hands micro-kernel, CLI, and optional 3-tool MCP server for AI coding agents (**Antigravity**, **Claude Code**, **Codex CLI**, **Cursor**, and any MCP/CLI host). Current version: **v3.2.1**.
 
 - **Micro-Kernel Plugin System & Bilingual Marketplace:** 4 orthogonal extension axes (`connector`, `role`, `host`, `pack`) with **33 registered plugins** (23 toggleable `builtin/*` + 10 official `official/*` in [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins)), Tier-1 declarative roles & multi-role review committees (`--roles`), Tier-2 out-of-process `stdio-rpc` (`env={}` + verify-on-exec `tree_sha256`), official Personal Agent connectors (`grok-bot`, `gemini-app`, `muse`, `websearch`, `magpie-bridge`), linked `needs_input` TTY human-approval `resume`, and a full Plugin Dev Kit (`scaffold` / `validate --conformance` / `doctor`).
 - **3-Plane Execution — Local CLIs/ACP + Host-Native Subagents + Remote Peers:** Dispatch to local CLIs (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `grok`, `<1s` HTTP `api`, stdlib `acp`, `custom`), compile user-scope host-native cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan` and Layer-2/3 guarded `ao-exec` via `init-host --include-exec`), or share idle CLI quotas across machines via **Bidirectional Remote Peer Offload** (`offload.py serve` + `backend=remote` / `peer:<id>`).
@@ -195,7 +195,7 @@ The micro-kernel, CLI, and MCP server are completely decoupled on both ends — 
 | **`remote` (`peer:<id>`)** | ✅ Live (v3.2) | **Remote L1 / Sandboxed L2** + TLS pin & SSRF guard | Configured peers | Dispatches to `offload.py serve` on another machine without exporting credentials |
 | **`plugin:<id>`** (Official & Community) | ✅ Live (v2.1+) | **Kernel Exfil + `env={}` + `tree_sha256`** | `plugin list/search` | Tier-2 `stdio-rpc` Personal Agents (`official/grok-bot`, `gemini-app`, `muse`, `websearch`, `magpie-bridge`) |
 
-See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v3.2.0`) and explicit Anti-Roadmap non-goals.
+See **[ROADMAP.md](ROADMAP.md)** for the full milestone plan (shipped: `v1.3`–`v3.2.1`) and explicit Anti-Roadmap non-goals.
 
 ---
 
