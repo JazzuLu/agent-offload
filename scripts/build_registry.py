@@ -155,6 +155,27 @@ def validate_registry_entry(
         if not isinstance(entry.get("yank_reason"), str) or not entry["yank_reason"].strip():
             errors.append(f"{rel_label}: status='yanked_security' requires non-empty yank_reason")
 
+    if "breaking" in entry and not isinstance(entry["breaking"], bool):
+        errors.append(f"{rel_label}: breaking must be a boolean")
+    if "breaking_notes" in entry and entry["breaking_notes"] is not None:
+        bn = entry["breaking_notes"]
+        if not (isinstance(bn, str) and bn.strip()) and not (
+            isinstance(bn, dict) and any(isinstance(v, str) and v.strip() for v in bn.values())
+        ):
+            errors.append(f"{rel_label}: breaking_notes must be a non-empty string or localized object")
+    if "auth_migration" in entry and entry["auth_migration"] is not None:
+        am = entry["auth_migration"]
+        if not isinstance(am, dict) or not isinstance(am.get("from"), str) or not isinstance(am.get("to"), str):
+            errors.append(f"{rel_label}: auth_migration must be an object with string 'from' and 'to'")
+    if "release_notes_url" in entry and entry["release_notes_url"] is not None:
+        rnu = entry["release_notes_url"]
+        if not isinstance(rnu, str) or not rnu.startswith("https://"):
+            errors.append(f"{rel_label}: release_notes_url must start with https://")
+    if "yanked_versions" in entry:
+        yv = entry["yanked_versions"]
+        if not isinstance(yv, list) or not all(isinstance(v, str) and v.strip() for v in yv):
+            errors.append(f"{rel_label}: yanked_versions must be a list of non-empty version strings")
+
     if expected_dir_origin in ("builtin", "official"):
         for field in ("name", "summary"):
             val = entry.get(field)

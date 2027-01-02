@@ -1,13 +1,12 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "0f36c330e56fd8121fd079f1bab5b992bac993afe67585c92d13941136ad71f8",
+  "archive_sha256": "c938def3c3ed5cffc77f46f042fbce8bf8d0afcbc84c659443e9c0c68ba52312",
   "billing_hint": "local-free",
   "capabilities": [
     "code_read"
   ],
-  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -15,7 +14,7 @@
       "windows"
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-python-core-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-python-core-0.1.0.tar.gz",
   "id": "official/role-python-core",
   "kind": "role",
   "license": "MIT",
@@ -49,6 +48,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-python-core%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/role-python-core",
@@ -69,7 +69,7 @@
     "entry": "role.md",
     "type": "declarative-role"
   },
-  "tree_sha256": "d98974483602bf4eb0894d19d8a3e3c3d92c885add3370e64e9157aac3aa858d",
+  "tree_sha256": "dbe82f7d4a60e2dca34f93895f5be39bc122643a0a9b3cc51401f7b71e20422e",
   "trust": {
     "integration_mode": "local-dev",
     "permissions": {

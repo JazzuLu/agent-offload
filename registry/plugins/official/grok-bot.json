@@ -1,7 +1,16 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "b916e78846515c8a26edf3144f1bf63a3da08000cbbf80a3771355c4ec403989",
+  "archive_sha256": "7c35ca35ab6401474264f206993a5b8812414cff29dbb6422e0645e3a9a5ebed",
+  "auth_migration": {
+    "from": "xai_api_key",
+    "to": "cursor_pkce_cloud_rpc"
+  },
   "billing_hint": "subscription",
+  "breaking": true,
+  "breaking_notes": {
+    "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Run `grok-bot` login after upgrading.",
+    "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新执行登录认证。"
+  },
   "capabilities": [
     "web_research",
     "async_jobs",
@@ -10,9 +19,8 @@
     "attachments",
     "quota_hint"
   ],
-  "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -26,7 +34,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-grok-bot-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-grok-bot-0.2.0.tar.gz",
   "id": "official/grok-bot",
   "kind": "connector",
   "license": "MIT",
@@ -36,8 +44,8 @@
     "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
   },
   "name": {
-    "en": "Grok Bot Deep Research",
-    "zh": "Grok Bot 深度调研"
+    "en": "Grok Bot (Cloud Computer Agent)",
+    "zh": "Grok Bot（云端电脑自治队友）"
   },
   "origin": "official",
   "provides": [
@@ -60,14 +68,15 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/grok-bot",
   "status": "preview",
   "subtype": "personal-agent",
   "summary": {
-    "en": "Dispatch async web/X deep research on your Grok Bot quota and return an injection-safe handoff capsule straight to your Brain.",
-    "zh": "调用你的 Grok Bot 额度执行异步网页/X 深度调研，将隔离胶囊直接回流给 Brain 写稿。"
+    "en": "Dispatch tasks to real Grok Bot (sand) 24/7 cloud-computer teammates via isolated browser PKCE Cloud RPC, sand-host HTTP Gateway, or Official Routine Webhooks with independent weekly quota reporting.",
+    "zh": "通过独立浏览器 PKCE 云端协议、sand-host 网关或官方 Routine Webhook 调度真正的 Grok Bot（云端电脑自治队友），并上报独立周额度。"
   },
   "tags": [
     "grok-bot",
@@ -85,20 +94,36 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "48ba2c1728e9f28e09117404be6a7a9f9f78644f3fff993eac7cf5d1585531f1",
+  "tree_sha256": "6edfd0e0d8f47e88124a09eb219a2cc9a7358c9c64f2f1d038ba43b743ab5e6a",
   "trust": {
-    "integration_mode": "official-api",
+    "integration_mode": "local-authorized-bridge",
     "permissions": {
       "env": [
-        "XAI_API_KEY",
-        "GROK_BOT_API_BASE",
-        "GROK_BOT_MODEL"
+        "GROK_BOT_MODE",
+        "GROK_BOT_ACCESS_TOKEN",
+        "GROK_BOT_REFRESH_TOKEN",
+        "GROK_BOT_TEAM_ID",
+        "GROK_BOT_DEFAULT_ID",
+        "GROK_BOT_API_ORIGIN",
+        "GROK_BOT_CLIENT_VERSION",
+        "GROK_BOT_WAKE_SANDBOX",
+        "GROK_BOT_STALE_TIMEOUT_S",
+        "GROKBOT_GATEWAY_URL",
+        "SAND_GATEWAY_TOKEN",
+        "GROK_BOT_WEBHOOK_URL",
+        "GROK_BOT_WEBHOOK_KEY",
+        "GROK_BOT_BRIDGE_URL",
+        "GROK_BOT_BRIDGE_KEY",
+        "HTTPS_PROXY",
+        "HTTP_PROXY",
+        "NO_PROXY"
       ],
       "filesystem": [
         "plugin_data_dir_only"
       ],
       "network": [
-        "api.x.ai"
+        "api2.cursor.sh",
+        "cursor.com"
       ]
     },
     "quota_isolation": "independent_consumer",
@@ -106,5 +131,5 @@
   },
   "trust_tier": "external",
   "verification": "official",
-  "version": "0.1.0"
+  "version": "0.2.0"
 }
