@@ -610,38 +610,65 @@ def sync_docs_ssot(website_dir: pathlib.Path, root: pathlib.Path = REPO_ROOT) ->
     en_secs = _split_h2_sections(readme_en)
     zh_secs = _split_h2_sections(readme_zh)
 
+    # Pre-load canonical plugin registry counts for dynamic Overview/Architecture interpolation
+    registry_index_path = root / "registry" / "dist" / "index.json"
+    registry_raw_text = ""
+    registry_data: dict[str, Any] = {
+        "schema_version": 1,
+        "api_version": "2.0",
+        "counts": {"total": 0, "by_kind": {}, "by_origin": {}, "by_status": {}, "featured_series": 0},
+        "featured_series": [],
+        "plugins": [],
+    }
+    if registry_index_path.is_file():
+        registry_raw_text = registry_index_path.read_text(encoding="utf-8")
+        parsed_reg = json.loads(registry_raw_text)
+        if isinstance(parsed_reg, dict) and isinstance(parsed_reg.get("plugins"), list):
+            registry_data = parsed_reg
+            _write_file(public_dir / "registry" / "index.json", registry_raw_text)
+
+    reg_plugins: list[dict[str, Any]] = list(registry_data.get("plugins") or [])
+    reg_counts: dict[str, Any] = dict(registry_data.get("counts") or {})
+    reg_series: list[str] = list(registry_data.get("featured_series") or [])
+    reg_total = int(reg_counts.get("total") or len(reg_plugins))
+    reg_by_origin: dict[str, Any] = dict(reg_counts.get("by_origin") or {})
+    reg_builtin_count = int(reg_by_origin.get("builtin") or 0)
+    reg_official_count = int(reg_by_origin.get("official") or 0)
+
     # --- 1. Overview (EN + ZH) ---
     en_overview = f"""
-`agent-offload` (**v{version}**) is a **zero-dependency** (100% Python 3.10+ stdlib) Brain-Hands task offloading engine for AI coding agents — Antigravity, Claude Code, Codex, Cursor, and any MCP host.
+`agent-offload` (**v{version}**) is a **zero-dependency** (100% Python 3.10+ stdlib) Brain-Hands micro-kernel, CLI, and optional 3-tool MCP server for AI coding agents — Antigravity, Claude Code, Codex, Cursor, and any MCP host.
 
-Keep your flagship Brain model **and** reasoning tier pinned with an unbroken prefix KV cache, while delegating high-noise scans, blind plans, adversarial diff reviews, and scoped edit-test loops to cheap local CLIs, ACP agents, or host-native subagents under deterministic code guardrails.
+Keep your flagship Brain model **and** reasoning tier pinned with an unbroken prefix KV cache, while delegating high-noise scans, blind plans, adversarial diff reviews, scoped edit-test loops, and official Personal Agent research to cheap local CLIs, Tier-2 plugins, host-native subagents, or LAN peers under deterministic code guardrails.
 
 ## Recommended Reading Path
 
 1. **[Quickstart & Host Setup]({BASE_PATH}/docs/quickstart/)** — 60-second install, model binding (`setup`), host integration, and `doctor` verification.
-2. **[Three Dispatch Modes]({BASE_PATH}/docs/modes/)** — Choose between CLI-First (default), Host-Native Subagents, and optional 3-tool MCP.
-3. **[Best Practices & Daily Workflows]({BASE_PATH}/docs/workflows/)** — KV-cache hygiene, flagship-author + cheap-review loops, and common anti-patterns.
-4. **[CLI Command Reference]({BASE_PATH}/docs/cli-reference/)** — Every `offload.py` command, flag, and environment variable in one place.
-5. **[2×2 & Compatibility Matrix]({BASE_PATH}/docs/matrix/)** — Live reason codes, 4-band capability rubric, host hooks, worker sandbox tiers, and ACP agents.
-6. **[Troubleshooting & Error Codes]({BASE_PATH}/docs/troubleshooting/)** — Quick fixes for `[UNVERIFIED_PATH]`, `[MAX_ROUNDS_EXCEEDED]`, `config_error`, and platform quirks.
+2. **[Plugin System & Marketplace]({BASE_PATH}/docs/plugins/)** ([Browse {reg_total} Plugins]({BASE_PATH}/plugins/)) — Micro-kernel extension axes (`connector`/`role`/`host`/`pack`), official Personal Agents, multi-role committees, and authoring guide.
+3. **[Three Dispatch Modes & Remote Peers]({BASE_PATH}/docs/modes/)** — CLI-First (default), Host-Native Subagents (`ao-exec`), optional 3-tool MCP, dual-mode Web Control Plane (`offload.py ui`), and Remote Peer Offload (`offload.py serve`).
+4. **[Best Practices & Daily Workflows]({BASE_PATH}/docs/workflows/)** — KV-cache hygiene, flagship-author + cheap-review loops, and common anti-patterns.
+5. **[CLI Command Reference]({BASE_PATH}/docs/cli-reference/)** — Every `offload.py` command, flag, and environment variable in one place.
+6. **[2×2 & Compatibility Matrix]({BASE_PATH}/docs/matrix/)** — Live reason codes, 4-band capability rubric, host hooks, 6-tier worker guards, and ACP agents.
+7. **[Troubleshooting & Error Codes]({BASE_PATH}/docs/troubleshooting/)** — Quick fixes for `[UNVERIFIED_PATH]`, `[MAX_ROUNDS_EXCEEDED]`, `config_error`, and platform quirks.
 
-![agent-offload architecture]({BASE_PATH}/assets/architecture.png)
+![agent-offload v3.2 architecture]({BASE_PATH}/assets/architecture.png)
 """
     zh_overview = f"""
-`agent-offload`（**v{version}**）是一个 **100% Python 3.10+ 标准库零依赖**的大脑-手脚（Brain-Hands）任务卸载引擎，适配 Antigravity、Claude Code、Codex、Cursor 及任意 MCP 客户端。
+`agent-offload`（**v{version}**）是一个 **100% Python 3.10+ 标准库零依赖**的大脑-手脚（Brain-Hands）微内核、CLI 与可选 3 工具 MCP Server，适配 Antigravity、Claude Code、Codex、Cursor 及任意 MCP 客户端。
 
-把旗舰大脑锁死在单一模型与推理档位上以保住前缀 KV Cache，同时用代码级机械护栏把多文件扫描、盲方案、对抗式 Diff 审查与限定范围编辑派发给本机便宜 CLI、ACP 或宿主原生便宜子代理。
+把旗舰大脑锁死在单一模型与推理档位上以保住前缀 KV Cache，同时用代码级机械护栏把多文件扫描、盲方案、对抗式 Diff 审查、限定范围编辑与官方 Personal Agent 调研派发给本机便宜 CLI、Tier-2 插件、宿主原生便宜子代理或远程对等节点。
 
 ## 推荐阅读路径
 
 1. **[快速上手与宿主配置]({BASE_PATH}/zh/docs/quickstart/)** — 60 秒安装、首次便宜模型绑定（`setup`）、分宿主接入与 `doctor` 体检。
-2. **[三种派发模式]({BASE_PATH}/zh/docs/modes/)** — 按需组合 CLI-First（默认 0 MCP 税）、宿主原生便宜子代理与可选 3 工具 MCP。
-3. **[最佳实践与日常工作流]({BASE_PATH}/zh/docs/workflows/)** — KV Cache 保护铁律、两套实测分工配方与避坑清单。
-4. **[CLI 命令速查手册]({BASE_PATH}/zh/docs/cli-reference/)** — `offload.py` 全部子命令、高频参数与环境变量速查。
-5. **[2×2 理由码与兼容矩阵]({BASE_PATH}/zh/docs/matrix/)** — 实时同步的理由码、4 档能力基线、宿主 Hook 与 Worker 只读隔离分层。
-6. **[排障与护栏码手册]({BASE_PATH}/zh/docs/troubleshooting/)** — Linux/`nvm`/Windows 环境问题及全部护栏拦截码速查解法。
+2. **[插件系统与双语插件市场]({BASE_PATH}/zh/docs/plugins/)**（[浏览全部 {reg_total} 个插件]({BASE_PATH}/zh/plugins/)）— 微内核 4 类扩展点、官方 Personal Agent 额度复用、多角色审查委员会与开发指南。
+3. **[三种派发模式与远程对等卸载]({BASE_PATH}/zh/docs/modes/)** — CLI-First（默认 0 MCP 税）、宿主原生便宜子代理（含 `ao-exec`）、可选 3 工具 MCP、双模 Web 控制平面（`offload.py ui`）与 `offload.py serve`。
+4. **[最佳实践与日常工作流]({BASE_PATH}/zh/docs/workflows/)** — KV Cache 保护铁律、实测分工配方与避坑清单。
+5. **[CLI 命令速查手册]({BASE_PATH}/zh/docs/cli-reference/)** — `offload.py` 全部子命令、高频参数与环境变量速查。
+6. **[2×2 理由码与兼容矩阵]({BASE_PATH}/zh/docs/matrix/)** — 实时同步的理由码、4 档能力基线、宿主 Hook 与 6 级 Worker 只读隔离分层。
+7. **[排障与护栏码手册]({BASE_PATH}/zh/docs/troubleshooting/)** — Linux/`nvm`/Windows 环境问题及全部护栏拦截码速查解法。
 
-![agent-offload 本地审计仪表盘]({BASE_PATH}/assets/dashboard-zh.png)
+![agent-offload v3.2 微内核与多平面架构]({BASE_PATH}/assets/architecture.png)
 """
     emit_doc("docs/index.md", "Documentation Overview", "Zero-dependency Brain-Hands task offloading documentation portal synced from repository SSOTs.", en_overview, raw_slug="docs-overview", lang="en")
     emit_doc("zh/docs/index.md", "文档总览", "agent-offload 双语文档门户总览，自动同步自仓库唯一真源（SSOT）。", zh_overview, lang="zh")
@@ -693,7 +720,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
 
 ## 2. Host-Native Cheap Subagents (`offload.py init-host`)
 
-- Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) directly for **Cursor, Claude Code, Codex, and Antigravity**.
+- Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) directly for **Cursor, Claude Code, Codex, and Antigravity** — plus opt-in scoped-write `ao-exec` (`--include-exec`, requiring `--hook-profile full` with Layer-2 `PreToolUse` path/shell gate + Layer-3 `SubagentStop` snapshot audit) on **Cursor, Claude Code, and Codex** (read-only only on Antigravity).
 - Zero extra external API keys — reuses your host's own subscription/cheap model tier.
 - Protected by SHA-256 anti-shadowing (`[UNTRUSTED_NATIVE_AGENT]`) and fail-closed `max_rounds=2`.
 
@@ -702,7 +729,7 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
 - Explicit opt-in for desktop or strict-Bash-approval hosts (`install.sh --mode mcp`, `docs/templates/mcp_config.json`, Official MCP Registry `io.github.JazzuLu/agent-offload`).
 - Slim **3-tool** concurrent stdio surface (`offload`, `offload_batch`, `offload_job`; **71.5% smaller** than v1.5).
 
-{_pick_sections(en_secs, ("Local Audit & Savings Dashboard", "The Story Behind"))}
+{_pick_sections(en_secs, ("Local Audit & Savings Dashboard", "Bidirectional Remote Peer Offload", "The Story Behind"))}
 """
     zh_modes = f"""
 `agent-offload` 提供三种可自由组合的派发模式，无需更换你当前使用的 AI 编程宿主：
@@ -719,14 +746,14 @@ python3 ~/.local/share/agent-offload/scripts/offload.py run -s research --cwd <r
 
 ## 2. 宿主原生便宜子代理（`offload.py init-host`）
 
-- 为 **Cursor、Claude Code、Codex、Antigravity** 一键编译用户级只读便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan`）。
+- 为 **Cursor、Claude Code、Codex、Antigravity** 一键编译用户级只读便宜子代理（`ao-research`、`ao-review-diff`、可选 `ao-plan`）；并在 **Cursor、Claude Code、Codex** 上支持按需开启限域写 `ao-exec`（`--include-exec`，需 `--hook-profile full`，附带 Layer-2 `PreToolUse` 路径/命令门禁 + Layer-3 `SubagentStop` 快照审计；Antigravity 仅保留只读子代理）。
 - 无需额外外部 API Key，直接复用宿主订阅/便宜档位，并由代码强制执行 SHA-256 防劫持与 `max_rounds=2` 上限。
 
 ## 3. 可选 3 工具并发 MCP（`--mode mcp` / `.mcpb`）
 
 - 面向桌面端或 Bash 审批严格宿主按需开启，仅暴露 `offload`、`offload_batch`、`offload_job` 三个精简工具（schema 体积较 v1.5 缩减 71.5%）。
 
-{_pick_sections(zh_secs, ("本地审计", "从哪来"))}
+{_pick_sections(zh_secs, ("本地审计", "双向远程 CLI 对等卸载", "从哪来"))}
 """
     emit_doc("docs/modes.md", "Three Dispatch Modes", "Compare CLI-First, Host-Native Cheap Subagents, and Optional 3-Tool Concurrent MCP modes.", en_modes, raw_slug="modes", lang="en")
     emit_doc("zh/docs/modes.md", "三种派发模式", "对比 CLI-First、宿主原生便宜子代理与可选 3 工具并发 MCP 模式。", zh_modes, lang="zh")
@@ -1019,10 +1046,13 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 - **Fail-Closed `route_groups`:** Logical gateway aliases (LiteLLM, OpenRouter, custom routers) declare capability band, billing mode, and failover ownership in a top-level map rejected safely by older builds, backed by runtime `[FLAGSHIP_LEAK_DETECTED]` checks.
 - **Two-Class Outage-Only Fallback:** `role_pool` switches to backup strictly on external availability outages (`429` / `5xx` / missing CLI) on read scenes — never on write scenes, timeouts, or silent flagship upgrades.
 
-## 3. Dual-Core Offload: External CLIs / ACP + Host-Native Subagents
+## 3. Multi-Plane Execution: Local CLIs / ACP + Host-Native + Plugins + Remote Peers
 
-- **External CLIs & Universal ACP (`scripts/acp_client.py`):** Spawn any local CLI (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `custom`), zero-dep `<1s` HTTP `api`, or declarative JSON-RPC stdio ACP agents (`agents.json`).
-- **Host-Native Cheap Subagents (`scripts/host_compiler.py`):** Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) for Cursor, Claude Code, Codex, and Antigravity with SHA-256 anti-shadowing verification.
+- **External CLIs & Universal ACP (`scripts/acp_client.py`):** Spawn any local CLI (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `grok`, `custom`), zero-dep `<1s` HTTP `api`, or declarative JSON-RPC stdio ACP agents (`agents.json`).
+- **Host-Native Cheap Subagents (`scripts/host_compiler.py`):** Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) for Cursor, Claude Code, Codex, and Antigravity, plus opt-in Layer-2/3 guarded scoped-write `ao-exec` (`--include-exec` with `--hook-profile full`) on Cursor, Claude Code, and Codex with SHA-256 anti-shadowing verification.
+- **Plugin Micro-Kernel (`scripts/plugin_registry.py`, `scripts/plugin_rpc.py`):** {reg_total} registered plugins ({reg_builtin_count} `builtin/*` + {reg_official_count} `official/*` in `JazzuLu/agent-offload-plugins`) across `connector`/`role`/`host`/`pack`, Tier-2 ephemeral `stdio-rpc` (`env={{}}`, verify-on-exec `tree_sha256`), outbound exfil scanning, nonce `handoff_capsule`, and TTY-gated `needs_input` linked `resume`.
+- **Bidirectional Remote Peer Offload (`scripts/peer_offload.py`):** Share idle CLI quotas across machines via `offload.py serve` ↔ `backend=remote` / `peer:<id>` (L1 stateless read-only or opt-in L2 sandboxed diff patches, TLS leaf pinning, DNS-rebinding SSRF guard, per-peer quotas).
+- **4-Channel SLO, Upstream Anomaly Attribution & Conflict-Safe `optimize` (`scripts/routing_attribution.py`, `scripts/routing_optimizer.py`):** Cold-path 5-class anomaly classification with anti-flapping gates, `config.json.lock` transactional optimization, 3-way conflict rollback, and dual-mode Web Control Plane (`scripts/ui_auth.py`, `scripts/ui_workbench.py`, `scripts/ui_polish.py`).
 
 ## 4. Private State & Zero-Dependency Isolation
 
@@ -1051,10 +1081,13 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 - **Fail-Closed 虚拟 `route_groups`：** 原生适配 LiteLLM、OpenRouter 与私有网关别名，声明能力档位、计费池与容灾归属，叠加运行时 `[FLAGSHIP_LEAK_DETECTED]` 校验。
 - **仅宕机回退（Outage-Only Fallback）：** `role_pool` 仅在只读场景遭遇 `429`/`5xx`/CLI 缺失等外部故障时切备选，绝不在写场景、超时或质量失败时静默升级旗舰。
 
-## 3. 双核卸载：外部 CLI / ACP + 宿主原生便宜子代理
+## 3. 多平面执行：本地 CLI / ACP + 宿主原生子代理 + 插件生态 + 远程对等节点
 
-- **外部 CLI 与通用 ACP（`scripts/acp_client.py`）：** 统一调度本机 `pi`、`codex`、`claude`、`opencode`、`kimi`、`gemini`、`custom`、`<1s` 纯标准库 HTTP `api` 以及声明式 JSON-RPC stdio ACP Agent（`agents.json`）。
-- **宿主原生便宜子代理（`scripts/host_compiler.py`）：** 为 Cursor、Claude Code、Codex、Antigravity 一键编译只读便宜子代理，并强制 SHA-256 防同名劫持校验。
+- **外部 CLI 与通用 ACP（`scripts/acp_client.py`）：** 统一调度本机 `pi`、`codex`、`claude`、`opencode`、`kimi`、`gemini`、`grok`、`custom`、`<1s` 纯标准库 HTTP `api` 以及声明式 JSON-RPC stdio ACP Agent（`agents.json`）。
+- **宿主原生便宜子代理（`scripts/host_compiler.py`）：** 为 Cursor、Claude Code、Codex、Antigravity 一键编译只读便宜子代理，并在 Cursor、Claude Code、Codex 上支持可选 Layer-2/3 限域写 `ao-exec`（`--include-exec`，需 `--hook-profile full`），均强制 SHA-256 防同名劫持校验。
+- **插件微内核（`scripts/plugin_registry.py`、`scripts/plugin_rpc.py`）：** 收录 {reg_total} 个标准插件（{reg_builtin_count} `builtin/*` + {reg_official_count} `official/*`），覆盖 `connector`/`role`/`host`/`pack` 4 轴，支持 Tier-2 短生命周期 `stdio-rpc`（`env={{}}` + 执前 `tree_sha256`）、出站防泄密、防注入 `handoff_capsule` 与 TTY 审批门禁 `needs_input` 续跑。
+- **双向远程 CLI 对等卸载（`scripts/peer_offload.py`）：** 通过 `offload.py serve` ↔ `backend=remote` / `peer:<id>` 跨机共享空闲 CLI 额度（默认 L1 只读，可选 L2 沙箱补丁，内置 TLS 钉扎、SSRF 防重绑定与每节点配额）。
+- **4 通道 SLO、上游异常归因与冲突安全自优化（`scripts/routing_attribution.py`、`scripts/routing_optimizer.py`）：** 冷路径 5 类上游异常归因防抖动门禁、`config.json.lock` 事务优化与三路冲突回滚，配套本地/远程双模 Web 控制平面（`ui_auth.py` / `ui_workbench.py` / `ui_polish.py`）。
 
 ## 4. 私有状态隔离与零依赖红线
 
@@ -1197,26 +1230,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
         emit_doc(f"docs/scenes/{sc['name']}.md", f"Scene: {sc['name']}", desc, meta_table_en, raw_slug=f"scene-{sc['name']}", lang="en")
         emit_doc(f"zh/docs/scenes/{sc['name']}.md", f"场景：{sc['name']}{zh_title_suffix}", zh_desc, meta_table_zh, lang="zh")
 
-    # --- 13. Plugin Ecosystem Reference Docs (EN + ZH, synced from registry/dist/index.json) ---
-    registry_index_path = root / "registry" / "dist" / "index.json"
-    registry_raw_text = ""
-    registry_data: dict[str, Any] = {
-        "schema_version": 1,
-        "api_version": "2.0",
-        "counts": {"total": 0, "by_kind": {}, "by_origin": {}, "by_status": {}, "featured_series": 0},
-        "featured_series": [],
-        "plugins": [],
-    }
-    if registry_index_path.is_file():
-        registry_raw_text = registry_index_path.read_text(encoding="utf-8")
-        parsed_reg = json.loads(registry_raw_text)
-        if isinstance(parsed_reg, dict) and isinstance(parsed_reg.get("plugins"), list):
-            registry_data = parsed_reg
-            _write_file(public_dir / "registry" / "index.json", registry_raw_text)
-
-    reg_plugins: list[dict[str, Any]] = list(registry_data.get("plugins") or [])
-    reg_counts: dict[str, Any] = dict(registry_data.get("counts") or {})
-    reg_series: list[str] = list(registry_data.get("featured_series") or [])
+    # --- 13. Plugin Ecosystem Reference Docs (EN + ZH, synced from pre-loaded registry/dist/index.json) ---
 
     en_plugins_overview = (
         "## Micro-Kernel + Open Plugin Marketplace\n\n"
