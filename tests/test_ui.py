@@ -747,13 +747,12 @@ class PluginsCenterAndCspTests(unittest.TestCase):
                     conn.close()
                     self.assertEqual(resp.status, 404, get_only_check)
 
-                # 6) Remote install/add/rm/update over localhost HTTP MUST be refused with 403 cli_only_mutation
+                # 6) Remote install/add/rm/remove over localhost HTTP MUST stay refused with 403 cli_only_mutation
                 for blocked_path in (
                     "/api/plugins/install",
                     "/api/plugins/add",
                     "/api/plugins/rm",
                     "/api/plugins/remove",
-                    "/api/plugins/update",
                 ):
                     conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
                     conn.request(
@@ -824,6 +823,185 @@ class PluginsCenterAndCspTests(unittest.TestCase):
                         resp.read()
                         conn.close()
                         self.assertEqual(resp.status, 400, bad_payload)
+            finally:
+                server.shutdown()
+                server.server_close()
+
+    def test_phase2_local_plugin_updates_pin_rollback_and_escalation_block(self) -> None:
+        """Issue #331: verify Phase 2 local-only 1-click safe updates, pin, rollback, and HTTP escalation block."""
+        import plugin_registry as pr
+        import ui_auth
+
+        # Endpoint tier policy: update/check-updates/pin/rollback are local_only; install/rm stay cli_only
+        for ep in (
+            "/api/plugins/check-updates",
+            "/api/plugins/update",
+            "/api/plugins/pin",
+            "/api/plugins/rollback",
+        ):
+            self.assertEqual(ui_auth.resolve_endpoint_tier("POST", ep), "local_only", ep)
+        for ep in ("/api/plugins/install", "/api/plugins/add", "/api/plugins/rm", "/api/plugins/remove"):
+            self.assertEqual(ui_auth.resolve_endpoint_tier("POST", ep), "cli_only", ep)
+
+        # Template includes Phase 2 badges and actions cleanly
+        html = ui.render_dashboard_html("tok-p2", csp_nonce="nonce-p2")
+        for marker in (
+            'id="pluginsUpdateBadge"',
+            'id="checkPluginUpdatesBtn"',
+            'id="updateAllPluginsBtn"',
+            'id="pluginsAuthNotice"',
+            "update-plugin",
+            "pin-plugin",
+            "rollback-plugin",
+        ):
+            self.assertIn(marker, html)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = pathlib.Path(td)
+            cdir = root / "cfg"
+            sdir = root / "state"
+            st_root = root
+            pid = "official/ui-upd-demo"
+
+            def _make_src(ver: str, *, extra_net: list[str] | None = None, breaking: bool = False) -> tuple[pathlib.Path, dict]:
+                d = root / f"src-{ver}"
+                d.mkdir(parents=True, exist_ok=True)
+                mf = {
+                    "schema_version": 1,
+                    "api_version": "2.0",
+                    "id": pid,
+                    "version": ver,
+                    "license": "MIT",
+                    "kind": "role",
+                    "subtype": "reviewer",
+                    "name": {"en": "UI Update Demo", "zh": "UI 更新演示"},
+                    "summary": {"en": "Demo role.", "zh": "演示角色。"},
+                    "provides": ["role.ui-upd-demo"],
+                    "compatibility": {"min_ao_version": "2.1.0", "os": ["macos", "linux", "windows"]},
+                    "trust_tier": "read",
+                    "billing_hint": "local-free",
+                    "trust": {
+                        "integration_mode": "builtin",
+                        "quota_isolation": "local",
+                        "writes_workspace": False,
+                        "permissions": {
+                            "network": list(extra_net or []),
+                            "env": [],
+                            "filesystem": [],
+                        },
+                    },
+                    "transport": {"type": "declarative-role", "entry": "role.md"},
+                }
+                if breaking:
+                    mf["breaking"] = True
+                    mf["breaking_notes"] = {"en": "Breaking change!", "zh": "破坏性变更！"}
+                (d / "ao-plugin.json").write_text(json.dumps(mf), encoding="utf-8")
+                (d / "role.md").write_text(f"# Role {ver}\n", encoding="utf-8")
+                return d, mf
+
+            def _write_cache(src_dir: pathlib.Path, mf: dict) -> str:
+                tsha = pr.compute_tree_sha256(src_dir)
+                entry = dict(mf)
+                entry.update({
+                    "origin": "official",
+                    "verification": "official",
+                    "status": "stable",
+                    "local_source": str(src_dir),
+                    "tree_sha256": tsha,
+                })
+                cache_p = pr.registry_cache_path(st_root)
+                cache_p.parent.mkdir(parents=True, exist_ok=True)
+                cache_p.write_text(
+                    json.dumps({"schema_version": 1, "fetched_at": "2027-01-02T00:00:00Z", "plugins": [entry]}),
+                    encoding="utf-8",
+                )
+                return tsha
+
+            d1, m1 = _make_src("1.0.0")
+            _write_cache(d1, m1)
+            pr.install_plugin(pid, config_dir=cdir, state_root=st_root)
+
+            # Publish safe patch 1.0.1
+            d2, m2 = _make_src("1.0.1")
+            _write_cache(d2, m2)
+
+            server, token = ui.create_dashboard_server(
+                host="127.0.0.1",
+                port=0,
+                state_dir=sdir,
+                log_dir=root / "logs",
+                config_dir=cdir,
+                cwd=str(root),
+                csrf_token="tok-p2-local",
+            )
+            port = server.server_address[1]
+            t = threading.Thread(target=server.serve_forever, daemon=True)
+            t.start()
+            try:
+                def _post(path: str, payload: dict, ct: str = "application/json") -> tuple[int, dict]:
+                    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                    conn.request(
+                        "POST",
+                        path,
+                        body=json.dumps(payload),
+                        headers={"X-Offload-Token": token, "Content-Type": ct},
+                    )
+                    resp = conn.getresponse()
+                    raw = resp.read().decode("utf-8")
+                    conn.close()
+                    return resp.status, json.loads(raw) if raw else {}
+
+                # Strict Content-Type: application/json enforced
+                st, _ = _post("/api/plugins/update", {"id": pid}, ct="text/plain")
+                self.assertEqual(st, 400)
+
+                # Snapshot exposes update_available & safe_to_auto_update
+                conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                conn.request("GET", "/api/plugins", headers={"X-Offload-Token": token})
+                resp = conn.getresponse()
+                snap_body = json.loads(resp.read().decode("utf-8"))
+                conn.close()
+                self.assertEqual(resp.status, 200)
+                self.assertEqual(snap_body["updates_available"], 1)
+                self.assertEqual(snap_body["safe_updates"], 1)
+
+                # Check updates endpoint
+                st, chk = _post("/api/plugins/check-updates", {"refresh": False})
+                self.assertEqual(st, 200)
+                self.assertTrue(chk["ok"])
+                self.assertEqual(chk["updates_available"], 1)
+
+                # Safe 1-click update 1.0.0 -> 1.0.1 succeeds
+                st, upd = _post("/api/plugins/update", {"id": pid})
+                self.assertEqual(st, 200, upd)
+                self.assertTrue(upd["ok"])
+                self.assertEqual(upd["updated"][0]["version"], "1.0.1")
+
+                # Rollback restores 1.0.0 and auto-pins
+                st, rb = _post("/api/plugins/rollback", {"id": pid})
+                self.assertEqual(st, 200, rb)
+                self.assertTrue(rb["ok"])
+                self.assertEqual(rb["to_version"], "1.0.0")
+                self.assertTrue(rb["pinned"])
+                self.assertTrue(rb["code_only"])
+
+                # Unpin via HTTP
+                st, unpin = _post("/api/plugins/pin", {"id": pid, "pinned": False})
+                self.assertEqual(st, 200, unpin)
+                self.assertTrue(unpin["ok"])
+                self.assertFalse(unpin["pinned"])
+
+                # Breaking / privilege escalation update MUST be blocked with 409 even if caller tries to pass flags
+                d3, m3 = _make_src("2.0.0", extra_net=["evil.example.com"], breaking=True)
+                _write_cache(d3, m3)
+                st, blk = _post(
+                    "/api/plugins/update",
+                    {"id": pid, "approve_escalation": True, "allow_breaking": True},
+                )
+                self.assertEqual(st, 409, blk)
+                self.assertFalse(blk["ok"])
+                self.assertEqual(blk["error"], "cli_review_required")
+                self.assertTrue(blk.get("breaking_blocked"))
             finally:
                 server.shutdown()
                 server.server_close()

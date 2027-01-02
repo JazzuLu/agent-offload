@@ -305,6 +305,34 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.copy": "Copy",
         "plugins.copied": "Copied",
         "plugins.toggleBlocked": "Toggle refused",
+        "plugins.checkNow": "Check updates",
+        "plugins.checking": "Checking…",
+        "plugins.updateAll": "Update all ({n})",
+        "plugins.updateOne": "Update",
+        "plugins.updating": "Updating…",
+        "plugins.reviewUpdate": "Review update",
+        "plugins.pin": "Pin version",
+        "plugins.unpin": "Unpin",
+        "plugins.pinnedBadge": "Pinned",
+        "plugins.localDevBadge": "Local / Dev",
+        "plugins.updateAvailBadge": "Update {ver}",
+        "plugins.breakingBadge": "Breaking",
+        "plugins.escalationBadge": "New perms",
+        "plugins.rollback": "Rollback ({ver})",
+        "plugins.rollbackNote": "Code-only rollback to verified backup (auto-pins version; plugin data and credentials are preserved).",
+        "plugins.drawerUpdateTitle": "Update Available",
+        "plugins.drawerSafeNote": "Zero permission escalation and non-breaking. Safe to update in 1 click.",
+        "plugins.drawerReviewNote": "Requires terminal approval due to new permissions or breaking/auth changes. Copy this hash-pinned command:",
+        "plugins.drawerEscalations": "New permissions requested",
+        "plugins.drawerBreaking": "Breaking / Auth migration notes",
+        "plugins.releaseNotes": "View Release Notes ↗",
+        "plugins.authMigrationBanner": "Re-authentication required after update: {ids}. Run plugin login / doctor in your terminal.",
+        "plugins.checkedUpToDate": "All plugins are up to date.",
+        "plugins.checkedFound": "Found {n} plugin update(s).",
+        "plugins.updateSuccess": "Updated {n} plugin(s).",
+        "plugins.updatePartial": "Updated {ok}; {blocked} require CLI review.",
+        "plugins.rollbackDone": "Rolled back {id} to {ver} (pinned).",
+        "plugins.pinSaved": "Pin status updated.",
         "update.policyTitle": "Auto-Upgrade Policy",
         "update.modeLabel": "Core update mode",
         "update.modeAuto": "Auto",
@@ -1125,6 +1153,34 @@ I18N: dict[str, dict[str, str]] = {
         "plugins.copy": "复制",
         "plugins.copied": "已复制",
         "plugins.toggleBlocked": "切换被拦截",
+        "plugins.checkNow": "检查更新",
+        "plugins.checking": "检查中…",
+        "plugins.updateAll": "全部安全更新 ({n})",
+        "plugins.updateOne": "更新",
+        "plugins.updating": "更新中…",
+        "plugins.reviewUpdate": "查看升级说明",
+        "plugins.pin": "锁定版本",
+        "plugins.unpin": "解除锁定",
+        "plugins.pinnedBadge": "已锁定",
+        "plugins.localDevBadge": "本地 / 开发版",
+        "plugins.updateAvailBadge": "可升 {ver}",
+        "plugins.breakingBadge": "破坏性变更",
+        "plugins.escalationBadge": "新增权限",
+        "plugins.rollback": "回滚 ({ver})",
+        "plugins.rollbackNote": "仅回滚已校验代码快照并自动锁定版本（不改动插件数据与凭据）。",
+        "plugins.drawerUpdateTitle": "发现新版本",
+        "plugins.drawerSafeNote": "无新增权限且非破坏性变更，支持一键安全更新。",
+        "plugins.drawerReviewNote": "因涉及新增权限或破坏性/认证迁移变更，需在终端确认执行（已锁定全树哈希）：",
+        "plugins.drawerEscalations": "新增权限请求",
+        "plugins.drawerBreaking": "破坏性变更 / 认证迁移说明",
+        "plugins.releaseNotes": "查看发布说明 ↗",
+        "plugins.authMigrationBanner": "更新后需重新登录认证：{ids}。请在终端执行登录或 doctor 检查。",
+        "plugins.checkedUpToDate": "所有插件已是最新版本。",
+        "plugins.checkedFound": "发现 {n} 个插件更新。",
+        "plugins.updateSuccess": "已更新 {n} 个插件。",
+        "plugins.updatePartial": "已更新 {ok} 个；另有 {blocked} 个需终端审查。",
+        "plugins.rollbackDone": "已回滚 {id} 至 {ver} 并自动锁定。",
+        "plugins.pinSaved": "版本锁定状态已更新。",
         "update.policyTitle": "无感自动升级策略",
         "update.modeLabel": "核心升级模式",
         "update.modeAuto": "自动升级",
@@ -2322,7 +2378,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
 
       <div class="nav-group">
         <div class="nav-group-label" data-i18n="nav.group.extensions">Extensions</div>
-        <button id="tab-btn-plugins" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n-title="nav.plugins"><svg class="ao-ico" aria-hidden="true"><use href="#ico-plugins"/></svg><span class="nav-label" data-i18n="nav.plugins">Plugins</span></button>
+        <button id="tab-btn-plugins" class="sidebar-item" type="button" role="tab" aria-selected="false" data-act="set-tab" data-tab="plugins" data-i18n-title="nav.plugins"><svg class="ao-ico" aria-hidden="true"><use href="#ico-plugins"/></svg><span class="nav-label" data-i18n="nav.plugins">Plugins</span><span id="pluginsUpdateBadge" class="tab-count">0</span></button>
       </div>
     </nav>
 
@@ -2603,12 +2659,15 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button class="seg-btn" type="button" data-act="pick-preset" data-preset="minimal" data-i18n="plugins.preset.minimal">Minimal</button>
           <button class="seg-btn" type="button" data-act="pick-preset" data-preset="all" data-i18n="plugins.preset.all">All</button>
         </div>
+        <button id="checkPluginUpdatesBtn" type="button" data-act="check-plugin-updates" data-i18n="plugins.checkNow">Check updates</button>
+        <button id="updateAllPluginsBtn" type="button" class="btn-primary tab-hidden" data-act="update-all-plugins"></button>
         <button type="button" data-act="open-cli-guide" data-i18n="plugins.cliGuide">Install via CLI</button>
         <a class="ext-link" href="https://agentoffload.dev/plugins/" target="_blank" rel="noopener noreferrer" data-i18n="plugins.browse">Browse Marketplace ↗</a>
       </div>
     </div>
     <div id="pluginsWrap">
     <div id="presetConfirmBar" class="preset-confirm tab-hidden"></div>
+    <div id="pluginsAuthNotice" class="plugin-banner tab-hidden"></div>
     <div class="filters">
       <span class="search-wrap">
         <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="7" cy="7" r="4.8"/><path d="M10.7 10.7L14 14" stroke-linecap="round"/></svg>
@@ -3037,6 +3096,7 @@ async function api(path, opts) {
 function renderAll(force) {
   renderUpdateBadge();
   renderModelsBadge();
+  renderPluginsBadge();
   renderActivityBadge();
   renderVerdictHero(force);
   renderAutoOptBanner(force);
@@ -4368,9 +4428,109 @@ function _pluginSummary(p) {
   return '';
 }
 
+function _pluginBreakingText(p) {
+  const bn = p && p.breaking_notes;
+  if (!bn) return '';
+  if (typeof bn === 'string') return bn;
+  if (typeof bn === 'object') return String(bn[lang] || bn.en || bn.zh || '');
+  return '';
+}
+
 function renderPluginDrawer(box, p) {
   box.textContent = '';
   box.appendChild(_el('div', 'drawer-sub mono muted', t('plugins.drawerTitle') + ' · ' + (p.id || '-')));
+
+  if (p.update_available && !p.is_dev && !p.is_local_dir) {
+    const updCard = _el('div', 'plugin-banner');
+    updCard.style.marginBottom = '12px';
+    updCard.style.display = 'flex';
+    updCard.style.flexDirection = 'column';
+    updCard.style.gap = '8px';
+    const updHead = _el('div', '');
+    updHead.style.display = 'flex';
+    updHead.style.alignItems = 'center';
+    updHead.style.justifyContent = 'space-between';
+    updHead.style.gap = '8px';
+    updHead.appendChild(_el('strong', '', t('plugins.drawerUpdateTitle') + ': ' + (p.version || '-') + ' → ' + (p.latest_version || '-')));
+    if (p.release_notes_url && String(p.release_notes_url).startsWith('https://github.com/')) {
+      const rnLink = _el('a', 'ext-link', t('plugins.releaseNotes'));
+      rnLink.href = String(p.release_notes_url);
+      rnLink.target = '_blank';
+      rnLink.rel = 'noopener noreferrer';
+      updHead.appendChild(rnLink);
+    }
+    updCard.appendChild(updHead);
+
+    const escs = Array.isArray(p.escalation_reasons) ? p.escalation_reasons : [];
+    if (escs.length) {
+      updCard.appendChild(_el('div', '', t('plugins.drawerEscalations') + ':'));
+      const ul = _el('ul', 'mono');
+      ul.style.margin = '0';
+      ul.style.paddingLeft = '18px';
+      escs.forEach(function (r) { ul.appendChild(_el('li', '', String(r))); });
+      updCard.appendChild(ul);
+    }
+    const bNote = _pluginBreakingText(p);
+    const am = p.auth_migration && typeof p.auth_migration === 'object' ? p.auth_migration : null;
+    if (p.breaking || bNote || am) {
+      updCard.appendChild(_el('div', '', t('plugins.drawerBreaking') + ':'));
+      if (bNote) updCard.appendChild(_el('div', 'muted', bNote));
+      if (am && (am.from || am.to)) {
+        updCard.appendChild(_el('div', 'mono muted', 'auth_migration: ' + (am.from || '?') + ' → ' + (am.to || '?')));
+      }
+    }
+
+    if (p.safe_to_auto_update) {
+      updCard.appendChild(_el('div', 'muted', t('plugins.drawerSafeNote')));
+      const uBtn = _el('button', 'btn-sm btn-primary', t('plugins.updateOne') + ' (' + (p.latest_version || '') + ')');
+      uBtn.type = 'button';
+      uBtn.dataset.act = 'update-plugin';
+      uBtn.dataset.pluginId = p.id;
+      updCard.appendChild(uBtn);
+    } else {
+      updCard.appendChild(_el('div', 'muted', t('plugins.drawerReviewNote')));
+      const uCmd = p.cli_update_cmd || ('offload.py plugin update ' + p.id + ' --yes');
+      const ucb = _el('div', 'code-box');
+      const uch = _el('div', 'code-box-head');
+      uch.appendChild(_el('span', 'mono', 'CLI'));
+      const ucpBtn = _el('button', 'btn-sm', t('plugins.copy'));
+      ucpBtn.type = 'button';
+      ucpBtn.dataset.act = 'copy-text';
+      ucpBtn.dataset.copyText = uCmd;
+      ucpBtn.dataset.origLabel = t('plugins.copy');
+      uch.appendChild(ucpBtn);
+      ucb.appendChild(uch);
+      ucb.appendChild(_el('pre', 'mono', uCmd));
+      updCard.appendChild(ucb);
+    }
+    box.appendChild(updCard);
+  }
+
+  if (p.origin !== 'builtin') {
+    const ctrlRow = _el('div', '');
+    ctrlRow.style.display = 'flex';
+    ctrlRow.style.flexWrap = 'wrap';
+    ctrlRow.style.gap = '8px';
+    ctrlRow.style.marginBottom = '10px';
+    const pinBtn = _el('button', 'btn-sm', p.pinned ? t('plugins.unpin') : t('plugins.pin'));
+    pinBtn.type = 'button';
+    pinBtn.dataset.act = 'pin-plugin';
+    pinBtn.dataset.pluginId = p.id;
+    pinBtn.dataset.nextPin = p.pinned ? '0' : '1';
+    ctrlRow.appendChild(pinBtn);
+    if (p.rollback_available) {
+      const rbBtn = _el('button', 'btn-sm', t('plugins.rollback', { ver: p.backup_version || '?' }));
+      rbBtn.type = 'button';
+      rbBtn.dataset.act = 'rollback-plugin';
+      rbBtn.dataset.pluginId = p.id;
+      ctrlRow.appendChild(rbBtn);
+    }
+    box.appendChild(ctrlRow);
+    if (p.rollback_available) {
+      box.appendChild(_el('div', 'muted', t('plugins.rollbackNote')));
+    }
+  }
+
   const kvWrap = _el('div', 'kv-list');
   const pairs = [
     [t('plugins.field.id'), p.id || '-'],
@@ -4475,6 +4635,158 @@ function openPluginDetail(pid) {
 function openCliGuide() {
   drawerState = { kind: 'cli_guide', data: {} };
   showDrawer();
+}
+
+let pluginActionBusy = false;
+
+function _syncOpenPluginDrawer() {
+  if (!drawerState || drawerState.kind !== 'plugin' || !drawerState.data) return;
+  const pc = (snap && snap.plugins_center) || {};
+  const list = Array.isArray(pc.plugins) ? pc.plugins : [];
+  const updated = list.find(function (x) { return x.id === drawerState.data.id; });
+  if (updated) {
+    drawerState = { kind: 'plugin', data: updated };
+    renderDrawer();
+  }
+}
+
+function _renderPostUpdateAuthNotice(items) {
+  const el = document.getElementById('pluginsAuthNotice');
+  if (!el) return;
+  if (!Array.isArray(items) || !items.length) {
+    el.textContent = '';
+    el.classList.add('tab-hidden');
+    return;
+  }
+  const ids = items.map(function (x) { return String(x.id || ''); }).filter(Boolean);
+  el.textContent = '';
+  el.classList.remove('tab-hidden');
+  el.appendChild(_el('span', '', t('plugins.authMigrationBanner', { ids: ids.join(', ') })));
+}
+
+async function checkPluginUpdatesUi(btn) {
+  if (pluginActionBusy) return;
+  pluginActionBusy = true;
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = t('plugins.checking'); }
+  try {
+    const res = await api('/api/plugins/check-updates', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: true }),
+    });
+    if (!res || !res.ok) {
+      showToast(String((res && res.error) || t('toast.actionFailed')), 'err');
+      return;
+    }
+    const cnt = Number(res.updates_available || 0);
+    showToast(cnt > 0 ? t('plugins.checkedFound', { n: cnt }) : t('plugins.checkedUpToDate'), 'ok');
+    _clearSigs();
+    await refresh(false);
+    _syncOpenPluginDrawer();
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    pluginActionBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = origLabel || t('plugins.checkNow'); }
+  }
+}
+
+async function updatePluginUi(pid, btn) {
+  if (pluginActionBusy) return;
+  pluginActionBusy = true;
+  const errEl = document.getElementById('pluginsError');
+  if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
+  const origLabel = btn ? btn.textContent : '';
+  if (btn) { btn.disabled = true; btn.textContent = t('plugins.updating'); }
+  try {
+    const res = await api('/api/plugins/update', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(pid ? { id: pid } : {}),
+    });
+    const authList = (res && Array.isArray(res.post_update_auth)) ? res.post_update_auth : [];
+    if (authList.length) _renderPostUpdateAuthNotice(authList);
+    if (!res || (res.ok === false && res.error === 'cli_review_required')) {
+      showToast(t('plugins.drawerReviewNote'), 'err');
+      if (pid) openPluginDetail(pid);
+      return;
+    }
+    if (!res.ok && !(res.updated && res.updated.length)) {
+      const msg = String(res.error || ((res.errors && res.errors[0] && res.errors[0].error) || t('toast.actionFailed')));
+      if (errEl) { errEl.textContent = msg; errEl.style.display = 'block'; }
+      showToast(msg, 'err');
+      return;
+    }
+    const okCnt = Array.isArray(res.updated) ? res.updated.length : 0;
+    const blkCnt = (Array.isArray(res.escalations_blocked) ? res.escalations_blocked.length : 0) +
+      (Array.isArray(res.breaking_blocked) ? res.breaking_blocked.length : 0);
+    if (blkCnt > 0) {
+      showToast(t('plugins.updatePartial', { ok: okCnt, blocked: blkCnt }), 'ok');
+    } else {
+      showToast(t('plugins.updateSuccess', { n: okCnt }), 'ok');
+    }
+    _clearSigs();
+    await refresh(false);
+    _syncOpenPluginDrawer();
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    pluginActionBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = origLabel || t('plugins.updateOne'); }
+  }
+}
+
+async function pinPluginUi(pid, nextPin, btn) {
+  if (pluginActionBusy) return;
+  pluginActionBusy = true;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/plugins/pin', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: pid, pinned: !!nextPin }),
+    });
+    if (!res || !res.ok) {
+      showToast(String((res && res.error) || t('toast.actionFailed')), 'err');
+      return;
+    }
+    showToast(t('plugins.pinSaved'), 'ok');
+    _clearSigs();
+    await refresh(false);
+    _syncOpenPluginDrawer();
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    pluginActionBusy = false;
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function rollbackPluginUi(pid, btn) {
+  if (pluginActionBusy) return;
+  pluginActionBusy = true;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/plugins/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id: pid }),
+    });
+    if (!res || !res.ok) {
+      showToast(String((res && res.error) || t('toast.actionFailed')), 'err');
+      return;
+    }
+    showToast(t('plugins.rollbackDone', { id: pid, ver: String(res.to_version || '?') }), 'ok');
+    _clearSigs();
+    await refresh(false);
+    _syncOpenPluginDrawer();
+  } catch (err) {
+    showToast(t('toast.actionFailed'), 'err');
+  } finally {
+    pluginActionBusy = false;
+    if (btn) btn.disabled = false;
+  }
 }
 
 async function togglePluginState(pid, nextEnabled, btn) {
@@ -4593,11 +4905,21 @@ function _buildPluginTable(items, tableId) {
   const tbl = _el('table');
   const thead = _el('thead');
   const hr = _el('tr');
-  const sorted = _sortRows(items, tableId, {
+  const baseSorted = _sortRows(items, tableId, {
     name: function (p) { return _pluginDisplayName(p); },
     status: function (p) { return p.enabled ? 1 : 0; },
     health: function (p) { return String(p.health || 'ready'); }
   });
+  const sorted = tableId === 'plugins_ext'
+    ? baseSorted.slice().sort(function (a, b) {
+        const ua = a.update_available ? 1 : 0;
+        const ub = b.update_available ? 1 : 0;
+        if (ua !== ub) return ub - ua;
+        const sa = a.safe_to_auto_update ? 1 : 0;
+        const sb = b.safe_to_auto_update ? 1 : 0;
+        return sb - sa;
+      })
+    : baseSorted;
   hr.appendChild(_sortThEl(tableId, 'name', t('plugins.colName')));
   hr.appendChild(_sortThEl(tableId, 'status', t('plugins.colToggle')));
   hr.appendChild(_sortThEl(tableId, 'health', t('plugins.colHealth')));
@@ -4616,8 +4938,27 @@ function _buildPluginTable(items, tableId) {
     glyph.dataset.g = gCode;
     idWrap.appendChild(glyph);
     const txtBox = _el('div', '');
-    txtBox.appendChild(_el('div', '', _pluginDisplayName(p)));
-    txtBox.appendChild(_el('div', 'muted mono', (p.id || '-') + ' · ' + (p.kind || '-') + '/' + (p.subtype || '-') + ' · ' + (p.billing_hint || 'local-free') + ' · ' + (p.trust_tier || 'read')));
+    const titleRow = _el('div', '');
+    titleRow.style.display = 'flex';
+    titleRow.style.alignItems = 'center';
+    titleRow.style.flexWrap = 'wrap';
+    titleRow.style.gap = '6px';
+    titleRow.appendChild(_el('span', '', _pluginDisplayName(p)));
+    if (p.is_dev || p.is_local_dir) {
+      titleRow.appendChild(_el('span', 'pill', t('plugins.localDevBadge')));
+    }
+    if (p.pinned) {
+      titleRow.appendChild(_el('span', 'pill', t('plugins.pinnedBadge')));
+    }
+    if (p.update_available) {
+      titleRow.appendChild(_el('span', 'pill st-warn', t('plugins.updateAvailBadge', { ver: p.latest_version || '?' })));
+      if (p.breaking) titleRow.appendChild(_el('span', 'pill st-yanked', t('plugins.breakingBadge')));
+      if (Array.isArray(p.escalation_reasons) && p.escalation_reasons.length) {
+        titleRow.appendChild(_el('span', 'pill st-yanked', t('plugins.escalationBadge')));
+      }
+    }
+    txtBox.appendChild(titleRow);
+    txtBox.appendChild(_el('div', 'muted mono', (p.id || '-') + ' · v' + (p.version || '-') + ' · ' + (p.kind || '-') + '/' + (p.subtype || '-') + ' · ' + (p.billing_hint || 'local-free') + ' · ' + (p.trust_tier || 'read')));
     idWrap.appendChild(txtBox);
     tdName.appendChild(idWrap);
     tr.appendChild(tdName);
@@ -4649,11 +4990,29 @@ function _buildPluginTable(items, tableId) {
     tr.appendChild(tdRat);
 
     const tdAct = _el('td');
+    const actRow = _el('div', '');
+    actRow.style.display = 'inline-flex';
+    actRow.style.flexWrap = 'wrap';
+    actRow.style.gap = '6px';
+    if (p.update_available && p.safe_to_auto_update) {
+      const ubtn = _el('button', 'btn-sm btn-primary', t('plugins.updateOne'));
+      ubtn.type = 'button';
+      ubtn.dataset.act = 'update-plugin';
+      ubtn.dataset.pluginId = p.id;
+      actRow.appendChild(ubtn);
+    } else if (p.update_available) {
+      const rbtn = _el('button', 'btn-sm', t('plugins.reviewUpdate'));
+      rbtn.type = 'button';
+      rbtn.dataset.act = 'open-plugin';
+      rbtn.dataset.pluginId = p.id;
+      actRow.appendChild(rbtn);
+    }
     const ibtn = _el('button', 'btn-sm', t('plugins.inspect'));
     ibtn.type = 'button';
     ibtn.dataset.act = 'open-plugin';
     ibtn.dataset.pluginId = p.id;
-    tdAct.appendChild(ibtn);
+    actRow.appendChild(ibtn);
+    tdAct.appendChild(actRow);
     tr.appendChild(tdAct);
 
     tbody.appendChild(tr);
@@ -4698,7 +5057,18 @@ function renderPlugins(force) {
   if (pages.plugins > totalPages) pages.plugins = totalPages;
   if (pages.plugins < 1) pages.plugins = 1;
 
-  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, bill: billF, trust: trustF, p: pages.plugins, counts: kindCounts, rows: all.map(function (x) { return [x.id, x.enabled, x.health]; }) }) && !force) return;
+  const safeCnt = Number(pc.safe_updates || 0);
+  const updAllBtn = document.getElementById('updateAllPluginsBtn');
+  if (updAllBtn) {
+    if (safeCnt > 0) {
+      updAllBtn.textContent = t('plugins.updateAll', { n: safeCnt });
+      updAllBtn.classList.remove('tab-hidden');
+    } else {
+      updAllBtn.classList.add('tab-hidden');
+    }
+  }
+
+  if (!_changed('plugins', { lang: lang, preset: pc.preset, cache: pc.registry_cache, q: q, kind: kindF, bill: billF, trust: trustF, p: pages.plugins, counts: kindCounts, upd: pc.updates_available, safe: safeCnt, rows: all.map(function (x) { return [x.id, x.version, x.latest_version, x.enabled, x.health, x.update_available, x.pinned, x.rollback_available]; }) }) && !force) return;
 
   const billHost = document.getElementById('pluginBillingChips');
   if (billHost) {
@@ -5723,6 +6093,16 @@ function renderSimpleModels(force) {
     card.appendChild(foot);
     host.appendChild(card);
   });
+}
+
+function renderPluginsBadge() {
+  const pc = (snap && snap.plugins_center) || {};
+  const cnt = Number(pc.updates_available || 0);
+  const el = document.getElementById('pluginsUpdateBadge');
+  if (el) {
+    el.textContent = String(cnt);
+    el.classList.toggle('has-count', cnt > 0);
+  }
 }
 
 function renderModelsBadge() {
@@ -7848,6 +8228,11 @@ document.addEventListener('click', function (ev) {
   if (act === 'open-trace') { openTrace(tEl.dataset.trace); return; }
   if (act === 'show-snip') { showSnip(tEl.dataset.snip); return; }
   if (act === 'toggle-plugin') { togglePluginState(tEl.dataset.pluginId, tEl.dataset.nextEnabled === '1', tEl); return; }
+  if (act === 'check-plugin-updates') { checkPluginUpdatesUi(tEl); return; }
+  if (act === 'update-all-plugins') { updatePluginUi(null, tEl); return; }
+  if (act === 'update-plugin') { updatePluginUi(tEl.dataset.pluginId, tEl); return; }
+  if (act === 'pin-plugin') { pinPluginUi(tEl.dataset.pluginId, tEl.dataset.nextPin === '1', tEl); return; }
+  if (act === 'rollback-plugin') { rollbackPluginUi(tEl.dataset.pluginId, tEl); return; }
   if (act === 'confirm-preset') { confirmPluginPreset(tEl); return; }
   if (act === 'cancel-preset') { cancelPluginPreset(); return; }
   if (act === 'open-plugin') { openPluginDetail(tEl.dataset.pluginId); return; }

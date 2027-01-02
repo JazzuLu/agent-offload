@@ -119,6 +119,10 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/scores/unblock"): "local_only",
     ("POST", "/api/plugins/toggle"): "local_only",
     ("POST", "/api/plugins/preset"): "local_only",
+    ("POST", "/api/plugins/check-updates"): "local_only",
+    ("POST", "/api/plugins/update"): "local_only",
+    ("POST", "/api/plugins/pin"): "local_only",
+    ("POST", "/api/plugins/rollback"): "local_only",
     ("POST", "/api/update/prefs"): "local_only",
     ("POST", "/api/optimize/policy"): "local_only",
     ("POST", "/api/optimize/tombstone/clear"): "local_only",
@@ -130,7 +134,6 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/plugins/add"): "cli_only",
     ("POST", "/api/plugins/rm"): "cli_only",
     ("POST", "/api/plugins/remove"): "cli_only",
-    ("POST", "/api/plugins/update"): "cli_only",
 }
 
 LOCKED_REMOTE_ACTION_GROUPS: tuple[str, ...] = (
@@ -146,6 +149,10 @@ LOCKED_REMOTE_ACTION_GROUPS: tuple[str, ...] = (
     "scores_unblock",
     "plugins_toggle",
     "plugins_preset",
+    "plugins_check_updates",
+    "plugins_update",
+    "plugins_pin",
+    "plugins_rollback",
     "update_prefs",
     "optimize_policy",
     "optimize_tombstone_clear",
