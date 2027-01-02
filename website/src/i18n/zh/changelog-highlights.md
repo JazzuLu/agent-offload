@@ -2,6 +2,15 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.4.0 — 2027-01-02
+
+**功能版本：子代理会话自动清理、SQLite 7 天本地备份、非黑盒回执与 Web UI 透明控制（`#334`；PR #335）**
+
+- **子代理会话台账与 SQLite 7 天压缩备份（PR #335）**：新增零依赖严格叶模块 `scripts/session_hygiene.py`，用 `STATE_DIR/sessions.db`（WAL、`0600`）+ `session-backups/*.json.gz` 本地留存 AO 自建子代理会话与备份（默认保留 7 天自动过期，支持单条固定永不过期）。
+- **默认关闭的可选自动清理 + 5 条硬门禁（PR #335）**：`session_hygiene.auto_cleanup` 默认关闭，开启后默认走「冷却 10 分钟后清理（保追问与 270s KV 缓存）」，亦可选立即清理；硬性拒绝误删用户 `--session-id`、运行中、`needs_input`、报错/脏现场、热缓存租约（fail-closed）及侧边栏人工续聊接管会话；为 `grok` 预分配 `-s <uuid>`，并仅调用官方删除/导出/导入命令（OpenCode/Pi 支持无损还原，Grok 等支持网页回看与一键复制上下文续聊）。
+- **绝不黑盒的对话回执与 `offload.py sessions` CLI（PR #335）**：`⚡ AO:` 回执与下方提示行显式告知子代理会话去向（存留 / 10 分钟后清理 / 已清理并备份 7 天）及 Web UI 开关入口（多子代理自动汇总为一行）；新增 `offload.py sessions list|show|prune|restore|pin|unpin|policy`。
+- **Web UI 全透明开关、详细中英文 Tooltips 与会话全景台（PR #335）**：`System` 页新增子代理会话清理设置卡（每项均配清晰中英文 `?` Tooltip 与注意事项 Tips 卡）；`Activity` 页新增「子代理会话」视图（存留中 / 冷却倒计时 / 已清理·已备份 / 已固定 / 历史遗留扫描），全部 `/api/sessions/*` 路由锁定 `local_only` 并在远程视图脱敏隐藏。
+
 ## v3.3.0 — 2027-01-02
 
 **功能版本：官方插件目录自动同步、SemVer/回滚更新引擎加固与本地 Web UI 一键安全更新（`#329`、`#331`；PR #327、#328、#330、#332）**

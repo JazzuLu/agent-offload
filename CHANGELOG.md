@@ -3,6 +3,16 @@
 All notable changes to `agent-offload` are documented in this file.
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [3.4.0] — 2027-01-02
+
+**Minor Release — Worker Session Hygiene, SQLite 7-Day Backup, Non-Black-Box Receipts & Web UI Controls (Issue #334; PR #335)**
+
+### Added
+- **Worker Session Hygiene & SQLite 7-Day Backup Engine (`scripts/session_hygiene.py`, `tests/test_session_hygiene.py`, PR #335)**: added a strict stdlib leaf module managing AO-created external CLI worker sessions with `STATE_DIR/sessions.db` (SQLite WAL, `0600`) and size-capped gzipped backups (`STATE_DIR/session-backups/*.json.gz`, 7-day default retention, configurable 1–90d, pin/unpin).
+- **Opt-In Auto-Cleanup with 5 Mechanical Veto Gates (`scripts/session_hygiene.py`, `scripts/backends.py`, `scripts/runner.py`, PR #335)**: default OFF (`session_hygiene.auto_cleanup=False`), supporting `after_idle` (10m recommended cooling window preserving follow-ups & 270s Warm-Session KV cache) or `immediate` timing; strictly refuses to delete user-owned (`--session-id`), running, `needs_input`, error/dirty-tree, warm-leased (fail-closed), or user-takeover sessions (mtime/size drift + OpenCode SQLite `time_updated` check). Pre-allocates UUIDs for `grok -s <uuid>` and uses official vendor CLI delete/export/import commands only (`grok sessions delete`, `opencode session export/delete/import`, `gemini --delete-session`, AO-private `pi` `.jsonl`).
+- **Non-Black-Box Receipts & `offload.py sessions` CLI (`scripts/i18n.py`, `scripts/offload.py`, `scripts/uninstaller.py`, PR #335)**: surfaces explicit worker session disposition tags (`kept` / `clean in 10m` / `cleaned(bak 7d)`) and localized EN/ZH 1-line notices below `⚡ AO:` receipts (collapsed for multi-worker batches); added `offload.py sessions list|show|prune|restore|pin|unpin|policy` (`prune` defaults to `--dry-run`).
+- **Web UI Controls, Transparency View & Bilingual Tooltips (`scripts/ui.py`, `scripts/ui_auth.py`, `scripts/ui_snapshot.py`, `scripts/ui_template.py`, PR #335)**: added `System` tab Worker Session Hygiene settings card with accessible EN/ZH `?` tooltips on every toggle/timing/backup control and an explicit Tips & trade-offs card; added `Activity` tab `Worker Sessions` view with backup drawer, lossless restore (OpenCode/Pi) or 1-click context carry-over (Grok/Claude/Codex/Gemini), pin/unpin, and unmanaged historical headless session prune preview. All `/api/sessions/*` endpoints are locked `local_only` with remote redaction in `/api/overview`.
+
 ## [3.3.0] — 2027-01-02
 
 **Minor Release — Automated Official Plugin Registry Sync, Hardened SemVer/Rollback Update Engine & Local Web UI 1-Click Safe Updates (Issues #329, #331; PRs #327, #328, #330, #332)**
