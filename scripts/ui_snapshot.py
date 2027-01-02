@@ -1002,6 +1002,7 @@ def collect_dashboard_snapshot(
         "council_runs": __import__("ui_polish").collect_council_runs(windowed_events, limit=20),
         "host_status": __import__("ui_polish").collect_host_status(cwd=cwd, config_dir=config_dir),
         "storage_stats": __import__("ui_polish").collect_storage_stats(state_dir=sdir, log_dir=ldir, config_path=cfg_path),
+        "session_hygiene": __import__("session_hygiene").build_ui_snapshot(user_config=cfg, state_root=sdir),
         "scores": scores_rows,
         "slo_rows": slo_rows,
         "anomalies": anomalies,

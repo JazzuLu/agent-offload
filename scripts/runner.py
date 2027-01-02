@@ -273,6 +273,7 @@ class OffloadResult:
     touched_files: list[str] = field(default_factory=list)
     repo_root: str | None = None
     lang_hint: str = ""
+    hygiene_disposition: dict[str, Any] | None = None
 
     def format_for_brain(
         self,
@@ -408,6 +409,9 @@ class OffloadResult:
                 if (self.fallback_from and self.fallback_to)
                 else ""
             )
+            import session_hygiene as _sh
+            _rlang = str(rec_cfg["resolved_lang"])
+            _sess_tag = _sh.format_hygiene_receipt_segment(self.hygiene_disposition, lang=_rlang)
             parts.append(
                 format_ao_receipt(
                     1,
@@ -423,7 +427,7 @@ class OffloadResult:
                     worker_billing=self.worker_billing,
                     style=str(rec_cfg["style"]),
                     mode=str(rec_cfg["mode"]),
-                    lang=str(rec_cfg["resolved_lang"]),
+                    lang=_rlang,
                     scene=self.scene,
                     score=(self.score if rec_cfg.get("show_score", True) else None),
                     score_delta=(self.score_delta if rec_cfg.get("show_score", True) else None),
@@ -434,8 +438,12 @@ class OffloadResult:
                     redact_targets=bool(rec_cfg["redact_targets"]),
                     capability_band=("exec" if self.access == "write" else ("fast" if self.scene == "fast" else "read")),
                     run_id=self.run_id,
+                    session_tag=_sess_tag,
                 )
             )
+            _h_notice = _sh.format_hygiene_notice(self.hygiene_disposition, lang=_rlang)
+            if _h_notice:
+                parts.append(_h_notice)
         return "\n".join(parts)
 
     def to_dict(self) -> dict[str, Any]:
@@ -465,6 +473,7 @@ class OffloadResult:
             "turn_durations_ms": self.turn_durations_ms,
             "session_id": self.session_id,
             "resume_id": self.resume_id,
+            "hygiene_disposition": self.hygiene_disposition,
             "dirty_tree": self.dirty_tree,
             "truncated": self.truncated,
             "log_path": self.log_path,
@@ -1298,6 +1307,13 @@ def run_offload(
         _rs.fold_and_record_result(res, evt, state_dir=job_store.STATE_DIR, user_config=user_cfg)
     except Exception:
         pass
+    try:
+        import session_hygiene as _sh
+        res.hygiene_disposition = _sh.finalize_result_safe(
+            res, prompt=prompt, session_id=session_id, cwd=cwd, user_config=user_cfg, state_root=job_store.STATE_DIR
+        )
+    except Exception:
+        pass
     budget_res["id"] = None
     return res
 
@@ -1767,12 +1783,19 @@ def _run_offload_impl_body(
                 final_prompt = f"{final_prompt}\n\nPriority files to inspect (read slices as needed):\n{pointer_list}"
 
     use_fff = (scene_spec.access == "read" and scene_spec.tier != "fast") if fff is None else bool(fff)
+    prealloc_sid: str | None = None
     if backend_info.name == "acp":
         cmd = []
         use_guard_ext = False
         build_warns = []
         prompt_spill = platform_io.SpilledPrompt(argv_prompt="", spilled=False)
     else:
+        import session_hygiene as _sh_pre
+        prealloc_sid = _sh_pre.pre_spawn_register_safe(
+            backend_name=backend_info.name, clean_session=clean_session, warm_reused=bool(_warm_info.get("reused")),
+            effective_resume_id=effective_resume_id, scene=scene_spec.name, model=resolved_model or "",
+            cwd=exec_cwd, wt_info=wt_info, prompt=prompt, state_root=job_store.STATE_DIR,
+        )
         sys_prompt, final_prompt, at_files, prompt_spill = _prepare_cli_prompt(
             backend_info,
             sys_prompt=sys_prompt,
@@ -1796,6 +1819,7 @@ def _run_offload_impl_body(
                 fff=use_fff,
                 context_files=context_files,
                 at_files=at_files,
+                preallocate_session_id=prealloc_sid,
             )
         except BaseException:
             prompt_spill.cleanup()
@@ -2215,7 +2239,7 @@ def _run_offload_impl_body(
             if _wt_holder is not None:
                 _wt_holder["keep"] = True
             timeout_wt_path = wt_info["worktree_root"]
-        timeout_resume = effective_resume_id or parsed.get("backend_session_id")
+        timeout_resume = effective_resume_id or prealloc_sid or parsed.get("backend_session_id")
         if timeout_resume and backend_info.supports_resume:
             record_session_backend(timeout_resume, backend_info.name, work_dir)
         _pc.mark_warm_holder(
@@ -2363,7 +2387,7 @@ def _run_offload_impl_body(
     if not ok and not err:
         err = "empty_response"
 
-    resolved_resume = effective_resume_id or parsed.get("backend_session_id")
+    resolved_resume = effective_resume_id or prealloc_sid or parsed.get("backend_session_id")
     if resolved_resume and backend_info.supports_resume:
         record_session_backend(resolved_resume, backend_info.name, work_dir)
 

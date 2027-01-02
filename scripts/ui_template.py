@@ -74,6 +74,82 @@ I18N: dict[str, dict[str, str]] = {
         "tip.preset": "Quickly toggle built-in specialist roles: Essentials (balanced defaults), Minimal (core only), or All (every built-in role enabled).",
         "tip.pools": "Ordered fallback model pools used when dispatching worker, review, or fast tasks.",
         "tip.guardrails": "Circuit breaker pauses failing backends temporarily; Review Rounds enforces the max_rounds=2 anti-loop cap.",
+        "tip.sh.master": "Opt-in cleanup for worker sessions created by agent-offload (default OFF). ONLY touches sessions created by AO itself — never touches your manual interactive chats or sessions passed via --session-id.",
+        "tip.sh.timing": "Cooling 10 min (Recommended): keeps the worker session briefly so follow-ups and 270s Warm-Session KV Cache still work, then backs up & removes it automatically. Immediate: removes right after clean completion (gives up 270s KV cache reuse on that backend).",
+        "tip.sh.backup": "Before removing any session from an external CLI sidebar, AO saves metadata to local SQLite (sessions.db) and the transcript/snapshot to a compressed backup for N days (default 7d). OpenCode & Pi support lossless CLI restore; Grok/Claude/Codex/Gemini support full reading + 1-click context carry-over.",
+        "tip.sh.keepError": "When ON (recommended), failed, timed-out, guard-violation, or dirty-worktree runs are NEVER auto-deleted so debugging evidence stays intact.",
+        "tip.sh.keepNeedsInput": "When ON (recommended), paused needs_input checkpoints are NEVER auto-deleted until resumed or dismissed, preventing wasted tokens.",
+        "tip.sh.keepTakeover": "When ON (recommended), AO checks if you opened and continued chatting in the sidebar after AO finished; if modified, auto-cleanup is immediately cancelled and the session is protected as User Takeover.",
+        "tip.sh.sessionsView": "Zero black-box transparency: inspect every external worker session AO created — still active in CLI, cooling down, backed up locally (with expiry countdown), pinned, or unmanaged historical headless runs.",
+        "tip.sh.unmanaged": "Pre-existing headless sessions (e.g., older Grok headless runs or dead .worktrees/ao-* folders) created before AO tracked them. Never auto-deleted — clean only on explicit confirmation.",
+        "audit.viewSessions": "Worker Sessions",
+        "sh.title": "Worker Session Hygiene & Local Backup",
+        "sh.desc": "Control whether AO automatically removes its own disposable subagent chats from external CLI sidebars (Grok / OpenCode / Gemini / Pi) after backing them up locally.",
+        "sh.autoCleanup": "Auto-cleanup AO-created worker sessions",
+        "sh.timing": "Cleanup timing",
+        "sh.timingIdle": "After cooling window (Recommended — keeps follow-ups & 270s KV cache)",
+        "sh.timingImmediate": "Immediately after completion (gives up 270s KV cache reuse)",
+        "sh.graceMin": "Cooling window (minutes)",
+        "sh.backupBefore": "Back up to local SQLite + gzip before removing",
+        "sh.retentionDays": "Local backup retention",
+        "sh.days": "{d} days",
+        "sh.keepError": "Keep failed / timed-out / dirty-tree sessions for debugging",
+        "sh.keepNeedsInput": "Keep paused needs_input sessions awaiting resume",
+        "sh.keepTakeover": "Cancel auto-cleanup if you reply in that sidebar chat manually",
+        "sh.saveBtn": "Save Hygiene Settings",
+        "sh.saved": "Worker session hygiene settings saved.",
+        "sh.tipsTitle": "Important Tips & Trade-offs",
+        "sh.tipsBody": "1) Only AO-created sessions are eligible — manual chats and explicit --session-id sessions are NEVER touched. 2) Immediate mode skips 270s Warm-Session KV cache reuse and third-party local usage stats (e.g. `grok usage`) may exclude deleted chats. 3) Backups live locally in SQLite + gzip for {d}d (pin any item to keep forever). OpenCode & Pi restore losslessly; Grok/Claude/Codex/Gemini restore via readable transcript + 1-click context carry-over.",
+        "sh.capsTitle": "Backend Cleanup & Restore Support",
+        "sh.filterAll": "All",
+        "sh.filterActive": "Active in CLI",
+        "sh.filterCooling": "Cooling",
+        "sh.filterBackedUp": "Backed Up",
+        "sh.filterPinned": "Pinned",
+        "sh.filterUnmanaged": "Unmanaged History",
+        "sh.pruneUnmanagedBtn": "Backup & Clean Unmanaged",
+        "sh.pruneDeadWtBtn": "Clean Dead Worktrees Only",
+        "sh.empty": "No AO worker sessions tracked yet. Dispatch a task to see live status & backup state here.",
+        "sh.emptyUnmanaged": "No unmanaged historical headless sessions found.",
+        "sh.colBackend": "Backend",
+        "sh.colTitle": "Session / Task",
+        "sh.colState": "Status",
+        "sh.colBackup": "Backup",
+        "sh.colActions": "Actions",
+        "sh.stateActive": "Running / Active",
+        "sh.stateCooling": "Cooling ({m}m left)",
+        "sh.stateKept": "Kept in CLI",
+        "sh.stateBackedUp": "Cleaned · Backed Up",
+        "sh.statePurged": "Purged",
+        "sh.stateTakeover": "User Takeover (Protected)",
+        "sh.stateUnsupported": "Kept (CLI has no delete)",
+        "sh.backupNone": "Not backed up",
+        "sh.backupDays": "{d}d left · {sz}",
+        "sh.backupPinned": "Pinned forever · {sz}",
+        "sh.btnView": "View",
+        "sh.btnPin": "Pin",
+        "sh.btnUnpin": "Unpin",
+        "sh.btnClean": "Backup & Clean",
+        "sh.btnRestore": "Restore to CLI",
+        "sh.btnCarryover": "Copy Context",
+        "sh.btnDelBak": "Delete Backup",
+        "sh.drawerTitle": "Worker Session Backup",
+        "sh.carryoverCopied": "Restored context carry-over prompt copied to clipboard.",
+        "sh.restoredOk": "Session restored successfully.",
+        "sh.cleanedOk": "Session backed up & removed from external CLI.",
+        "sh.prunedMsg": "Cleaned {n} session(s) (backed up for {d}d).",
+        "sh.confirmPrune": "Backup & remove {n} historical headless session(s) from external CLI sidebars? (Manual interactive chats are excluded.)",
+        "sh.colCwd": "Workspace / CWD",
+        "sh.tagDeadWt": "Dead Worktree",
+        "sh.tagHeadless": "Headless",
+        "sh.tagPin": "PIN",
+        "sh.drawerPrompt": "Prompt",
+        "sh.drawerOutput": "Worker Output",
+        "sh.remoteHidden": "Worker session transcripts & cleanup actions are localhost-only and hidden in remote view.",
+        "sh.capAutoRestore": "auto + restore",
+        "sh.capAutoBackup": "auto + backup",
+        "sh.capZero": "0-footprint",
+        "sh.capNoDelete": "no CLI delete",
         "overview.runningTitle": "Active & Attention-Needed Jobs",
         "overview.openActivity": "Open Jobs →",
         "overview.recentTitle": "Recent Activity",
@@ -922,6 +998,82 @@ I18N: dict[str, dict[str, str]] = {
         "tip.preset": "一键切换内置专家角色组合：精选（推荐常用）、精简（仅保留核心）或全部启用。",
         "tip.pools": "按优先级排列的便宜模型备选池；主模型限流或不可用时自动按顺序切备。",
         "tip.guardrails": "熔断器在后端连续报错时自动暂停派发；审查轮次用于硬限制最多 2 轮互审防止死循环。",
+        "tip.sh.master": "可选开关（默认关闭）：仅清理由 agent-offload 自己派发子代理产生的外部会话，绝不触碰你的手动对话、显式传入 --session-id 的会话，也不扫描普通聊天目录。",
+        "tip.sh.timing": "冷却 10 分钟后清理（推荐）：任务完成后先暂留 10 分钟，保留追问窗口和 270 秒 Warm-Session KV 缓存复用，超时无续聊再自动备份并移除。立即清理：任务干净完成后当场备份并从侧边栏删除（会放弃该后端 270 秒缓存复用）。",
+        "tip.sh.backup": "从第三方 CLI 侧边栏删除前，先将索引写入 AO 本地 SQLite（sessions.db），对话与快照压缩保存到 session-backups/，默认保留 7 天后自动过期清理（可单条固定永不过期）。OpenCode 与 Pi 支持无损还原回原 CLI；Grok/Claude/Codex/Gemini 支持网页完整回看与一键复制上下文续聊。",
+        "tip.sh.keepError": "开启后（推荐），凡执行报错、超时中断、触发越权告警或留下脏工作区的子代理会话绝不自动删除，保留现场便于排障。",
+        "tip.sh.keepNeedsInput": "开启后（推荐），处于等待主脑/人工决策（needs_input）的暂停会话绝不自动删除，确保断点续聊不浪费 Token。",
+        "tip.sh.keepTakeover": "开启后（推荐），自动清理前会校验文件最后修改时间：如果任务结束后你自己在侧边栏点开并继续聊过天，AO 会立刻取消自动删除并标记为「人工已接管」，永久保护。",
+        "tip.sh.sessionsView": "全透明子代理会话台（绝不黑盒）：一眼看清 AO 开启了哪些子代理会话、哪些还留在第三方侧边栏、哪些正在冷却倒计时、哪些已备份及剩余天数，并支持一键固定、立即清理、回看或还原。",
+        "tip.sh.unmanaged": "历史遗留的 headless 会话（例如开启本功能前产生的 Grok 记录或已销毁的 .worktrees/ao-* 孤儿目录）。AO 绝不会自动删它们，只在你点击确认后才先备份再清理。",
+        "audit.viewSessions": "子代理会话",
+        "sh.title": "子代理会话自动清理与本地备份",
+        "sh.desc": "控制 AO 是否在完成任务并本地备份后，自动移除由 AO 自己创建的外部 CLI 侧边栏会话（Grok / OpenCode / Gemini / Pi）。",
+        "sh.autoCleanup": "开启自动清理 AO 创建的子代理会话",
+        "sh.timing": "清理时机",
+        "sh.timingIdle": "冷却后自动清理（推荐：保留追问窗口与 270s KV 缓存）",
+        "sh.timingImmediate": "任务完成后立即清理（放弃 270s 缓存复用）",
+        "sh.graceMin": "冷却时间（分钟）",
+        "sh.backupBefore": "删除前先备份到本地 SQLite + 压缩归档",
+        "sh.retentionDays": "本地备份保留天数",
+        "sh.days": "{d} 天",
+        "sh.keepError": "报错 / 超时 / 留脏工作区的会话不自动删（便于排查）",
+        "sh.keepNeedsInput": "等待续聊（needs_input）的会话不自动删",
+        "sh.keepTakeover": "若你在侧边栏人工续聊过，自动取消清理并保护",
+        "sh.saveBtn": "保存会话清理设置",
+        "sh.saved": "子代理会话清理设置已保存。",
+        "sh.tipsTitle": "注意事项与 Tips",
+        "sh.tipsBody": "1）仅作用于 AO 自己新建的子代理会话——你的手动对话与显式 --session-id 会话绝不触碰。2）若选「立即清理」，会放弃对应后端 270s Warm-Session 缓存复用，且 `grok usage` 等第三方本地统计可能不再计入已删会话。3）删除前自动备份到本地 SQLite + gzip 保留 {d} 天（重要记录可单条「固定」永不过期）。OpenCode / Pi 支持无损还原回原 CLI；Grok / Claude / Codex / Gemini 支持网页回看与一键复制上下文续聊。",
+        "sh.capsTitle": "各后端清理与恢复能力一览",
+        "sh.filterAll": "全部",
+        "sh.filterActive": "侧边栏存留中",
+        "sh.filterCooling": "冷却倒计时",
+        "sh.filterBackedUp": "已清理·已备份",
+        "sh.filterPinned": "已固定",
+        "sh.filterUnmanaged": "历史遗留扫描",
+        "sh.pruneUnmanagedBtn": "备份并清理历史遗留",
+        "sh.pruneDeadWtBtn": "仅清理已销毁 Worktree 孤儿",
+        "sh.empty": "暂无追踪到的 AO 子代理会话。派发一次任务后即可在此透明查看状态与备份。",
+        "sh.emptyUnmanaged": "未发现未托管的历史 headless 会话。",
+        "sh.colBackend": "后端",
+        "sh.colTitle": "会话 / 任务摘要",
+        "sh.colState": "当前状态",
+        "sh.colBackup": "本地备份",
+        "sh.colActions": "操作",
+        "sh.stateActive": "运行中 / 存留",
+        "sh.stateCooling": "冷却中（剩 {m} 分钟）",
+        "sh.stateKept": "保留在侧边栏",
+        "sh.stateBackedUp": "已移除 · 已备份",
+        "sh.statePurged": "已彻底清理",
+        "sh.stateTakeover": "人工已接管（受保护）",
+        "sh.stateUnsupported": "留存（CLI 暂不支持删）",
+        "sh.backupNone": "未备份",
+        "sh.backupDays": "剩 {d} 天 · {sz}",
+        "sh.backupPinned": "永久固定 · {sz}",
+        "sh.btnView": "查看记录",
+        "sh.btnPin": "固定保留",
+        "sh.btnUnpin": "取消固定",
+        "sh.btnClean": "立即备份并清理",
+        "sh.btnRestore": "还原回原 CLI",
+        "sh.btnCarryover": "复制上下文续聊",
+        "sh.btnDelBak": "彻底删备份",
+        "sh.drawerTitle": "子代理会话本地备份",
+        "sh.carryoverCopied": "已复制带上下文续聊提示词，可直接粘贴继续任务。",
+        "sh.restoredOk": "会话已成功还原。",
+        "sh.cleanedOk": "已本地备份并从外部 CLI 侧边栏移除。",
+        "sh.prunedMsg": "已清理 {n} 条会话（本地备份保留 {d} 天）。",
+        "sh.confirmPrune": "确定先备份再从外部 CLI 侧边栏清理这 {n} 条历史 headless 会话吗？（仅限 headless 自动化记录，不含手动交互聊天。）",
+        "sh.colCwd": "工作区路径",
+        "sh.tagDeadWt": "已销毁 Worktree",
+        "sh.tagHeadless": "Headless 历史",
+        "sh.tagPin": "已固定",
+        "sh.drawerPrompt": "原始任务提示词",
+        "sh.drawerOutput": "子代理输出结果",
+        "sh.remoteHidden": "子代理会话记录与清理操作仅限本机访问，远程视图下已脱敏隐藏。",
+        "sh.capAutoRestore": "自动清理+无损还原",
+        "sh.capAutoBackup": "自动清理+本地备份",
+        "sh.capZero": "零侧边栏足迹",
+        "sh.capNoDelete": "CLI 暂不支持删",
         "overview.runningTitle": "进行中 / 待处理任务",
         "overview.openActivity": "查看任务 →",
         "overview.recentTitle": "最近活动",
@@ -2584,8 +2736,9 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
           <button id="view-jobs" class="seg-btn" type="button" data-act="set-timeline" data-mode="jobs"><span data-i18n="audit.viewJobs">Async Jobs</span> <span id="jobCount" class="mono muted"></span></button>
           <button id="view-scenes" class="seg-btn" type="button" data-act="set-timeline" data-mode="scenes"><span data-i18n="audit.viewScenes">By Scene</span> <span id="funnelCount" class="mono muted"></span></button>
           <button id="view-councils" class="seg-btn" type="button" data-act="set-timeline" data-mode="councils"><span data-i18n="audit.viewCouncils">Councils</span> <span id="councilCount" class="mono muted"></span></button>
+          <button id="view-sessions" class="seg-btn" type="button" data-act="set-timeline" data-mode="sessions"><span data-i18n="audit.viewSessions">Worker Sessions</span> <span id="sessionCount" class="mono muted"></span></button>
         </div>
-        <button type="button" class="tip-btn" data-tip-key="tip.chains" aria-label="Task chains info">?</button>
+        <button type="button" class="tip-btn" data-tip-key="tip.sh.sessionsView" aria-label="Worker sessions transparency info">?</button>
       </div>
     </div>
 
@@ -2622,6 +2775,18 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
     <div id="eventsBody" class="table-scroll tall"></div>
     <div id="jobsBody" class="table-scroll tall tab-hidden"></div>
     <div id="councilsBody" class="table-scroll tall tab-hidden"></div>
+    <div id="sessionsFilterBar" class="filters tab-hidden">
+      <div class="chip-bar">
+        <button class="chip-btn active" type="button" data-act="set-session-filter" data-sfilter="all" data-i18n="sh.filterAll">All</button>
+        <button class="chip-btn" type="button" data-act="set-session-filter" data-sfilter="active" data-i18n="sh.filterActive">Active in CLI</button>
+        <button class="chip-btn" type="button" data-act="set-session-filter" data-sfilter="cooling" data-i18n="sh.filterCooling">Cooling</button>
+        <button class="chip-btn" type="button" data-act="set-session-filter" data-sfilter="backed_up" data-i18n="sh.filterBackedUp">Backed Up</button>
+        <button class="chip-btn" type="button" data-act="set-session-filter" data-sfilter="pinned" data-i18n="sh.filterPinned">Pinned</button>
+        <button class="chip-btn" type="button" data-act="set-session-filter" data-sfilter="unmanaged"><span data-i18n="sh.filterUnmanaged">Unmanaged History</span> <span id="unmanagedCount" class="mono muted"></span></button>
+      </div>
+      <button type="button" class="tip-btn" data-tip-key="tip.sh.unmanaged" aria-label="Unmanaged history help">?</button>
+    </div>
+    <div id="sessionsBody" class="table-scroll tall tab-hidden"></div>
     <div id="funnelCard" class="tab-hidden">
       <div class="filters">
         <span class="search-wrap">
@@ -2720,6 +2885,7 @@ _DASHBOARD_TEMPLATE = r"""<!DOCTYPE html>
       <div id="remoteAccessBody"></div>
       <div id="doctorBody"></div>
       <div id="hostStatusBody"></div>
+      <div id="sessionHygieneBody"></div>
       <div id="storageHygieneBody"></div>
       <div id="backendsConfigBody"></div>
       <div id="guardPolicyBody"></div>
@@ -3116,6 +3282,7 @@ function renderAll(force) {
   renderRemoteAccess(force);
   renderDoctorPanel(force);
   renderHostStatus(force);
+  renderSessionHygieneSettings(force);
   renderStorageHygiene(force);
   renderWorkbench(force);
   renderUpdatePolicy(force);
@@ -3718,33 +3885,38 @@ function populateFilters(force) {
 
 function setTimelineMode(mode, skipSync) {
   closeAllMenus();
-  timelineMode = (mode === 'chains' || mode === 'jobs' || mode === 'scenes' || mode === 'councils') ? mode : 'events';
-  ['events', 'chains', 'jobs', 'scenes', 'councils'].forEach(function (m) {
+  timelineMode = (mode === 'chains' || mode === 'jobs' || mode === 'scenes' || mode === 'councils' || mode === 'sessions') ? mode : 'events';
+  ['events', 'chains', 'jobs', 'scenes', 'councils', 'sessions'].forEach(function (m) {
     const b = document.getElementById('view-' + m);
     if (b) b.classList.toggle('active', timelineMode === m);
   });
   populateFilters(true);
   const ef = document.getElementById('eventsFilterBar');
   const jf = document.getElementById('jobsFilterBar');
+  const sf = document.getElementById('sessionsFilterBar');
   const sb = document.getElementById('staleJobsBar');
   const jp = document.getElementById('jobsPauseList');
   const eb = document.getElementById('eventsBody');
   const jb = document.getElementById('jobsBody');
   const cb = document.getElementById('councilsBody');
+  const seb = document.getElementById('sessionsBody');
   const fc = document.getElementById('funnelCard');
   const pg = document.getElementById('activityPager');
   const isJobs = timelineMode === 'jobs';
   const isScenes = timelineMode === 'scenes';
   const isCouncils = timelineMode === 'councils';
-  if (ef) ef.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils);
+  const isSessions = timelineMode === 'sessions';
+  if (ef) ef.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils || isSessions);
   if (jf) jf.classList.toggle('tab-hidden', !isJobs);
+  if (sf) sf.classList.toggle('tab-hidden', !isSessions);
   if (sb && !isJobs) sb.classList.add('tab-hidden');
   if (jp) jp.classList.toggle('tab-hidden', !isJobs);
-  if (eb) eb.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils);
+  if (eb) eb.classList.toggle('tab-hidden', isJobs || isScenes || isCouncils || isSessions);
   if (jb) jb.classList.toggle('tab-hidden', !isJobs);
   if (cb) cb.classList.toggle('tab-hidden', !isCouncils);
+  if (seb) seb.classList.toggle('tab-hidden', !isSessions);
   if (fc) fc.classList.toggle('tab-hidden', !isScenes);
-  if (pg && (isScenes || isCouncils)) pg.classList.add('tab-hidden');
+  if (pg && (isScenes || isCouncils || isSessions)) pg.classList.add('tab-hidden');
   if (!skipSync) syncUrl();
   renderActivityView(true);
 }
@@ -3753,10 +3925,18 @@ function renderActivityView(force) {
   const ccEl = document.getElementById('councilCount');
   const cRuns = (snap && snap.council_runs) || [];
   if (ccEl) ccEl.textContent = cRuns.length ? ('(' + cRuns.length + ')') : '';
+  const scEl = document.getElementById('sessionCount');
+  const shSnap = (snap && snap.session_hygiene) || {};
+  const shCounts = shSnap.counts || {};
+  const totSh = (shCounts.total || 0) + (shCounts.unmanaged || 0);
+  if (scEl) scEl.textContent = totSh ? ('(' + totSh + ')') : '';
+  const umEl = document.getElementById('unmanagedCount');
+  if (umEl) umEl.textContent = shCounts.unmanaged ? ('(' + shCounts.unmanaged + ')') : '';
   if (timelineMode === 'scenes') { renderFunnel(force); return; }
   if (timelineMode === 'jobs') { renderJobs(force); return; }
   if (timelineMode === 'chains') { renderChains(force); return; }
   if (timelineMode === 'councils') { renderCouncils(force); return; }
+  if (timelineMode === 'sessions') { renderWorkerSessions(force); return; }
   renderEvents(force);
 }
 
@@ -5399,6 +5579,7 @@ function renderDrawer() {
     else if (drawerState.kind === 'plugin') titleEl.textContent = d.id ? t('drawer.pluginTitle', { id: d.id }) : t('drawer.title');
     else if (drawerState.kind === 'cli_guide') titleEl.textContent = t('plugins.cliGuideTitle');
     else if (drawerState.kind === 'council') titleEl.textContent = t('council.drawerTitle', { id: d.council_id || d.scene || '-' });
+    else if (drawerState.kind === 'session_backup') titleEl.textContent = t('sh.drawerTitle');
     else if (drawerState.kind === 'roi') titleEl.textContent = t('roi.drawerTitle');
     else if (drawerState.kind === 'event') titleEl.textContent = d.scene ? t('drawer.eventTitle', { scene: d.scene }) : t('drawer.title');
     else if (drawerState.kind === 'job') titleEl.textContent = d.job_id ? t('drawer.jobTitle', { id: d.job_id }) : t('drawer.title');
@@ -5410,6 +5591,7 @@ function renderDrawer() {
   if (drawerState.kind === 'plugin') { renderPluginDrawer(box, d); return; }
   if (drawerState.kind === 'cli_guide') { renderCliGuideDrawer(box); return; }
   if (drawerState.kind === 'council') { renderCouncilDrawer(box, d); return; }
+  if (drawerState.kind === 'session_backup') { renderSessionBackupDrawer(box, d); return; }
   if (drawerState.kind === 'roi') { renderRoiDrawer(box); return; }
   if (drawerState.kind === 'event') box.innerHTML = eventDetailHtml(d);
   else if (drawerState.kind === 'job') {
@@ -8368,6 +8550,42 @@ document.addEventListener('click', function (ev) {
     runStorageCleanupUi(tEl.dataset.dryRun === '1', tEl);
     return;
   }
+  if (act === 'set-session-filter') {
+    sessionFilterMode = tEl.dataset.sfilter || 'all';
+    document.querySelectorAll('#sessionsFilterBar .chip-btn').forEach(function (b) {
+      b.classList.toggle('active', (b.dataset.sfilter || 'all') === sessionFilterMode);
+    });
+    renderWorkerSessions(true);
+    return;
+  }
+  if (act === 'save-session-hygiene') {
+    saveSessionHygieneUi(tEl);
+    return;
+  }
+  if (act === 'session-view') {
+    openSessionBackupDrawer(tEl.dataset.skey || '');
+    return;
+  }
+  if (act === 'session-pin') {
+    runSessionActionUi('/api/sessions/pin', { session_key: tEl.dataset.skey || '', pinned: tEl.dataset.pin === '1' }, tEl);
+    return;
+  }
+  if (act === 'session-clean') {
+    runSessionActionUi('/api/sessions/clean', { session_key: tEl.dataset.skey || '' }, tEl, t('sh.cleanedOk'));
+    return;
+  }
+  if (act === 'session-restore') {
+    runSessionRestoreUi(tEl.dataset.skey || '', tEl);
+    return;
+  }
+  if (act === 'session-del-backup') {
+    runSessionActionUi('/api/sessions/delete-backup', { session_key: tEl.dataset.skey || '' }, tEl);
+    return;
+  }
+  if (act === 'session-prune-unmanaged') {
+    runPruneUnmanagedUi(tEl.dataset.deadWt === '1', tEl);
+    return;
+  }
   if (act === 'export-config') {
     runExportConfigUi(tEl);
     return;
@@ -8379,6 +8597,448 @@ document.addEventListener('click', function (ev) {
 });
 
 /* === v3.2.0 Ecosystem Polish: Councils, 4-Host Builder, Storage/Export/Restore, Cmd+K, SVG ROI === */
+let sessionFilterMode = 'all';
+
+function _mkTipBtn(tipKey) {
+  const b = _el('button', 'tip-btn', '?');
+  b.type = 'button';
+  b.dataset.tipKey = tipKey;
+  b.setAttribute('aria-label', tipKey);
+  return b;
+}
+
+function renderSessionHygieneSettings(force) {
+  const host = document.getElementById('sessionHygieneBody');
+  if (!host) return;
+  const sh = (snap && snap.session_hygiene) || {};
+  const cfg = sh.config || {};
+  const caps = sh.capabilities || {};
+  const counts = sh.counts || {};
+  const isRemote = (snap && snap.access_context) === 'remote';
+  const sig = { lang: lang, cfg: cfg, counts: counts, isRemote: isRemote };
+  if (!_changed('session_hygiene_cfg', sig) && !force) return;
+  host.textContent = '';
+
+  const wrap = _el('div', 'policy-card');
+  wrap.style.marginBottom = '14px';
+
+  const hd = _el('div', 'card-head');
+  const h3 = _el('h3', '');
+  h3.appendChild(document.createTextNode(t('sh.title') + ' '));
+  h3.appendChild(_mkTipBtn('tip.sh.master'));
+  hd.appendChild(h3);
+  const badge = _el('span', 'pill ' + (cfg.auto_cleanup ? 'ok' : ''), cfg.auto_cleanup ? 'AUTO: ON' : 'AUTO: OFF');
+  hd.appendChild(badge);
+  wrap.appendChild(hd);
+
+  const desc = _el('div', 'muted', t('sh.desc'));
+  desc.style.fontSize = '12px';
+  desc.style.marginBottom = '10px';
+  wrap.appendChild(desc);
+
+  const mkCheckRow = function (id, labelKey, tipKey, checked) {
+    const row = _el('label', 'controls');
+    row.style.marginBottom = '8px';
+    row.style.display = 'flex';
+    row.style.alignItems = 'center';
+    row.style.gap = '6px';
+    const cb = document.createElement("input");
+    cb.type = 'checkbox';
+    cb.id = id;
+    cb.checked = !!checked;
+    if (isRemote) cb.disabled = true;
+    row.appendChild(cb);
+    row.appendChild(_el('span', '', t(labelKey)));
+    row.appendChild(_mkTipBtn(tipKey));
+    return row;
+  };
+
+  wrap.appendChild(mkCheckRow('shAutoCleanup', 'sh.autoCleanup', 'tip.sh.master', cfg.auto_cleanup));
+
+  const grid = _el('div', 'controls');
+  grid.style.flexWrap = 'wrap';
+  grid.style.gap = '12px';
+  grid.style.marginBottom = '10px';
+
+  const timingBox = _el('div', 'controls');
+  timingBox.appendChild(_el('span', 'muted', t('sh.timing')));
+  timingBox.appendChild(_mkTipBtn('tip.sh.timing'));
+  const selTiming = document.createElement("select");
+  selTiming.id = 'shCleanupTiming';
+  if (isRemote) selTiming.disabled = true;
+  [['after_idle', t('sh.timingIdle')], ['immediate', t('sh.timingImmediate')]].forEach(function (pair) {
+    const o = document.createElement("option");
+    o.value = pair[0];
+    o.textContent = pair[1];
+    o.selected = (cfg.cleanup_timing || 'after_idle') === pair[0];
+    selTiming.appendChild(o);
+  });
+  timingBox.appendChild(selTiming);
+  grid.appendChild(timingBox);
+
+  const graceBox = _el('div', 'controls');
+  graceBox.appendChild(_el('span', 'muted', t('sh.graceMin')));
+  const inGrace = document.createElement("input");
+  inGrace.type = 'number';
+  inGrace.id = 'shIdleGraceMin';
+  inGrace.min = '1';
+  inGrace.max = '1440';
+  inGrace.style.width = '76px';
+  inGrace.value = String(cfg.idle_grace_minutes || 10);
+  if (isRemote) inGrace.disabled = true;
+  graceBox.appendChild(inGrace);
+  grid.appendChild(graceBox);
+
+  const retBox = _el('div', 'controls');
+  retBox.appendChild(_el('span', 'muted', t('sh.retentionDays')));
+  retBox.appendChild(_mkTipBtn('tip.sh.backup'));
+  const selRet = document.createElement("select");
+  selRet.id = 'shRetentionDays';
+  if (isRemote) selRet.disabled = true;
+  [3, 7, 14, 30].forEach(function (d) {
+    const o = document.createElement("option");
+    o.value = String(d);
+    o.textContent = t('sh.days', { d: d });
+    o.selected = Number(cfg.backup_retention_days || 7) === d;
+    selRet.appendChild(o);
+  });
+  retBox.appendChild(selRet);
+  grid.appendChild(retBox);
+  wrap.appendChild(grid);
+
+  wrap.appendChild(mkCheckRow('shBackupBefore', 'sh.backupBefore', 'tip.sh.backup', cfg.backup_before_delete !== false));
+  wrap.appendChild(mkCheckRow('shKeepError', 'sh.keepError', 'tip.sh.keepError', cfg.keep_on_error !== false));
+  wrap.appendChild(mkCheckRow('shKeepNeedsInput', 'sh.keepNeedsInput', 'tip.sh.keepNeedsInput', cfg.keep_on_needs_input !== false));
+  wrap.appendChild(mkCheckRow('shKeepTakeover', 'sh.keepTakeover', 'tip.sh.keepTakeover', cfg.keep_on_user_takeover !== false));
+
+  const tipsBox = _el('div', 'storage-stat');
+  tipsBox.style.margin = '10px 0';
+  tipsBox.style.padding = '10px 12px';
+  tipsBox.appendChild(_el('strong', '', t('sh.tipsTitle')));
+  const tipsTxt = _el('div', 'muted', t('sh.tipsBody', { d: cfg.backup_retention_days || 7 }));
+  tipsTxt.style.fontSize = '12px';
+  tipsTxt.style.lineHeight = '1.5';
+  tipsTxt.style.marginTop = '4px';
+  tipsBox.appendChild(tipsTxt);
+  wrap.appendChild(tipsBox);
+
+  const capHd = _el('div', 'muted', t('sh.capsTitle'));
+  capHd.style.fontSize = '11.5px';
+  capHd.style.marginBottom = '6px';
+  wrap.appendChild(capHd);
+  const capRow = _el('div', 'controls');
+  capRow.style.flexWrap = 'wrap';
+  capRow.style.gap = '6px';
+  capRow.style.marginBottom = '10px';
+  Object.keys(caps).forEach(function (bk) {
+    const c = caps[bk] || {};
+    const cls = c.tier === 'isolated' || c.tier === 'zero' ? 'ok' : (c.supports_auto_delete ? '' : 'warn');
+    const lbl = bk + ': ' + (c.supports_lossless_restore ? t('sh.capAutoRestore') : (c.supports_auto_delete ? t('sh.capAutoBackup') : (c.tier === 'zero' ? t('sh.capZero') : t('sh.capNoDelete'))));
+    const pill = _el('span', 'pill ' + cls, lbl);
+    pill.title = lang === 'zh' ? (c.note_zh || c.note_en || '') : (c.note_en || '');
+    capRow.appendChild(pill);
+  });
+  wrap.appendChild(capRow);
+
+  const saveRow = _el('div', 'controls');
+  const saveBtn = _el('button', 'btn-sm primary', t('sh.saveBtn'));
+  saveBtn.type = 'button';
+  saveBtn.id = 'saveSessionHygieneBtn';
+  saveBtn.dataset.act = 'save-session-hygiene';
+  if (isRemote) saveBtn.disabled = true;
+  saveRow.appendChild(saveBtn);
+  const statNote = _el('span', 'muted mono', (counts.active || 0) + ' active · ' + (counts.backed_up || 0) + ' backed up · ' + _fmtBytes(sh.backup_total_bytes || 0));
+  statNote.style.fontSize = '11.5px';
+  saveRow.appendChild(statNote);
+  wrap.appendChild(saveRow);
+  host.appendChild(wrap);
+}
+
+async function saveSessionHygieneUi(btn) {
+  const payload = {
+    auto_cleanup: !!(document.getElementById('shAutoCleanup') && document.getElementById('shAutoCleanup').checked),
+    cleanup_timing: (document.getElementById('shCleanupTiming') && document.getElementById('shCleanupTiming').value) || 'after_idle',
+    idle_grace_minutes: Number((document.getElementById('shIdleGraceMin') && document.getElementById('shIdleGraceMin').value) || 10),
+    backup_before_delete: !!(document.getElementById('shBackupBefore') && document.getElementById('shBackupBefore').checked),
+    backup_retention_days: Number((document.getElementById('shRetentionDays') && document.getElementById('shRetentionDays').value) || 7),
+    keep_on_error: !!(document.getElementById('shKeepError') && document.getElementById('shKeepError').checked),
+    keep_on_needs_input: !!(document.getElementById('shKeepNeedsInput') && document.getElementById('shKeepNeedsInput').checked),
+    keep_on_user_takeover: !!(document.getElementById('shKeepTakeover') && document.getElementById('shKeepTakeover').checked),
+  };
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/sessions/policy', { method: 'POST', body: JSON.stringify(payload) });
+    if (res && res.ok) {
+      showToast(t('sh.saved'), 'ok');
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Failed', 'err');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _shStateBadge(s) {
+  const st = s.hygiene_state || 'kept';
+  if (st === 'active') return _el('span', 'pill ok', t('sh.stateActive'));
+  if (st === 'cooling') {
+    const mins = Math.max(1, Math.ceil(Number(s.cooling_remaining_sec || 0) / 60));
+    return _el('span', 'pill warn', t('sh.stateCooling', { m: mins }));
+  }
+  if (st === 'backed_up') return _el('span', 'pill', t('sh.stateBackedUp'));
+  if (st === 'takeover') return _el('span', 'pill ok', t('sh.stateTakeover'));
+  if (st === 'unsupported') return _el('span', 'pill warn', t('sh.stateUnsupported'));
+  if (st === 'purged') return _el('span', 'pill', t('sh.statePurged'));
+  return _el('span', 'pill', t('sh.stateKept'));
+}
+
+function renderWorkerSessions(force) {
+  const host = document.getElementById('sessionsBody');
+  if (!host) return;
+  const sh = (snap && snap.session_hygiene) || {};
+  const isRemote = (snap && snap.access_context) === 'remote' || !!sh.remote_redacted;
+  const sessions = sh.sessions || [];
+  const unmanaged = sh.unmanaged || [];
+  const sig = { lang: lang, isRemote: isRemote, mode: sessionFilterMode, n: sessions.length, u: unmanaged.length, cfg: sh.config || {}, ts: sessions.slice(0, 8).map(function (x) { return [x.session_key, x.hygiene_state, x.pinned, x.backup_size_bytes]; }) };
+  if (!_changed('worker_sessions', sig) && !force) return;
+  host.textContent = '';
+
+  if (isRemote) {
+    host.appendChild(_el('div', 'empty', t('sh.remoteHidden')));
+    return;
+  }
+
+  if (sessionFilterMode === 'unmanaged') {
+    const bar = _el('div', 'controls');
+    bar.style.marginBottom = '10px';
+    const bAll = _el('button', 'btn-sm danger', t('sh.pruneUnmanagedBtn') + ' (' + unmanaged.length + ')');
+    bAll.type = 'button';
+    bAll.dataset.act = 'session-prune-unmanaged';
+    bAll.dataset.deadWt = '0';
+    bAll.disabled = unmanaged.length === 0;
+    bar.appendChild(bAll);
+    const deadCnt = unmanaged.filter(function (u) { return !!u.is_dead_worktree; }).length;
+    const bWt = _el('button', 'btn-sm', t('sh.pruneDeadWtBtn') + ' (' + deadCnt + ')');
+    bWt.type = 'button';
+    bWt.dataset.act = 'session-prune-unmanaged';
+    bWt.dataset.deadWt = '1';
+    bWt.disabled = deadCnt === 0;
+    bar.appendChild(bWt);
+    host.appendChild(bar);
+    if (!unmanaged.length) {
+      host.appendChild(_el('div', 'empty', t('sh.emptyUnmanaged')));
+      return;
+    }
+    const tbl = document.createElement("table");
+    const thead = document.createElement("thead");
+    const hr = document.createElement("tr");
+    [t('sh.colBackend'), t('sh.colTitle'), t('sh.colCwd'), t('sh.colState')].forEach(function (h) { hr.appendChild(_el('th', '', h)); });
+    thead.appendChild(hr);
+    tbl.appendChild(thead);
+    const tbody = document.createElement("tbody");
+    unmanaged.forEach(function (u) {
+      const tr = document.createElement("tr");
+      tr.appendChild(_el('td', 'mono', u.backend || ''));
+      tr.appendChild(_el('td', '', u.title || u.session_id || ''));
+      tr.appendChild(_el('td', 'mono muted', u.cwd || ''));
+      tr.appendChild(_el('td', '', u.is_dead_worktree ? t('sh.tagDeadWt') : t('sh.tagHeadless')));
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    host.appendChild(tbl);
+    return;
+  }
+
+  const filtered = sessions.filter(function (s) {
+    if (sessionFilterMode === 'active') return ['active', 'cooling', 'kept', 'takeover', 'unsupported'].indexOf(s.hygiene_state) >= 0;
+    if (sessionFilterMode === 'cooling') return s.hygiene_state === 'cooling';
+    if (sessionFilterMode === 'backed_up') return s.hygiene_state === 'backed_up' && !!s.backup_path;
+    if (sessionFilterMode === 'pinned') return !!s.pinned;
+    return true;
+  });
+
+  if (!filtered.length) {
+    host.appendChild(_el('div', 'empty', t('sh.empty')));
+    return;
+  }
+
+  const tbl = document.createElement("table");
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  [t('sh.colBackend'), t('sh.colTitle'), t('sh.colState'), t('sh.colBackup'), t('sh.colActions')].forEach(function (h) { hr.appendChild(_el('th', '', h)); });
+  thead.appendChild(hr);
+  tbl.appendChild(thead);
+  const tbody = document.createElement("tbody");
+  filtered.forEach(function (s) {
+    const tr = document.createElement("tr");
+    const tdB = _el('td', 'mono');
+    tdB.appendChild(_el('span', 'pill', s.backend || ''));
+    tr.appendChild(tdB);
+
+    const tdT = _el('td', '');
+    tdT.appendChild(_el('div', '', s.title || s.session_id || ''));
+    const sub = _el('div', 'mono muted', (s.session_id || '').slice(0, 14) + (s.scene ? (' · ' + s.scene) : ''));
+    sub.style.fontSize = '11px';
+    tdT.appendChild(sub);
+    tr.appendChild(tdT);
+
+    const tdS = _el('td', '');
+    tdS.appendChild(_shStateBadge(s));
+    if (s.pinned) {
+      const pTag = _el('span', 'pill ok', t('sh.tagPin'));
+      pTag.style.marginLeft = '4px';
+      tdS.appendChild(pTag);
+    }
+    tr.appendChild(tdS);
+
+    const tdBak = _el('td', 'mono muted');
+    if (s.backup_path) {
+      const sz = _fmtBytes(s.backup_size_bytes || 0);
+      if (s.pinned) {
+        tdBak.textContent = t('sh.backupPinned', { sz: sz });
+      } else {
+        const dLeft = Math.max(1, Math.ceil(Number(s.backup_remaining_sec || 0) / 86400));
+        tdBak.textContent = t('sh.backupDays', { d: dLeft, sz: sz });
+      }
+    } else {
+      tdBak.textContent = t('sh.backupNone');
+    }
+    tr.appendChild(tdBak);
+
+    const tdAct = _el('td', '');
+    const acts = _el('div', 'controls');
+    acts.style.gap = '4px';
+    if (s.backup_path) {
+      const vBtn = _el('button', 'btn-sm', t('sh.btnView'));
+      vBtn.type = 'button';
+      vBtn.dataset.act = 'session-view';
+      vBtn.dataset.skey = s.session_key;
+      acts.appendChild(vBtn);
+    }
+    const pinBtn = _el('button', 'btn-sm', s.pinned ? t('sh.btnUnpin') : t('sh.btnPin'));
+    pinBtn.type = 'button';
+    pinBtn.dataset.act = 'session-pin';
+    pinBtn.dataset.skey = s.session_key;
+    pinBtn.dataset.pin = s.pinned ? '0' : '1';
+    acts.appendChild(pinBtn);
+
+    if (s.supports_auto_delete && s.origin !== 'user' && s.status !== 'running' && s.status !== 'needs_input' && ['cooling', 'kept'].indexOf(s.hygiene_state) >= 0) {
+      const cBtn = _el('button', 'btn-sm danger', t('sh.btnClean'));
+      cBtn.type = 'button';
+      cBtn.dataset.act = 'session-clean';
+      cBtn.dataset.skey = s.session_key;
+      acts.appendChild(cBtn);
+    }
+    if (s.backup_path && s.hygiene_state === 'backed_up') {
+      const rBtn = _el('button', 'btn-sm', s.backup_restorable ? t('sh.btnRestore') : t('sh.btnCarryover'));
+      rBtn.type = 'button';
+      rBtn.dataset.act = 'session-restore';
+      rBtn.dataset.skey = s.session_key;
+      acts.appendChild(rBtn);
+      const dBtn = _el('button', 'btn-sm danger', t('sh.btnDelBak'));
+      dBtn.type = 'button';
+      dBtn.dataset.act = 'session-del-backup';
+      dBtn.dataset.skey = s.session_key;
+      acts.appendChild(dBtn);
+    }
+    tdAct.appendChild(acts);
+    tr.appendChild(tdAct);
+    tbody.appendChild(tr);
+  });
+  tbl.appendChild(tbody);
+  host.appendChild(tbl);
+}
+
+async function openSessionBackupDrawer(skey) {
+  if (!skey) return;
+  const res = await api('/api/sessions/detail?key=' + encodeURIComponent(skey));
+  if (!res || !res.ok || !res.session) {
+    showToast((res && res.error) || 'Failed to load backup', 'err');
+    return;
+  }
+  openDrawer('session_backup', res.session);
+}
+
+function renderSessionBackupDrawer(box, s) {
+  box.textContent = '';
+  const bak = s.backup || {};
+  const meta = _el('div', 'storage-stat');
+  meta.style.marginBottom = '10px';
+  meta.appendChild(_el('div', 'mono', (s.backend || '') + ' · ' + (s.session_id || '')));
+  meta.appendChild(_el('div', 'muted', (s.cwd || '') + (s.notes ? (' · ' + s.notes) : '')));
+  box.appendChild(meta);
+
+  if (bak.prompt) {
+    box.appendChild(_el('h4', '', t('sh.drawerPrompt')));
+    const pPre = _el('pre', 'mono', String(bak.prompt).slice(0, 6000));
+    pPre.style.whiteSpace = 'pre-wrap';
+    box.appendChild(pPre);
+  }
+  if (bak.output) {
+    box.appendChild(_el('h4', '', t('sh.drawerOutput')));
+    const oPre = _el('pre', 'mono', String(bak.output).slice(0, 14000));
+    oPre.style.whiteSpace = 'pre-wrap';
+    box.appendChild(oPre);
+  }
+}
+
+async function runSessionActionUi(url, payload, btn, okMsg) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api(url, { method: 'POST', body: JSON.stringify(payload) });
+    if (res && res.ok) {
+      showToast(okMsg || 'OK', 'ok');
+      await refresh(false);
+    } else {
+      showToast((res && (res.error || res.message || res.reason)) || 'Action failed', 'err');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runSessionRestoreUi(skey, btn) {
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/sessions/restore', { method: 'POST', body: JSON.stringify({ session_key: skey }) });
+    if (res && res.ok) {
+      if (res.mode === 'context_carryover' && res.carryover_prompt) {
+        try { await navigator.clipboard.writeText(res.carryover_prompt); } catch (e) {}
+        showToast(t('sh.carryoverCopied'), 'ok');
+      } else {
+        showToast(t('sh.restoredOk'), 'ok');
+      }
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Restore failed', 'err');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+async function runPruneUnmanagedUi(onlyDeadWt, btn) {
+  const sh = (snap && snap.session_hygiene) || {};
+  const list = (sh.unmanaged || []).filter(function (u) { return !onlyDeadWt || !!u.is_dead_worktree; });
+  if (!list.length) return;
+  if (!window.confirm(t('sh.confirmPrune', { n: list.length }))) return;
+  if (btn) btn.disabled = true;
+  try {
+    const res = await api('/api/sessions/prune', {
+      method: 'POST',
+      body: JSON.stringify({ apply: true, only_unmanaged: true, only_dead_worktrees: onlyDeadWt }),
+    });
+    if (res && res.ok) {
+      showToast(t('sh.prunedMsg', { n: res.cleaned_count || 0, d: res.backup_retention_days || 7 }), 'ok');
+      await refresh(false);
+    } else {
+      showToast((res && res.error) || 'Prune failed', 'err');
+    }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
 let hostBuilderState = { host: 'antigravity', hookProfile: 'full', includePlan: false, includeExec: false, model: '', projectRules: '' };
 let storageCleanupMsg = '';
 let armedRestoreName = '';

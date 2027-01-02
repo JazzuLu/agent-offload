@@ -1142,6 +1142,7 @@ def build_backend_command(
     fff: bool,
     context_files: bool,
     at_files: list[str],
+    preallocate_session_id: str | None = None,
 ) -> tuple[list[str], bool, list[str]]:
     """Build CLI command for the selected backend.
 
@@ -1236,6 +1237,8 @@ def build_backend_command(
             cmd.extend(["--model", model])
         if session_id:
             cmd.extend(["--resume", session_id])
+        elif preallocate_session_id:
+            cmd.extend(["-s", preallocate_session_id])
         if access == "read":
             cmd.extend(["--permission-mode", "plan"])
         return cmd, False, warnings
@@ -1265,6 +1268,8 @@ def build_backend_command(
             cmd.extend(["--reasoning-effort", thinking])
         if session_id:
             cmd.extend(["--resume", session_id])
+        elif preallocate_session_id:
+            cmd.extend(["-s", preallocate_session_id])
         if not web:
             cmd.append("--disable-web-search")
         if access == "read":

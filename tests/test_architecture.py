@@ -54,6 +54,7 @@ LEAF_MODULES = frozenset({
     "routing_slos.py",
     "routing_tune.py",
     "scenes.py",
+    "session_hygiene.py",
     "setup_wizard.py",
     "snapshot.py",
     "stream_parser.py",
@@ -116,6 +117,17 @@ class ArchitectureGateTests(unittest.TestCase):
             [],
             "Layer boundary violation detected:\n" + "\n".join(violations),
         )
+
+    def test_session_hygiene_strict_leaf_import_allowlist(self) -> None:
+        """Issue #334: session_hygiene.py is a strict leaf allowed to import only platform_io."""
+        sibling_stems = {p.stem for p in SCRIPTS_DIR.glob("*.py") if p.name != "session_hygiene.py"}
+        allowed_local = {"platform_io"}
+        bad = [
+            f"scripts/session_hygiene.py:{ln} imports '{mod}'"
+            for ln, mod in _collect_imported_modules(SCRIPTS_DIR / "session_hygiene.py")
+            if mod in sibling_stems and mod not in allowed_local
+        ]
+        self.assertEqual(bad, [], "session_hygiene.py strict-leaf violation:\n" + "\n".join(bad))
 
     def test_host_compiler_strict_leaf_import_allowlist(self) -> None:
         allowed_local = {"backends", "guard_policy", "platform_io", "plugin_registry", "scenes"}

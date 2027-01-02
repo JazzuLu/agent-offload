@@ -1151,6 +1151,19 @@ def create_dashboard_server(
                         config_path=cfg_path_override,
                         access_context="remote",
                     )
+                    if isinstance(snap.get("session_hygiene"), dict):
+                        _sh_orig = snap["session_hygiene"]
+                        snap["session_hygiene"] = {
+                            "config": _sh_orig.get("config") or {},
+                            "capabilities": _sh_orig.get("capabilities") or {},
+                            "counts": _sh_orig.get("counts") or {},
+                            "backup_total_bytes": int(_sh_orig.get("backup_total_bytes") or 0),
+                            "db_path": "<redacted>",
+                            "backups_dir": "<redacted>",
+                            "sessions": [],
+                            "unmanaged": [],
+                            "remote_redacted": True,
+                        }
                     if isinstance(snap.get("council_runs"), list):
                         snap["council_runs"] = ui_auth.redact_remote_payload(snap["council_runs"])
                         for _cr in snap["council_runs"]:
@@ -1306,6 +1319,23 @@ def create_dashboard_server(
                     self._send_json(404, {"ok": False, "error": "trace_not_found"})
                 else:
                     self._send_json(200, res)
+                return
+
+            if path == "/api/sessions/detail":
+                try:
+                    import session_hygiene as _sh
+
+                    skey = (qs.get("key") or [""])[0].strip()
+                    if not skey:
+                        self._send_json(400, {"ok": False, "error": "missing_key"})
+                        return
+                    det = _sh.get_session_detail(skey, include_backup=True, state_root=eff_state_dir)
+                    if det is None:
+                        self._send_json(404, {"ok": False, "error": "session_not_found"})
+                        return
+                    self._send_json(200, {"ok": True, "session": det})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             self._send_json(404, {"ok": False, "error": "not_found"})
@@ -2252,6 +2282,138 @@ def create_dashboard_server(
                     self._send_json(500, {"ok": False, "error": str(exc)})
                 finally:
                     playground_sem.release()
+                return
+
+            if path == "/api/sessions/policy":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    cleaned, errs = _sh.validate_hygiene_patch(body)
+                    if errs:
+                        self._send_json(400, {"ok": False, "error": "; ".join(errs)})
+                        return
+                    cfg_p = cfg_path_override or backends.user_config_path()
+                    ucfg = backends.load_user_config() if cfg_path_override is None else (
+                        json.loads(cfg_p.read_text(encoding="utf-8")) if cfg_p.exists() else {}
+                    )
+                    cur = _sh.get_hygiene_config(ucfg)
+                    cur.update(cleaned)
+                    ucfg["session_hygiene"] = cur
+                    if cfg_path_override is None:
+                        backends.save_user_config(ucfg)
+                    else:
+                        cfg_p.parent.mkdir(parents=True, exist_ok=True)
+                        cfg_p.write_text(json.dumps(ucfg, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    self._send_json(200, {"ok": True, "config": cur})
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/sessions/pin":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    skey = str(body.get("session_key") or "").strip()
+                    pinned = bool(body.get("pinned", True))
+                    if not skey:
+                        self._send_json(400, {"ok": False, "error": "missing session_key"})
+                        return
+                    res = _sh.set_session_pinned(skey, pinned, state_root=eff_state_dir)
+                    self._send_json(200 if res.get("ok") else 404, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/sessions/clean":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    skey = str(body.get("session_key") or "").strip()
+                    if not skey:
+                        self._send_json(400, {"ok": False, "error": "missing session_key"})
+                        return
+                    ucfg = backends.load_user_config()
+                    confirm_ov = bool(body.get("confirm_override", False))
+                    res = _sh.backup_and_cleanup_session(
+                        skey,
+                        user_config=ucfg,
+                        force=confirm_ov,
+                        state_root=eff_state_dir,
+                    )
+                    status_code = 200 if (res.get("ok") or res.get("skipped")) else 400
+                    self._send_json(status_code, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/sessions/restore":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    skey = str(body.get("session_key") or "").strip()
+                    if not skey:
+                        self._send_json(400, {"ok": False, "error": "missing session_key"})
+                        return
+                    res = _sh.restore_session_backup(skey, state_root=eff_state_dir)
+                    self._send_json(200 if res.get("ok") else 400, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/sessions/delete-backup":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    skey = str(body.get("session_key") or "").strip()
+                    if not skey:
+                        self._send_json(400, {"ok": False, "error": "missing session_key"})
+                        return
+                    res = _sh.delete_backup_now(skey, state_root=eff_state_dir)
+                    self._send_json(200 if res.get("ok") else 404, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/sessions/prune":
+                try:
+                    import session_hygiene as _sh
+
+                    body = self._read_json_body()
+                    ucfg = backends.load_user_config()
+                    skeys = body.get("session_keys")
+                    if skeys is not None and not isinstance(skeys, list):
+                        self._send_json(400, {"ok": False, "error": "session_keys must be a list"})
+                        return
+                    res = _sh.prune_sessions(
+                        apply=bool(body.get("apply", False)),
+                        include_unmanaged=bool(body.get("include_unmanaged", False)),
+                        only_unmanaged=bool(body.get("only_unmanaged", False)),
+                        only_dead_worktrees=bool(body.get("only_dead_worktrees", False)),
+                        backend=(str(body.get("backend") or "").strip() or None),
+                        session_keys=[str(x) for x in skeys] if skeys else None,
+                        user_config=ucfg,
+                        state_root=eff_state_dir,
+                    )
+                    self._send_json(200, res)
+                except (ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                except Exception as exc:
+                    self._send_json(500, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/storage/cleanup":
