@@ -1,6 +1,6 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "7c35ca35ab6401474264f206993a5b8812414cff29dbb6422e0645e3a9a5ebed",
+  "archive_sha256": "b0c3afc3b75ac253c377e57e79850d58eec31e8c1385d90f44aebe68b7c5c583",
   "auth_migration": {
     "from": "xai_api_key",
     "to": "cursor_pkce_cloud_rpc"
@@ -8,8 +8,8 @@
   "billing_hint": "subscription",
   "breaking": true,
   "breaking_notes": {
-    "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Run `grok-bot` login after upgrading.",
-    "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新执行登录认证。"
+    "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Re-authenticate after upgrading.",
+    "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新登录认证。"
   },
   "capabilities": [
     "web_research",
@@ -19,7 +19,7 @@
     "attachments",
     "quota_hint"
   ],
-  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+  "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
   "compatibility": {
     "min_ao_version": "2.1.0",
     "os": [
@@ -34,7 +34,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-grok-bot-0.2.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-grok-bot-0.2.0.tar.gz",
   "id": "official/grok-bot",
   "kind": "connector",
   "license": "MIT",
@@ -68,7 +68,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
-  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/grok-bot",
@@ -94,7 +94,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "6edfd0e0d8f47e88124a09eb219a2cc9a7358c9c64f2f1d038ba43b743ab5e6a",
+  "tree_sha256": "307da649b9ed16916203559f3bb719eb4f48a67c268aa9242019c72dc9f7d18a",
   "trust": {
     "integration_mode": "local-authorized-bridge",
     "permissions": {
