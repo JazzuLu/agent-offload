@@ -370,7 +370,7 @@ python3 scripts/offload.py run -b peer:peer-lab -s research -p "梳理仓库整�
 - **`offload_batch`**：1–6 路并行任务，自动阻断文件写重叠、执行单任务限域写检查与波次超时限制。
 - **`offload_job`**：精简异步任务控制器（`action: "status" | "result" | "cancel"`，`job_id?`），跟踪 6 种状态（`working` / `needs_input` / `completed` / `failed` / `interrupted` / `stopped`）。
 
-> **断代迁移（v1.6.0，仅影响 MCP，CLI 不变）：** 原 9 个旧 MCP 工具名（`offload_discover`、`offload_setup`、`offload_run`、`offload_fast`、`offload_start`、`offload_status`、`offload_result`、`offload_cancel`）已移除并由 `offload`、`offload_batch`、`offload_job` 替换。
+> **断代迁移（v1.6.0，仅影响 MCP，CLI 不变）：** 原 8 个已移除旧 MCP 工具名（`offload_discover`、`offload_setup`、`offload_run`、`offload_fast`、`offload_start`、`offload_status`、`offload_result`、`offload_cancel`）已由 `offload`、`offload_batch`、`offload_job` 替换。
 
 ---
 

@@ -1,8 +1,8 @@
 # Capability Baseline Rubric & Cold-Path Tuning Guide (`#132`)
 
-> **Version:** `2026-12` · **Companion Spec:** [`docs/specs/routing-intelligence.md`](specs/routing-intelligence.md) §7
+> **Version:** `2027-01` · **Companion Specs:** [`docs/specs/routing-intelligence.md`](specs/routing-intelligence.md) §7 · [`docs/specs/upstream-anomaly-attribution.md`](specs/upstream-anomaly-attribution.md)
 >
-> Instead of hardcoding brittle ratings for 200+ fast-churning models, `agent-offload` defines a **4-Band Capability Rubric** used by your own flagship Brain during low-frequency `setup` / `tune` sessions. Hot-path execution remains 100% deterministic, offline, and free of extra LLM calls.
+> Instead of hardcoding brittle ratings for 200+ fast-churning models, `agent-offload` defines a **4-Band Capability Rubric** used by your own flagship Brain during low-frequency `setup` / `tune` sessions, complemented by conflict-safe SLO auto-optimization (`offload.py optimize`) and cold-path 5-class upstream anomaly attribution (`scripts/routing_attribution.py`). Hot-path execution remains 100% deterministic, offline, and free of extra LLM calls.
 
 ---
 

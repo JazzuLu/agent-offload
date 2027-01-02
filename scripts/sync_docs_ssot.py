@@ -59,7 +59,11 @@ FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
         },
         {
             "q": "Does the website or docs portal add any dependencies to the Python runtime or .mcpb bundle?",
-            "a": "No. The Astro + Starlight documentation portal lives strictly inside the isolated website/ build directory used only by GitHub Pages CI. The local CLI, MCP server, PreToolUse hooks, local dashboard (offload.py ui), and deterministic .mcpb release archive remain 100% zero-dependency Python 3.10+ stdlib.",
+            "a": "No. The Astro + Starlight documentation portal lives strictly inside the isolated website/ build directory used only by GitHub Pages CI. The local CLI, MCP server, PreToolUse hooks, dual-mode Web Control Plane (offload.py ui), and deterministic .mcpb release archive remain 100% zero-dependency Python 3.10+ stdlib.",
+        },
+        {
+            "q": "How do the Plugin System, Official Plugins, and Remote Peer Offload work?",
+            "a": "agent-offload acts as an immutable zero-dep micro-kernel with 4 extension axes (connector, role, host, pack) backed by a canonical registry of toggleable builtin/* plugins and official/* plugins maintained in JazzuLu/agent-offload-plugins (browsable at agentoffload.dev/plugins/). Tier-2 stdio-rpc connectors (grok-bot, gemini-app, muse, websearch, magpie-bridge) run as ephemeral empty-env child processes verified by tree_sha256 with TTY-gated needs_input resume, while offload.py serve + backend=remote / peer:<id> lets you share idle CLI quotas across LAN machines without exporting credentials.",
         },
     ],
     "zh": [
@@ -81,7 +85,11 @@ FAQ_ITEMS: dict[str, list[dict[str, str]]] = {
         },
         {
             "q": "官网和文档站会污染核心 Python 零依赖或 .mcpb 发布包吗？",
-            "a": "完全不会。Astro + Starlight 官网工具链物理隔离在 website/ 目录，仅在 GitHub Pages CI 构建期运行；用户安装的本地脚本、Hook、本地审计面板 offload.py ui 与确定性 .mcpb 发布包始终保持 100% Python stdlib 零第三方依赖。",
+            "a": "完全不会。Astro + Starlight 官网工具链物理隔离在 website/ 目录，仅在 GitHub Pages CI 构建期运行；用户安装的本地脚本、Hook、双模 Web 控制平面 offload.py ui 与确定性 .mcpb 发布包始终保持 100% Python stdlib 零第三方依赖。",
+        },
+        {
+            "q": "插件系统、官方插件仓与双向远程对等卸载（Peer Offload）怎么配合？",
+            "a": "agent-offload 核心保持零依赖微内核形态，提供 connector/role/host/pack 四类扩展点，标准注册表统一管理可开关的 builtin/* 插件与独立维护于 JazzuLu/agent-offload-plugins 的 official/* 插件（可在 agentoffload.dev/zh/plugins/ 浏览）。Tier-2 stdio-rpc 连接器（grok-bot、gemini-app、muse、websearch、magpie-bridge）在空环境与 tree_sha256 校验下按单轮子进程运行；需要跨机器复用空闲 CLI 订阅额度时，可通过 offload.py serve + backend=remote / peer:<id> 实现不导出任何凭据的双向卸载。",
         },
     ],
 }
@@ -1050,7 +1058,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 
 - **External CLIs & Universal ACP (`scripts/acp_client.py`):** Spawn any local CLI (`pi`, `codex`, `claude`, `opencode`, `kimi`, `gemini`, `grok`, `custom`), zero-dep `<1s` HTTP `api`, or declarative JSON-RPC stdio ACP agents (`agents.json`).
 - **Host-Native Cheap Subagents (`scripts/host_compiler.py`):** Compile user-scope read-only cheap subagents (`ao-research`, `ao-review-diff`, opt-in `ao-plan`) for Cursor, Claude Code, Codex, and Antigravity, plus opt-in Layer-2/3 guarded scoped-write `ao-exec` (`--include-exec` with `--hook-profile full`) on Cursor, Claude Code, and Codex with SHA-256 anti-shadowing verification.
-- **Plugin Micro-Kernel (`scripts/plugin_registry.py`, `scripts/plugin_rpc.py`):** {reg_total} registered plugins ({reg_builtin_count} `builtin/*` + {reg_official_count} `official/*` in `JazzuLu/agent-offload-plugins`) across `connector`/`role`/`host`/`pack`, Tier-2 ephemeral `stdio-rpc` (`env={{}}`, verify-on-exec `tree_sha256`), outbound exfil scanning, nonce `handoff_capsule`, and TTY-gated `needs_input` linked `resume`.
+- **Plugin Micro-Kernel (`scripts/plugin_registry.py`, `scripts/plugin_rpc.py`):** {reg_total} registered plugins ({reg_builtin_count} `builtin/*` + {reg_official_count} `official/*` in [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins)) across `connector`/`role`/`host`/`pack`, Tier-2 ephemeral `stdio-rpc` (`env={{}}`, verify-on-exec `tree_sha256`), outbound exfil scanning, nonce `handoff_capsule`, and TTY-gated `needs_input` linked `resume`.
 - **Bidirectional Remote Peer Offload (`scripts/peer_offload.py`):** Share idle CLI quotas across machines via `offload.py serve` ↔ `backend=remote` / `peer:<id>` (L1 stateless read-only or opt-in L2 sandboxed diff patches, TLS leaf pinning, DNS-rebinding SSRF guard, per-peer quotas).
 - **4-Channel SLO, Upstream Anomaly Attribution & Conflict-Safe `optimize` (`scripts/routing_attribution.py`, `scripts/routing_optimizer.py`):** Cold-path 5-class anomaly classification with anti-flapping gates, `config.json.lock` transactional optimization, 3-way conflict rollback, and dual-mode Web Control Plane (`scripts/ui_auth.py`, `scripts/ui_workbench.py`, `scripts/ui_polish.py`).
 
@@ -1085,7 +1093,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 
 - **外部 CLI 与通用 ACP（`scripts/acp_client.py`）：** 统一调度本机 `pi`、`codex`、`claude`、`opencode`、`kimi`、`gemini`、`grok`、`custom`、`<1s` 纯标准库 HTTP `api` 以及声明式 JSON-RPC stdio ACP Agent（`agents.json`）。
 - **宿主原生便宜子代理（`scripts/host_compiler.py`）：** 为 Cursor、Claude Code、Codex、Antigravity 一键编译只读便宜子代理，并在 Cursor、Claude Code、Codex 上支持可选 Layer-2/3 限域写 `ao-exec`（`--include-exec`，需 `--hook-profile full`），均强制 SHA-256 防同名劫持校验。
-- **插件微内核（`scripts/plugin_registry.py`、`scripts/plugin_rpc.py`）：** 收录 {reg_total} 个标准插件（{reg_builtin_count} `builtin/*` + {reg_official_count} `official/*`），覆盖 `connector`/`role`/`host`/`pack` 4 轴，支持 Tier-2 短生命周期 `stdio-rpc`（`env={{}}` + 执前 `tree_sha256`）、出站防泄密、防注入 `handoff_capsule` 与 TTY 审批门禁 `needs_input` 续跑。
+- **插件微内核（`scripts/plugin_registry.py`、`scripts/plugin_rpc.py`）：** 收录 {reg_total} 个标准插件（{reg_builtin_count} `builtin/*` + {reg_official_count} `official/*`，独立维护于 [`JazzuLu/agent-offload-plugins`](https://github.com/JazzuLu/agent-offload-plugins)），覆盖 `connector`/`role`/`host`/`pack` 4 轴，支持 Tier-2 短生命周期 `stdio-rpc`（`env={{}}` + 执前 `tree_sha256`）、出站防泄密、防注入 `handoff_capsule` 与 TTY 审批门禁 `needs_input` 续跑。
 - **双向远程 CLI 对等卸载（`scripts/peer_offload.py`）：** 通过 `offload.py serve` ↔ `backend=remote` / `peer:<id>` 跨机共享空闲 CLI 额度（默认 L1 只读，可选 L2 沙箱补丁，内置 TLS 钉扎、SSRF 防重绑定与每节点配额）。
 - **4 通道 SLO、上游异常归因与冲突安全自优化（`scripts/routing_attribution.py`、`scripts/routing_optimizer.py`）：** 冷路径 5 类上游异常归因防抖动门禁、`config.json.lock` 事务优化与三路冲突回滚，配套本地/远程双模 Web 控制平面（`ui_auth.py` / `ui_workbench.py` / `ui_polish.py`）。
 
