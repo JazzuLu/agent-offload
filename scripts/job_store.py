@@ -45,12 +45,46 @@ INPUT_REQUEST_KINDS = ("clarification", "auth_login", "captcha", "approval")
 HUMAN_APPROVAL_KINDS = frozenset({"approval", "auth_login", "captcha"})
 
 
-def validate_action_url(raw_url: Any) -> str | None:
+def _extract_allowlist_host(pattern: str) -> str:
+    p = pattern.strip().lower()
+    if "://" in p:
+        try:
+            p = (urlparse(p).hostname or "").lower()
+        except ValueError:
+            return ""
+    else:
+        p = p.split("/", 1)[0]
+        if ":" in p and not p.startswith("["):
+            p = p.split(":", 1)[0]
+    return p.rstrip(".")
+
+
+def _host_matches_network_allowlist(host_lower: str, allowed_hosts: list[str] | tuple[str, ...] | set[str] | frozenset[str]) -> bool:
+    for raw_pat in allowed_hosts:
+        if not isinstance(raw_pat, str) or not raw_pat.strip():
+            continue
+        pat = _extract_allowlist_host(raw_pat)
+        if not pat or pat == "*":
+            continue
+        if pat.startswith("*."):
+            suffix = pat[2:]
+            if suffix and "." in suffix and host_lower.endswith("." + suffix) and len(host_lower) > len(suffix) + 1:
+                return True
+        elif host_lower == pat:
+            return True
+    return False
+
+
+def validate_action_url(
+    raw_url: Any,
+    *,
+    allowed_hosts: list[str] | tuple[str, ...] | set[str] | frozenset[str] | None = None,
+) -> str | None:
     """Return a safe public ``https://`` URL string, or ``None`` when invalid/unsafe.
 
-    Blocks credentials-in-URL, localhost/*.local/*.internal hosts, and any
-    loopback/private/link-local/unspecified/reserved/multicast IP literal
-    (SSRF guard for ``input_request.action_url``).
+    Blocks credentials-in-URL, localhost/*.local/*.internal hosts, any
+    loopback/private/link-local/unspecified/reserved/multicast IP literal,
+    and (when ``allowed_hosts`` is supplied) hosts outside ``trust.permissions.network``.
     """
     if not isinstance(raw_url, str):
         return None
@@ -86,6 +120,8 @@ def validate_action_url(raw_url: Any) -> str | None:
             for lbl in labels
         ):
             return None
+        if allowed_hosts is not None and not _host_matches_network_allowlist(host_lower, allowed_hosts):
+            return None
         return url
     mapped = getattr(ip, "ipv4_mapped", None)
     check_ips = (ip, mapped) if mapped is not None else (ip,)
@@ -100,10 +136,16 @@ def validate_action_url(raw_url: Any) -> str | None:
             or cand.is_multicast
         ):
             return None
+    if allowed_hosts is not None and not _host_matches_network_allowlist(host_lower, allowed_hosts):
+        return None
     return url
 
 
-def normalize_input_request(raw: Any) -> dict[str, Any] | None:
+def normalize_input_request(
+    raw: Any,
+    *,
+    allowed_hosts: list[str] | tuple[str, ...] | set[str] | frozenset[str] | None = None,
+) -> dict[str, Any] | None:
     """Validate + normalize a needs_input ``input_request`` payload; ``None`` when invalid."""
     if not isinstance(raw, dict):
         return None
@@ -125,13 +167,13 @@ def normalize_input_request(raw: Any) -> dict[str, Any] | None:
     if isinstance(expires_at, str) and expires_at.strip():
         norm["expires_at"] = expires_at.strip()
     raw_action_url = raw.get("action_url")
-    action_url = validate_action_url(raw_action_url)
+    action_url = validate_action_url(raw_action_url, allowed_hosts=allowed_hosts)
     if raw_action_url and isinstance(raw_action_url, str) and raw_action_url.strip():
         norm["action_url"] = action_url
         norm["action_url_blocked"] = action_url is None
     else:
         norm["action_url"] = action_url
-        norm["action_url_blocked"] = False
+        norm["action_url_blocked"] = bool(raw.get("action_url_blocked"))
     return norm
 
 
@@ -555,6 +597,7 @@ def record_needs_input(
     partial_text: str | None = None,
     result: dict[str, Any] | None = None,
     error: str | None = None,
+    allowed_action_hosts: list[str] | tuple[str, ...] | set[str] | frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Atomically move ``job_id`` into ``needs_input`` with a fresh checkpoint token.
 
@@ -563,13 +606,15 @@ def record_needs_input(
     remote session id so a later ``jobs.resume_job`` can reattach.
     """
     safe_id = validate_job_id(job_id)
-    norm = normalize_input_request(input_request)
+    norm = normalize_input_request(input_request, allowed_hosts=allowed_action_hosts)
     if norm is None:
         raise JobError(f"Invalid input_request for job {safe_id}: {input_request!r}")
     token = checkpoint_token if isinstance(checkpoint_token, str) and checkpoint_token.strip() else secrets.token_urlsafe(24)
     now_str = now_iso()
 
     def _mutator(current: dict[str, Any]) -> None:
+        if current.get("status") == "stopped":
+            return
         current["status"] = "needs_input"
         current["finished_at"] = current.get("finished_at") or now_str
         current["input_request"] = norm

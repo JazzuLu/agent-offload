@@ -1073,11 +1073,25 @@ def resolve_transport_dispatch(backend_name: str, *, config_dir: str | pathlib.P
             f"Choose from {known}, auto, or plugin:<id>."
         )
     transport_type = resolved.get("transport_type")
-    if transport_type == "stdio-rpc":
-        raise ValueError(
-            f"[CONFIG_ERROR] Tier-2 stdio-rpc connector plugin '{plugin_id}' requires plugin_rpc runtime (M3 / v2.1.0)"
-        )
-    if kind == "external" and transport_type not in ("declarative-http", "declarative-acp"):
+    manifest = resolved.get("manifest") if isinstance(resolved.get("manifest"), dict) else None
+    if kind == "external" and manifest is not None:
+        m_transport = manifest.get("transport") if isinstance(manifest.get("transport"), dict) else {}
+        m_type = str(m_transport.get("type") or "").strip()
+        if m_type and transport_type and m_type != transport_type:
+            raise ValueError(
+                f"[CONFIG_ERROR] Connector plugin '{plugin_id}' transport mismatch "
+                f"(lock={transport_type!r} vs manifest={m_type!r})."
+            )
+        cfg_dir = plugin_registry.default_config_dir(config_dir)
+        lock_plugins = plugin_registry.load_lockfile(cfg_dir).get("plugins")
+        lock_entry = lock_plugins.get(plugin_id) if isinstance(lock_plugins, dict) else None
+        lock_t = str(lock_entry.get("transport_type") or "").strip() if isinstance(lock_entry, dict) else ""
+        if lock_t and m_type and lock_t != m_type:
+            raise ValueError(
+                f"[CONFIG_ERROR] Connector plugin '{plugin_id}' transport mismatch "
+                f"(lock={lock_t!r} vs manifest={m_type!r})."
+            )
+    if kind == "external" and transport_type not in ("declarative-http", "declarative-acp", "stdio-rpc"):
         raise ValueError(
             f"[CONFIG_ERROR] Unsupported external connector transport {transport_type!r} for plugin '{plugin_id}'."
         )

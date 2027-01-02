@@ -274,6 +274,9 @@ class OffloadResult:
     repo_root: str | None = None
     lang_hint: str = ""
     hygiene_disposition: dict[str, Any] | None = None
+    input_request: dict[str, Any] | None = None
+    checkpoint_token: str | None = None
+    remote_session_id: str | None = None
 
     def format_for_brain(
         self,
@@ -904,6 +907,8 @@ def run_offload(
     _capture_stream: list[str] | None = None,
     cancel_event: threading.Event | None = None,
     _route_group_def: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
@@ -1000,6 +1005,10 @@ def run_offload(
     }
     if cancel_event is not None:
         call_kwargs["cancel_event"] = cancel_event
+    if remote_session_id is not None:
+        call_kwargs["remote_session_id"] = remote_session_id
+    if resume_payload is not None:
+        call_kwargs["resume_payload"] = resume_payload
     # Pass shared reservation holder only when using the real _run_offload_impl (keeps test mocks simple).
     _use_budget_holder = _run_offload_impl is _REAL_RUN_OFFLOAD_IMPL
     if _use_budget_holder:
@@ -1353,6 +1362,8 @@ def _run_offload_impl(
     _budget_res: dict[str, Any] | None = None,
     _fallback_idx: int = 0,
     _route_group_def: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     wt_holder: dict[str, Any] = {"info": None, "keep": False}
     warm_holder: dict[str, Any] = {}
@@ -1395,6 +1406,8 @@ def _run_offload_impl(
             _fallback_idx=_fallback_idx,
             _route_group_def=_route_group_def,
             _warm_holder=warm_holder,
+            remote_session_id=remote_session_id,
+            resume_payload=resume_payload,
         )
     finally:
         if warm_holder.get("lease_id"):
@@ -1451,6 +1464,8 @@ def _run_offload_impl_body(
     _fallback_idx: int = 0,
     _route_group_def: dict[str, Any] | None = None,
     _warm_holder: dict[str, Any] | None = None,
+    remote_session_id: str | None = None,
+    resume_payload: dict[str, Any] | None = None,
 ) -> OffloadResult:
     if int(os.environ.get("AGENT_OFFLOAD_DEPTH", "0")) >= 1:
         raise OffloadPolicyError("Nested offload invocation blocked (depth >= 1).")
@@ -1516,6 +1531,20 @@ def _run_offload_impl_body(
             _budget_res["id"] = budget_check["reservation_id"]
             _budget_res["path"] = bpath
         policy_warnings.extend(budget_check["warnings"])
+
+    import plugin_dispatch as _pd
+    try:
+        _rpc = _pd.try_run_stdio_rpc(
+            backend, prompt=prompt, scene_name=scene_spec.name, scene_access=scene_spec.access,
+            cwd=work_dir, allow_external=allow_external, model=model, thinking=thinking,
+            timeout=timeout, remote_session_id=remote_session_id, resume_payload=resume_payload,
+            on_progress=on_progress, cancel_event=cancel_event,
+            base_warnings=policy_warnings + list(extra_warnings or []),
+        )
+    except ValueError as exc:
+        raise OffloadPolicyError(str(exc)) from exc
+    if _rpc is not None:
+        return OffloadResult(**_rpc)
 
     try:
         backend_info = resolve_backend(_normalize_explicit_backend(backend) or scene_spec.preferred_backend)
@@ -2905,38 +2934,9 @@ def _run_smoke_probe(backend_name: str, model: str | None, timeout: int = 25) ->
     )
 
 
-def run_setup(
-    *,
-    write: bool = False,
-    smoke: bool = False,
-    default_backend: str | None = None,
-    bind: list[str] | None = None,
-    timeout: int = 8,
-    smoke_timeout: int = 25,
-    brain_model: str | None = None,
-    worker_pool: list[str] | None = None,
-    fast_pool: list[str] | None = None,
-    review_pool: list[str] | None = None,
-    brain_billing: str | None = None,
-    worker_billing: str | None = None,
-    probe: bool = False,
-    probe_timeout: float = 2.0,
-) -> dict[str, Any]:
+def run_setup(**kwargs: Any) -> dict[str, Any]:
     return _setup_wizard.run_setup(
-        write=write,
-        smoke=smoke,
-        default_backend=default_backend,
-        bind=bind,
-        timeout=timeout,
-        smoke_timeout=smoke_timeout,
-        brain_model=brain_model,
-        worker_pool=worker_pool,
-        fast_pool=fast_pool,
-        review_pool=review_pool,
-        brain_billing=brain_billing,
-        worker_billing=worker_billing,
-        probe=probe,
-        probe_timeout=probe_timeout,
+        **kwargs,
         scan_all_backends_fn=scan_all_backends,
         smoke_probe_fn=_run_smoke_probe,
         load_user_config_fn=load_user_config,

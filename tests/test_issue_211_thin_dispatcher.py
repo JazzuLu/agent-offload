@@ -175,7 +175,7 @@ class TestThinTransportDispatcher(unittest.TestCase):
                 backends.resolve_transport_dispatch(raw)
             self.assertIn("[CONFIG_ERROR]", str(ctx.exception), raw)
 
-    def test_installed_stdio_rpc_connector_is_refused(self) -> None:
+    def test_installed_stdio_rpc_connector_is_resolved(self) -> None:
         plugin_id = "official/rpc-bridge"
         with tempfile.TemporaryDirectory() as td:
             config_dir = pathlib.Path(td)
@@ -205,12 +205,10 @@ class TestThinTransportDispatcher(unittest.TestCase):
             self.assertEqual(resolved.get("kind"), "external")
             self.assertEqual(resolved.get("plugin_id"), plugin_id)
             self.assertEqual(resolved.get("transport_type"), "stdio-rpc")
-            with self.assertRaises(ValueError) as ctx:
-                backends.resolve_transport_dispatch(raw, config_dir=config_dir)
-            message = str(ctx.exception)
-            self.assertIn("[CONFIG_ERROR]", message)
-            self.assertIn("stdio-rpc", message)
-            self.assertIn(plugin_id, message)
+            dispatched = backends.resolve_transport_dispatch(raw, config_dir=config_dir)
+            self.assertEqual(dispatched.get("kind"), "external")
+            self.assertEqual(dispatched.get("plugin_id"), plugin_id)
+            self.assertEqual(dispatched.get("transport_type"), "stdio-rpc")
 
     def test_tampered_lockfile_escape_and_sha_mismatch_fail_closed(self) -> None:
         plugin_id = "official/rpc-bridge"

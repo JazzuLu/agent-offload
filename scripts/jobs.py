@@ -895,6 +895,11 @@ def execute_job(job_id: str) -> dict[str, Any]:
         kwargs["on_progress"] = _on_progress
         kwargs["_capture_stream"] = stream_chunks
         kwargs["cancel_event"] = cancel_event
+        if record.get("remote_session_id"):
+            kwargs["remote_session_id"] = record.get("remote_session_id")
+        req_resume = request.get("resume_payload") or record.get("resume_payload")
+        if req_resume:
+            kwargs["resume_payload"] = req_resume
         try:
             result = run_offload(**kwargs)
         except (_JobCancelled, OffloadCancelledError) as exc:
@@ -944,6 +949,17 @@ def execute_job(job_id: str) -> dict[str, Any]:
             return _update_job(path, _mark_exc)
 
         payload = _result_payload(result)
+        res_input_req = getattr(result, "input_request", None)
+        if isinstance(res_input_req, dict) and _classify_status(result) == "needs_input":
+            return job_store.record_needs_input(
+                job_id,
+                input_request=res_input_req,
+                remote_session_id=getattr(result, "remote_session_id", None),
+                checkpoint_token=getattr(result, "checkpoint_token", None),
+                partial_text=result.text or None,
+                result=payload,
+                error=result.error,
+            )
 
         def _mark_done(current: dict[str, Any]) -> None:
             if current.get("status") == "stopped":
