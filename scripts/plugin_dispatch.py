@@ -336,3 +336,92 @@ def try_run_stdio_rpc(
         "checkpoint_token": out.get("checkpoint_token"),
         "remote_session_id": out.get("remote_session_id"),
     }
+
+
+def _scrub_secret_values(text: str, fields: dict[str, str], extra: list[str] | None = None) -> str:
+    out = text
+    secrets_to_scrub = list(fields.values()) + list(extra or [])
+    for val in secrets_to_scrub:
+        if isinstance(val, str) and val:
+            out = out.replace(val, "[REDACTED]")
+    return out
+
+
+def configure_plugin_auth(
+    backend_name: str,
+    *,
+    fields: dict[str, str],
+    checkpoint_token: str | None = None,
+    allowed_fields: list[str] | tuple[str, ...] | set[str] | None = None,
+    config_dir: str | pathlib.Path | None = None,
+    state_dir: pathlib.Path | None = None,
+    timeout_sec: float = 15.0,
+    ao_version: str = "3.4.2",
+) -> dict[str, Any]:
+    """Pipe user-submitted credentials directly to ``plugin/configure_auth`` over child stdin.
+
+    Secrets are never injected into ``os.environ``, job JSON, or audit logs; any accidental
+    echo in error messages is scrubbed before returning.
+    """
+    target = resolve_stdio_rpc_target(backend_name, config_dir=config_dir)
+    if target is None:
+        raise ValueError(f"[CONFIG_ERROR] Backend {backend_name!r} is not an installed stdio-rpc plugin.")
+    if not isinstance(fields, dict) or not fields:
+        raise ValueError("[CONFIG_ERROR] configure_plugin_auth requires non-empty fields.")
+
+    clean_fields: dict[str, str] = {}
+    allow_set = {str(k).strip() for k in allowed_fields} if allowed_fields is not None else None
+    for k, v in fields.items():
+        key = str(k or "").strip()
+        if not key:
+            continue
+        if allow_set is not None and key not in allow_set:
+            raise ValueError(f"[CONFIG_ERROR] Field {key!r} is not allowed for plugin {target['plugin_id']!r}.")
+        clean_fields[key] = str(v if v is not None else "")
+    if not clean_fields:
+        raise ValueError("[CONFIG_ERROR] No valid fields supplied to configure_plugin_auth.")
+
+    manifest = target["manifest"]
+    transport = manifest.get("transport") if isinstance(manifest.get("transport"), dict) else {}
+    command = transport.get("command")
+    if not isinstance(command, list) or not command:
+        raise ValueError(f"[CONFIG_ERROR] Plugin {target['plugin_id']!r} missing transport.command.")
+
+    data_dir = _plugin_data_dir(target["plugin_id"], state_dir=state_dir)
+    params: dict[str, Any] = {"fields": clean_fields}
+    if checkpoint_token:
+        params["checkpoint_token"] = str(checkpoint_token)
+
+    try:
+        outcome = plugin_rpc.invoke_plugin_rpc(
+            plugin_id=str(target["plugin_id"]),
+            plugin_root=target["install_path"],
+            expected_tree_sha256=str(target["tree_sha256"]),
+            command=[str(c) for c in command],
+            plugin_data_dir=data_dir,
+            method="plugin/configure_auth",
+            params=params,
+            ao_version=ao_version,
+            allowed_env_keys=[],
+            state_dir=state_dir or job_store.STATE_DIR,
+            total_timeout_sec=max(3.0, min(float(timeout_sec), 30.0)),
+            record_breaker=False,
+        )
+    except plugin_rpc.PluginRpcError as exc:
+        scrubbed = _scrub_secret_values(
+            str(exc), clean_fields, extra=[str(checkpoint_token)] if checkpoint_token else None
+        )
+        raise ValueError(scrubbed) from None
+
+    res = outcome.result if isinstance(outcome.result, dict) else {}
+    ok = bool(res.get("ok", True))
+    msg = _scrub_secret_values(
+        str(res.get("message") or ""), clean_fields, extra=[str(checkpoint_token)] if checkpoint_token else None
+    )
+    configured = [str(k) for k in (res.get("configured_keys") or list(clean_fields.keys()))]
+    return {
+        "ok": ok,
+        "plugin_id": target["plugin_id"],
+        "configured_keys": configured,
+        "message": msg,
+    }

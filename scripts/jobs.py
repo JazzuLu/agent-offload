@@ -430,7 +430,7 @@ def resume_job(
                 "remote_session_id": remote_sid,
                 "checkpoint_token": orig_token,
                 "input_request": input_request,
-                "user_input": (user_input or "").strip(),
+                "user_input": (user_input or "").strip() if kind == "clarification" else "",
                 "confirmed": bool(confirmed),
                 "caller": caller,
                 "kind": kind,
@@ -951,7 +951,7 @@ def execute_job(job_id: str) -> dict[str, Any]:
         payload = _result_payload(result)
         res_input_req = getattr(result, "input_request", None)
         if isinstance(res_input_req, dict) and _classify_status(result) == "needs_input":
-            return job_store.record_needs_input(
+            rec = job_store.record_needs_input(
                 job_id,
                 input_request=res_input_req,
                 remote_session_id=getattr(result, "remote_session_id", None),
@@ -960,6 +960,13 @@ def execute_job(job_id: str) -> dict[str, Any]:
                 result=payload,
                 error=result.error,
             )
+            if rec.get("status") == "needs_input":
+                try:
+                    import away_notify as _away_notify
+                    _away_notify.notify_job_event("needs_input", rec)
+                except Exception:
+                    pass
+            return rec
 
         def _mark_done(current: dict[str, Any]) -> None:
             if current.get("status") == "stopped":
@@ -980,7 +987,15 @@ def execute_job(job_id: str) -> dict[str, Any]:
             current["trace_path"] = result.trace_path
             current["partial_text"] = result.text if result.partial else None
 
-        return _update_job(path, _mark_done)
+        done_rec = _update_job(path, _mark_done)
+        done_status = str(done_rec.get("status") or "")
+        if done_status in ("completed", "failed", "needs_input"):
+            try:
+                import away_notify as _away_notify
+                _away_notify.notify_job_event(done_status, done_rec)
+            except Exception:
+                pass
+        return done_rec
     finally:
         cancel_event.set()
         try:

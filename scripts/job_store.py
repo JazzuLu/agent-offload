@@ -15,6 +15,7 @@ import ipaddress
 import json
 import os
 import pathlib
+import re
 import secrets
 import threading
 import time
@@ -41,8 +42,9 @@ MAX_PARTIAL_CHARS = 8000
 
 # Linked-resume flow (#213): kinds a needs_input checkpoint may carry, and the
 # subset that MUST be confirmed by a human in an interactive TTY (never MCP).
-INPUT_REQUEST_KINDS = ("clarification", "auth_login", "captcha", "approval")
-HUMAN_APPROVAL_KINDS = frozenset({"approval", "auth_login", "captcha"})
+INPUT_REQUEST_KINDS = ("clarification", "auth_login", "captcha", "approval", "secret_form")
+HUMAN_APPROVAL_KINDS = frozenset({"approval", "auth_login", "captcha", "secret_form"})
+_SECRET_FIELD_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
 
 
 def _extract_allowlist_host(pattern: str) -> str:
@@ -174,6 +176,33 @@ def normalize_input_request(
     else:
         norm["action_url"] = action_url
         norm["action_url_blocked"] = bool(raw.get("action_url_blocked"))
+
+    raw_fields = raw.get("secret_fields")
+    if isinstance(raw_fields, list):
+        norm_fields: list[dict[str, Any]] = []
+        seen_names: set[str] = set()
+        for item in raw_fields[:16]:
+            if not isinstance(item, dict):
+                continue
+            fname = str(item.get("name") or "").strip()
+            if not fname or not _SECRET_FIELD_NAME_RE.match(fname) or fname in seen_names:
+                continue
+            seen_names.add(fname)
+            label = str(item.get("label") or fname).strip()[:120]
+            hint = str(item.get("hint") or "").strip()[:240]
+            f_entry: dict[str, Any] = {
+                "name": fname,
+                "label": label,
+                "secret": bool(item.get("secret", True)),
+                "required": bool(item.get("required", True)),
+            }
+            if hint:
+                f_entry["hint"] = hint
+            norm_fields.append(f_entry)
+        if norm_fields:
+            norm["secret_fields"] = norm_fields
+    if kind == "secret_form" and not norm.get("secret_fields"):
+        return None
     return norm
 
 
@@ -211,15 +240,13 @@ def ensure_private_dir(path: pathlib.Path) -> None:
 
 
 def atomic_write_json(path: pathlib.Path, data: dict[str, Any]) -> None:
-    """Atomic JSON write via retry-backoff ``platform_io.atomic_replace`` (Windows AV safe)."""
-    ensure_private_dir(path.parent)
-    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
-    try:
-        os.chmod(tmp, 0o600)
-    except OSError:
-        pass
-    platform_io.atomic_replace(tmp, path)
+    """Atomic JSON write with owner-only POSIX 0600 & Windows AV retry-backoff (zero subprocess)."""
+    platform_io.write_private_text(
+        path,
+        json.dumps(data, ensure_ascii=False, indent=2),
+        fail_closed=False,
+        restrict_acl=False,
+    )
 
 
 def now_iso() -> str:
