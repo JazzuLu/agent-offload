@@ -1,6 +1,6 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "6bd5656177b735155d26cade954c9cc6ec43d913ac6cf14076f7dae3d549e253",
+  "archive_sha256": "b518b991a1af1fe8e97593c2116cdd02b059d7a7faca01cfdf52334892479410",
   "auth_migration": {
     "from": "meta_model_api_key",
     "to": "muse_gadget_link_and_bridge"
@@ -18,7 +18,7 @@
     "multi_turn_session",
     "quota_hint"
   ],
-  "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
+  "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
   "compatibility": {
     "min_ao_version": "2.1.0",
     "os": [
@@ -33,7 +33,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-muse-0.2.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-muse-0.2.0.tar.gz",
   "id": "official/muse",
   "kind": "connector",
   "license": "MIT",
@@ -67,7 +67,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/muse%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
-  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/muse",
@@ -92,7 +92,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "2f8bb3b47faea06e2c00fdf0113f2938e346bb3fcce2188a5f1189c2a517571e",
+  "tree_sha256": "4fb3ac4b9fdc220f3238c9f8fc320830c750402e4eae5f6e4631e607a499493a",
   "trust": {
     "integration_mode": "local-authorized-bridge",
     "permissions": {
@@ -119,7 +119,9 @@
       ],
       "network": [
         "api.muse.ai",
-        "hatch.metaaivm.com"
+        "hatch.metaaivm.com",
+        "gadgets.muse.ai",
+        "muse.ai"
       ]
     },
     "quota_isolation": "independent_consumer",

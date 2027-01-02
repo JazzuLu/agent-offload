@@ -3,20 +3,21 @@
   "counts": {
     "by_kind": {
       "connector": 14,
+      "diagnostic": 1,
       "host": 4,
       "pack": 3,
       "role": 12
     },
     "by_origin": {
       "builtin": 23,
-      "official": 10
+      "official": 11
     },
     "by_status": {
-      "preview": 10,
+      "preview": 11,
       "stable": 23
     },
     "featured_series": 3,
-    "total": 33
+    "total": 34
   },
   "featured_series": [
     "builtin/pack-research-writing",
@@ -1919,7 +1920,7 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "e94f27013085c7cd3b12676c5ad301d0e6dae679cbc29ad79f236b0361a834d3",
+      "archive_sha256": "ea68e4a3fbb3de517710a8b6a572ad61d29b08b83ae78637963d8d64f70d6715",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
@@ -1929,7 +1930,7 @@
         "attachments",
         "quota_hint"
       ],
-      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+      "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -1944,7 +1945,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-gemini-app-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-gemini-app-0.1.0.tar.gz",
       "encoded_id": "official~gemini-app",
       "id": "official/gemini-app",
       "kind": "connector",
@@ -1979,7 +1980,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/gemini-app%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/gemini-app",
@@ -2004,7 +2005,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "0444503982b5ab3cb21d5ec6654628409ae26498477550778533e06b76d7e231",
+      "tree_sha256": "a3468ce159fb57d45d971fbd32658bd2cea4c3b5f6588ab7d669cc70b5ca1e17",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {
@@ -2017,7 +2018,8 @@
             "plugin_data_dir_only"
           ],
           "network": [
-            "generativelanguage.googleapis.com"
+            "generativelanguage.googleapis.com",
+            "aistudio.google.com"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2030,7 +2032,7 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "b0c3afc3b75ac253c377e57e79850d58eec31e8c1385d90f44aebe68b7c5c583",
+      "archive_sha256": "cc9ed52b71f5359923af679242f5284f8e995e91b17d2fecd7636d9ff52b6ea9",
       "auth_migration": {
         "from": "xai_api_key",
         "to": "cursor_pkce_cloud_rpc"
@@ -2049,7 +2051,7 @@
         "attachments",
         "quota_hint"
       ],
-      "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
+      "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -2064,7 +2066,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-grok-bot-0.2.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-grok-bot-0.2.0.tar.gz",
       "encoded_id": "official~grok-bot",
       "id": "official/grok-bot",
       "kind": "connector",
@@ -2099,7 +2101,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/grok-bot",
@@ -2125,7 +2127,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "307da649b9ed16916203559f3bb719eb4f48a67c268aa9242019c72dc9f7d18a",
+      "tree_sha256": "eb9f3734ab6f13964592736e65407cc3620fb9bec783d02ae759516cfc59277e",
       "trust": {
         "integration_mode": "local-authorized-bridge",
         "permissions": {
@@ -2275,8 +2277,108 @@
       "version": "0.1.0"
     },
     {
+      "api_version": "2.1",
+      "archive_sha256": "641aedd61b274720c9e593dd5154a778ad50ac736a38995d1860f40cfa4af8d9",
+      "billing_hint": "local-free",
+      "capabilities": [
+        "self_baseline_jsd",
+        "sidechannel_probe",
+        "deterministic_iq_canary",
+        "group_mixture_aware"
+      ],
+      "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
+      "compatibility": {
+        "min_ao_version": "3.5.0",
+        "os": [
+          "macos",
+          "linux",
+          "windows"
+        ],
+        "runtimes": [
+          {
+            "min_version": "3.10.0",
+            "name": "python3"
+          }
+        ]
+      },
+      "default_install": true,
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-model-fingerprint-0.1.0.tar.gz",
+      "encoded_id": "official~model-fingerprint",
+      "id": "official/model-fingerprint",
+      "kind": "diagnostic",
+      "license": "MIT",
+      "links": {
+        "docs": "https://agentoffload.dev/plugins/official-model-fingerprint/",
+        "homepage": "https://github.com/JazzuLu/agent-offload-plugins/tree/main/plugins/model-fingerprint"
+      },
+      "name": {
+        "en": "Model Fingerprint & Degradation Detector",
+        "zh": "模型指纹与降智检测"
+      },
+      "origin": "official",
+      "provides": [
+        "diagnostic.fingerprint"
+      ],
+      "ratings": {
+        "average": null,
+        "breakdown": {
+          "quota_value": null,
+          "reliability": null,
+          "setup_ease": null
+        },
+        "compat_votes": {
+          "broken": 0,
+          "for_ao_version": null,
+          "works": 0
+        },
+        "count": 0,
+        "provider": "none",
+        "ratings_ref": null,
+        "schema_version": 1
+      },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
+      "removable": true,
+      "schema_version": 1,
+      "source_repo": "JazzuLu/agent-offload-plugins",
+      "source_subdir": "plugins/model-fingerprint",
+      "status": "preview",
+      "subtype": "fingerprint",
+      "summary": {
+        "en": "Keyless, deterministic local fingerprint & degradation oracle combining single-token JSD self-baseline drift, API side-channel checks, and randomized-seed IQ canaries.",
+        "zh": "零密钥、本地确定性模型指纹与降智检测探针：融合单 Token JSD 自基线漂移、接口旁路信号与随机种子 IQ 金丝雀。"
+      },
+      "tags": [
+        "model-fingerprint"
+      ],
+      "transport": {
+        "command": [
+          "python3",
+          "server.py"
+        ],
+        "protocol_version": "2.1",
+        "type": "stdio-rpc"
+      },
+      "tree_sha256": "22447d3d509e06f29a6489c406056e5e174d324f1df1b9b98e60b15429b03889",
+      "trust": {
+        "integration_mode": "official-api",
+        "permissions": {
+          "env": [],
+          "filesystem": [
+            "plugin_data_dir_only"
+          ],
+          "network": []
+        },
+        "quota_isolation": "local",
+        "writes_workspace": false
+      },
+      "trust_tier": "read",
+      "url_slug": "official-model-fingerprint",
+      "verification": "official",
+      "version": "0.1.0"
+    },
+    {
       "api_version": "2.0",
-      "archive_sha256": "6bd5656177b735155d26cade954c9cc6ec43d913ac6cf14076f7dae3d549e253",
+      "archive_sha256": "b518b991a1af1fe8e97593c2116cdd02b059d7a7faca01cfdf52334892479410",
       "auth_migration": {
         "from": "meta_model_api_key",
         "to": "muse_gadget_link_and_bridge"
@@ -2294,7 +2396,7 @@
         "multi_turn_session",
         "quota_hint"
       ],
-      "commit_sha": "b9e080f6e14367e4b44f65ded0004e6169a42a96",
+      "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -2309,7 +2411,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.5.0/ao-plugin-muse-0.2.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-muse-0.2.0.tar.gz",
       "encoded_id": "official~muse",
       "id": "official/muse",
       "kind": "connector",
@@ -2344,7 +2446,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/muse%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.5.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/muse",
@@ -2369,7 +2471,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "2f8bb3b47faea06e2c00fdf0113f2938e346bb3fcce2188a5f1189c2a517571e",
+      "tree_sha256": "4fb3ac4b9fdc220f3238c9f8fc320830c750402e4eae5f6e4631e607a499493a",
       "trust": {
         "integration_mode": "local-authorized-bridge",
         "permissions": {
@@ -2396,7 +2498,9 @@
           ],
           "network": [
             "api.muse.ai",
-            "hatch.metaaivm.com"
+            "hatch.metaaivm.com",
+            "gadgets.muse.ai",
+            "muse.ai"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2863,14 +2967,14 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "aa5958973aeff6c918477a0510029b35027074e944af0347324a17b262a48dc1",
+      "archive_sha256": "1fd1d7eea5b5879bf95bae0746df7c88b990176bb2d618ca654a6ed214bf06e7",
       "billing_hint": "api",
       "capabilities": [
         "web_research",
         "needs_input_resume",
         "quota_hint"
       ],
-      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
+      "commit_sha": "aaba7fcc835805b159518633e9781ced2205c4bd",
       "compatibility": {
         "min_ao_version": "2.1.0",
         "os": [
@@ -2885,7 +2989,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-websearch-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.6.0/ao-plugin-websearch-0.1.0.tar.gz",
       "encoded_id": "official~websearch",
       "id": "official/websearch",
       "kind": "connector",
@@ -2920,7 +3024,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
-      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.6.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/websearch",
@@ -2946,7 +3050,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "7b837da3cbc67f075765b3583839ccfedfa5fd015b8ce3ce8f0f986ce785f08f",
+      "tree_sha256": "3da2b0c1215fb563ffc5d2adbd4d7465b71fb6cd87e6370bfe1effb1f9696858",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {
@@ -2964,8 +3068,11 @@
           ],
           "network": [
             "api.tavily.com",
+            "app.tavily.com",
             "s.jina.ai",
-            "google.serper.dev"
+            "jina.ai",
+            "google.serper.dev",
+            "serper.dev"
           ]
         },
         "quota_isolation": "independent_consumer",
