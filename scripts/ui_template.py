@@ -3750,7 +3750,7 @@ function _buildNeedsInputPauseCard(job) {
           row.style.flexDirection = 'column';
           row.style.gap = '3px';
           row.appendChild(_el('span', 'pause-note', String(sf.label || sf.name) + (sf.required === false ? '' : ' *')));
-          const inp = document.createElement('input');
+          const inp = document.createElement("input");
           inp.type = sf.secret === false ? 'text' : 'password';
           inp.className = 'pause-secret-input';
           inp.autocomplete = 'off';
@@ -7724,7 +7724,7 @@ async function approveJobUi(jobId, btnEl) {
 
 async function submitJobSecretUi(jobId, btnEl) {
   if (!jobId) return;
-  const card = btnEl && btnEl.closest ? btnEl.closest('.pause-card') : null;
+  const card = btnEl && btnEl.closest ? btnEl.closest(".pause-card") : null;
   const inputs = card ? card.querySelectorAll('input.pause-secret-input') : [];
   const fields = {};
   inputs.forEach(function (inp) {
