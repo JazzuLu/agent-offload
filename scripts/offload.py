@@ -520,8 +520,23 @@ def _cli() -> int:
 
     pl_upd = pplg_sub.add_parser("update", help="Update one or all installed plugins")
     pl_upd.add_argument("plugin_id", nargs="?", default=None)
-    pl_upd.add_argument("--yes", "-y", action="store_true")
+    pl_upd.add_argument("--expected-sha256", dest="expected_sha256", default=None, help="Pin expected target tree SHA-256")
+    pl_upd.add_argument("--dry-run", action="store_true", help="Preview version/permission/breaking diff without installing")
+    pl_upd.add_argument("--yes", "-y", action="store_true", help="Approve privilege escalations and breaking updates")
     pl_upd.add_argument("--json", action="store_true")
+
+    pl_chk = pplg_sub.add_parser("check", help="Check installed plugins for available updates, permission diffs, and breaking flags")
+    pl_chk.add_argument("--refresh", action="store_true", help="Refresh remote registry cache before checking")
+    pl_chk.add_argument("--json", action="store_true")
+
+    pl_pin = pplg_sub.add_parser("pin", help="Pin or unpin an installed plugin version against batch/auto updates")
+    pl_pin.add_argument("plugin_id")
+    pl_pin.add_argument("--unpin", action="store_true", help="Remove version pin")
+    pl_pin.add_argument("--json", action="store_true")
+
+    pl_rb = pplg_sub.add_parser("rollback", help="Roll back an installed plugin to its previous verified code snapshot (auto-pins)")
+    pl_rb.add_argument("plugin_id")
+    pl_rb.add_argument("--json", action="store_true")
 
     pl_pre = pplg_sub.add_parser("preset", help="Apply a built-in role preset (essentials|minimal|all)")
     pl_pre.add_argument("preset_name", choices=["essentials", "minimal", "all"])
@@ -661,14 +676,84 @@ def _cli() -> int:
                     res = _pr.update_plugin(
                         args.plugin_id,
                         approve_escalation=bool(args.yes),
+                        allow_breaking=bool(args.yes),
                         refresh_remote=True,
+                        skip_dev=(args.plugin_id is None),
+                        skip_local_dir=(args.plugin_id is None),
+                        expected_tree_sha256=getattr(args, "expected_sha256", None),
+                        dry_run=bool(getattr(args, "dry_run", False)),
+                        custom_registries=custom_regs if isinstance(custom_regs, list) else None,
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    elif getattr(args, "dry_run", False):
+                        plan = res.get("dry_run_plan") or []
+                        if not plan:
+                            print("All installed plugins are up to date.")
+                        for item in plan:
+                            flags = []
+                            if item.get("breaking"):
+                                flags.append("BREAKING")
+                            if item.get("escalations"):
+                                flags.append(f"+perms({len(item['escalations'])})")
+                            tag = f" [{' '.join(flags)}]" if flags else " [safe]"
+                            print(f"  {item['id']}: {item['from_version']} -> {item['to_version']}{tag}")
+                    else:
+                        print(
+                            f"updated {len(res['updated'])} plugin(s), "
+                            f"{len(res.get('escalations_blocked') or [])} escalation-blocked, "
+                            f"{len(res.get('breaking_blocked') or [])} breaking-blocked, "
+                            f"{len(res['errors'])} error(s)"
+                        )
+                    return 0 if res["ok"] else 1
+                if act == "check":
+                    ucfg = load_user_config()
+                    custom_regs = ucfg.get("plugin_registries") if isinstance(ucfg, dict) else None
+                    res = _pr.check_plugin_updates(
+                        refresh_remote=bool(args.refresh),
                         custom_registries=custom_regs if isinstance(custom_regs, list) else None,
                     )
                     if args.json:
                         print(json.dumps(res, ensure_ascii=False, indent=2))
                     else:
-                        print(f"updated {len(res['updated'])} plugin(s), {len(res['errors'])} error(s)")
-                    return 0 if res["ok"] else 1
+                        print(
+                            f"Plugins: {res['updates_available']} update(s) available "
+                            f"({res['safe_updates']} safe, {res['review_required']} needs review)"
+                        )
+                        for it in res["items"]:
+                            if not it["update_available"] and not it["yanked_reason"]:
+                                continue
+                            tags = []
+                            if it["yanked_reason"]:
+                                tags.append(f"YANKED: {it['yanked_reason']}")
+                            if it["breaking"]:
+                                tags.append("BREAKING")
+                            if it["escalation_reasons"]:
+                                tags.append(f"+perms: {', '.join(it['escalation_reasons'])}")
+                            if it["pinned"]:
+                                tags.append("pinned")
+                            if not tags:
+                                tags.append("safe")
+                            print(f"  {it['id']}: {it['installed_version']} -> {it['latest_version']} [{' | '.join(tags)}]")
+                    return 0
+                if act == "pin":
+                    res = _pr.pin_plugin(args.plugin_id, pinned=not bool(args.unpin))
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        state_lbl = f"pinned at {res['pinned_version']}" if res["pinned"] else "unpinned"
+                        print(f"{res['id']}: {state_lbl}")
+                    return 0
+                if act == "rollback":
+                    res = _pr.rollback_plugin(args.plugin_id)
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        print(
+                            f"rolled back {res['id']}: {res['from_version']} -> {res['to_version']} "
+                            f"(code-only, auto-pinned)"
+                        )
+                    return 0
                 if act == "preset":
                     res = _pr.apply_preset(args.preset_name)
                     if args.json:
@@ -1139,6 +1224,10 @@ def _cli() -> int:
                 upd = _cli_update_status(consume_notice=True)
                 notice_line = _update_check.format_update_notice_line(upd, lang=lang) or None
                 print(format_show_report(args.cwd, lang=lang, update_notice_line=notice_line))
+                import plugin_registry as _pr
+                plg_line = _pr.cached_plugin_update_summary_line()
+                if plg_line:
+                    print(plg_line)
             return 0
         if args.cmd == "trust-repo":
             target_repo = args.path or os.getcwd()

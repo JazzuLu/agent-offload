@@ -1,13 +1,12 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "89bbc92e5d6e385f458cbbc3b4cc3a00d2c3155b769c72c5c5428a61498b9e41",
+  "archive_sha256": "ecf98eb1d25c862b4dd301ab17beb47898dc690c36fb359aebb1771d35c49074",
   "billing_hint": "local-free",
   "capabilities": [
     "code_read"
   ],
-  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -15,7 +14,7 @@
       "windows"
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-security-yagni-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-security-yagni-0.1.0.tar.gz",
   "id": "official/role-security-yagni",
   "kind": "role",
   "license": "MIT",
@@ -49,6 +48,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-security-yagni%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/role-security-yagni",
@@ -69,7 +69,7 @@
     "entry": "role.md",
     "type": "declarative-role"
   },
-  "tree_sha256": "031caea4eecf060ca7706901447644ad77febc215abad6bd7647b89c91a8463f",
+  "tree_sha256": "8cbbb7cabadfa67224e17de985187e99964bb3c084cbda4f099ce151868f82a6",
   "trust": {
     "integration_mode": "local-dev",
     "permissions": {

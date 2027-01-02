@@ -1,0 +1,125 @@
+name: Sync Official Plugins Registry
+
+on:
+  repository_dispatch:
+    types: [official-plugins-released]
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional agent-offload-plugins release tag (e.g. v0.4.0); empty = latest"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-official-plugins
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Sync official plugins from agent-offload-plugins release
+        id: sync
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ github.event.inputs.tag || github.event.client_payload.tag || '' }}
+        run: |
+          set -euo pipefail
+          if [ -n "$INPUT_TAG" ]; then
+            python3 scripts/sync_official_plugins.py --tag "$INPUT_TAG" --json-report /tmp/ao-sync-report.json
+          else
+            python3 scripts/sync_official_plugins.py --latest --json-report /tmp/ao-sync-report.json
+          fi
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          r = json.load(open("/tmp/ao-sync-report.json", encoding="utf-8"))
+          print(f"tag={r['tag']}")
+          print(f"has_changes={'true' if r['has_changes'] else 'false'}")
+          print(f"safe_auto_merge={'true' if r['safe_auto_merge'] else 'false'}")
+          print(f"changed_count={len(r['changed_plugins'])}")
+          PY
+
+      - name: Rebuild registry index, sync docs SSOT & run verification tests
+        if: steps.sync.outputs.has_changes == 'true'
+        run: |
+          python3 scripts/build_registry.py
+          python3 scripts/sync_docs_ssot.py
+          python3 scripts/build_registry.py --check
+          python3 scripts/sync_docs_ssot.py --check
+          python3 -m unittest tests/test_sync_official_plugins.py tests/test_plugin_registry.py tests/test_architecture.py -v
+
+      - name: Open or update sync PR
+        if: steps.sync.outputs.has_changes == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SYNC_TAG: ${{ steps.sync.outputs.tag }}
+          SAFE_AUTO_MERGE: ${{ steps.sync.outputs.safe_auto_merge }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "No effective git diff after rebuild."
+            exit 0
+          fi
+
+          BRANCH="chore/sync-official-plugins-${SYNC_TAG}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$BRANCH"
+          git add registry/ website/ docs/
+          git commit -m "chore(registry): sync official plugins from agent-offload-plugins ${SYNC_TAG}"
+          git push --force-with-lease origin "$BRANCH"
+
+          python3 - <<'PY' > /tmp/ao-sync-pr-body.md
+          import json
+          r = json.load(open("/tmp/ao-sync-report.json", encoding="utf-8"))
+          lines = [
+              f"Automated sync from `JazzuLu/agent-offload-plugins` release `{r['tag']}` (`{r['commit_sha'][:12]}`).",
+              "",
+              "### Updated official plugins",
+          ]
+          for item in r["changed_plugins"]:
+              fv = item.get("from_version") or "NEW"
+              lines.append(
+                  f"- `{item['id']}`: `{fv}` -> `{item['to_version']}` (`tree_sha256={item['tree_sha256'][:12]}...`)"
+              )
+          lines.append("")
+          if r["safe_auto_merge"]:
+              lines.append("### Risk gate: `safe_auto_merge = true`")
+              lines.append("No new plugins, no privilege escalation, no breaking/major/auth-migration flags, and no `yanked_security` entries.")
+          else:
+              lines.append("### Risk gate: `safe_auto_merge = false` (Manual Review Required)")
+              for reason in r["review_reasons"]:
+                  lines.append(f"- `{reason}`")
+          print("\n".join(lines))
+          PY
+
+          TITLE="chore(registry): sync official plugins (${SYNC_TAG})"
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json number -q '.[0].number // empty')
+          if [ -n "$EXISTING_PR" ]; then
+            gh pr edit "$EXISTING_PR" --title "$TITLE" --body-file /tmp/ao-sync-pr-body.md
+            PR_NUM="$EXISTING_PR"
+          else
+            PR_URL=$(gh pr create --base main --head "$BRANCH" --title "$TITLE" --body-file /tmp/ao-sync-pr-body.md)
+            PR_NUM="${PR_URL##*/}"
+          fi
+
+          if [ "$SAFE_AUTO_MERGE" = "true" ]; then
+            gh pr merge "$PR_NUM" --auto --squash || echo "Auto-merge not enabled on repository; PR ready for merge."
+          else
+            echo "PR #${PR_NUM} requires manual maintainer review (safe_auto_merge=false)."
+          fi

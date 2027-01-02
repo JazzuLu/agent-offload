@@ -1919,7 +1919,7 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "c3aa33435ad2db3a297b0727a68be2b01d8107ea378fb1bbcda2c4bcafe10140",
+      "archive_sha256": "e94f27013085c7cd3b12676c5ad301d0e6dae679cbc29ad79f236b0361a834d3",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
@@ -1929,9 +1929,8 @@
         "attachments",
         "quota_hint"
       ],
-      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -1945,7 +1944,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-gemini-app-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-gemini-app-0.1.0.tar.gz",
       "encoded_id": "official~gemini-app",
       "id": "official/gemini-app",
       "kind": "connector",
@@ -1980,6 +1979,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/gemini-app%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/gemini-app",
@@ -2004,7 +2004,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "b754d90cdbe8dc603c9f55bad564b8ef8448934adebca6ab2415c4759d749cc7",
+      "tree_sha256": "0444503982b5ab3cb21d5ec6654628409ae26498477550778533e06b76d7e231",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {
@@ -2030,8 +2030,17 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "b916e78846515c8a26edf3144f1bf63a3da08000cbbf80a3771355c4ec403989",
+      "archive_sha256": "7c35ca35ab6401474264f206993a5b8812414cff29dbb6422e0645e3a9a5ebed",
+      "auth_migration": {
+        "from": "xai_api_key",
+        "to": "cursor_pkce_cloud_rpc"
+      },
       "billing_hint": "subscription",
+      "breaking": true,
+      "breaking_notes": {
+        "en": "v0.2.0 replaces the legacy XAI_API_KEY endpoint with real Grok Bot (sand) Cloud Computer PKCE / Gateway / Routine Webhook transport. Run `grok-bot` login after upgrading.",
+        "zh": "v0.2.0 从旧版 XAI_API_KEY 接口切换为真正的 Grok Bot（云端电脑）PKCE / 网关 / Routine Webhook 传输，升级后需重新执行登录认证。"
+      },
       "capabilities": [
         "web_research",
         "async_jobs",
@@ -2040,9 +2049,8 @@
         "attachments",
         "quota_hint"
       ],
-      "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2056,7 +2064,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-grok-bot-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-grok-bot-0.2.0.tar.gz",
       "encoded_id": "official~grok-bot",
       "id": "official/grok-bot",
       "kind": "connector",
@@ -2067,8 +2075,8 @@
         "issue": "https://github.com/JazzuLu/agent-offload/issues/215"
       },
       "name": {
-        "en": "Grok Bot Deep Research",
-        "zh": "Grok Bot 深度调研"
+        "en": "Grok Bot (Cloud Computer Agent)",
+        "zh": "Grok Bot（云端电脑自治队友）"
       },
       "origin": "official",
       "provides": [
@@ -2091,14 +2099,15 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/grok-bot%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/grok-bot",
       "status": "preview",
       "subtype": "personal-agent",
       "summary": {
-        "en": "Dispatch async web/X deep research on your Grok Bot quota and return an injection-safe handoff capsule straight to your Brain.",
-        "zh": "调用你的 Grok Bot 额度执行异步网页/X 深度调研，将隔离胶囊直接回流给 Brain 写稿。"
+        "en": "Dispatch tasks to real Grok Bot (sand) 24/7 cloud-computer teammates via isolated browser PKCE Cloud RPC, sand-host HTTP Gateway, or Official Routine Webhooks with independent weekly quota reporting.",
+        "zh": "通过独立浏览器 PKCE 云端协议、sand-host 网关或官方 Routine Webhook 调度真正的 Grok Bot（云端电脑自治队友），并上报独立周额度。"
       },
       "tags": [
         "grok-bot",
@@ -2116,20 +2125,36 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "48ba2c1728e9f28e09117404be6a7a9f9f78644f3fff993eac7cf5d1585531f1",
+      "tree_sha256": "6edfd0e0d8f47e88124a09eb219a2cc9a7358c9c64f2f1d038ba43b743ab5e6a",
       "trust": {
-        "integration_mode": "official-api",
+        "integration_mode": "local-authorized-bridge",
         "permissions": {
           "env": [
-            "XAI_API_KEY",
-            "GROK_BOT_API_BASE",
-            "GROK_BOT_MODEL"
+            "GROK_BOT_MODE",
+            "GROK_BOT_ACCESS_TOKEN",
+            "GROK_BOT_REFRESH_TOKEN",
+            "GROK_BOT_TEAM_ID",
+            "GROK_BOT_DEFAULT_ID",
+            "GROK_BOT_API_ORIGIN",
+            "GROK_BOT_CLIENT_VERSION",
+            "GROK_BOT_WAKE_SANDBOX",
+            "GROK_BOT_STALE_TIMEOUT_S",
+            "GROKBOT_GATEWAY_URL",
+            "SAND_GATEWAY_TOKEN",
+            "GROK_BOT_WEBHOOK_URL",
+            "GROK_BOT_WEBHOOK_KEY",
+            "GROK_BOT_BRIDGE_URL",
+            "GROK_BOT_BRIDGE_KEY",
+            "HTTPS_PROXY",
+            "HTTP_PROXY",
+            "NO_PROXY"
           ],
           "filesystem": [
             "plugin_data_dir_only"
           ],
           "network": [
-            "api.x.ai"
+            "api2.cursor.sh",
+            "cursor.com"
           ]
         },
         "quota_isolation": "independent_consumer",
@@ -2138,20 +2163,19 @@
       "trust_tier": "external",
       "url_slug": "official-grok-bot",
       "verification": "official",
-      "version": "0.1.0"
+      "version": "0.2.0"
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "18a6ed9411dba23971cc63d8319303c246dded3b7f5dd0364e617bfd79085f73",
+      "archive_sha256": "896db519e75cbd726e3abe465b966a1688fc1cda0bb1bb00f7abf8e8f42e1470",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
         "gateway_pools",
         "async_jobs"
       ],
-      "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2165,7 +2189,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-magpie-bridge-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-magpie-bridge-0.1.0.tar.gz",
       "encoded_id": "official~magpie-bridge",
       "id": "official/magpie-bridge",
       "kind": "connector",
@@ -2200,6 +2224,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/magpie-bridge%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/magpie-bridge",
@@ -2224,7 +2249,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "28f1e6e050e7ef6c6a223f2240630647cb28d8b118326d7a9eae7e5343af1751",
+      "tree_sha256": "fa652031e9bd2a4535d9ce91f28a07336581c8ae8320090995f943ec803bbf3a",
       "trust": {
         "integration_mode": "local-authorized-bridge",
         "permissions": {
@@ -2251,7 +2276,7 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "3037ff5a816899f7fce65d3cf21df8e368d60cb88e892d0ff33e3fff7873ca0a",
+      "archive_sha256": "5f8d7341fa672cb0c1b3207539390d853f25be8727ba93e4a9dd59515f363289",
       "billing_hint": "free-quota",
       "capabilities": [
         "web_research",
@@ -2260,9 +2285,8 @@
         "multi_turn_session",
         "quota_hint"
       ],
-      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2276,7 +2300,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-muse-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-muse-0.1.0.tar.gz",
       "encoded_id": "official~muse",
       "id": "official/muse",
       "kind": "connector",
@@ -2311,6 +2335,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/muse%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/muse",
@@ -2335,7 +2360,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "46e8b6622e3e80e8ca3af7aceb8fc2efa5e1550fa3a45c6b3ac97fe8443f1281",
+      "tree_sha256": "e11c0f9b9ba3a5b989e9062ac6972acfbd948a80d5a05826ca57d958cf3d01fa",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {
@@ -2361,24 +2386,22 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "db6486ce5048be2c545756abc11c3d5ac7979ccec737ab079a6d1b17fa6115d1",
+      "archive_sha256": "3e1d4d18912cb4019222e017f85dab052a13407eb9d7b87821293aa01430d295",
       "billing_hint": "free-quota",
       "capabilities": [
         "curated_series",
         "web_research"
       ],
-      "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
           "linux",
           "windows"
-        ],
-        "runtimes": []
+        ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-pack-free-quota-personal-agents-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-pack-free-quota-personal-agents-0.1.0.tar.gz",
       "encoded_id": "official~pack-free-quota-personal-agents",
       "id": "official/pack-free-quota-personal-agents",
       "kind": "pack",
@@ -2413,6 +2436,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/pack-free-quota-personal-agents%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/pack-free-quota-personal-agents",
@@ -2438,7 +2462,7 @@
         ],
         "type": "declarative-pack"
       },
-      "tree_sha256": "8b4a7419bf444af0e8194afcf44487a3f02120fb89e67feb7a704c12a0482c39",
+      "tree_sha256": "75ffdf712e917b330c4a7a618884be4cdb038fea4db536dfb963995289ab9ca9",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {
@@ -2456,14 +2480,13 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "c2bb01ea15c5993b3fd2bdf4db651128093fdf3e71d64a3abbbf4f58458af46a",
+      "archive_sha256": "39bbcbeb1ba75f05bbe123437a753ab1265c572e9d38c946398a90e2df6b1c3c",
       "billing_hint": "local-free",
       "capabilities": [
         "code_read"
       ],
-      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2471,7 +2494,7 @@
           "windows"
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-deep-research-desk-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-deep-research-desk-0.1.0.tar.gz",
       "encoded_id": "official~role-deep-research-desk",
       "id": "official/role-deep-research-desk",
       "kind": "role",
@@ -2506,6 +2529,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-deep-research-desk%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/role-deep-research-desk",
@@ -2526,7 +2550,7 @@
         "entry": "role.md",
         "type": "declarative-role"
       },
-      "tree_sha256": "67bd7e7d9de36bc946c07980fa6fe6cc468563be8ff9db3ff0b4e98d473a7fcd",
+      "tree_sha256": "7bae921568838de76c90b2ac3bd3141be7fc24cde3477d819cbfafff22db6d5e",
       "trust": {
         "integration_mode": "local-dev",
         "permissions": {
@@ -2546,14 +2570,13 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "f0e8339ff84f22eb164ef86194c39d5ef21256fc106cafc2906a0b9a8f54d032",
+      "archive_sha256": "b6c158249cbb5781b4c782919021d7fd1d29f782695373098161d048b76fe3f0",
       "billing_hint": "local-free",
       "capabilities": [
         "code_read"
       ],
-      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2561,7 +2584,7 @@
           "windows"
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
       "encoded_id": "official~role-dx-advocate",
       "id": "official/role-dx-advocate",
       "kind": "role",
@@ -2596,13 +2619,14 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-dx-advocate%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/role-dx-advocate",
       "status": "preview",
       "subtype": "reviewer",
       "summary": {
-        "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, and zero-surprise defaults.",
+        "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, docs parity, and zero-surprise defaults.",
         "zh": "专注 CLI 易用性、可操作报错提示、文档一致性和零意外默认行为的只读专家审查角色。"
       },
       "tags": [
@@ -2616,7 +2640,7 @@
         "entry": "role.md",
         "type": "declarative-role"
       },
-      "tree_sha256": "cc75aec62192ec052aae49d3301d1f19fce37da4c0dd0984f6144e12296aef22",
+      "tree_sha256": "3bf986bb1bd88fa0ee8ff1626a4e9153ed8f438fe7b52fa307434535c19c1068",
       "trust": {
         "integration_mode": "local-dev",
         "permissions": {
@@ -2636,14 +2660,13 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "0f36c330e56fd8121fd079f1bab5b992bac993afe67585c92d13941136ad71f8",
+      "archive_sha256": "c938def3c3ed5cffc77f46f042fbce8bf8d0afcbc84c659443e9c0c68ba52312",
       "billing_hint": "local-free",
       "capabilities": [
         "code_read"
       ],
-      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2651,7 +2674,7 @@
           "windows"
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-python-core-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-python-core-0.1.0.tar.gz",
       "encoded_id": "official~role-python-core",
       "id": "official/role-python-core",
       "kind": "role",
@@ -2686,6 +2709,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-python-core%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/role-python-core",
@@ -2706,7 +2730,7 @@
         "entry": "role.md",
         "type": "declarative-role"
       },
-      "tree_sha256": "d98974483602bf4eb0894d19d8a3e3c3d92c885add3370e64e9157aac3aa858d",
+      "tree_sha256": "dbe82f7d4a60e2dca34f93895f5be39bc122643a0a9b3cc51401f7b71e20422e",
       "trust": {
         "integration_mode": "local-dev",
         "permissions": {
@@ -2726,14 +2750,13 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "89bbc92e5d6e385f458cbbc3b4cc3a00d2c3155b769c72c5c5428a61498b9e41",
+      "archive_sha256": "ecf98eb1d25c862b4dd301ab17beb47898dc690c36fb359aebb1771d35c49074",
       "billing_hint": "local-free",
       "capabilities": [
         "code_read"
       ],
-      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2741,7 +2764,7 @@
           "windows"
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-security-yagni-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-security-yagni-0.1.0.tar.gz",
       "encoded_id": "official~role-security-yagni",
       "id": "official/role-security-yagni",
       "kind": "role",
@@ -2776,6 +2799,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-security-yagni%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/role-security-yagni",
@@ -2796,7 +2820,7 @@
         "entry": "role.md",
         "type": "declarative-role"
       },
-      "tree_sha256": "031caea4eecf060ca7706901447644ad77febc215abad6bd7647b89c91a8463f",
+      "tree_sha256": "8cbbb7cabadfa67224e17de985187e99964bb3c084cbda4f099ce151868f82a6",
       "trust": {
         "integration_mode": "local-dev",
         "permissions": {
@@ -2816,16 +2840,15 @@
     },
     {
       "api_version": "2.0",
-      "archive_sha256": "f9cba85b5b204dd20d14326b4e75c3123da74d57e124e4414a63e13c861f78b3",
+      "archive_sha256": "aa5958973aeff6c918477a0510029b35027074e944af0347324a17b262a48dc1",
       "billing_hint": "api",
       "capabilities": [
         "web_research",
         "needs_input_resume",
         "quota_hint"
       ],
-      "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+      "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
       "compatibility": {
-        "max_ao_version": null,
         "min_ao_version": "2.1.0",
         "os": [
           "macos",
@@ -2839,7 +2862,7 @@
           }
         ]
       },
-      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-websearch-0.1.0.tar.gz",
+      "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-websearch-0.1.0.tar.gz",
       "encoded_id": "official~websearch",
       "id": "official/websearch",
       "kind": "connector",
@@ -2874,6 +2897,7 @@
         "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
         "schema_version": 1
       },
+      "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
       "schema_version": 1,
       "source_repo": "JazzuLu/agent-offload-plugins",
       "source_subdir": "plugins/websearch",
@@ -2899,7 +2923,7 @@
         "protocol_version": "2.0",
         "type": "stdio-rpc"
       },
-      "tree_sha256": "dbb6ad4787ae9daaad470e6132d949449a784720d95a599c15ea14c5e200d51a",
+      "tree_sha256": "7b837da3cbc67f075765b3583839ccfedfa5fd015b8ce3ce8f0f986ce785f08f",
       "trust": {
         "integration_mode": "official-api",
         "permissions": {

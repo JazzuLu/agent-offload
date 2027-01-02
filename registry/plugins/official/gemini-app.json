@@ -1,6 +1,6 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "c3aa33435ad2db3a297b0727a68be2b01d8107ea378fb1bbcda2c4bcafe10140",
+  "archive_sha256": "e94f27013085c7cd3b12676c5ad301d0e6dae679cbc29ad79f236b0361a834d3",
   "billing_hint": "free-quota",
   "capabilities": [
     "web_research",
@@ -10,9 +10,8 @@
     "attachments",
     "quota_hint"
   ],
-  "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -26,7 +25,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-gemini-app-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-gemini-app-0.1.0.tar.gz",
   "id": "official/gemini-app",
   "kind": "connector",
   "license": "MIT",
@@ -60,6 +59,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/gemini-app%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/gemini-app",
@@ -84,7 +84,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "b754d90cdbe8dc603c9f55bad564b8ef8448934adebca6ab2415c4759d749cc7",
+  "tree_sha256": "0444503982b5ab3cb21d5ec6654628409ae26498477550778533e06b76d7e231",
   "trust": {
     "integration_mode": "official-api",
     "permissions": {

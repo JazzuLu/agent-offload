@@ -1,15 +1,14 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "18a6ed9411dba23971cc63d8319303c246dded3b7f5dd0364e617bfd79085f73",
+  "archive_sha256": "896db519e75cbd726e3abe465b966a1688fc1cda0bb1bb00f7abf8e8f42e1470",
   "billing_hint": "free-quota",
   "capabilities": [
     "web_research",
     "gateway_pools",
     "async_jobs"
   ],
-  "commit_sha": "77f50c13e26c0612d5a5ceab12bbe914525c6fde",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -23,7 +22,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.1.0/ao-plugin-magpie-bridge-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-magpie-bridge-0.1.0.tar.gz",
   "id": "official/magpie-bridge",
   "kind": "connector",
   "license": "MIT",
@@ -57,6 +56,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/magpie-bridge%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/magpie-bridge",
@@ -81,7 +81,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "28f1e6e050e7ef6c6a223f2240630647cb28d8b118326d7a9eae7e5343af1751",
+  "tree_sha256": "fa652031e9bd2a4535d9ce91f28a07336581c8ae8320090995f943ec803bbf3a",
   "trust": {
     "integration_mode": "local-authorized-bridge",
     "permissions": {

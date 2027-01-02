@@ -529,5 +529,171 @@ class PluginRegistryUnitTests(unittest.TestCase):
             self.assertFalse(st.exists())
 
 
+class TestPluginUpdateEnginePhase1(unittest.TestCase):
+    """Phase 1 (#329) tests: yank OR semantics, SemVer anti-downgrade, breaking_blocked, pin, rollback, check."""
+
+    def _make_role_plugin(self, root: pathlib.Path, pid: str, version: str, *, extra_manifest: dict | None = None) -> pathlib.Path:
+        pdir = root / f"{pid.replace('/', '_')}-{version}"
+        pdir.mkdir(parents=True, exist_ok=True)
+        manifest: dict = {
+            "schema_version": 1,
+            "api_version": "2.0",
+            "id": pid,
+            "version": version,
+            "license": "MIT",
+            "kind": "role",
+            "subtype": "reviewer",
+            "name": {"en": "Sample Role", "zh": "示例角色"},
+            "summary": {"en": "Sample role plugin", "zh": "示例角色插件"},
+            "provides": ["role.declarative"],
+            "capabilities": ["code_read"],
+            "compatibility": {"min_ao_version": "2.0.0", "os": ["macos", "linux", "windows"]},
+            "trust_tier": "read",
+            "billing_hint": "local-free",
+            "trust": {
+                "integration_mode": "official-api",
+                "quota_isolation": "local",
+                "writes_workspace": False,
+                "permissions": {"network": [], "env": [], "filesystem": []},
+            },
+            "transport": {"type": "declarative-role", "entry": "role.md"},
+        }
+        if extra_manifest:
+            manifest.update(extra_manifest)
+        (pdir / "ao-plugin.json").write_text(json.dumps(manifest), encoding="utf-8")
+        (pdir / "role.md").write_text(f"---\nname: sample\n---\nRole v{version}\n", encoding="utf-8")
+        return pdir
+
+    def _write_cache(self, st: pathlib.Path, plugins: list[dict]) -> None:
+        pr.registry_cache_path(st).parent.mkdir(parents=True, exist_ok=True)
+        pr.registry_cache_path(st).write_text(
+            json.dumps({"schema_version": 1, "fetched_at": "2027-01-02T00:00:00Z", "plugins": plugins}),
+            encoding="utf-8",
+        )
+
+    def test_yanked_versions_checked_even_when_status_is_stable(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            st = pathlib.Path(td) / "state"
+            self._write_cache(
+                st,
+                [
+                    {
+                        "id": "official/sample",
+                        "status": "stable",
+                        "version": "0.2.0",
+                        "yanked_versions": ["0.1.0"],
+                        "yank_reason": "CVE-2027-0001",
+                    }
+                ],
+            )
+            self.assertIsNotNone(pr._check_yanked_in_cache("official/sample", "0.1.0", st))
+            self.assertIsNone(pr._check_yanked_in_cache("official/sample", "0.2.0", st))
+
+    def test_semver_anti_downgrade_breaking_pin_check_and_rollback(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = pathlib.Path(td)
+            cfg = base / "cfg"
+            st = base / "state"
+            pid = "official/sample-role"
+            d_010 = self._make_role_plugin(base / "src", pid, "0.1.0")
+            d_020 = self._make_role_plugin(base / "src", pid, "0.2.0")
+            d_009 = self._make_role_plugin(base / "src", pid, "0.0.9")
+            d_030 = self._make_role_plugin(base / "src", pid, "0.3.0")
+
+            sha_010 = pr.compute_tree_sha256(d_010)
+            sha_020 = pr.compute_tree_sha256(d_020)
+            sha_009 = pr.compute_tree_sha256(d_009)
+            sha_030 = pr.compute_tree_sha256(d_030)
+
+            # Seed cache with 0.1.0 and install via registry ID (non-local-dir)
+            self._write_cache(
+                st,
+                [{"id": pid, "status": "stable", "version": "0.1.0", "tree_sha256": sha_010, "local_source": str(d_010)}],
+            )
+            pr.install_plugin(pid, config_dir=cfg, state_root=st)
+
+            # 1) Downgrade to 0.0.9 is blocked
+            self._write_cache(
+                st,
+                [{"id": pid, "status": "stable", "version": "0.0.9", "tree_sha256": sha_009, "local_source": str(d_009)}],
+            )
+            r_down = pr.update_plugin(None, config_dir=cfg, state_root=st)
+            self.assertEqual(len(r_down["downgrades_blocked"]), 1)
+            self.assertEqual(pr.load_lockfile(cfg)["plugins"][pid]["version"], "0.1.0")
+
+            # 2) Prerelease 0.2.0-beta.1 is skipped on stable channel
+            self._write_cache(
+                st,
+                [{"id": pid, "status": "stable", "version": "0.2.0-beta.1", "tree_sha256": sha_020, "local_source": str(d_020)}],
+            )
+            r_pre = pr.update_plugin(None, config_dir=cfg, state_root=st)
+            self.assertTrue(any(s["reason"] == "prerelease_or_invalid_semver" for s in r_pre["skipped"]))
+
+            # 3) Breaking flag blocks auto/safe update, reported by check_plugin_updates
+            self._write_cache(
+                st,
+                [
+                    {
+                        "id": pid,
+                        "status": "stable",
+                        "version": "0.2.0",
+                        "tree_sha256": sha_020,
+                        "local_source": str(d_020),
+                        "breaking": True,
+                        "breaking_notes": {"en": "Auth changed"},
+                    }
+                ],
+            )
+            chk = pr.check_plugin_updates(config_dir=cfg, state_root=st)
+            self.assertEqual(chk["updates_available"], 1)
+            self.assertEqual(chk["review_required"], 1)
+            self.assertTrue(chk["items"][0]["breaking"])
+            self.assertIn("1 update(s)", pr.cached_plugin_update_summary_line(config_dir=cfg, state_root=st) or "")
+
+            r_brk = pr.update_plugin(None, config_dir=cfg, state_root=st, allow_breaking=False)
+            self.assertEqual(len(r_brk["breaking_blocked"]), 1)
+            self.assertEqual(pr.load_lockfile(cfg)["plugins"][pid]["version"], "0.1.0")
+
+            # 4) Explicit expected_tree_sha256 mismatch fails closed; matching + allow_breaking succeeds & creates backup
+            r_bad_sha = pr.update_plugin(pid, config_dir=cfg, state_root=st, allow_breaking=True, expected_tree_sha256="0" * 64)
+            self.assertFalse(r_bad_sha["ok"])
+
+            r_ok = pr.update_plugin(pid, config_dir=cfg, state_root=st, allow_breaking=True, expected_tree_sha256=sha_020)
+            self.assertTrue(r_ok["ok"], r_ok["errors"])
+            lock_after = pr.load_lockfile(cfg)["plugins"][pid]
+            self.assertEqual(lock_after["version"], "0.2.0")
+            self.assertEqual(lock_after["backup_version"], "0.1.0")
+            self.assertEqual(lock_after["backup_tree_sha256"], sha_010)
+
+            # 5) Rollback to yanked 0.1.0 is refused fail-closed even when registry status is stable
+            self._write_cache(
+                st,
+                [{"id": pid, "status": "stable", "version": "0.2.0", "yanked_versions": ["0.1.0"], "yank_reason": "bad"}],
+            )
+            with self.assertRaises(pr.PluginYankedError):
+                pr.rollback_plugin(pid, config_dir=cfg, state_root=st)
+
+            # 6) Un-yanked rollback succeeds and auto-pins to prevent infinite auto-update loop
+            self._write_cache(
+                st,
+                [{"id": pid, "status": "stable", "version": "0.3.0", "tree_sha256": sha_030, "local_source": str(d_030)}],
+            )
+            rb = pr.rollback_plugin(pid, config_dir=cfg, state_root=st)
+            self.assertEqual(rb["to_version"], "0.1.0")
+            self.assertTrue(rb["pinned"])
+            self.assertTrue(pr.load_lockfile(cfg)["plugins"][pid]["pinned"])
+
+            # Batch update now skips pinned plugin!
+            r_pin = pr.update_plugin(None, config_dir=cfg, state_root=st)
+            self.assertIn(pid, r_pin["pinned_skipped"])
+            self.assertEqual(pr.load_lockfile(cfg)["plugins"][pid]["version"], "0.1.0")
+
+            # Unpinning allows safe upgrade to 0.3.0
+            pr.pin_plugin(pid, pinned=False, config_dir=cfg)
+            r_unpin = pr.update_plugin(None, config_dir=cfg, state_root=st)
+            self.assertTrue(r_unpin["ok"], r_unpin["errors"])
+            self.assertEqual(pr.load_lockfile(cfg)["plugins"][pid]["version"], "0.3.0")
+
+
 if __name__ == "__main__":
     unittest.main()

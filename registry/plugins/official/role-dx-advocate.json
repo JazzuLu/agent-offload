@@ -1,13 +1,12 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "f0e8339ff84f22eb164ef86194c39d5ef21256fc106cafc2906a0b9a8f54d032",
+  "archive_sha256": "b6c158249cbb5781b4c782919021d7fd1d29f782695373098161d048b76fe3f0",
   "billing_hint": "local-free",
   "capabilities": [
     "code_read"
   ],
-  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -15,7 +14,7 @@
       "windows"
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-role-dx-advocate-0.1.0.tar.gz",
   "id": "official/role-dx-advocate",
   "kind": "role",
   "license": "MIT",
@@ -49,13 +48,14 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/role-dx-advocate%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/role-dx-advocate",
   "status": "preview",
   "subtype": "reviewer",
   "summary": {
-    "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, and zero-surprise defaults.",
+    "en": "Read-only specialist reviewer evaluating CLI ergonomics, actionable error messages, docs parity, and zero-surprise defaults.",
     "zh": "专注 CLI 易用性、可操作报错提示、文档一致性和零意外默认行为的只读专家审查角色。"
   },
   "tags": [
@@ -69,7 +69,7 @@
     "entry": "role.md",
     "type": "declarative-role"
   },
-  "tree_sha256": "cc75aec62192ec052aae49d3301d1f19fce37da4c0dd0984f6144e12296aef22",
+  "tree_sha256": "3bf986bb1bd88fa0ee8ff1626a4e9153ed8f438fe7b52fa307434535c19c1068",
   "trust": {
     "integration_mode": "local-dev",
     "permissions": {

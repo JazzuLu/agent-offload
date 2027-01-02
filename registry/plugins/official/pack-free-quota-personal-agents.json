@@ -1,23 +1,21 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "db6486ce5048be2c545756abc11c3d5ac7979ccec737ab079a6d1b17fa6115d1",
+  "archive_sha256": "3e1d4d18912cb4019222e017f85dab052a13407eb9d7b87821293aa01430d295",
   "billing_hint": "free-quota",
   "capabilities": [
     "curated_series",
     "web_research"
   ],
-  "commit_sha": "012f664e7ce2cc8f160d3f328b3f09330b71ea73",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
       "linux",
       "windows"
-    ],
-    "runtimes": []
+    ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.2.0/ao-plugin-pack-free-quota-personal-agents-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-pack-free-quota-personal-agents-0.1.0.tar.gz",
   "id": "official/pack-free-quota-personal-agents",
   "kind": "pack",
   "license": "MIT",
@@ -51,6 +49,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/pack-free-quota-personal-agents%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/pack-free-quota-personal-agents",
@@ -76,7 +75,7 @@
     ],
     "type": "declarative-pack"
   },
-  "tree_sha256": "8b4a7419bf444af0e8194afcf44487a3f02120fb89e67feb7a704c12a0482c39",
+  "tree_sha256": "75ffdf712e917b330c4a7a618884be4cdb038fea4db536dfb963995289ab9ca9",
   "trust": {
     "integration_mode": "official-api",
     "permissions": {

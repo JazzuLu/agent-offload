@@ -1,15 +1,14 @@
 {
   "api_version": "2.0",
-  "archive_sha256": "f9cba85b5b204dd20d14326b4e75c3123da74d57e124e4414a63e13c861f78b3",
+  "archive_sha256": "aa5958973aeff6c918477a0510029b35027074e944af0347324a17b262a48dc1",
   "billing_hint": "api",
   "capabilities": [
     "web_research",
     "needs_input_resume",
     "quota_hint"
   ],
-  "commit_sha": "b6fd31e47391a05b8648dd33198eaba1c154eeea",
+  "commit_sha": "6d56e1898fe00c4700e389f495c880ac98a3af66",
   "compatibility": {
-    "max_ao_version": null,
     "min_ao_version": "2.1.0",
     "os": [
       "macos",
@@ -23,7 +22,7 @@
       }
     ]
   },
-  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.3.0/ao-plugin-websearch-0.1.0.tar.gz",
+  "download_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/download/v0.4.0/ao-plugin-websearch-0.1.0.tar.gz",
   "id": "official/websearch",
   "kind": "connector",
   "license": "MIT",
@@ -57,6 +56,7 @@
     "ratings_ref": "https://github.com/JazzuLu/agent-offload/discussions/new?category=plugin-ratings&title=%5Bplugin%3Aofficial/websearch%5D%20Community%20Rating%20%26%20Compatibility",
     "schema_version": 1
   },
+  "release_notes_url": "https://github.com/JazzuLu/agent-offload-plugins/releases/tag/v0.4.0",
   "schema_version": 1,
   "source_repo": "JazzuLu/agent-offload-plugins",
   "source_subdir": "plugins/websearch",
@@ -82,7 +82,7 @@
     "protocol_version": "2.0",
     "type": "stdio-rpc"
   },
-  "tree_sha256": "dbb6ad4787ae9daaad470e6132d949449a784720d95a599c15ea14c5e200d51a",
+  "tree_sha256": "7b837da3cbc67f075765b3583839ccfedfa5fd015b8ce3ce8f0f986ce785f08f",
   "trust": {
     "integration_mode": "official-api",
     "permissions": {

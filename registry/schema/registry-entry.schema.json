@@ -175,6 +175,29 @@
     "source_repo": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$" },
     "source_subdir": { "type": ["string", "null"], "pattern": "^[A-Za-z0-9_.-]+(?:/[A-Za-z0-9_.-]+)*$" },
     "download_url": { "type": ["string", "null"], "pattern": "^https://" },
+    "breaking": { "type": "boolean" },
+    "breaking_notes": {
+      "oneOf": [
+        { "type": "string", "minLength": 1 },
+        {
+          "type": "object",
+          "properties": {
+            "en": { "type": "string", "minLength": 1 },
+            "zh": { "type": "string" }
+          }
+        }
+      ]
+    },
+    "auth_migration": {
+      "type": ["object", "null"],
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": "string" }
+      }
+    },
+    "release_notes_url": { "type": ["string", "null"], "pattern": "^https://" },
+    "yank_reason": { "type": ["string", "null"] },
+    "yanked_versions": { "type": "array", "items": { "type": "string", "minLength": 1 } },
     "target_milestone": { "type": "string" },
     "legacy_alias": { "type": "string" },
     "tags": { "type": "array", "items": { "type": "string" } },

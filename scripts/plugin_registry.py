@@ -1403,12 +1403,156 @@ def _check_yanked_in_cache(
     entry = cache["entries"].get(plugin_id)
     if not entry:
         return None
+    yanked_versions = entry.get("yanked_versions")
     if entry.get("status") == "yanked_security":
-        yanked_versions = entry.get("yanked_versions")
         # Fail-closed: missing, empty, or non-list yanked_versions revokes ALL versions
         if not isinstance(yanked_versions, list) or not yanked_versions or version is None or version in yanked_versions:
             return str(entry.get("yank_reason") or "revoked for security reasons")
+    # Unconditional version-level revocation even after newer versions become stable/preview
+    if isinstance(yanked_versions, list) and version is not None and version in yanked_versions:
+        return str(entry.get("yank_reason") or f"version {version} revoked for security reasons")
     return None
+
+
+_STRICT_STABLE_SEMVER_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
+def _parse_stable_semver(raw: str | None) -> tuple[int, int, int] | None:
+    """Parse strict 3-part SemVer (excluding prereleases like 0.2.0-beta.1)."""
+    m = _STRICT_STABLE_SEMVER_RE.match(str(raw or "").strip())
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)))
+
+
+def _is_major_semver_jump(cur_ver: str | None, new_ver: str | None) -> bool:
+    cur_sv = _parse_stable_semver(cur_ver)
+    new_sv = _parse_stable_semver(new_ver)
+    if cur_sv is None or new_sv is None:
+        return False
+    return new_sv[0] > cur_sv[0]
+
+
+def _is_local_dir_source(src: str | None) -> bool:
+    raw = str(src or "").strip()
+    if not raw or raw.startswith(("http://", "https://")):
+        return False
+    try:
+        return pathlib.Path(raw).is_dir()
+    except OSError:
+        return False
+
+
+def _extract_breaking_meta(entry: dict[str, Any] | None) -> dict[str, Any]:
+    if not isinstance(entry, dict):
+        return {"breaking": False, "breaking_notes": None, "auth_migration": None, "release_notes_url": None}
+    breaking = bool(entry.get("breaking", False))
+    notes = entry.get("breaking_notes")
+    if not isinstance(notes, (dict, str)):
+        notes = None
+    auth_mig = entry.get("auth_migration")
+    if not isinstance(auth_mig, dict):
+        auth_mig = None
+    rel_url = entry.get("release_notes_url")
+    if not isinstance(rel_url, str) or not rel_url.strip():
+        rel_url = None
+    return {
+        "breaking": breaking,
+        "breaking_notes": notes,
+        "auth_migration": auth_mig,
+        "release_notes_url": rel_url,
+    }
+
+
+def plugin_backups_dir(state_root: str | pathlib.Path | None = None) -> pathlib.Path:
+    return default_state_root(state_root) / "plugin-backups"
+
+
+def _snapshot_plugin_backup(
+    plugin_id: str,
+    version: str,
+    installed_dir: pathlib.Path,
+    state_root: str | pathlib.Path | None = None,
+    *,
+    expected_tree_sha256: str | None = None,
+) -> dict[str, Any] | None:
+    """Copy a verified installed plugin tree into a rollback backup directory.
+
+    Does NOT delete prior backup generations until the caller commits the new
+    lockfile pointer via ``_prune_old_plugin_backups``.
+    """
+    if not installed_dir.is_dir() or installed_dir.is_symlink():
+        return None
+    encoded = encode_plugin_id(plugin_id)
+    safe_ver = re.sub(r"[^A-Za-z0-9._-]+", "_", str(version or "unknown")).strip("._") or "unknown"
+    backups_root = plugin_backups_dir(state_root)
+    plugin_bak_root = backups_root / encoded
+    plugin_bak_root.mkdir(parents=True, exist_ok=True)
+    tmp_dir = pathlib.Path(tempfile.mkdtemp(prefix=f".bak-{encoded}-", dir=str(plugin_bak_root)))
+    try:
+        stage_dir = tmp_dir / safe_ver
+        _copy_verified_tree(installed_dir, stage_dir)
+        tree_sha = compute_tree_sha256(stage_dir)
+        if expected_tree_sha256 and tree_sha.lower() != expected_tree_sha256.strip().lower():
+            return None
+        dir_name = f"{safe_ver}-{tree_sha[:12]}"
+        final_dir = plugin_bak_root / dir_name
+        if final_dir.exists():
+            # Already snapshotted identically (e.g. retry of same version/hash)
+            if final_dir.is_dir() and not final_dir.is_symlink() and compute_tree_sha256(final_dir) == tree_sha:
+                return {
+                    "backup_version": str(version),
+                    "backup_tree_sha256": tree_sha,
+                    "backup_rel_path": f"{encoded}/{dir_name}",
+                }
+            shutil.rmtree(final_dir, ignore_errors=True)
+        os.replace(stage_dir, final_dir)
+        return {
+            "backup_version": str(version),
+            "backup_tree_sha256": tree_sha,
+            "backup_rel_path": f"{encoded}/{dir_name}",
+        }
+    finally:
+        shutil.rmtree(tmp_dir, ignore_errors=True)
+
+
+def _prune_old_plugin_backups(
+    plugin_id: str,
+    keep_rel_path: str | None,
+    state_root: str | pathlib.Path | None = None,
+) -> None:
+    """Keep only the committed backup generation after a successful upgrade."""
+    encoded = encode_plugin_id(plugin_id)
+    plugin_bak_root = plugin_backups_dir(state_root) / encoded
+    if not plugin_bak_root.is_dir():
+        return
+    keep_name = pathlib.PurePosixPath(keep_rel_path).name if keep_rel_path else None
+    for existing in list(plugin_bak_root.iterdir()):
+        if existing.name.startswith(".bak-") or (keep_name and existing.name == keep_name):
+            continue
+        if existing.is_dir() and not existing.is_symlink():
+            shutil.rmtree(existing, ignore_errors=True)
+        else:
+            existing.unlink(missing_ok=True)
+
+
+def _is_breaking_update(
+    old_lock_entry: dict[str, Any],
+    candidate_manifest: dict[str, Any] | None,
+) -> tuple[bool, bool, dict[str, Any]]:
+    """Return ``(is_breaking, major_jump, bmeta)`` consistently across check & update."""
+    bmeta = _extract_breaking_meta(candidate_manifest)
+    if not isinstance(candidate_manifest, dict):
+        return False, False, bmeta
+    old_ver = str(old_lock_entry.get("version") or "")
+    new_ver = str(candidate_manifest.get("version") or "")
+    major_jump = _is_major_semver_jump(old_ver, new_ver)
+    old_mode = str(old_lock_entry.get("integration_mode") or "").strip()
+    new_trust = candidate_manifest.get("trust") if isinstance(candidate_manifest.get("trust"), dict) else {}
+    new_mode = str(new_trust.get("integration_mode") or "").strip()
+    mode_changed = bool(old_mode and new_mode and old_mode != new_mode)
+    is_breaking = bool(bmeta["breaking"] or major_jump or bmeta["auth_migration"] is not None or mode_changed)
+    return is_breaking, major_jump, bmeta
 
 
 # ---------------------------------------------------------------------------
@@ -1929,44 +2073,315 @@ def verify_plugin_on_exec(
     }
 
 
+def pin_plugin(
+    plugin_id: str,
+    *,
+    pinned: bool = True,
+    config_dir: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Pin or unpin an installed plugin so auto-update / Update All respects user freeze."""
+    validate_plugin_id(plugin_id)
+    cfg_dir = default_config_dir(config_dir)
+    guard = lockfile_path(cfg_dir).with_suffix(".lock")
+    with platform_io.file_lock(guard):
+        lock_data = load_lockfile(cfg_dir)
+        entry = lock_data["plugins"].get(plugin_id)
+        if not isinstance(entry, dict):
+            raise PluginValidationError(f"Plugin not installed: {plugin_id}")
+        entry["pinned"] = bool(pinned)
+        entry["pinned_version"] = str(entry.get("version") or "") if pinned else None
+        _write_json_atomic(lockfile_path(cfg_dir), lock_data)
+        return {
+            "id": plugin_id,
+            "pinned": bool(pinned),
+            "pinned_version": entry["pinned_version"],
+            "version": str(entry.get("version") or ""),
+        }
+
+
+def rollback_plugin(
+    plugin_id: str,
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    state_root: str | pathlib.Path | None = None,
+) -> dict[str, Any]:
+    """Atomically roll back an installed plugin to its single verified prior backup and auto-pin."""
+    validate_plugin_id(plugin_id)
+    cfg_dir = default_config_dir(config_dir)
+    backups_root = plugin_backups_dir(state_root).resolve()
+    guard = lockfile_path(cfg_dir).with_suffix(".lock")
+
+    with platform_io.file_lock(guard):
+        lock_data = load_lockfile(cfg_dir)
+        entry = lock_data["plugins"].get(plugin_id)
+        if not isinstance(entry, dict):
+            raise PluginValidationError(f"Plugin not installed: {plugin_id}")
+
+        bak_ver = str(entry.get("backup_version") or "").strip()
+        bak_sha = str(entry.get("backup_tree_sha256") or "").strip().lower()
+        bak_rel = str(entry.get("backup_rel_path") or "").strip()
+        if not bak_ver or not bak_sha or not _SHA256_RE.match(bak_sha) or not bak_rel:
+            raise PluginIntegrityError(
+                f"[ROLLBACK_UNAVAILABLE] Plugin '{plugin_id}' has no verified backup_tree_sha256 in lockfile."
+            )
+
+        yank_reason = _check_yanked_in_cache(plugin_id, bak_ver, state_root)
+        if yank_reason:
+            raise PluginYankedError(
+                f"[PLUGIN_YANKED_SECURITY] Refusing rollback of '{plugin_id}' to yanked version {bak_ver}: {yank_reason}"
+            )
+
+        bak_dir = (backups_root / bak_rel)
+        if bak_dir.is_symlink() or not bak_dir.is_dir():
+            raise PluginIntegrityError(f"[ROLLBACK_MISSING] Backup directory missing or symlink for '{plugin_id}'.")
+        try:
+            bak_dir.resolve().relative_to(backups_root)
+        except ValueError as exc:
+            raise PluginIntegrityError(f"[ROLLBACK_PATH_ESCAPE] Backup path escapes backups dir for '{plugin_id}'.") from exc
+
+        val = validate_plugin_dir(bak_dir)
+        if not val["ok"]:
+            raise PluginIntegrityError(f"[ROLLBACK_INVALID] Backup manifest invalid: {'; '.join(val['errors'])}")
+        actual_sha = str(val["tree_sha256"] or "").lower()
+        if actual_sha != bak_sha:
+            raise PluginIntegrityError(
+                f"[UNTRUSTED_PLUGIN_MODIFIED] Backup tree SHA-256 mismatch for '{plugin_id}' "
+                f"(expected {bak_sha[:12]}, got {actual_sha[:12]})."
+            )
+
+        p_root = plugins_dir(cfg_dir)
+        p_root.mkdir(parents=True, exist_ok=True)
+        encoded = encode_plugin_id(plugin_id)
+        final_dir = p_root / encoded
+        tmp_stage_root = pathlib.Path(tempfile.mkdtemp(prefix=f".rollback-{encoded}-", dir=str(p_root)))
+        stage_dir = tmp_stage_root / "tree"
+        prev_live_dir = tmp_stage_root / "prev_live"
+        moved_live = False
+        promoted = False
+        try:
+            _copy_verified_tree(bak_dir, stage_dir)
+            if final_dir.exists():
+                os.replace(final_dir, prev_live_dir)
+                moved_live = True
+            os.replace(stage_dir, final_dir)
+            promoted = True
+
+            restored_manifest = val["manifest"]
+            restored_trust = restored_manifest.get("trust") if isinstance(restored_manifest.get("trust"), dict) else {}
+            restored_transport = restored_manifest.get("transport") if isinstance(restored_manifest.get("transport"), dict) else {}
+            from_ver = str(entry.get("version") or "")
+            entry["version"] = bak_ver
+            entry["tree_sha256"] = actual_sha
+            entry["trust_tier"] = str(restored_manifest.get("trust_tier") or entry.get("trust_tier") or "read")
+            entry["writes_workspace"] = bool(restored_trust.get("writes_workspace", False))
+            entry["transport_type"] = str(restored_transport.get("type") or entry.get("transport_type") or "")
+            entry["permissions"] = _extract_permissions(restored_manifest)
+            entry["pinned"] = True
+            entry["pinned_version"] = bak_ver
+            entry.pop("backup_version", None)
+            entry.pop("backup_tree_sha256", None)
+            entry.pop("backup_rel_path", None)
+            entry["rolled_back_at"] = _dt.datetime.now(_dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+            _write_json_atomic(lockfile_path(cfg_dir), lock_data)
+            return {
+                "ok": True,
+                "id": plugin_id,
+                "from_version": from_ver,
+                "to_version": bak_ver,
+                "tree_sha256": actual_sha,
+                "pinned": True,
+                "code_only": True,
+            }
+        except Exception:
+            if promoted and final_dir.exists():
+                shutil.rmtree(final_dir, ignore_errors=True)
+            if moved_live and prev_live_dir.exists() and not final_dir.exists():
+                try:
+                    os.replace(prev_live_dir, final_dir)
+                except OSError:
+                    pass
+            raise
+        finally:
+            shutil.rmtree(tmp_stage_root, ignore_errors=True)
+
+
+def check_plugin_updates(
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    state_root: str | pathlib.Path | None = None,
+    refresh_remote: bool = False,
+    custom_registries: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Compute structured update availability, permission diffs, and breaking flags for installed plugins."""
+    cfg_dir = default_config_dir(config_dir)
+    if refresh_remote:
+        try:
+            refresh_registry_cache(state_root=state_root, custom_registries=custom_registries)
+        except Exception:
+            pass
+    lock_data = load_lockfile(cfg_dir)
+    reg_cache = load_registry_cache(state_root)
+    reg_entries = reg_cache.get("entries") if isinstance(reg_cache, dict) else {}
+    if not isinstance(reg_entries, dict):
+        reg_entries = {}
+
+    items: list[dict[str, Any]] = []
+    updates_available = 0
+    safe_updates = 0
+    review_required = 0
+
+    for pid in sorted(lock_data["plugins"].keys()):
+        entry = lock_data["plugins"].get(pid)
+        if not isinstance(entry, dict):
+            continue
+        cur_ver = str(entry.get("version") or "")
+        cur_sha = str(entry.get("tree_sha256") or "")
+        is_dev = bool(entry.get("dev", False))
+        is_local = _is_local_dir_source(entry.get("source"))
+        pinned = bool(entry.get("pinned", False))
+        rollback_available = bool(
+            entry.get("backup_version")
+            and entry.get("backup_tree_sha256")
+            and entry.get("backup_rel_path")
+        )
+        reg_entry = reg_entries.get(pid) if isinstance(reg_entries.get(pid), dict) else None
+        latest_ver = str(reg_entry.get("version") or cur_ver) if reg_entry else cur_ver
+        latest_sha = str(reg_entry.get("tree_sha256") or "") if reg_entry else ""
+
+        yanked_reason = _check_yanked_in_cache(pid, latest_ver, state_root) if reg_entry else None
+        if reg_entry and reg_entry.get("status") == "yanked_security" and not yanked_reason:
+            yanked_reason = str(reg_entry.get("yank_reason") or "Marked yanked_security in registry")
+        escalations = detect_privilege_escalation(entry, reg_entry) if reg_entry else []
+        is_breaking, _major_jump, bmeta = _is_breaking_update(entry, reg_entry)
+
+        cur_sv = _parse_stable_semver(cur_ver)
+        new_sv = _parse_stable_semver(latest_ver)
+        update_available = False
+        if reg_entry and not is_dev and not is_local and reg_entry.get("status") != "planned":
+            if new_sv is not None and (cur_sv is None or new_sv > cur_sv):
+                update_available = True
+            elif new_sv is not None and cur_sv is not None and new_sv == cur_sv and latest_sha and latest_sha != cur_sha:
+                update_available = True
+
+        safe_to_auto = bool(
+            update_available
+            and not pinned
+            and not is_dev
+            and not is_local
+            and not yanked_reason
+            and not escalations
+            and not is_breaking
+        )
+        if update_available and not yanked_reason:
+            updates_available += 1
+            if safe_to_auto:
+                safe_updates += 1
+            elif escalations or is_breaking:
+                review_required += 1
+
+        items.append(
+            {
+                "id": pid,
+                "installed_version": cur_ver,
+                "latest_version": latest_ver,
+                "update_available": update_available,
+                "safe_to_auto_update": safe_to_auto,
+                "escalation_reasons": escalations,
+                "breaking": is_breaking,
+                "breaking_notes": bmeta["breaking_notes"],
+                "auth_migration": bmeta["auth_migration"],
+                "release_notes_url": bmeta["release_notes_url"],
+                "pinned": pinned,
+                "pinned_version": entry.get("pinned_version"),
+                "is_dev": is_dev,
+                "is_local_dir": is_local,
+                "rollback_available": rollback_available,
+                "backup_version": entry.get("backup_version"),
+                "expected_tree_sha256": latest_sha or None,
+                "yanked_reason": yanked_reason,
+            }
+        )
+
+    return {
+        "fetched_at": reg_cache.get("fetched_at") if isinstance(reg_cache, dict) else None,
+        "updates_available": updates_available,
+        "safe_updates": safe_updates,
+        "review_required": review_required,
+        "items": items,
+    }
+
+
+def cached_plugin_update_summary_line(
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    state_root: str | pathlib.Path | None = None,
+) -> str | None:
+    """Zero-network 1-line summary for `offload.py show` when cached updates exist."""
+    try:
+        rep = check_plugin_updates(config_dir=config_dir, state_root=state_root, refresh_remote=False)
+    except Exception:
+        return None
+    total = int(rep.get("updates_available") or 0)
+    if total <= 0:
+        return None
+    safe = int(rep.get("safe_updates") or 0)
+    review = int(rep.get("review_required") or 0)
+    review_names = [
+        f"{it['id']} {it['installed_version']}->{it['latest_version']}"
+        for it in rep.get("items") or []
+        if it.get("update_available") and (it.get("escalation_reasons") or it.get("breaking"))
+    ]
+    parts = [f"{safe} safe"] if safe else []
+    if review:
+        detail = f": {', '.join(review_names[:2])}" if review_names else ""
+        parts.append(f"{review} needs review{detail}")
+    detail_str = f" ({', '.join(parts)})" if parts else ""
+    return f"Plugins: {total} update(s) available{detail_str} — run `offload.py plugin check`"
+
+
 def update_plugin(
     plugin_id: str | None = None,
     *,
     config_dir: str | pathlib.Path | None = None,
     state_root: str | pathlib.Path | None = None,
     approve_escalation: bool = False,
+    allow_breaking: bool = False,
     refresh_remote: bool = False,
     skip_dev: bool = False,
+    skip_local_dir: bool = False,
+    expected_tree_sha256: str | None = None,
+    dry_run: bool = False,
     custom_registries: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Safely update one or all installed plugins (local directory or remote registry tarball).
 
     Security invariants:
-    - Never silently approves privilege escalations (``approve_escalation=False`` blocks via
-      ``PrivilegeEscalationError`` and records the plugin under ``escalations_blocked``).
-    - Respects ``yanked_security`` status in registry cache (skipped & reported).
-    - Skips ``dev`` plugins when ``skip_dev=True`` (used by background auto-upgrade).
-    - Remote updates verify dual SHA-256 (``archive_sha256`` + ``tree_sha256``) via ``install_plugin(pid)``.
+    - Never silently approves privilege escalations or breaking/major updates unless explicitly allowed.
+    - Respects ``yanked_security`` status AND version-level ``yanked_versions`` unconditionally.
+    - Strict SemVer anti-downgrade (stable 3-part SemVer; ignores prereleases on stable channel).
+    - Skips ``dev``, ``local_dir`` (when ``skip_local_dir=True``), and ``pinned`` plugins on batch updates.
+    - Snapshots 1-generation rollback backup into ``plugin-backups/`` with hash pinned in ``plugins-lock.json``.
     """
     cfg_dir = default_config_dir(config_dir)
     lock_data = load_lockfile(cfg_dir)
     targets = [plugin_id] if plugin_id else sorted(lock_data["plugins"].keys())
+    is_batch = plugin_id is None
     updated: list[dict[str, Any]] = []
     upgraded_details: list[dict[str, Any]] = []
     up_to_date: list[str] = []
     skipped: list[dict[str, str]] = []
+    pinned_skipped: list[str] = []
+    downgrades_blocked: list[dict[str, str]] = []
+    breaking_blocked: list[dict[str, Any]] = []
     escalations_blocked: list[dict[str, Any]] = []
+    dry_run_plan: list[dict[str, Any]] = []
     errors: list[dict[str, str]] = []
 
-    # Best-effort registry cache refresh when updating remote plugins
     if refresh_remote:
         has_remote_target = any(
             isinstance(lock_data["plugins"].get(pid), dict)
             and not (skip_dev and bool(lock_data["plugins"][pid].get("dev", False)))
-            and not (
-                str(lock_data["plugins"][pid].get("source", ""))
-                and pathlib.Path(str(lock_data["plugins"][pid].get("source", ""))).is_dir()
-            )
+            and not _is_local_dir_source(lock_data["plugins"][pid].get("source"))
             for pid in targets
         )
         if has_remote_target:
@@ -1983,6 +2398,8 @@ def update_plugin(
     if not isinstance(reg_entries, dict):
         reg_entries = {}
 
+    exp_sha_clean = str(expected_tree_sha256 or "").strip().lower() or None
+
     for pid in targets:
         entry = lock_data["plugins"].get(pid)
         if not isinstance(entry, dict):
@@ -1992,13 +2409,56 @@ def update_plugin(
         if skip_dev and is_dev:
             skipped.append({"id": pid, "reason": "dev_plugin"})
             continue
+        if is_batch and bool(entry.get("pinned", False)):
+            pinned_skipped.append(pid)
+            skipped.append({"id": pid, "reason": "pinned"})
+            continue
 
         old_version = str(entry.get("version") or "")
         old_sha = str(entry.get("tree_sha256") or "")
+        was_pinned = bool(entry.get("pinned", False))
         src = str(entry.get("source", ""))
-        is_local_dir = bool(src) and not src.startswith(("http://", "https://")) and pathlib.Path(src).is_dir()
+        is_local_dir = _is_local_dir_source(src)
 
         if is_local_dir:
+            if skip_local_dir:
+                skipped.append({"id": pid, "reason": "local_dir"})
+                continue
+            local_manifest: dict[str, Any] | None = None
+            local_mf_path = pathlib.Path(src) / "ao-plugin.json"
+            if local_mf_path.is_file():
+                try:
+                    raw_lm = json.loads(local_mf_path.read_text(encoding="utf-8"))
+                    if isinstance(raw_lm, dict):
+                        local_manifest = raw_lm
+                except (OSError, json.JSONDecodeError):
+                    local_manifest = None
+            if local_manifest is not None:
+                lm_ver = str(local_manifest.get("version") or "")
+                cur_sv_l = _parse_stable_semver(old_version)
+                new_sv_l = _parse_stable_semver(lm_ver)
+                if cur_sv_l is not None and new_sv_l is not None and new_sv_l < cur_sv_l:
+                    downgrades_blocked.append({"id": pid, "from_version": old_version, "to_version": lm_ver})
+                    skipped.append({"id": pid, "reason": "downgrade_blocked"})
+                    continue
+                is_brk_l, maj_l, bmeta_l = _is_breaking_update(entry, local_manifest)
+                if is_brk_l and not allow_breaking and not dry_run:
+                    breaking_blocked.append({
+                        "id": pid,
+                        "from_version": old_version,
+                        "to_version": lm_ver,
+                        "breaking_notes": bmeta_l["breaking_notes"],
+                        "auth_migration": bmeta_l["auth_migration"],
+                        "major_jump": maj_l,
+                    })
+                    errors.append({
+                        "id": pid,
+                        "error": f"[PLUGIN_BREAKING_UPDATE] {pid} {old_version} -> {lm_ver} requires explicit approval (--yes).",
+                    })
+                    continue
+            if dry_run:
+                dry_run_plan.append({"id": pid, "source": src, "from_version": old_version, "action": "local_update"})
+                continue
             try:
                 res = install_plugin(
                     src,
@@ -2006,6 +2466,7 @@ def update_plugin(
                     state_root=state_root,
                     dev=is_dev,
                     approve_escalation=approve_escalation,
+                    expected_sha256=exp_sha_clean,
                 )
                 plug = res["plugin"]
                 updated.append(plug)
@@ -2037,20 +2498,100 @@ def update_plugin(
         if not isinstance(reg_entry, dict):
             errors.append({"id": pid, "error": f"Recorded source unavailable: {src}"})
             continue
-        if reg_entry.get("status") == "yanked_security":
+        reg_ver = str(reg_entry.get("version") or "")
+        yank_reason = _check_yanked_in_cache(pid, reg_ver or None, state_root)
+        if yank_reason:
             skipped.append({"id": pid, "reason": "yanked_security"})
-            errors.append({"id": pid, "error": f"[PLUGIN_YANKED_SECURITY] {pid}: {reg_entry.get('yank_reason') or 'security revocation'}"})
+            errors.append({"id": pid, "error": f"[PLUGIN_YANKED_SECURITY] {pid}: {yank_reason}"})
             continue
         if reg_entry.get("status") == "planned":
             skipped.append({"id": pid, "reason": "planned"})
             continue
 
-        reg_ver = str(reg_entry.get("version") or "")
         reg_tree_sha = str(reg_entry.get("tree_sha256") or "")
-        # Already at latest pinned version & tree hash -> zero-download noop
-        if reg_ver and reg_ver == old_version and (not reg_tree_sha or reg_tree_sha == old_sha):
+        cur_sv = _parse_stable_semver(old_version)
+        new_sv = _parse_stable_semver(reg_ver)
+
+        # Reject prereleases or non-SemVer candidates on stable update channel
+        if new_sv is None:
+            skipped.append({"id": pid, "reason": "prerelease_or_invalid_semver"})
+            continue
+        if cur_sv is not None and new_sv < cur_sv:
+            downgrades_blocked.append({"id": pid, "from_version": old_version, "to_version": reg_ver})
+            skipped.append({"id": pid, "reason": "downgrade_blocked"})
+            continue
+        if cur_sv is not None and new_sv == cur_sv and (not reg_tree_sha or reg_tree_sha == old_sha):
             up_to_date.append(pid)
             continue
+
+        if exp_sha_clean and reg_tree_sha and reg_tree_sha.lower() != exp_sha_clean:
+            errors.append({
+                "id": pid,
+                "error": f"[TREE_SHA256_MISMATCH] Registry hash {reg_tree_sha[:12]} does not match expected {exp_sha_clean[:12]}.",
+            })
+            continue
+
+        is_breaking, major_jump, bmeta = _is_breaking_update(entry, reg_entry)
+        pre_escalations = detect_privilege_escalation(entry, reg_entry)
+
+        if dry_run:
+            dry_run_plan.append({
+                "id": pid,
+                "from_version": old_version,
+                "to_version": reg_ver,
+                "expected_tree_sha256": reg_tree_sha,
+                "escalations": pre_escalations,
+                "breaking": is_breaking,
+                "breaking_notes": bmeta["breaking_notes"],
+                "auth_migration": bmeta["auth_migration"],
+            })
+            continue
+
+        if is_breaking and not allow_breaking:
+            breaking_blocked.append({
+                "id": pid,
+                "from_version": old_version,
+                "to_version": reg_ver,
+                "breaking_notes": bmeta["breaking_notes"],
+                "auth_migration": bmeta["auth_migration"],
+                "major_jump": major_jump,
+                "expected_tree_sha256": reg_tree_sha,
+            })
+            errors.append({
+                "id": pid,
+                "error": f"[PLUGIN_BREAKING_UPDATE] {pid} {old_version} -> {reg_ver} requires explicit approval (--yes).",
+            })
+            continue
+
+        if pre_escalations and not approve_escalation:
+            escalations_blocked.append({
+                "id": pid,
+                "from_version": old_version,
+                "to_version": reg_ver,
+                "escalations": pre_escalations,
+                "expected_tree_sha256": reg_tree_sha,
+            })
+            errors.append({
+                "id": pid,
+                "error": f"[PRIVILEGE_ESCALATION_BLOCKED] {pid}: {'; '.join(pre_escalations)}",
+            })
+            continue
+
+        # Snapshot current verified tree for 1-generation rollback before promoting new version
+        installed_dir = plugins_dir(cfg_dir) / encode_plugin_id(pid)
+        prev_backup_rel = str(entry.get("backup_rel_path") or "")
+        backup_meta = None
+        if not is_dev and installed_dir.is_dir():
+            try:
+                backup_meta = _snapshot_plugin_backup(
+                    pid,
+                    old_version,
+                    installed_dir,
+                    state_root,
+                    expected_tree_sha256=old_sha or None,
+                )
+            except Exception:
+                backup_meta = None
 
         try:
             res = install_plugin(
@@ -2059,26 +2600,46 @@ def update_plugin(
                 state_root=state_root,
                 dev=is_dev,
                 approve_escalation=approve_escalation,
+                expected_sha256=exp_sha_clean,
             )
             plug = res["plugin"]
+            if backup_meta or was_pinned:
+                guard = lockfile_path(cfg_dir).with_suffix(".lock")
+                with platform_io.file_lock(guard):
+                    fresh_lock = load_lockfile(cfg_dir)
+                    new_ent = fresh_lock["plugins"].get(pid)
+                    if isinstance(new_ent, dict):
+                        if backup_meta:
+                            new_ent.update(backup_meta)
+                        if was_pinned:
+                            new_ent["pinned"] = True
+                            new_ent["pinned_version"] = str(plug.get("version") or reg_ver)
+                        _write_json_atomic(lockfile_path(cfg_dir), fresh_lock)
+            if backup_meta:
+                _prune_old_plugin_backups(pid, backup_meta["backup_rel_path"], state_root)
             updated.append(plug)
             upgraded_details.append({
                 "id": pid,
                 "from_version": old_version,
                 "to_version": str(plug.get("version") or reg_ver),
+                "rollback_available": bool(backup_meta),
             })
-        except PrivilegeEscalationError as exc:
-            escalations_blocked.append({
-                "id": pid,
-                "from_version": old_version,
-                "to_version": reg_ver,
-                "escalations": list(exc.escalations),
-            })
-            errors.append({"id": pid, "error": str(exc)})
-        except PluginYankedError as exc:
-            skipped.append({"id": pid, "reason": "yanked_security"})
-            errors.append({"id": pid, "error": str(exc)})
-        except PluginError as exc:
+        except (PrivilegeEscalationError, PluginYankedError, PluginError) as exc:
+            # Clean up unused newly staged backup without touching prior generation
+            if backup_meta and backup_meta.get("backup_rel_path") != prev_backup_rel:
+                unused_dir = plugin_backups_dir(state_root) / pathlib.Path(*pathlib.PurePosixPath(backup_meta["backup_rel_path"]).parts)
+                if unused_dir.is_dir() and not unused_dir.is_symlink():
+                    shutil.rmtree(unused_dir, ignore_errors=True)
+            if isinstance(exc, PrivilegeEscalationError):
+                escalations_blocked.append({
+                    "id": pid,
+                    "from_version": old_version,
+                    "to_version": reg_ver,
+                    "escalations": list(exc.escalations),
+                    "expected_tree_sha256": reg_tree_sha,
+                })
+            elif isinstance(exc, PluginYankedError):
+                skipped.append({"id": pid, "reason": "yanked_security"})
             errors.append({"id": pid, "error": str(exc)})
 
     return {
@@ -2087,7 +2648,11 @@ def update_plugin(
         "upgraded_details": upgraded_details,
         "up_to_date": up_to_date,
         "skipped": skipped,
+        "pinned_skipped": pinned_skipped,
+        "downgrades_blocked": downgrades_blocked,
+        "breaking_blocked": breaking_blocked,
         "escalations_blocked": escalations_blocked,
+        "dry_run_plan": dry_run_plan,
         "errors": errors,
     }
 

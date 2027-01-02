@@ -839,6 +839,7 @@ def _upgrade_installed_plugins(
         "upgraded": [],
         "up_to_date": [],
         "skipped": [],
+        "breaking_blocked": [],
         "escalations_blocked": [],
         "errors": [],
     }
@@ -848,7 +849,14 @@ def _upgrade_installed_plugins(
         installed = lock_data.get("plugins") if isinstance(lock_data, dict) else {}
         if not isinstance(installed, dict) or not installed:
             return empty
-        non_dev = [pid for pid, ent in installed.items() if isinstance(ent, dict) and not ent.get("dev")]
+        non_dev = [
+            pid
+            for pid, ent in installed.items()
+            if isinstance(ent, dict)
+            and not ent.get("dev")
+            and not ent.get("pinned")
+            and not plugin_registry._is_local_dir_source(ent.get("source"))
+        ]
         if not non_dev:
             return empty
         res = plugin_registry.update_plugin(
@@ -856,8 +864,10 @@ def _upgrade_installed_plugins(
             config_dir=cfg_dir,
             state_root=state_root,
             approve_escalation=False,
+            allow_breaking=False,
             refresh_remote=refresh_remote,
             skip_dev=True,
+            skip_local_dir=True,
             custom_registries=custom_registries,
         )
         return {
@@ -865,6 +875,7 @@ def _upgrade_installed_plugins(
             "upgraded": list(res.get("upgraded_details") or []),
             "up_to_date": list(res.get("up_to_date") or []),
             "skipped": list(res.get("skipped") or []),
+            "breaking_blocked": list(res.get("breaking_blocked") or []),
             "escalations_blocked": list(res.get("escalations_blocked") or []),
             "errors": list(res.get("errors") or []),
         }
