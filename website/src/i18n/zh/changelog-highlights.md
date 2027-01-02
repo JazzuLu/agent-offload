@@ -2,6 +2,14 @@
 
 自 `agent-offload` 公开发布以来的浓缩变更。完整记录见英文 `CHANGELOG.md`。版本号遵循语义化版本。
 
+## v3.2.1 — 2027-01-02
+
+**补丁版本：审计路径状态根隔离修复、双语 README 与插件系统全面升级及门户配图刷新（PR #323、#324、#325）**
+
+- **审计日志状态根隔离与无 HOME 回退一致化（PR #325）**：`audit.resolve_audit_path()` 改为复用 `platform_io.default_state_root() / "audit.jsonl"`，与 `budget.resolve_budget_path()` 一致响应 `AGENT_OFFLOAD_STATE_ROOT` 并处理空白覆盖值与 `str` 参数；同时在 `platform_io.default_state_root()` 补齐与 `backends.default_state_root()` 一致的无 `HOME` 临时目录回退，避免审计与预算账本分叉。
+- **双语 README、门户 SSOT 与 v3.2 配图全面刷新（PR #324）**：新增「插件系统与插件市场」独立章节（33 个注册插件、4 轴扩展模型、Tier-2 `stdio-rpc` 诚实安全边界、`needs_input` 人工审批续跑、多角色审查委员会与开发套件），全面补齐双模 Web 控制平面、双向远程 Peer 卸载、上游异常归因与 `optimize`、原生 `ao-exec` 与后台自动升级说明；`sync_docs_ssot.py` 改为动态读取注册表插件总数，并刷新 4 张脱敏 v3.2 配图。
+- **代码清理（PR #323）**：移除未用导入并显式标注 `jobs.py` 兼容再导出。
+
 ## v3.2.0 — 2027-01-01
 
 **功能版本：跨机双向远程 CLI 对等卸载（Peer Offload）与 Web 看板生态打磨（`#317`、`#318`；PR #319、#320）**
