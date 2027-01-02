@@ -99,7 +99,17 @@ I18N: dict[str, dict[str, str]] = {
         "sh.saveBtn": "Save Hygiene Settings",
         "sh.saved": "Worker session hygiene settings saved.",
         "sh.tipsTitle": "Important Tips & Trade-offs",
-        "sh.tipsBody": "1) Only AO-created sessions are eligible — manual chats and explicit --session-id sessions are NEVER touched. 2) Immediate mode skips 270s Warm-Session KV cache reuse and third-party local usage stats (e.g. `grok usage`) may exclude deleted chats. 3) Backups live locally in SQLite + gzip for {d}d (pin any item to keep forever). OpenCode & Pi restore losslessly; Grok/Claude/Codex/Gemini restore via readable transcript + 1-click context carry-over.",
+        "sh.tipsBody": "• Scope: Only AO-created sessions are eligible — manual chats and explicit --session-id sessions are NEVER touched.\n• Cache & Usage: Immediate mode skips 270s Warm-Session KV cache reuse; third-party local usage stats (e.g. `grok usage`) may exclude deleted chats.\n• Backup & Restore: Stored locally in SQLite + gzip for {d}d (pin any item to keep forever). OpenCode & Pi restore losslessly; Grok/Claude/Codex/Gemini restore via readable transcript + 1-click context carry-over.",
+        "sh.autoOn": "AUTO: ON",
+        "sh.autoOff": "AUTO: OFF",
+        "sh.statSummary": "{a} active · {b} backed up · {sz}",
+        "sh.confirmDelBak": "Permanently delete this local backup? This cannot be undone.",
+        "sh.tipActView": "Inspect the saved prompt & worker output in the side drawer",
+        "sh.tipActPin": "Protect from auto-cleanup and 7-day backup expiry",
+        "sh.tipActClean": "Back up locally first, then remove from the external CLI sidebar",
+        "sh.tipActRestore": "Import this backup back into the native CLI store",
+        "sh.tipActCarryover": "Copy a context carry-over prompt to continue without re-scanning",
+        "sh.tipActDelBak": "Permanently remove this local backup archive",
         "sh.capsTitle": "Backend Cleanup & Restore Support",
         "sh.filterAll": "All",
         "sh.filterActive": "Active in CLI",
@@ -1023,7 +1033,17 @@ I18N: dict[str, dict[str, str]] = {
         "sh.saveBtn": "保存会话清理设置",
         "sh.saved": "子代理会话清理设置已保存。",
         "sh.tipsTitle": "注意事项与 Tips",
-        "sh.tipsBody": "1）仅作用于 AO 自己新建的子代理会话——你的手动对话与显式 --session-id 会话绝不触碰。2）若选「立即清理」，会放弃对应后端 270s Warm-Session 缓存复用，且 `grok usage` 等第三方本地统计可能不再计入已删会话。3）删除前自动备份到本地 SQLite + gzip 保留 {d} 天（重要记录可单条「固定」永不过期）。OpenCode / Pi 支持无损还原回原 CLI；Grok / Claude / Codex / Gemini 支持网页回看与一键复制上下文续聊。",
+        "sh.tipsBody": "• 清理边界：仅作用于 AO 自己新建的子代理会话——你的手动对话与显式 --session-id 会话绝不触碰。\n• 缓存与用量：若选「立即清理」，会放弃对应后端 270s Warm-Session 缓存复用，且 `grok usage` 等第三方本地统计可能不再计入已删会话。\n• 备份与恢复：删除前自动备份到本地 SQLite + gzip 保留 {d} 天（重要记录可单条「固定」永不过期）。OpenCode / Pi 支持无损还原回原 CLI；Grok / Claude / Codex / Gemini 支持网页回看与一键复制上下文续聊。",
+        "sh.autoOn": "自动清理：已开",
+        "sh.autoOff": "自动清理：已关",
+        "sh.statSummary": "{a} 存留中 · {b} 已备份 · {sz}",
+        "sh.confirmDelBak": "确定永久删除这条本地备份吗？删除后无法恢复。",
+        "sh.tipActView": "在右侧抽屉查看本地保存的完整任务提示词与输出结果",
+        "sh.tipActPin": "固定保留：免于自动清理，且本地备份永不随 7 天到期删除",
+        "sh.tipActClean": "先本地压缩备份，再从第三方 CLI 侧边栏移除该会话",
+        "sh.tipActRestore": "将本地备份无损导入还原回原 CLI 会话列表",
+        "sh.tipActCarryover": "复制带上下文续聊提示词，免重复调研直接续跑",
+        "sh.tipActDelBak": "立即从本地回收站彻底删除该备份文件",
         "sh.capsTitle": "各后端清理与恢复能力一览",
         "sh.filterAll": "全部",
         "sh.filterActive": "侧边栏存留中",
@@ -8579,6 +8599,7 @@ document.addEventListener('click', function (ev) {
     return;
   }
   if (act === 'session-del-backup') {
+    if (!window.confirm(t('sh.confirmDelBak'))) return;
     runSessionActionUi('/api/sessions/delete-backup', { session_key: tEl.dataset.skey || '' }, tEl);
     return;
   }
@@ -8627,7 +8648,7 @@ function renderSessionHygieneSettings(force) {
   h3.appendChild(document.createTextNode(t('sh.title') + ' '));
   h3.appendChild(_mkTipBtn('tip.sh.master'));
   hd.appendChild(h3);
-  const badge = _el('span', 'pill ' + (cfg.auto_cleanup ? 'ok' : ''), cfg.auto_cleanup ? 'AUTO: ON' : 'AUTO: OFF');
+  const badge = _el('span', 'pill ' + (cfg.auto_cleanup ? 'ok' : ''), cfg.auto_cleanup ? t('sh.autoOn') : t('sh.autoOff'));
   hd.appendChild(badge);
   wrap.appendChild(hd);
 
@@ -8665,6 +8686,7 @@ function renderSessionHygieneSettings(force) {
   timingBox.appendChild(_mkTipBtn('tip.sh.timing'));
   const selTiming = document.createElement("select");
   selTiming.id = 'shCleanupTiming';
+  selTiming.style.cssText = 'background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:12px;';
   if (isRemote) selTiming.disabled = true;
   [['after_idle', t('sh.timingIdle')], ['immediate', t('sh.timingImmediate')]].forEach(function (pair) {
     const o = document.createElement("option");
@@ -8683,7 +8705,7 @@ function renderSessionHygieneSettings(force) {
   inGrace.id = 'shIdleGraceMin';
   inGrace.min = '1';
   inGrace.max = '1440';
-  inGrace.style.width = '76px';
+  inGrace.style.cssText = 'width:76px;background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:12px;';
   inGrace.value = String(cfg.idle_grace_minutes || 10);
   if (isRemote) inGrace.disabled = true;
   graceBox.appendChild(inGrace);
@@ -8694,6 +8716,7 @@ function renderSessionHygieneSettings(force) {
   retBox.appendChild(_mkTipBtn('tip.sh.backup'));
   const selRet = document.createElement("select");
   selRet.id = 'shRetentionDays';
+  selRet.style.cssText = 'background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:4px 8px;font-size:12px;';
   if (isRemote) selRet.disabled = true;
   [3, 7, 14, 30].forEach(function (d) {
     const o = document.createElement("option");
@@ -8717,8 +8740,9 @@ function renderSessionHygieneSettings(force) {
   tipsBox.appendChild(_el('strong', '', t('sh.tipsTitle')));
   const tipsTxt = _el('div', 'muted', t('sh.tipsBody', { d: cfg.backup_retention_days || 7 }));
   tipsTxt.style.fontSize = '12px';
-  tipsTxt.style.lineHeight = '1.5';
-  tipsTxt.style.marginTop = '4px';
+  tipsTxt.style.lineHeight = '1.65';
+  tipsTxt.style.marginTop = '6px';
+  tipsTxt.style.whiteSpace = 'pre-line';
   tipsBox.appendChild(tipsTxt);
   wrap.appendChild(tipsBox);
 
@@ -8747,7 +8771,7 @@ function renderSessionHygieneSettings(force) {
   saveBtn.dataset.act = 'save-session-hygiene';
   if (isRemote) saveBtn.disabled = true;
   saveRow.appendChild(saveBtn);
-  const statNote = _el('span', 'muted mono', (counts.active || 0) + ' active · ' + (counts.backed_up || 0) + ' backed up · ' + _fmtBytes(sh.backup_total_bytes || 0));
+  const statNote = _el('span', 'muted mono', t('sh.statSummary', { a: counts.active || 0, b: counts.backed_up || 0, sz: _fmtBytes(sh.backup_total_bytes || 0) }));
   statNote.style.fontSize = '11.5px';
   saveRow.appendChild(statNote);
   wrap.appendChild(saveRow);
@@ -8912,12 +8936,14 @@ function renderWorkerSessions(force) {
     if (s.backup_path) {
       const vBtn = _el('button', 'btn-sm', t('sh.btnView'));
       vBtn.type = 'button';
+      vBtn.title = t('sh.tipActView');
       vBtn.dataset.act = 'session-view';
       vBtn.dataset.skey = s.session_key;
       acts.appendChild(vBtn);
     }
     const pinBtn = _el('button', 'btn-sm', s.pinned ? t('sh.btnUnpin') : t('sh.btnPin'));
     pinBtn.type = 'button';
+    pinBtn.title = t('sh.tipActPin');
     pinBtn.dataset.act = 'session-pin';
     pinBtn.dataset.skey = s.session_key;
     pinBtn.dataset.pin = s.pinned ? '0' : '1';
@@ -8926,6 +8952,7 @@ function renderWorkerSessions(force) {
     if (s.supports_auto_delete && s.origin !== 'user' && s.status !== 'running' && s.status !== 'needs_input' && ['cooling', 'kept'].indexOf(s.hygiene_state) >= 0) {
       const cBtn = _el('button', 'btn-sm danger', t('sh.btnClean'));
       cBtn.type = 'button';
+      cBtn.title = t('sh.tipActClean');
       cBtn.dataset.act = 'session-clean';
       cBtn.dataset.skey = s.session_key;
       acts.appendChild(cBtn);
@@ -8933,11 +8960,13 @@ function renderWorkerSessions(force) {
     if (s.backup_path && s.hygiene_state === 'backed_up') {
       const rBtn = _el('button', 'btn-sm', s.backup_restorable ? t('sh.btnRestore') : t('sh.btnCarryover'));
       rBtn.type = 'button';
+      rBtn.title = s.backup_restorable ? t('sh.tipActRestore') : t('sh.tipActCarryover');
       rBtn.dataset.act = 'session-restore';
       rBtn.dataset.skey = s.session_key;
       acts.appendChild(rBtn);
       const dBtn = _el('button', 'btn-sm danger', t('sh.btnDelBak'));
       dBtn.type = 'button';
+      dBtn.title = t('sh.tipActDelBak');
       dBtn.dataset.act = 'session-del-backup';
       dBtn.dataset.skey = s.session_key;
       acts.appendChild(dBtn);
@@ -8957,7 +8986,8 @@ async function openSessionBackupDrawer(skey) {
     showToast((res && res.error) || 'Failed to load backup', 'err');
     return;
   }
-  openDrawer('session_backup', res.session);
+  drawerState = { kind: 'session_backup', data: res.session };
+  showDrawer();
 }
 
 function renderSessionBackupDrawer(box, s) {

@@ -300,8 +300,12 @@ class SessionHygieneWebUiTests(unittest.TestCase):
             "tip.sh.keepError", "tip.sh.keepNeedsInput", "tip.sh.keepTakeover",
             "tip.sh.sessionsView", "tip.sh.unmanaged",
             "sessionHygieneBody", "view-sessions", "sessionsBody",
+            "sh.statSummary", "sh.autoOn", "sh.confirmDelBak",
         ):
             self.assertIn(key, html)
+        # Regression: must call showDrawer(), never non-existent openDrawer()
+        self.assertNotIn("openDrawer(", html)
+        self.assertIn("kind: 'session_backup'", html)
 
     def test_api_policy_and_session_actions_roundtrip(self) -> None:
         code, ov = self._req("/api/overview?window=all")
