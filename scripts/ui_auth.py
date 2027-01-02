@@ -123,6 +123,8 @@ EXACT_ENDPOINT_POLICY: dict[tuple[str, str], str] = {
     ("POST", "/api/plugins/update"): "local_only",
     ("POST", "/api/plugins/pin"): "local_only",
     ("POST", "/api/plugins/rollback"): "local_only",
+    ("POST", "/api/fingerprint/run"): "local_only",
+    ("POST", "/api/fingerprint/baseline"): "local_only",
     ("POST", "/api/update/prefs"): "local_only",
     ("POST", "/api/optimize/policy"): "local_only",
     ("POST", "/api/optimize/tombstone/clear"): "local_only",

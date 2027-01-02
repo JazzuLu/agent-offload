@@ -2037,6 +2037,29 @@ def create_dashboard_server(
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 return
 
+            if path in ("/api/fingerprint/run", "/api/fingerprint/baseline"):
+                import diagnostic_runner as _dr
+
+                try:
+                    body = self._read_json_body()
+                    target = str(body.get("target") or "").strip()
+                    if not target:
+                        raise ValueError("Missing required field: target")
+                    is_baseline = path == "/api/fingerprint/baseline" or bool(body.get("pin_baseline", False))
+                    mode = str(body.get("mode") or ("baseline" if is_baseline else "quick")).strip().lower()
+                    res = _dr.run_fingerprint_probe(
+                        target,
+                        mode=mode,
+                        pin_baseline=is_baseline,
+                        user_config=backends.load_user_config(),
+                        config_dir=config_dir,
+                        state_dir=sdir,
+                    )
+                    self._send_json(200, res)
+                except (_dr.DiagnosticError, ValueError, json.JSONDecodeError) as exc:
+                    self._send_json(400, {"ok": False, "error": str(exc)})
+                return
+
             if path == "/api/update/prefs":
                 try:
                     body = self._read_json_body()

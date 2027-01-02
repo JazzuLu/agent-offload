@@ -899,6 +899,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py optimize` | Preview, apply, inspect history, or conflict-safely roll back SLO optimizations & policy | `--plan`, `--apply --hash <h>`, `--history`, `--rollback <tx>`, `--keep-current`, `--force`, `--mode notify\|auto\|off`, `--dismiss <key>`, `--reenable <key>`, `--json` |
 | `offload.py feedback` | Record explicit quality feedback (`--up` / `--down`) for Beta scoring | `--up\|--down <run_id>`, `--json` |
 | `offload.py scores` | Inspect, reset, or unblock local 14-day decayed Beta posterior scores | `[list\|reset\|unblock] [<target_key>]`, `--all`, `--json` |
+| `offload.py fingerprint` | Run or inspect keyless model fingerprint & degradation checks via hot-plug diagnostic plugin | `run [<target>] [--mode quick\|baseline\|iq\|identity] [--pin-baseline]`, `baseline [<target>]`, `status [<target>]`, `--json` |
 | `offload.py update` | Cold-path version check, auto-upgrade mode, snooze, or manual apply (core + plugins) | `--check`, `--mode auto\|notify\|off`, `--plugins-auto` / `--no-plugins-auto`, `--apply`, `--no-plugins`, `--snooze <X.Y.Z>`, `--clear-snooze`, `--disable`, `--enable`, `--json` |
 | `offload.py uninstall` | Surgical one-click removal of hooks, native agents & optional MCP entries | `--host <h>`, `--dry-run`, `--purge`, `--yes`, `--json` |
 
@@ -906,7 +907,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 
 | Command | Purpose | Common Flags |
 | --- | --- | --- |
-| `offload.py plugin` | Manage built-in & external connectors, specialist roles, and packs | `list`, `search`, `info`, `on`, `off`, `add`, `rm`, `update`, `preset <essentials\|minimal\|all>`, `dump`, `refresh`, `validate [--conformance]`, `doctor`, `scaffold` |
+| `offload.py plugin` | Manage built-in & external connectors, specialist roles, diagnostic plugins, and packs | `list`, `search`, `info`, `on`, `off`, `add`, `rm`, `update`, `preset <essentials\|minimal\|all>`, `dump`, `refresh`, `validate [--conformance]`, `doctor`, `scaffold`, `reconcile-defaults` |
 | `offload.py catalog` | Sync or inspect local model-pricing catalog (`openrouter` / `models.dev`) | `[sync\|status]`, `--source openrouter\|models.dev\|all`, `--timeout <sec>`, `--json` |
 
 ## Key Environment Variables
@@ -958,6 +959,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 | `offload.py optimize` | 预览、应用、查看变更历史或三方冲突安全回滚 SLO 优化及自动优化策略 | `--plan`、`--apply --hash <h>`、`--history`、`--rollback <tx>`、`--keep-current`、`--force`、`--mode notify\|auto\|off`、`--dismiss <key>`、`--reenable <key>`、`--json` |
 | `offload.py feedback` | 为某次运行记录人工质量反馈（`--up` / `--down`）更新 Beta 分数 | `--up\|--down <run_id>`、`--json` |
 | `offload.py scores` | 查看、重置或解封本地 14 天衰减 Beta 能力评分 | `[list\|reset\|unblock] [<target_key>]`、`--all`、`--json` |
+| `offload.py fingerprint` | 通过可热插拔诊断插件执行或查看零密钥模型指纹与降智检测 | `run [<target>] [--mode quick\|baseline\|iq\|identity] [--pin-baseline]`、`baseline [<target>]`、`status [<target>]`、`--json` |
 | `offload.py update` | 冷路径检查新版本、配置自动升级模式、延迟提醒或立即升级（核心 + 插件） | `--check`、`--mode auto\|notify\|off`、`--plugins-auto` / `--no-plugins-auto`、`--apply`、`--no-plugins`、`--snooze <X.Y.Z>`、`--clear-snooze`、`--disable`、`--enable`、`--json` |
 | `offload.py uninstall` | 一键精准卸载 Hook、原生子代理与可选 MCP 配置（不误删无关项） | `--host <h>`、`--dry-run`、`--purge`、`--yes`、`--json` |
 
@@ -965,7 +967,7 @@ Complete reference for `python3 ~/.local/share/agent-offload/scripts/offload.py`
 
 | 命令 | 用途 | 常用参数 |
 | --- | --- | --- |
-| `offload.py plugin` | 管理内置与外部连接器、专家角色与组合包 | `list`、`search`、`info`、`on`、`off`、`add`、`rm`、`update`、`preset <essentials\|minimal\|all>`、`dump`、`refresh`、`validate [--conformance]`、`doctor`、`scaffold` |
+| `offload.py plugin` | 管理内置与外部连接器、专家角色、诊断插件与组合包 | `list`、`search`、`info`、`on`、`off`、`add`、`rm`、`update`、`preset <essentials\|minimal\|all>`、`dump`、`refresh`、`validate [--conformance]`、`doctor`、`scaffold`、`reconcile-defaults` |
 | `offload.py catalog` | 同步或查看本机模型价格目录（`openrouter` / `models.dev`） | `[sync\|status]`、`--source openrouter\|models.dev\|all`、`--timeout <sec>`、`--json` |
 
 ## 常用环境变量

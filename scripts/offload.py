@@ -117,6 +117,7 @@ def _cli() -> int:
     ps.add_argument("--review-pool", action="append", default=None, help="Review pool entries, comma-separated or repeatable")
     ps.add_argument("--probe", action="store_true", help="Probe candidate models while building role pool choices (slower)")
     ps.add_argument("--migrate-groups", action="store_true", help="Register unmigrated gateway group aliases into route_groups and rewrite role_pool refs")
+    ps.add_argument("--no-default-plugins", action="store_true", help="Skip installing default-optional plugins (e.g. official/model-fingerprint)")
     ps.add_argument("--lang", choices=["en", "zh"], default=argparse.SUPPRESS, help="Report language: en|zh")
     ps.add_argument("--json", action="store_true")
 
@@ -484,12 +485,12 @@ def _cli() -> int:
     pl_list = pplg_sub.add_parser("list", help="List built-in and installed plugins")
     pl_list.add_argument("--installed", action="store_true")
     pl_list.add_argument("--builtin", action="store_true")
-    pl_list.add_argument("--kind", choices=["connector", "role", "host", "pack"], default=None)
+    pl_list.add_argument("--kind", choices=["connector", "role", "host", "pack", "diagnostic"], default=None)
     pl_list.add_argument("--json", action="store_true")
 
     pl_search = pplg_sub.add_parser("search", help="Search local/cached plugin catalog")
     pl_search.add_argument("query", nargs="?", default="")
-    pl_search.add_argument("--kind", choices=["connector", "role", "host", "pack"], default=None)
+    pl_search.add_argument("--kind", choices=["connector", "role", "host", "pack", "diagnostic"], default=None)
     pl_search.add_argument("--billing", choices=["free-quota", "subscription", "api", "local-free"], default=None)
     pl_search.add_argument("--trust", choices=["read", "scoped-write", "external"], default=None)
     pl_search.add_argument("--json", action="store_true")
@@ -567,6 +568,29 @@ def _cli() -> int:
     pl_scaf.add_argument("--out", default=None, help="Parent directory for scaffolded plugin (default: cwd)")
     pl_scaf.add_argument("--force", action="store_true", help="Overwrite non-empty target directory")
     pl_scaf.add_argument("--json", action="store_true")
+
+    pl_rec = pplg_sub.add_parser("reconcile-defaults", help="Install default-optional plugins unless user-removed or opted out (#348)")
+    pl_rec.add_argument("--no-default-plugins", action="store_true", help="Skip default-optional installation")
+    pl_rec.add_argument("--json", action="store_true")
+
+    pfp = sub.add_parser("fingerprint", help="Run or inspect model fingerprint & degradation checks (Spec 06 / #348)")
+    pfp_sub = pfp.add_subparsers(dest="fp_action", required=True)
+    pfp_run = pfp_sub.add_parser("run", help="Run active fingerprint & IQ canary probe on one or all targets")
+    pfp_run.add_argument("target", nargs="?", default=None, help="Target key or backend:model (omit to probe all configured targets)")
+    pfp_run.add_argument("--mode", choices=["quick", "baseline", "iq", "identity"], default="quick")
+    pfp_run.add_argument("--pin-baseline", action="store_true", help="Overwrite Day-1 baseline anchor with this run")
+    pfp_run.add_argument("--seed", type=int, default=None, help="Deterministic seed for IQ canary generation")
+    pfp_run.add_argument("--json", action="store_true")
+
+    pfp_base = pfp_sub.add_parser("baseline", help="Probe and pin Day-1 fingerprint baseline for one or all targets")
+    pfp_base.add_argument("target", nargs="?", default=None)
+    pfp_base.add_argument("--mode", choices=["baseline", "quick"], default="baseline")
+    pfp_base.add_argument("--seed", type=int, default=None)
+    pfp_base.add_argument("--json", action="store_true")
+
+    pfp_st = pfp_sub.add_parser("status", help="Show fingerprint plugin status and latest verdicts")
+    pfp_st.add_argument("target", nargs="?", default=None)
+    pfp_st.add_argument("--json", action="store_true")
 
     psess = sub.add_parser("sessions", help="Inspect, back up, restore, pin, or prune AO-created external worker sessions (#334)")
     psess_sub = psess.add_subparsers(dest="sessions_action", required=True)
@@ -754,6 +778,18 @@ def _cli() -> int:
                             fb_s = " [EN]" if fb else ""
                             inst = "installed" if r.get("installed") else r.get("status", "available")
                             print(f"{r['id']}  [{inst}]  {title}{fb_s}")
+                    return 0
+                if act == "reconcile-defaults":
+                    res = _pr.reconcile_default_optional_plugins(
+                        no_default_plugins=bool(args.no_default_plugins),
+                    )
+                    if args.json:
+                        print(json.dumps(res, ensure_ascii=False, indent=2))
+                    else:
+                        inst = ", ".join(res.get("installed") or []) or "none"
+                        print(f"Default-optional plugins installed: {inst}")
+                        for w in res.get("warnings") or []:
+                            print(f"  warning: {w}")
                     return 0
                 if act == "info":
                     info = _pr.get_plugin_info(args.plugin_id)
@@ -964,6 +1000,67 @@ def _cli() -> int:
                     print(f"Error: {exc}", file=sys.stderr)
                 return 1
 
+        if args.cmd == "fingerprint":
+            import diagnostic_runner as _dr
+            import fingerprint_store as _fs
+
+            fp_act = args.fp_action
+            if fp_act == "status":
+                st = _dr.get_fingerprint_plugin_status()
+                targets_map = _fs.summarize_store_for_ui(state_dir=job_store.STATE_DIR) if st.get("enabled") else {}
+                if args.target:
+                    targets_map = {k: v for k, v in targets_map.items() if args.target in (k, v.get("declared_model"))}
+                payload = {"plugin": st, "targets": targets_map}
+                if args.json:
+                    print(json.dumps(payload, ensure_ascii=False, indent=2))
+                else:
+                    state_s = "enabled" if st.get("enabled") else ("disabled" if st.get("installed") else "not installed")
+                    print(f"Fingerprint plugin ({st.get('plugin_id')}): {state_s}")
+                    if not targets_map:
+                        print("  No fingerprint records yet (run `offload.py fingerprint run`).")
+                    else:
+                        for tk, info in sorted(targets_map.items()):
+                            print(
+                                f"  - {tk}: verdict={info.get('verdict')} conf={info.get('confidence')} "
+                                f"baseline={'yes' if info.get('has_baseline') else 'no'} probed_at={info.get('probed_at') or '-'}"
+                            )
+                return 0
+
+            cfg = load_user_config()
+            is_base = fp_act == "baseline" or bool(getattr(args, "pin_baseline", False))
+            mode = str(getattr(args, "mode", None) or ("baseline" if is_base else "quick"))
+            target_list = [args.target] if args.target else [t["target_key"] for t in _dr.list_probable_targets(user_config=cfg)]
+            if not target_list:
+                print("No configured targets found to probe.", file=sys.stderr)
+                return 1
+            results = []
+            had_error = False
+            for tk in target_list:
+                try:
+                    r = _dr.run_fingerprint_probe(
+                        tk,
+                        mode=mode,
+                        pin_baseline=is_base,
+                        seed=getattr(args, "seed", None),
+                        user_config=cfg,
+                        state_dir=job_store.STATE_DIR,
+                    )
+                    results.append(r)
+                except _dr.DiagnosticError as exc:
+                    had_error = True
+                    results.append({"ok": False, "target_key": tk, "error": str(exc)})
+            if args.json:
+                print(json.dumps({"ok": not had_error, "results": results}, ensure_ascii=False, indent=2))
+            else:
+                for r in results:
+                    if not r.get("ok"):
+                        print(f"- {r.get('target_key')}: ERROR {r.get('error')}", file=sys.stderr)
+                    else:
+                        lat = (r.get("record") or {}).get("latest") or {}
+                        summ = (lat.get("summary") or {}).get(lang) or (lat.get("summary") or {}).get("en") or ""
+                        print(f"- {r['target_key']}: verdict={lat.get('verdict')} conf={lat.get('confidence')} calls={r.get('calls')} · {summ}")
+            return 1 if had_error else 0
+
         if args.cmd == "scores":
             import routing_scores as _rs
 
@@ -987,8 +1084,20 @@ def _cli() -> int:
                     print(f"Reset routing scores (scope={res_sc.get('scope')}, removed={res_sc.get('removed')}).")
                 return 0
             rows = _rs.list_scores(state_dir=job_store.STATE_DIR, user_config=load_user_config())
+            fp_by_tk: dict[str, dict[str, Any]] = {}
+            try:
+                import diagnostic_runner as _dr
+                import fingerprint_store as _fs
+
+                if _dr.resolve_active_fingerprint_plugin():
+                    fp_by_tk = _fs.summarize_store_for_ui(state_dir=job_store.STATE_DIR)
+            except Exception:
+                fp_by_tk = {}
             if args.json:
-                print(json.dumps({"scores": rows}, ensure_ascii=False, indent=2))
+                payload: dict[str, Any] = {"scores": rows}
+                if fp_by_tk:
+                    payload["fingerprint"] = fp_by_tk
+                print(json.dumps(payload, ensure_ascii=False, indent=2))
             else:
                 if not rows:
                     print("No local empirical routing scores recorded yet.")
@@ -1008,6 +1117,9 @@ def _cli() -> int:
                         if isinstance(r.get("drift_alert"), dict):
                             da = r["drift_alert"]
                             extras.append(f"DRIFT({da.get('model')}@{int(round(float(da.get('share') or 0)*100))}%)")
+                        fp_row = fp_by_tk.get(r["target_key"])
+                        if fp_row and fp_row.get("verdict") and fp_row.get("verdict") != "unprobed":
+                            extras.append(f"fp={fp_row['verdict']}")
                         extra_s = (" · " + " ".join(extras)) if extras else ""
                         print(
                             f"- {r['target_key']} [{r['bucket']}]: score={r['score']:.1f} "
@@ -1592,6 +1704,12 @@ def _cli() -> int:
                     mig_after = _rp.build_route_group_migration(load_user_config())
                     if mig_after["added"] or mig_after["rewrites"]:
                         save_user_config(mig_after["config"])
+            if (args.write or args.interactive) and not getattr(args, "no_default_plugins", False):
+                try:
+                    import plugin_registry as _pr
+                    _pr.reconcile_default_optional_plugins(no_default_plugins=False)
+                except Exception:
+                    pass
             if args.write and not rep.get("ready") and not rep.get("written"):
                 return 2
             if args.smoke and rep.get("smoke") and not rep["smoke"].get("ok"):

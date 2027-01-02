@@ -909,6 +909,7 @@ def run_offload(
     _route_group_def: dict[str, Any] | None = None,
     remote_session_id: str | None = None,
     resume_payload: dict[str, Any] | None = None,
+    _probe_mode: bool = False,
 ) -> OffloadResult:
     resolved_handoff_id: str | None = None
     effective_prompt = prompt
@@ -1067,19 +1068,12 @@ def run_offload(
                 except RuntimeError as exc:
                     outage = classify_outage_error(str(exc))
                     if outage:
-                        try:
-                            import routing_scores as _rs
-                            _rs.record_run_outcome(
-                                {"ok": False, "outcome": "failed", "error": str(exc), "turns": 0},
-                                target_key=_rp.candidate_target_key(cand),
-                                scene=scene,
-                                gray=gray,
-                                is_canary_run=bool(cand.get("_is_canary_run")),
-                                state_dir=job_store.STATE_DIR,
-                                user_config=user_cfg,
-                            )
-                        except Exception:
-                            pass
+                        if not _probe_mode:
+                            try:
+                                import routing_scores as _rs
+                                _rs.record_run_outcome({"ok": False, "outcome": "failed", "error": str(exc), "turns": 0}, target_key=_rp.candidate_target_key(cand), scene=scene, gray=gray, is_canary_run=bool(cand.get("_is_canary_run")), state_dir=job_store.STATE_DIR, user_config=user_cfg)
+                            except Exception:
+                                pass
                         if idx < len(candidates) - 1:
                             failed_cand_for_gw = cand
                             if idx == 0:
@@ -1138,19 +1132,12 @@ def run_offload(
                     # Not an outage: do not fall back, return this result as-is.
                     break
                 failed_cand_for_gw = cand
-                try:
-                    import routing_scores as _rs
-                    _rs.record_run_outcome(
-                        {"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns},
-                        target_key=_rp.candidate_target_key(cand),
-                        scene=scene,
-                        gray=gray,
-                        is_canary_run=bool(cand.get("_is_canary_run")),
-                        state_dir=job_store.STATE_DIR,
-                        user_config=user_cfg,
-                    )
-                except Exception:
-                    pass
+                if not _probe_mode:
+                    try:
+                        import routing_scores as _rs
+                        _rs.record_run_outcome({"ok": False, "outcome": "failed", "error": res.error or outage, "turns": res.turns}, target_key=_rp.candidate_target_key(cand), scene=scene, gray=gray, is_canary_run=bool(cand.get("_is_canary_run")), state_dir=job_store.STATE_DIR, user_config=user_cfg)
+                    except Exception:
+                        pass
                 prior_cost_usd += float(attempt_cost or 0.0)
                 prior_input_tokens += int(attempt_in or 0)
                 prior_output_tokens += int(attempt_out or 0)
@@ -1185,16 +1172,10 @@ def run_offload(
                     res.base_url = str(matched_rg.get("base_url"))
         completed_try = True
     except OffloadPolicyError as exc:
-        _record_audit_safe(
-            build_guardrail_event(
-                reason=classify_policy_error_reason(str(exc)),
-                scene=scene,
-                backend=str(backend or ""),
-                model=str(model or ""),
-                message=str(exc),
-                cwd=cwd,
-            )
-        )
+        ge = build_guardrail_event(reason=classify_policy_error_reason(str(exc)), scene=scene, backend=str(backend or ""), model=str(model or ""), message=str(exc), cwd=cwd)
+        if _probe_mode:
+            ge["probe"] = True
+        _record_audit_safe(ge)
         raise
     except BaseException as exc:
         if isinstance(exc, (KeyboardInterrupt, SystemExit, OffloadCancelledError)):
@@ -1308,14 +1289,17 @@ def run_offload(
         evt["flagship_leak_detected"] = True
         evt["outcome"] = "flagship_leak_detected"
         evt["guardrail_reason"] = "flagship_leak_detected"
+    if _probe_mode:
+        evt["probe"] = True
     _record_audit_safe(evt)
     _record_budget_safe(evt, session_key=session_id, cwd=cwd, reservation_id=budget_res["id"])
     platform_io.touch_last_offload_marker(cwd=cwd, state_dir=job_store.STATE_DIR)
-    try:
-        import routing_scores as _rs
-        _rs.fold_and_record_result(res, evt, state_dir=job_store.STATE_DIR, user_config=user_cfg)
-    except Exception:
-        pass
+    if not _probe_mode:
+        try:
+            import routing_scores as _rs
+            _rs.fold_and_record_result(res, evt, state_dir=job_store.STATE_DIR, user_config=user_cfg)
+        except Exception:
+            pass
     try:
         import session_hygiene as _sh
         res.hygiene_disposition = _sh.finalize_result_safe(

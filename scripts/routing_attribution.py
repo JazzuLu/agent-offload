@@ -23,6 +23,8 @@ import urllib.parse
 from typing import Any
 
 import catalog
+import fingerprint_store
+import plugin_registry
 import role_pool
 import routing_health
 import routing_scores
@@ -1018,5 +1020,47 @@ def analyze_anomalies(
                 "detected_at_ts": round(now_ts, 3),
             }
         )
+
+    # Spec 06 (#348): Attach additive cold-path fingerprint evidence when diagnostic plugin is active.
+    try:
+        fp_active = any(
+            row.get("installed")
+            and row.get("enabled")
+            and row.get("kind") == "diagnostic"
+            and ("diagnostic.fingerprint" in (row.get("provides") or []) or row.get("subtype") == "fingerprint")
+            for row in plugin_registry.list_plugins(state_root=state_dir)
+        )
+    except Exception:
+        fp_active = False
+
+    if fp_active and anomalies:
+        fp_store = fingerprint_store.load_fingerprint_store(state_dir)
+        fp_targets = fp_store.get("targets") if isinstance(fp_store.get("targets"), dict) else {}
+        for anom in anomalies:
+            if anom.get("marker") not in ("suspected_model_substitution", "suspected_upstream_degradation"):
+                continue
+            tkeys = anom.get("target_keys") if isinstance(anom.get("target_keys"), list) else []
+            matched_ev: list[dict[str, Any]] = []
+            for tk in tkeys:
+                rec = fp_targets.get(tk)
+                if fingerprint_store.is_record_fresh(rec, now_ts=now_ts):
+                    lat = rec.get("latest") if isinstance(rec, dict) else {}
+                    matched_ev.append({
+                        "target_key": tk,
+                        "verdict": lat.get("verdict"),
+                        "confidence": lat.get("confidence"),
+                        "probed_at": lat.get("probed_at"),
+                        "summary": lat.get("summary") or {},
+                    })
+            if matched_ev:
+                anom["fingerprint_evidence"] = matched_ev[0] if len(matched_ev) == 1 else matched_ev
+            elif tkeys:
+                first_tk = str(tkeys[0])
+                hint_en = f" Run `offload.py fingerprint run {first_tk}` for active verification."
+                hint_zh = f" 可运行 `offload.py fingerprint run {first_tk}` 主动探测验证。"
+                if "fingerprint run" not in str(anom.get("suggested_next_step_en") or ""):
+                    anom["suggested_next_step_en"] = str(anom.get("suggested_next_step_en") or "") + hint_en
+                if "fingerprint run" not in str(anom.get("suggested_next_step_zh") or ""):
+                    anom["suggested_next_step_zh"] = str(anom.get("suggested_next_step_zh") or "") + hint_zh
 
     return anomalies

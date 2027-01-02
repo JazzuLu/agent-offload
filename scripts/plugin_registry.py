@@ -34,6 +34,8 @@ import platform_io
 
 CURRENT_SCHEMA_VERSION = 1
 CURRENT_API_VERSION = "2.0"
+SUPPORTED_API_VERSIONS = frozenset({"2.0", "2.1"})
+SUPPORTED_RPC_PROTOCOL_VERSIONS = frozenset({"2.0", "2.1"})
 DEFAULT_REGISTRY_URL = "https://agentoffload.dev/registry/index.json"
 MAX_REGISTRY_BYTES = 10 * 1024 * 1024  # 10 MiB hard cap against OOM / DoS
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024  # 8 MiB hard cap on plugin release tarballs
@@ -50,7 +52,7 @@ _GITHUB_REF_RE = re.compile(
 )
 _SUBDIR_SEG_RE = re.compile(r"^[A-Za-z0-9_.-]+$")
 
-VALID_KINDS = frozenset({"connector", "role", "host", "pack"})
+VALID_KINDS = frozenset({"connector", "role", "host", "pack", "diagnostic"})
 VALID_SUBTYPES = frozenset({
     "personal-agent",
     "coding-cli",
@@ -59,6 +61,7 @@ VALID_SUBTYPES = frozenset({
     "reviewer",
     "planner",
     "bundle",
+    "fingerprint",
 })
 VALID_TRUST_TIERS = frozenset({"read", "scoped-write", "external"})
 TRUST_TIER_RANK = {"read": 0, "scoped-write": 1, "external": 2}
@@ -92,6 +95,7 @@ KNOWN_PROVIDES = frozenset({
     "role.declarative",
     "host.declarative",
     "pack.bundle",
+    "diagnostic.fingerprint",
 })
 VALID_PRESETS = frozenset({"essentials", "minimal", "all"})
 MINIMAL_PRESET_ROLES = frozenset({
@@ -340,8 +344,8 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
         )
 
     api_ver = manifest.get("api_version")
-    if api_ver != CURRENT_API_VERSION:
-        errors.append(f"api_version must be '{CURRENT_API_VERSION}'")
+    if api_ver not in SUPPORTED_API_VERSIONS:
+        errors.append(f"api_version must be one of {sorted(SUPPORTED_API_VERSIONS)}")
 
     pid = manifest.get("id")
     if not validate_plugin_id(pid):
@@ -406,10 +410,12 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
         if ttype not in VALID_TRANSPORT_TYPES:
             errors.append(f"transport.type must be one of {sorted(VALID_TRANSPORT_TYPES)}")
         elif ttype == "stdio-rpc":
-            if kind != "connector":
-                errors.append("transport.type 'stdio-rpc' is restricted strictly to kind='connector'")
-            if transport.get("protocol_version") != "2.0":
-                errors.append("stdio-rpc requires transport.protocol_version == '2.0'")
+            if kind not in ("connector", "diagnostic"):
+                errors.append("transport.type 'stdio-rpc' is restricted strictly to kind='connector' or kind='diagnostic'")
+            if transport.get("protocol_version") not in SUPPORTED_RPC_PROTOCOL_VERSIONS:
+                errors.append(
+                    f"stdio-rpc requires transport.protocol_version in {sorted(SUPPORTED_RPC_PROTOCOL_VERSIONS)}"
+                )
             cmd = transport.get("command")
             if not isinstance(cmd, list) or not cmd or not all(isinstance(x, str) and x.strip() for x in cmd):
                 errors.append("stdio-rpc requires non-empty string list transport.command")
@@ -461,6 +467,17 @@ def validate_manifest(manifest: Any) -> dict[str, Any]:
                             not isinstance(val, list) or not all(isinstance(x, str) for x in val)
                         ):
                             errors.append(f"trust.permissions.{key} must be a list of strings")
+
+    if kind == "diagnostic":
+        if trust_tier != "read":
+            errors.append("diagnostic plugins must declare trust_tier='read'")
+        if isinstance(trust, dict) and trust.get("writes_workspace") is True:
+            errors.append("diagnostic plugins must set trust.writes_workspace=false")
+
+    for opt_bool in ("default_install", "removable"):
+        bval = manifest.get(opt_bool)
+        if bval is not None and not isinstance(bval, bool):
+            errors.append(f"{opt_bool} must be a boolean when provided")
 
     for ref_list in ("recommends", "conflicts"):
         val = manifest.get(ref_list)
@@ -1570,11 +1587,16 @@ def load_lockfile(config_dir: str | pathlib.Path | None = None) -> dict[str, Any
 
 def load_plugins_state(config_dir: str | pathlib.Path | None = None) -> dict[str, Any]:
     path = state_file_path(config_dir)
-    data = _read_json_file(path, {"schema_version": 1, "preset": "essentials", "disabled": [], "enabled": []})
+    data = _read_json_file(
+        path,
+        {"schema_version": 1, "preset": "essentials", "disabled": [], "enabled": [], "user_removed": []},
+    )
     if not isinstance(data.get("disabled"), list):
         data["disabled"] = []
     if not isinstance(data.get("enabled"), list):
         data["enabled"] = []
+    if not isinstance(data.get("user_removed"), list):
+        data["user_removed"] = []
     return data
 
 
@@ -1972,10 +1994,16 @@ def install_plugin(
                 lock_data["plugins"][pid] = new_entry
                 _write_json_atomic(lockfile_path(cfg_dir), lock_data, private=True)
 
-                # Ensure plugin is enabled in state (remove from disabled list if present)
+                # Ensure plugin is enabled in state (remove from disabled and user_removed tombstones)
                 st = load_plugins_state(cfg_dir)
+                state_changed = False
                 if pid in st["disabled"]:
                     st["disabled"] = [x for x in st["disabled"] if x != pid]
+                    state_changed = True
+                if pid in st["user_removed"]:
+                    st["user_removed"] = [x for x in st["user_removed"] if x != pid]
+                    state_changed = True
+                if state_changed:
                     _write_json_atomic(state_file_path(cfg_dir), st, private=True)
 
                 return {
@@ -2734,6 +2762,9 @@ def remove_plugin(
             if plugin_id in st[key]:
                 st[key] = [x for x in st[key] if x != plugin_id]
                 changed = True
+        if plugin_id not in st["user_removed"]:
+            st["user_removed"] = sorted(set(st["user_removed"]) | {plugin_id})
+            changed = True
         if changed:
             _write_json_atomic(state_file_path(cfg_dir), st, private=True)
 
@@ -2851,6 +2882,8 @@ def list_plugins(
             item["installed"] = True
             item["enabled"] = pid not in disabled
             item["origin"] = "builtin"
+            item["default_install"] = True
+            item["removable"] = False
             rows.append(item)
 
     if not builtin_only:
@@ -2868,6 +2901,9 @@ def list_plugins(
                 "trust_tier": entry.get("trust_tier"),
                 "billing_hint": manifest.get("billing_hint") or reg_entry.get("billing_hint"),
                 "transport_type": entry.get("transport_type"),
+                "provides": manifest.get("provides") or reg_entry.get("provides") or [],
+                "default_install": bool(manifest.get("default_install", reg_entry.get("default_install", False))),
+                "removable": bool(manifest.get("removable", reg_entry.get("removable", True))),
                 "name": manifest.get("name") or {"en": pid},
                 "summary": manifest.get("summary") or {"en": ""},
                 "installed": True,
@@ -2880,6 +2916,93 @@ def list_plugins(
     if kind:
         rows = [r for r in rows if r.get("kind") == kind]
     return rows
+
+
+def _load_default_optional_manifests(repo_root: str | pathlib.Path | None = None) -> list[dict[str, Any]]:
+    """Collect registry entries marked `default_install: true` from official registry manifests."""
+    root = pathlib.Path(repo_root).resolve() if repo_root else pathlib.Path(__file__).resolve().parent.parent
+    official_dir = root / "registry" / "plugins" / "official"
+    out: list[dict[str, Any]] = []
+    if not official_dir.is_dir():
+        return out
+    for mf in sorted(official_dir.glob("*.json")):
+        data = _read_json_file(mf, {})
+        if isinstance(data, dict) and data.get("default_install") is True and data.get("id"):
+            out.append(data)
+    return out
+
+
+def reconcile_default_optional_plugins(
+    *,
+    config_dir: str | pathlib.Path | None = None,
+    state_root: str | pathlib.Path | None = None,
+    repo_root: str | pathlib.Path | None = None,
+    local_sources: dict[str, str | pathlib.Path] | None = None,
+    no_default_plugins: bool = False,
+) -> dict[str, Any]:
+    """Install default-optional plugins unless already installed, opted out, or user-removed."""
+    if no_default_plugins:
+        return {"ok": True, "installed": [], "skipped": ["opted_out"], "warnings": []}
+
+    cfg_dir = default_config_dir(config_dir)
+    root = pathlib.Path(repo_root).resolve() if repo_root else pathlib.Path(__file__).resolve().parent.parent
+    lock_data = load_lockfile(cfg_dir)
+    st = load_plugins_state(cfg_dir)
+    user_removed = set(st.get("user_removed") or [])
+
+    installed_now: list[str] = []
+    skipped: list[str] = []
+    warnings: list[str] = []
+
+    candidates = _load_default_optional_manifests(root)
+    if local_sources:
+        known_ids = {str(c.get("id")) for c in candidates}
+        for pid in sorted(local_sources):
+            if pid not in known_ids:
+                candidates.append({"id": pid, "default_install": True, "removable": True})
+
+    for entry in candidates:
+        pid = str(entry.get("id") or "").strip()
+        if not pid:
+            continue
+        if pid in lock_data.get("plugins", {}):
+            skipped.append(f"{pid}:already_installed")
+            continue
+        if pid in user_removed:
+            skipped.append(f"{pid}:user_removed")
+            continue
+
+        slug = pid.split("/", 1)[-1]
+        src: str | pathlib.Path | None = None
+        if local_sources and pid in local_sources:
+            cand_path = pathlib.Path(local_sources[pid]).expanduser()
+            if (cand_path / "ao-plugin.json").is_file():
+                src = cand_path
+        if src is None:
+            sibling = root.parent / "agent-offload-plugins" / "plugins" / slug
+            if (sibling / "ao-plugin.json").is_file():
+                src = sibling
+
+        try:
+            if src is not None:
+                install_plugin(str(src), config_dir=cfg_dir, state_root=state_root)
+            else:
+                if os.environ.get("OFFLOAD_OFFLINE", "").strip().lower() in ("1", "true", "yes"):
+                    warnings.append(f"{pid}: skipped while OFFLOAD_OFFLINE=1")
+                    skipped.append(f"{pid}:offline")
+                    continue
+                install_plugin(pid, config_dir=cfg_dir, state_root=state_root)
+            installed_now.append(pid)
+        except Exception as exc:
+            warnings.append(f"{pid}: {exc}")
+            skipped.append(f"{pid}:unavailable")
+
+    return {
+        "ok": True,
+        "installed": installed_now,
+        "skipped": skipped,
+        "warnings": warnings,
+    }
 
 
 def search_plugins(

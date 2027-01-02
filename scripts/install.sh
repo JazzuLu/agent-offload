@@ -12,6 +12,7 @@ AO_LANG=""
 AO_MODE="cli"
 NON_INTERACTIVE=0
 SKIP_DOCTOR=0
+NO_DEFAULT_PLUGINS=0
 DRY_RUN=0
 DO_UNINSTALL=0
 DO_PURGE=0
@@ -28,6 +29,7 @@ Options:
   --lang <en|zh>       Output language for setup & doctor (default: auto from env, fallback en)
   --non-interactive    Run non-interactive `setup --write --smoke` instead of wizard
   --skip-doctor        Skip the final `offload.py doctor` check
+  --no-default-plugins Skip installing default-optional plugins (e.g. official/model-fingerprint)
   --uninstall          Safely uninstall agent-offload hooks, native subagents, and managed install
   --purge              With --uninstall, also remove ~/.config/agent-offload and ~/.local/state/agent-offload
   --host <host>        With --uninstall, limit cleanup to a specific host (repeatable)
@@ -75,6 +77,10 @@ while [ "$#" -gt 0 ]; do
       ;;
     --skip-doctor)
       SKIP_DOCTOR=1
+      shift
+      ;;
+    --no-default-plugins)
+      NO_DEFAULT_PLUGINS=1
       shift
       ;;
     --dry-run)
@@ -211,6 +217,10 @@ else
   else
     run_cmd python3 "$OFFLOAD_PY" setup --write --smoke --lang "$AO_LANG"
   fi
+fi
+
+if [ "$NO_DEFAULT_PLUGINS" -eq 0 ]; then
+  run_cmd python3 "$OFFLOAD_PY" plugin reconcile-defaults || true
 fi
 
 if [ "$SKIP_DOCTOR" -eq 0 ]; then

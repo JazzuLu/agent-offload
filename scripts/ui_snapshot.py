@@ -266,6 +266,8 @@ def _collect_plugins_snapshot(
             "expected_tree_sha256": exp_sha,
             "yanked_reason": u.get("yanked_reason"),
             "enabled": bool(item.get("enabled", True)),
+            "default_install": bool(meta.get("default_install", item.get("default_install", False))),
+            "removable": bool(meta.get("removable", item.get("removable", origin != "builtin"))),
             "health": str(item.get("health") or "ready"),
             "health_detail": item.get("health_detail"),
             "trust_tier": item.get("trust_tier") or meta.get("trust_tier") or "read",
@@ -285,6 +287,7 @@ def _collect_plugins_snapshot(
 
     return {
         "preset": dump.get("preset", "essentials"),
+        "user_removed": list(_pr.load_plugins_state(config_dir).get("user_removed") or []),
         "config_dir": dump.get("config_dir"),
         "lockfile": dump.get("lockfile"),
         "precedence": dump.get("precedence") or [],
@@ -476,6 +479,36 @@ _POOL_SCENES: dict[str, tuple[str, ...]] = {
 }
 
 
+def _collect_fingerprint_snapshot(
+    *,
+    plugins_center: dict[str, Any],
+    state_dir: pathlib.Path,
+) -> dict[str, Any]:
+    import fingerprint_store as _fs
+
+    fp_plugin = None
+    for p in plugins_center.get("plugins") or []:
+        if not isinstance(p, dict):
+            continue
+        if p.get("id") == "official/model-fingerprint" or (
+            p.get("kind") == "diagnostic" and p.get("subtype") == "fingerprint"
+        ):
+            fp_plugin = p
+            break
+    installed = bool(fp_plugin is not None)
+    enabled = bool(fp_plugin and fp_plugin.get("enabled"))
+    targets = _fs.summarize_store_for_ui(state_dir=state_dir) if enabled else {}
+    return {
+        "plugin_id": (fp_plugin or {}).get("id") or "official/model-fingerprint",
+        "version": (fp_plugin or {}).get("version"),
+        "installed": installed,
+        "enabled": enabled,
+        "default_install": bool((fp_plugin or {}).get("default_install", True)),
+        "removable": bool((fp_plugin or {}).get("removable", True)),
+        "targets": targets,
+    }
+
+
 def compute_overview_verdict(
     *,
     stats: dict[str, Any],
@@ -488,6 +521,7 @@ def compute_overview_verdict(
     slo_rows: list[dict[str, Any]] | None = None,
     user_config: dict[str, Any] | None = None,
     optimize_plan: dict[str, Any] | None = None,
+    fingerprint_snapshot: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Compute a calm, severity-calibrated Overview verdict + truthful 4-channel SLO pool health."""
     ready_cnt = sum(1 for b in backends_list if b.get("status") == "ready")
@@ -533,6 +567,27 @@ def compute_overview_verdict(
     model_alert_count = 0
     has_hard_model_blocker = False
     has_primary_slo_issue = False
+
+    if isinstance(fingerprint_snapshot, dict) and fingerprint_snapshot.get("enabled"):
+        fp_targets = fingerprint_snapshot.get("targets") if isinstance(fingerprint_snapshot.get("targets"), dict) else {}
+        for tk, fp_info in fp_targets.items():
+            if not isinstance(fp_info, dict):
+                continue
+            vd = str(fp_info.get("verdict") or "")
+            if vd in ("suspected_swap", "iq_drop") and fp_info.get("fresh", True):
+                model_alert_count += 1
+                has_hard_model_blocker = True
+                issues.append(
+                    {
+                        "kind": f"fingerprint_{vd}",
+                        "severity": "err",
+                        "target": tk,
+                        "scene": "fingerprint",
+                        "runs": 1,
+                        "verdict": vd,
+                        "summary": fp_info.get("summary") or {},
+                    }
+                )
 
     if slo_rows is not None:
         slo_alerts: list[dict[str, Any]] = []
@@ -970,6 +1025,15 @@ def collect_dashboard_snapshot(
         state_dir=sdir,
         config_path=cfg_path,
     )
+    plugins_center = _collect_plugins_snapshot(
+        config_dir=config_dir,
+        state_root=st_root,
+        scores_rows=scores_rows,
+    )
+    fingerprint_snap = _collect_fingerprint_snapshot(
+        plugins_center=plugins_center,
+        state_dir=sdir,
+    )
     verdict = compute_overview_verdict(
         stats=stats,
         budget_summary=b_summary,
@@ -981,6 +1045,7 @@ def collect_dashboard_snapshot(
         slo_rows=slo_rows,
         user_config=cfg,
         optimize_plan=opt_plan,
+        fingerprint_snapshot=fingerprint_snap,
     )
     return {
         "window": win,
@@ -1003,6 +1068,7 @@ def collect_dashboard_snapshot(
         "host_status": __import__("ui_polish").collect_host_status(cwd=cwd, config_dir=config_dir),
         "storage_stats": __import__("ui_polish").collect_storage_stats(state_dir=sdir, log_dir=ldir, config_path=cfg_path),
         "session_hygiene": __import__("session_hygiene").build_ui_snapshot(user_config=cfg, state_root=sdir),
+        "fingerprint": fingerprint_snap,
         "scores": scores_rows,
         "slo_rows": slo_rows,
         "anomalies": anomalies,
@@ -1023,11 +1089,7 @@ def collect_dashboard_snapshot(
             "budget_path": str(budget.resolve_budget_path(sdir)),
         },
         "snippets": backends.generate_mcp_snippets(LAUNCH_ROOT),
-        "plugins_center": _collect_plugins_snapshot(
-            config_dir=config_dir,
-            state_root=st_root,
-            scores_rows=scores_rows,
-        ),
+        "plugins_center": plugins_center,
         "update": update_check.check_update_status(
             running_version=update_check.read_disk_plugin_version(LAUNCH_ROOT) or ui_template_version(),
             launch_root=LAUNCH_ROOT,

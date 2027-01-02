@@ -35,6 +35,7 @@ LEAF_MODULES = frozenset({
     "sync_docs_ssot.py",
     "catalog.py",
     "catalog_sync.py",
+    "fingerprint_store.py",
     "guard_policy.py",
     "handoff.py",
     "host_compiler.py",
@@ -170,6 +171,19 @@ class ArchitectureGateTests(unittest.TestCase):
                 violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import 'catalog_sync'")
         self.assertEqual(violations, [], "\n".join(violations))
 
+    def test_fingerprint_store_strict_leaf_and_pre_tool_guard_exclusion(self) -> None:
+        """Issue #348: fingerprint_store.py is a strict leaf (platform_io only) and pre_tool_guard never imports diagnostic modules."""
+        allowed_local = {"platform_io"}
+        sibling_mods = {py.stem for py in SCRIPTS_DIR.glob("*.py")}
+        violations: list[str] = []
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "fingerprint_store.py"):
+            if mod in sibling_mods and mod not in allowed_local:
+                violations.append(f"scripts/fingerprint_store.py:{lineno} imports disallowed sibling '{mod}'")
+        for lineno, mod in _collect_imported_modules(SCRIPTS_DIR / "pre_tool_guard.py"):
+            if mod in ("fingerprint_store", "diagnostic_runner"):
+                violations.append(f"scripts/pre_tool_guard.py:{lineno} MUST NOT import '{mod}'")
+        self.assertEqual(violations, [], "\n".join(violations))
+
     def test_guard_policy_strict_leaf_import_allowlist(self) -> None:
         """Issue #173: guard_policy.py is a strict leaf allowed to import only platform_io."""
         allowed_local = {"platform_io"}
@@ -198,6 +212,8 @@ class ArchitectureGateTests(unittest.TestCase):
         }
         allowed_attribution = {
             "catalog",
+            "fingerprint_store",
+            "plugin_registry",
             "role_pool",
             "routing_health",
             "routing_scores",
